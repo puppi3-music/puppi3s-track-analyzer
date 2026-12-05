@@ -1094,6 +1094,10 @@ pub(super) fn read_traktor_colors(nml: Option<&str>) -> Result<Colours, Error> {
     }
     let path = tk::find_collection(nml)?;
     tk::refuse_if_tempo_view(&path)?;
+    tk::memo("traktor_colours", &path, || read_tk_colours(path.clone())) // kept while the file stays the same
+}
+
+fn read_tk_colours(path: PathBuf) -> Result<Colours, Error> {
     let text = library::traktor::read_text(&path)?;
     let (Some(c0), Some(c1)) = (text.find("<COLLECTION"), text.find("</COLLECTION>")) else { return bad_value() };
     let body = if c1 >= c0 { &text[c0..c1] } else { "" };

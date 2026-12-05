@@ -105,3 +105,13 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   runs `scripts/ux.mjs` over `scripts/ux_shots.json`; `ux.py budget` measures S1's budgets (the baseline is in
   UX.md's Log). `ux.mjs` counts a tab as settled when `#main` holds no `.loading` after the address changed: a new
   tab that loads in parts needs a `.loading` box while it waits, or its time reads short.
+- Tracks table (docs/UX.md, 17-3): `draw()` (tracks.js) filters and sorts every row into `shown`, then draws
+  `BATCH` (200) rows. `drawMore(upTo)` adds more when an IntersectionObserver on `#tmore` sees the end within a screen,
+  when a key moves past the drawn rows, for **Show all**, or for the open track (`markOpen` asks `S.trackRow(path)`).
+  Anything that acts on "every shown track" must use `shown`, not the DOM. Rows: one tab stop (`tabindex="0"` on
+  `focusPath`'s row). The keys are on the tbody: ↑↓/JK/Page/Home/End move, Enter opens, X ticks. Typing goes through
+  `drawSoon` (one draw per frame).
+- `tk::memo(what, path, read)` (crates/app/src/tk.rs) keeps a reader's answer while the file's stamp (size, mtime,
+  inode, ctime) is unchanged. `rbsync::tk_grids`, `dj_meta`'s Traktor `track_meta` and `colors::read_traktor_colors`
+  use it, so `/api/tracks` and `/api/setup` parse collection.nml once per change, not on every request. Errors aren't
+  kept. A new NML reader on a hot path should use it too.

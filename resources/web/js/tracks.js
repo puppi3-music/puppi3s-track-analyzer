@@ -213,7 +213,10 @@ async function pageTracks(main, open) {
   $("#t-names")?.addEventListener("click", () => writeDialog("names", {}, () => S.reloadTracks()));
   $("#t-native")?.addEventListener("click", () => { const sel = $("#lib"); sel.value = "native"; sel.onchange(); });
   $("#f-type").value = TF.type; $("#f-held").value = TF.held; $("#f-cues").value = TF.cues;
-  const bind = (id, key, ev = "input", get = el => el.value) => { $(id).addEventListener(ev, e => { TF[key] = get(e.target); draw(); }); };
+  // typing redraws once per frame, with the latest value: keys typed faster than the table draws don't queue up
+  let drawPending = false;
+  const drawSoon = () => { if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; if ($("#ttable")) draw(); }); } };
+  const bind = (id, key, ev = "input", get = el => el.value) => { $(id).addEventListener(ev, e => { TF[key] = get(e.target); ev === "input" ? drawSoon() : draw(); }); };
   bind("#f-q", "q"); bind("#f-genre", "genre", "change"); bind("#f-colour", "colour", "change"); bind("#f-bmin", "bpmMin");
   bind("#f-bmax", "bpmMax"); bind("#f-key", "key"); bind("#f-harm", "harmonic", "change", el => el.checked); bind("#f-type", "type", "change"); bind("#f-held", "held", "change"); bind("#f-cues", "cues", "change");
   const moreOn = () => [TF.harmonic, TF.type !== TF0.type, TF.held, TF.cues].filter(Boolean).length;
@@ -226,7 +229,47 @@ async function pageTracks(main, open) {
   });
   $("#f-more-box").addEventListener("change", moreLabel);
   moreLabel();
-  let shown = [];
+  // The table draws BATCH rows, and BATCH more whenever its end comes near (or a key, the open track or a kept scroll
+  // needs a row further down): 5,000 rows at once took 360 ms (docs/UX.md, 17-3). `shown` is every row that passes the
+  // filters, in order; ticks, Select all and the counts use it, drawn or not.
+  const BATCH = 200;
+  let shown = [], drawn = 0, focusPath = null, moreWatch = null;
+  const rowHtml = (t, cols) => `<tr class="click ${SEL.has(t.path) ? "sel" : ""}" data-path="${esc(t.path)}" tabindex="${t.path === focusPath ? 0 : -1}">
+        ${SNAP ? "" : `<td class="cb"><input type="checkbox" data-sel tabindex="-1" aria-label="Tick" ${SEL.has(t.path) ? "checked" : ""}></td>`}
+        ${cols.map(id => { const c = TCOLS[id]; return `<td class="${c.r ? "r num" : ""}" ${c.td ? c.td(t) : ""}>${c.cell(t)}</td>`; }).join("")}</tr>`;
+  function moreLine() {
+    const box = $("#tmore"); if (!box) return;
+    box.hidden = drawn >= shown.length;
+    if (!box.hidden) box.querySelector("span").textContent = `Showing ${fmt(drawn)} of ${fmt(shown.length)}: more as you scroll.`;
+  }
+  // draws rows until `upTo` (an index in shown) is drawn, or one batch when not given
+  function drawMore(upTo = drawn) {
+    if (drawn >= shown.length || upTo < drawn) return;
+    const end = Math.min(shown.length, Math.max(drawn + BATCH, upTo + 1)), cols = shownCols();
+    $("#ttable tbody").insertAdjacentHTML("beforeend", shown.slice(drawn, end).map(t => rowHtml(t, cols)).join(""));
+    drawn = end; moreLine();
+  }
+  // the row of this path drawn (when it's in the list): for the keys, the open track and a kept scroll
+  const rowFor = path => {
+    const at = shown.findIndex(t => t.path === path); if (at < 0) return null;
+    drawMore(at); return $("#ttable tbody").querySelector(`tr[data-path="${CSS.escape(path)}"]`);
+  };
+  S.trackRow = path => $("#ttable") ? rowFor(path) : null;
+  // the one row Tab stops on (the last one moved to or clicked, else the first)
+  function focusRow(tr, scroll = true) {
+    if (!tr) return;
+    $("#ttable tbody").querySelectorAll('tr[tabindex="0"]').forEach(r => r.tabIndex = -1);
+    tr.tabIndex = 0; focusPath = tr.dataset.path;
+    tr.focus({ preventScroll: true }); if (scroll) tr.scrollIntoView({ block: "nearest" });
+  }
+  // ticks one row in place (no redraw: the table may hold thousands of rows)
+  function tick(tr) {
+    const p = tr.dataset.path, on = !SEL.has(p);
+    on ? SEL.add(p) : SEL.delete(p);
+    tr.classList.toggle("sel", on); tr.querySelector("[data-sel]").checked = on;
+    const all_ = $("#selall"); if (all_) all_.checked = shown.every(t => SEL.has(t.path));
+    selbar();
+  }
   function selbar() {
     const n = SEL.size, box = $("#selbar");
     if (SNAP || !n) { box.innerHTML = ""; return; }
@@ -262,36 +305,61 @@ async function pageTracks(main, open) {
     $("#f-cues").querySelectorAll("option[value]:not([value=''])").forEach(o => {
       o.dataset.label ??= o.textContent; o.textContent = `${o.dataset.label} (${rows.filter(CHECKS[o.value]).length})`; });
     if (TF.cues) rows = rows.filter(CHECKS[TF.cues]);
-    shown = rows;
     // filters the Overview's links set that have no control of their own, as chips: ✕ takes one off
     const chip = (k, text, tipText) => `<span class="fchip" data-tip="${tipText}">${text} <button data-unchip="${k}" aria-label="Remove this filter">✕</button></span>`;
     $("#f-chips").innerHTML = (TF.errors ? chip("errors", "Only analysis errors", "Files that couldn't be analysed") : "")
       + (TF.genre && TF.genreTop ? chip("genreTop", "Top genre only", `Only tracks whose top genre is ${esc(TF.genre)}; ✕ also lists tracks with it as their 2nd genre`) : "");
     $("#f-chips").querySelectorAll("[data-unchip]").forEach(b => b.addEventListener("click", () => { TF[b.dataset.unchip] = false; draw(); }));
+    // each row's sort key once (not once per comparison); a stable sort, so the same order as before
     const { key, dir } = S.trackSort, f = SORTS[key] || SORTS.track;  // a sort kept from an older page may be gone
-    rows.sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
+    rows = rows.map(t => [f(t), t]).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0) * dir).map(r => r[1]);
+    shown = rows;
     $("#tcount").innerHTML = `${rows.length} of ${all.length} files${S.fixesPending ? ` · <span class="counting">counting proposed corrections (about 30 s)…</span>` : ""}`;
     const cols = shownCols();
-    const scroll = $("#ttable .tablewrap")?.scrollTop || 0;
+    const wrap0 = $("#ttable .tablewrap"), scroll = wrap0?.scrollTop || 0, hadFocus = !!document.activeElement?.closest?.("#ttable tbody");
+    moreWatch?.disconnect(); moreWatch = null;
     if (!rows.length) {
+      drawn = 0;
       $("#ttable").innerHTML = empty("No tracks match", all.length ? "Nothing matches all of these filters." : "Nothing is scanned yet.",
         all.length ? `<button data-clear-filters>Clear filters</button>` : toSetup("Scan your music"), false);
       $("#ttable [data-clear-filters]")?.addEventListener("click", () => { Object.assign(TF, TF0); pageTracks(main); });
       selbar(); return;
     }
+    if (!rows.some(t => t.path === focusPath)) focusPath = rows[0].path;
+    drawn = Math.min(rows.length, BATCH);
     $("#ttable").innerHTML = `<div class="tablewrap" style="max-height:calc(100vh - 230px);overflow:auto"><table>
-      <thead><tr>${SNAP ? "" : `<th class="cb"><input type="checkbox" id="selall" data-tip="Select every track shown" ${rows.length && rows.every(t => SEL.has(t.path)) ? "checked" : ""}></th>`}${colHeads(TSPEC, cols)}</tr></thead>
-      <tbody>${rows.map(t => `<tr class="click ${SEL.has(t.path) ? "sel" : ""}" data-path="${esc(t.path)}">
-        ${SNAP ? "" : `<td class="cb"><input type="checkbox" data-sel ${SEL.has(t.path) ? "checked" : ""}></td>`}
-        ${cols.map(id => { const c = TCOLS[id]; return `<td class="${c.r ? "r num" : ""}" ${c.td ? c.td(t) : ""}>${c.cell(t)}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
-    $("#ttable .tablewrap").scrollTop = scroll;
+      <thead><tr>${SNAP ? "" : `<th class="cb"><input type="checkbox" id="selall" data-tip="Select every track shown" ${rows.every(t => SEL.has(t.path)) ? "checked" : ""}></th>`}${colHeads(TSPEC, cols)}</tr></thead>
+      <tbody>${rows.slice(0, drawn).map(t => rowHtml(t, cols)).join("")}</tbody></table>
+      <div id="tmore" class="tmore small muted"><span></span> <button data-all>Show all</button></div></div>`;
+    const wrap = $("#ttable .tablewrap");
+    moreLine();
+    // a kept scroll (a redraw after a tick, a hold, a sort) and the row Tab stops on: their rows drawn first
+    while (drawn < rows.length && wrap.scrollHeight < scroll + wrap.clientHeight) drawMore();
+    wrap.scrollTop = scroll;
+    if (hadFocus) focusRow(rowFor(focusPath), false);  // a redraw keeps the keyboard's place
+    else if (!wrap.querySelector('tbody tr[tabindex="0"]')) { focusPath = rows[0].path; wrap.querySelector("tbody tr").tabIndex = 0; }  // its row not drawn: Tab lands on the first
+    // the next batch when the end of the drawn rows comes within a screen of the bottom (observed again after each, so
+    // a tall window keeps drawing until the end is out of reach)
+    moreWatch = new IntersectionObserver((es, ob) => { if (es.some(e => e.isIntersecting)) { drawMore(); ob.unobserve(es[0].target); if (drawn < shown.length) ob.observe(es[0].target); } },
+      { root: wrap, rootMargin: "0px 0px 100% 0px" });
+    moreWatch.observe($("#tmore"));
+    $("#tmore [data-all]").onclick = () => drawMore(shown.length - 1);
     wireColHead($("#ttable thead"), TSPEC, draw);
-    $("#ttable tbody").onclick = e => {
+    const tb = $("#ttable tbody");
+    tb.onclick = e => {
       const tr = e.target.closest("tr[data-path]"); if (!tr) return;
-      if (e.target.closest(".cb")) {  // the checkbox cell selects instead of opening
-        const p = tr.dataset.path; SEL.has(p) ? SEL.delete(p) : SEL.add(p); draw(); return;
-      }
+      focusPath = tr.dataset.path; tb.querySelectorAll('tr[tabindex="0"]').forEach(r => r.tabIndex = -1); tr.tabIndex = 0;
+      if (e.target.closest(".cb")) { tick(tr); return; }  // the checkbox cell selects instead of opening
       openTrack(tr.dataset.path);
+    };
+    // the rows' keys: ↑ ↓ (or K J) move, Page Up / Down a screen, Home / End the ends, Enter opens the track, X ticks it
+    tb.onkeydown = e => {
+      const tr = e.target.closest?.("tr[data-path]"); if (!tr || e.target !== tr || e.metaKey || e.ctrlKey || e.altKey) return;
+      const at = shown.findIndex(t => t.path === tr.dataset.path), page = Math.max(1, Math.floor(wrap.clientHeight / tr.offsetHeight) - 1);
+      const to = { ArrowDown: at + 1, KeyJ: at + 1, ArrowUp: at - 1, KeyK: at - 1, PageDown: at + page, PageUp: at - page, Home: 0, End: shown.length - 1 }[e.code];
+      if (to !== undefined) { e.preventDefault(); focusRow(rowFor(shown[Math.max(0, Math.min(shown.length - 1, to))].path)); }
+      else if (e.key === "Enter") { e.preventDefault(); openTrack(tr.dataset.path); }
+      else if (e.code === "KeyX" && !SNAP) { e.preventDefault(); tick(tr); }
     };
     const all_ = $("#selall");
     if (all_) all_.onchange = () => { shown.forEach(t => all_.checked ? SEL.add(t.path) : SEL.delete(t.path)); draw(); };
@@ -326,7 +394,7 @@ function markOpen(path) {
   if (!st) { st = document.createElement("style"); st.id = "open-row"; document.head.appendChild(st); }
   const sel = path ? `tr[data-path="${CSS.escape(path)}"]` : null;
   st.textContent = sel ? `${sel} td { background: color-mix(in srgb, var(--accent) 24%, var(--surface, transparent)); } ${sel} td:first-child { box-shadow: inset 3px 0 0 var(--accent); }` : "";
-  if (sel) document.querySelector(sel)?.scrollIntoView({ block: "nearest" });
+  if (sel) (document.querySelector(sel) || S.trackRow?.(path))?.scrollIntoView({ block: "nearest" });  // the Tracks table draws rows as you scroll
 }
 // a dialog or menu open over the panel takes the keys (Escape closes just that)
 const overlayOpen = () => !!document.querySelector("dialog[open], .usemenu");

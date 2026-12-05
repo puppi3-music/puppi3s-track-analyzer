@@ -953,7 +953,8 @@ fn dj_meta() -> Result<HashMap<String, Json>, Error> {
         if tk::app()? == "rekordbox" {
             return Err(Error::Unsupported(String::new())); // its own reader below
         }
-        library::traktor::track_meta(&tk::find_collection(None)?)
+        let nml = tk::find_collection(None)?;
+        tk::memo("track_meta", &nml, || library::traktor::track_meta(&nml)) // kept while the file stays the same
     })();
     let r = match r {
         Err(Error::Unsupported(m)) if m.is_empty() => match rb_meta() {

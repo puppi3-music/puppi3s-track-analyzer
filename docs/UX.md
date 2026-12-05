@@ -316,7 +316,7 @@ says so.
 |---|---|
 | 17-1 | ✅ 2026-12-05 |
 | 17-2 | ✅ 2026-12-05 |
-| 17-3 | to do |
+| 17-3 | ✅ 2026-12-05 |
 | 17-4 | to do |
 | 17-5 | to do |
 | 17-6 | to do |
@@ -393,3 +393,37 @@ says so.
     Small and fresh meet every budget. Tracks is 17-3's: it draws every row, and the keystroke redraws them all.
     Setup's misses come from `/api/setup` (about 400 ms at 5,000 tracks): 17-15 (S2's rest), unless 17-3 finds it
     cheap.
+- **2026-12-05, stage 17-3 done (S2's table drawing and typing; L5's row focus).**
+  - Measured first: at 5,000 tracks, building the rows' HTML took 10 ms, putting them in the page 360 ms. And
+    `/api/tracks` itself took ~390 ms (776 ms on a fresh load): it read and parsed collection.nml about four times
+    per request (names, beat grids twice, colours).
+  - The table draws 200 rows, and 200 more when the end comes within a screen of the bottom (the maintainer's pick
+    over drawing only the rows on screen, or the rest in background chunks). A line at the end says "Showing 200 of
+    4800: more as you scroll." with **Show all**. Ticks, Select all and the counts use every row that passes the
+    filters, drawn or not. A key, the open track (`markOpen` → `S.trackRow`) or a kept scroll draws down to the row
+    it needs.
+  - Each row's sort key is worked out once, not once per comparison (same stable order). A tick changes its row in
+    place instead of redrawing the table.
+  - Typing redraws once per frame with the latest value (`drawSoon`), not after a fixed delay. A delay would add its
+    own length to every keystroke, and the redraw is now well under the budget.
+  - Row focus (L5's rows): one tab stop per table (`tabindex="0"` on the current row; the tick boxes are out of the
+    Tab order). ↑ ↓ or J K move, Page Up / Down a screen, Home / End the ends, Enter opens the panel, X ticks. The
+    ring is 2 px `--accent`, drawn inside the row so the scroll box doesn't clip it. The panel following the focus
+    is left to A2.
+  - Server: `tk::memo` keeps each NML reader's answer (`tk_grids`, `track_meta`, Traktor colours) while the file's
+    size, modified time, inode and change time stay the same. `tk_grids` also finds a path's earlier entry through a
+    map, not a scan (same answer).
+  - Visible change: the columns are sized from the drawn rows, so on a big list they sit a few pixels differently,
+    and can shift a little as more rows come in. Small, fresh and Rekordbox shots are byte-identical to 17-2's.
+  - Budget (same Mac and settings as the baseline; median ms):
+
+    | | big (5,000) | test collection (491) |
+    |---|---|---|
+    | Tracks' first rows, cold (500) | 1,212 → **441** | 430 → 303 |
+    | a search keystroke (50) | 447 → **37** | 57 → **33** |
+    | switch to Tracks (300) | 438 → **35** | 51 → 33 |
+    | switch to Setup | 397 → **200** (`/api/setup` 197) | 268 → 164 |
+    | Overview, Colours, Hype | 59, 196, 136 → 27, 173, 93 | 217, 118, 34 → 8, 69, 34 |
+
+    Every budget is met. `/api/update` (~380 ms, at times 1.3 s: the release check) and the 6.5 MB tracks answer
+    are left for 17-15.

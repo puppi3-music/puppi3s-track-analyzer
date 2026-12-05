@@ -257,8 +257,74 @@ pub fn save(path: &Path, text: &str, new_text: &str, stats: &mut Vec<(String, Js
     Ok(())
 }
 
+/// What tells a file's versions apart: its size and modified time, and on Unix its inode and change time too, so a
+/// rewrite in place and a new file renamed over it (`library::write::save`) both count as a change.
+type Stamp = (u64, Option<std::time::SystemTime>, u64, i64, i64);
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let m = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let (ino, ct, ctn) = {
+        use std::os::unix::fs::MetadataExt;
+        (m.ino(), m.ctime(), m.ctime_nsec())
+    };
+    #[cfg(not(unix))]
+    let (ino, ct, ctn) = (0, 0, 0);
+    Some((m.len(), m.modified().ok(), ino, ct, ctn))
+}
+
+/// One answer per reader (`what`): the file it read, that file's stamp before the read, and the answer.
+type Memo = Vec<(&'static str, PathBuf, Stamp, Box<dyn std::any::Any + Send>)>;
+static MEMO: std::sync::Mutex<Memo> = std::sync::Mutex::new(Vec::new());
+
+/// `read()`'s answer for the file at `path`, kept in memory while the file stays the same (its stamp). The web page's
+/// Tracks list reads the DJ app's collection for names, beat grids and colours on every request, and parsing a
+/// 5,000-track collection.nml costs about 40 ms each time (docs/UX.md, 17-3). The stamp is taken before the read, so
+/// a file changed during it is read again next time; errors aren't kept; each reader keeps one file's answer.
+pub fn memo<T: Clone + Send + 'static>(what: &'static str, path: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
+    let Some(st) = stamp(path) else { return read() };
+    if let Ok(m) = MEMO.lock() {
+        if let Some(v) = m.iter().find(|x| x.0 == what && x.1 == path && x.2 == st).and_then(|x| x.3.downcast_ref::<T>()) {
+            return Ok(v.clone());
+        }
+    }
+    let v = read()?;
+    if let Ok(mut m) = MEMO.lock() {
+        m.retain(|x| x.0 != what);
+        m.push((what, path.to_path_buf(), st, Box::new(v.clone())));
+    }
+    Ok(v)
+}
+
 #[cfg(test)]
 mod tests {
+    /// memo() keeps an answer while the file is the same, and reads again after a rewrite in place (same size), a
+    /// new file renamed over it, or for another file; an error isn't kept.
+    #[test]
+    fn memo_reads_again_when_the_file_changes() {
+        use std::cell::Cell;
+        let d = std::env::temp_dir().join(format!("memo-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("a.nml"), d.join("b.nml"));
+        std::fs::write(&a, "one").unwrap();
+        std::fs::write(&b, "two").unwrap();
+        let reads = Cell::new(0);
+        let get = |p: &std::path::Path| super::memo("test", p, || { reads.set(reads.get() + 1); Ok(std::fs::read_to_string(p).unwrap()) }).unwrap();
+        assert_eq!((get(&a), get(&a), reads.get()), ("one".into(), "one".into(), 1));
+        std::fs::write(&a, "ONE").unwrap(); // same size, rewritten in place
+        assert_eq!((get(&a), reads.get()), ("ONE".into(), 2));
+        std::fs::write(d.join("new"), "uno").unwrap();
+        std::fs::rename(d.join("new"), &a).unwrap(); // renamed over it, as library::write::save does
+        assert_eq!((get(&a), reads.get()), ("uno".into(), 3));
+        assert_eq!((get(&b), get(&a), reads.get()), ("two".into(), "uno".into(), 5)); // one file kept per reader
+        assert_eq!((get(&a), reads.get()), ("uno".into(), 5)); // unchanged: kept
+        std::fs::write(&a, "eins").unwrap();
+        let failed: super::Result<String> = super::memo("test", &a, || super::exit("no"));
+        assert!(failed.is_err());
+        assert_eq!((get(&a), reads.get()), ("eins".into(), 6));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// check_closed's answer as Python reads it (str.strip / str.lower: Unicode spaces, "YES"), and an answer that
     /// isn't UTF-8 a no where Python raised UnicodeDecodeError (docs/notes/bugs.md)
     #[test]

@@ -837,6 +837,7 @@ fn save_anlz(stats: &Stats, files: &[(PathBuf, Vec<u8>)]) -> Result<(), Error> {
 
 /// Traktor's beat grid for a track as cues.grids(nml) reads it (gridded tracks only): bpm, grid_ms and its own cue
 /// points and loops (ms, loop, hotcue, name, bars), by time.
+#[derive(Clone)]
 pub(super) struct TkTrack {
     pub(super) bpm: f64,
     pub(super) grid_ms: f64,
@@ -863,12 +864,28 @@ pub(super) fn cue_type(t: Option<&str>) -> Option<String> {
 }
 
 /// cues.grids(path) on Traktor's collection: {path: track} as a dict. A value Python's float()/int() raises on is a
-/// hand-off.
+/// hand-off. Kept while the file stays the same (`tk::memo`: the web page's Tracks list asks on every request); paths
+/// that share an entry still share one track.
 pub(super) fn tk_grids(path: &Path) -> Result<Vec<(String, Rc<TkTrack>)>, Error> {
+    let (tracks, at) = tk::memo("tk_grids", path, || {
+        let mut tracks: Vec<TkTrack> = vec![];
+        let mut seen: HashMap<*const TkTrack, usize> = HashMap::new();
+        let at: Vec<(String, usize)> = tk_grids_read(path)?.into_iter().map(|(p, d)| {
+            let i = *seen.entry(Rc::as_ptr(&d)).or_insert_with(|| { tracks.push((*d).clone()); tracks.len() - 1 });
+            (p, i)
+        }).collect();
+        Ok((tracks, at))
+    })?;
+    let tracks: Vec<Rc<TkTrack>> = tracks.into_iter().map(Rc::new).collect();
+    Ok(at.into_iter().map(|(p, i)| (p, tracks[i].clone())).collect())
+}
+
+fn tk_grids_read(path: &Path) -> Result<Vec<(String, Rc<TkTrack>)>, Error> {
     let text = library::traktor::read_text(path)?;
     let (Some(c0), Some(c1)) = (text.find("<COLLECTION"), text.find("</COLLECTION>")) else { return bad_value() };
     let body = if c1 >= c0 { &text[c0..c1] } else { "" };
     let mut out: Vec<(String, Rc<TkTrack>)> = vec![];
+    let mut at: HashMap<String, usize> = HashMap::new(); // a path's place in `out` (a dict's key)
     let num = |v: Option<&str>| v.and_then(library::py::float).or_bad();
     for e in library::traktor::entries(body) {
         let tag = |n: &str| library::traktor::search_tag(e, n, 0).map(|(a, b)| library::traktor::attrs(&e[a..b]));
@@ -914,9 +931,12 @@ pub(super) fn tk_grids(path: &Path) -> Result<Vec<(String, Rc<TkTrack>)>, Error>
         marks.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         let d = Rc::new(TkTrack { bpm, grid_ms: num(library::traktor::get(g, "START"))?, cues: own, held, every, marks });
         for p in library::traktor::location_paths(&loc) {
-            match out.iter_mut().find(|x| x.0 == p) {
-                Some(x) => x.1 = d.clone(),
-                None => out.push((p, d.clone())),
+            match at.get(&p) {
+                Some(&i) => out[i].1 = d.clone(),
+                None => {
+                    at.insert(p.clone(), out.len());
+                    out.push((p, d.clone()));
+                }
             }
         }
     }
