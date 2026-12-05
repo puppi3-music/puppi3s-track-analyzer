@@ -339,6 +339,12 @@ function renderMixReport(r) {
   const old = r.mixes.filter(m => !m.mood_timeline).length, k = r.keys, v = r.view, a = r.arc;
   const moodRows = Object.entries(v.moods);
   SHAPE_SHOWN = r.shape?.mixes.length ? r.shape : null;
+  // on Simple under Keys, before the Details fold; on Full at the end
+  const changes = `<div class="card" data-foldable><h3>Changes of track <span class="dim small">(key to key as heard)</span></h3>
+      ${Object.keys(r.transitions).length ? `<div>${Object.entries(r.transitions).map(([t, n]) => `<span class="chip ${t === "clash" ? "bad" : t === "two steps" ? "warn" : "good"}">${n} ${esc(t)}</span>`).join(" ")}</div>` : `<div class="dim">Nothing yet.</div>`}
+      ${table([{ h: "Mix", f: m => esc(mixTitle({ recording: m.file })) }, { h: "Tracks", r: 1, f: m => m.tracks }, { h: "Key lock", f: m => esc(m.keylock || "–") },
+        { h: "Blend lag", f: m => m.blend_lag_seconds == null ? "–" : `${m.blend_lag_seconds} s${m.matches_per_lag ? ` <span class="dim small">${Object.entries(m.matches_per_lag).map(([l, n]) => `${l}:${n}`).join(" ")}</span>` : ""}` },
+        { h: "Changes", f: m => m.transitions ? esc(Object.entries(m.transitions).map(([t, n]) => `${n} ${t}`).join(", ")) : "–" }, { h: "Keys heard by", f: m => m.key_model ? esc(m.key_model) : `<span class="dim small" data-tip="Analysed before the model was saved with it: Essentia before 1 Nov 2026, the CNN since">not saved</span>` }], r.mixes)}</div>`;
   return `
     <div class="page-head"><div><h2>All your mixes</h2><div class="muted">${r.mixes.length} recorded mixes${old ? ` · ${old} analysed before the CNN key and per-segment mood: analyse them again to count them in` : ""}</div></div></div>
     ${SHAPE_SHOWN ? `<div class="card" id="shape">${shapeTimeline(SHAPE_SHOWN)}</div>` : ""}
@@ -347,22 +353,19 @@ function renderMixReport(r) {
         { h: DJ(), f: f => esc(f.traktor) }, { h: "Ours", f: f => esc(f.ours) }, { h: "Heard", f: f => `${f.agree} of ${f.heard.length} ${f.heard.length === 1 ? "mix" : "mixes"}` }], k.flags)
         : `<div class="dim">None${k.mixes ? "" : " yet: needs mixes analysed with the CNN reading the heard key, played with key lock on"}.</div>`}
       <div class="note">A track heard in one mix only is a hint; the same key in several mixes is a good reason to check it in ${DJ()}.</div></div>
-    <div class="card" data-foldable><h3>Mood as played vs the track alone <span class="dim small">(${v.tracks} tracks)</span></h3>
+    ${SIMPLE() ? changes : ""}
+    ${details("mixes-all", ["Mood as played vs the track alone", "Mood by fifth of the set"], `<div class="card" data-foldable><h3>Mood as played vs the track alone <span class="dim small">(${v.tracks} tracks)</span></h3>
       ${moodRows.length ? table([{ h: "Mood", f: ([m]) => esc(m) }, { h: "As played", r: 1, f: ([, x]) => pct(x.heard) },
         { h: "Tempo view", r: 1, f: ([, x]) => `${pct(x.view)} <span class="dim small">off by ${pct(x.view_error)}</span>` },
         { h: "Own tempo", r: 1, f: ([, x]) => `${pct(x.own)} <span class="dim small">off by ${pct(x.own_error)}</span>` }, { h: "Tracks", r: 1, f: ([, x]) => x.tracks }], moodRows)
         : `<div class="dim">Nothing yet: needs mixes analysed with this version, and a tempo view scanned near the tempo you played.</div>`}
       ${v.genre.tracks ? `<div class="note">Genre as played is the tempo view's on ${v.genre.same_as_view} of ${v.genre.tracks} tracks, the track's own on ${v.genre.same_as_own}.</div>` : ""}
       <div class="note">"Off by": the mean distance from what was heard in the mix. The smaller one predicts what you play better. The mix has blends, the other deck and your effects in it, so expect some distance either way.</div></div>
-    <div class="card" data-foldable${SHAPE_SHOWN ? `="closed"` : ""}><h3>Mood by fifth of the set <span class="dim small">(measured in ${a.mixes} recordings, each counted once)</span></h3>
+    <div class="card" data-foldable${SHAPE_SHOWN && !SIMPLE() ? `="closed"` : ""}><h3>Mood by fifth of the set <span class="dim small">(measured in ${a.mixes} recordings, each counted once)</span></h3>
       ${a.parts.length ? table([{ h: "Part", f: p => `<span class="nowrap">${p.part} of 5</span>` }, ...[...new Set(a.parts.flatMap(p => Object.keys(p.mood)))].map(m => ({ h: m, r: 1, f: p => pct(p.mood[m]) })), { h: "LUFS", r: 1, f: p => fmt(p.lufs, 1) }, { h: "Mixes", r: 1, f: p => p.mixes }], a.parts)
         : `<div class="dim">Nothing yet: needs mixes analysed with this version.</div>`}
-      <div class="note">At the tempo you play, the models may hear sped-up tracks as more aggressive or party than they are alone; compare with the table above before reading much into it.</div></div>
-    <div class="card" data-foldable><h3>Changes of track <span class="dim small">(key to key as heard)</span></h3>
-      ${Object.keys(r.transitions).length ? `<div>${Object.entries(r.transitions).map(([t, n]) => `<span class="chip ${t === "clash" ? "bad" : t === "two steps" ? "warn" : "good"}">${n} ${esc(t)}</span>`).join(" ")}</div>` : `<div class="dim">Nothing yet.</div>`}
-      ${table([{ h: "Mix", f: m => esc(mixTitle({ recording: m.file })) }, { h: "Tracks", r: 1, f: m => m.tracks }, { h: "Key lock", f: m => esc(m.keylock || "–") },
-        { h: "Blend lag", f: m => m.blend_lag_seconds == null ? "–" : `${m.blend_lag_seconds} s${m.matches_per_lag ? ` <span class="dim small">${Object.entries(m.matches_per_lag).map(([l, n]) => `${l}:${n}`).join(" ")}</span>` : ""}` },
-        { h: "Changes", f: m => m.transitions ? esc(Object.entries(m.transitions).map(([t, n]) => `${n} ${t}`).join(", ")) : "–" }, { h: "Keys heard by", f: m => m.key_model ? esc(m.key_model) : `<span class="dim small" data-tip="Analysed before the model was saved with it: Essentia before 1 Nov 2026, the CNN since">not saved</span>` }], r.mixes)}</div>`;
+      <div class="note">At the tempo you play, the models may hear sped-up tracks as more aggressive or party than they are alone; compare with the table above before reading much into it.</div></div>`)}
+    ${SIMPLE() ? "" : changes}`;
 }
 function skippedNote(d) {
   const kind = d.tracklist_skipped_kind || (/^Can't tell when/.test(d.tracklist_skipped) ? "start" : /^No Traktor history/.test(d.tracklist_skipped) ? "history" : "");  // saved before the kind was
@@ -631,7 +634,11 @@ document.addEventListener("click", e => {
   const st = e.target.closest("[data-sa-strip]");
   if (st) { const r = st.getBoundingClientRect(), f = (e.clientX - r.left) / r.width; saPlay(st.dataset.saStrip, +st.dataset.t0 + f * (st.dataset.t1 - st.dataset.t0)); return; }
   const go = e.target.closest("[data-sa-go]");
-  if (go) { const el = document.querySelector(`[data-sa-at="${CSS.escape(go.dataset.saGo)}"]`); if (el) { if (el.tagName === "DETAILS") el.open = true; el.scrollIntoView({ behavior: "smooth", block: "center" }); } }
+  if (go) {  // also out of the folds around it: Simple's Details, a folded card, "Show N more"
+    const el = document.querySelector(`[data-sa-at="${CSS.escape(go.dataset.saGo)}"]`); if (!el) return;
+    for (let p = el; p; p = p.parentElement?.closest("details, .card.folded")) p.tagName === "DETAILS" ? p.open = true : p.classList.remove("folded");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 });
 // The pieces on the main timeline: segments that overlap one, click to go to it
 function saTimelineRow(d, tl) {
@@ -720,11 +727,12 @@ function renderMix(d) {
         { h: "Judged on", f: t => `<span class="small dim">${esc(t.judged_on || t.note || "")}</span>` }], tlist.tracks || [],
         { rowAttr: (t, i) => { const k = trackStr?.strength[i]; if (k == null) return ""; const v = trackStr.value[i];
           return k < 0.5 ? `style="opacity:.45"` : `style="background:color-mix(in srgb, var(--accent) ${Math.round(k ** 2 * 35)}%, transparent)" data-tip="${esc(`${selName}: ${sel.kind === "genre" ? "its genre as heard" : sel.kind === "mood" ? `${pct(v)} over its stretch of the mix` : `${fmt(v, 2)} over its stretch of the mix`}`)}"`; } })}</div>` : ""}
-    ${hl.length ? `<div class="card" data-foldable><h3>Video clip suggestions</h3>${table([{ h: "Rank", r: 1, f: h => h.rank }, { h: "Mix time", f: h => `${esc(h.start)}–${esc(h.end)}` },
+    ${details("mix", [...(hl.length ? ["Video clip suggestions"] : []), ...(d.standalone ? ["Possible sub-mixes"] : []), "Raw JSON"],
+      `${hl.length ? `<div class="card" data-foldable><h3>Video clip suggestions</h3>${table([{ h: "Rank", r: 1, f: h => h.rank }, { h: "Mix time", f: h => `${esc(h.start)}–${esc(h.end)}` },
         { h: "Video time", f: h => esc(h.video || "–") }, { h: "LUFS", r: 1, f: h => fmt(h.lufs, 1) }, { h: "Rise", r: 1, f: h => `${fmt(h.rise_lu, 1)} LU` }, ...(hl.some(h => h.energy != null) ? [{ h: "Energy", r: 1, f: h => pct(h.energy) }] : []), { h: "Track(s)", f: heardCell }], hl)}
       <div class="note">Make previews: <span class="mono">clips &lt;this.json&gt; --video &lt;final.mp4&gt;</span></div></div>` : ""}
     ${standalonePanel(d)}
-    <details class="card"><summary class="muted">Raw JSON</summary><div class="tree" style="margin-top:8px">${tree(d)}</div></details>`;
+    <details class="card"><summary class="muted">Raw JSON</summary><div class="tree" style="margin-top:8px">${tree(d)}</div></details>`)}`;
 }
 
 // The big sections on a mix's page and the all-mixes page fold (cards marked data-foldable; small ones don't, nor the

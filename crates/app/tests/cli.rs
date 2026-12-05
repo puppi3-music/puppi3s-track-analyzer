@@ -19,6 +19,27 @@ fn analyze_out_makes_its_folder() {
     assert_eq!(parts, 0);
 }
 
+/// Stage 16: on Simple (a fresh data folder: no settings.json, no cache.db) `-h` lists the everyday commands and how
+/// to see the rest, and `help --all` every command; `"mode": "full"` lists every command on `-h`.
+#[test]
+fn help_lists_the_everyday_commands_on_simple() {
+    let lib = library();
+    let listed = |h: &str| h.lines().filter(|l| l.starts_with("    ") && !l.starts_with("     "))
+        .map(|l| l.split_whitespace().next().unwrap().to_string()).collect::<Vec<_>>();
+    let simple = lib.cli(&["-h"]).out;
+    assert_eq!(listed(&simple), ["web", "setup", "scan", "sync", "update", "stats"], "{simple}");
+    assert!(simple.contains("{web,setup,scan,sync,update,stats}") && simple.trim_end().ends_with("more: dj-track-analyzer help --all"),
+            "{simple}");
+    let all = lib.cli(&["help", "--all"]).out;
+    assert!(listed(&all).len() > 20 && listed(&all).contains(&"regenre".to_string()) && !all.contains(" more: "), "{all}");
+    assert!(lib.cli(&["help", "grids"]).out.starts_with("usage: dj-track-analyzer grids"));
+    assert!(!lib.data.join("settings.json").exists(), "-h doesn't save a mode");
+    std::fs::create_dir_all(&lib.data).unwrap();
+    std::fs::write(lib.data.join("settings.json"), r#"{"mode": "full"}"#).unwrap();
+    let full = lib.cli(&["-h"]).out;
+    assert_eq!(listed(&full), listed(&all), "{full}");
+}
+
 /// A bad --offset was read only after the (hour-long) analysis; it stops the run before anything is decoded now
 /// (docs/notes/bugs.md).
 #[test]

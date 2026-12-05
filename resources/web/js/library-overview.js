@@ -10,6 +10,7 @@ async function loadLibs() {
   sel.onchange = () => { S.lib = sel.value; try { localStorage.setItem("ta-lib", S.lib); } catch (e) {} route(); };
   libNote();
   lexNote();
+  modeSwitch();
 }
 async function lexNote() {  // tracks in Traktor that Lexicon hasn't imported: its "Sync to Traktor" only goes the other way
   const n = $("#lexnote");
@@ -124,9 +125,9 @@ async function pageOverview(main) {
         <div class="card"><h3>Most common keys <span class="dim small">(Camelot)</span></h3>${bars(keys)}</div>
       </div>
     </div>
-    <div class="card"><h3>Tempo views</h3>
+    ${details("overview", ["Tempo views"], `<div class="card"><h3>Tempo views</h3>
       <dl class="facts">${SNAP ? "" : `<dt>${esc(VIEWAPP())}</dt><dd>${esc(st.loaded_in_traktor)}</dd>`}${!SNAP && S.libs.lexicon ? `<dt>Lexicon</dt><dd>${esc(st.loaded_in_lexicon)}</dd>` : ""}
       ${Object.entries(st.views).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v.tracks} tracks <span class="dim mono">${esc(v.folder)}</span></dd>`).join("") || "<dt>Views</dt><dd class='dim'>none scanned yet: make one on the <a href='#tempo'>Tempo view</a> tab</dd>"}</dl>
-    </div>`;
+    </div>`)}`;
 }
 

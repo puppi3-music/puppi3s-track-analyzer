@@ -149,6 +149,7 @@ pub fn libraries(_: &Ctx, _: &Query) -> J {
         ("colours", Json::List(COLOR_NAMES.iter().map(|c| s(*c)).collect())),
         ("app", s(app.clone())),
         ("app_name", s(if app == "rekordbox" { "Rekordbox" } else { "Traktor" })),
+        ("mode", s(super::webjobs::page_mode()?)),
     ]))
 }
 

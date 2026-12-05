@@ -326,10 +326,14 @@ fn main() -> ExitCode {
     if parsed_args.len() >= 2 && parsed_args[0] == "clips" && parsed_args[1] == "describe" {
         parsed_args.splice(..2, ["clips-describe".to_string()]);
     }
-    let ap = spec::parser(&prog);
+    let mut ap = spec::parser(&prog);
     if std::env::var("DJTA_DUMP_SPEC").is_ok_and(|v| v == "1") {
         println!("{}", dump_spec(&ap));
         return ExitCode::SUCCESS;
+    }
+    // Stage 16: on Simple (settings.json's "mode", as the page reads it), -h lists only the everyday commands
+    if native::webjobs::page_mode().is_ok_and(|m| m == "simple") {
+        spec::simple(&mut ap);
     }
     let ns = match ap.parse_args(&parsed_args) {
         Ok(ns) => ns,
@@ -349,6 +353,19 @@ fn main() -> ExitCode {
     let cmd = text(&ns, "cmd").to_string();
     if cmd.is_empty() {
         print!("{}", ap.format_help()); // cli.main's ap.print_help(): no command given
+        return ExitCode::SUCCESS;
+    }
+    if cmd == "help" {
+        // help COMMAND: that command's -h; help --all: every command, also on Simple; plain help: as -h
+        if let Json::Str(c) = get(&ns, "command") {
+            print!("{}", ap.sub(c).map(argparse::Parser::format_help).unwrap_or_default());
+            return ExitCode::SUCCESS;
+        }
+        if truthy(&ns, "all") {
+            ap.listed = None;
+            ap.epilog = None;
+        }
+        print!("{}", ap.format_help());
         return ExitCode::SUCCESS;
     }
     #[cfg(windows)]
@@ -445,6 +462,36 @@ mod tests {
         let r = crate::argparse::py_repr(&state);
         assert!(said(true) == format!("IsADirectoryError: [Errno 21] Is a directory: {r}") || cfg!(windows), "{}", said(true));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn simple_help_lists_the_everyday_commands() {
+        // stage 16: on Simple, -h lists only spec::EVERYDAY and says how to see the rest; every command still parses
+        let mut ap = crate::spec::parser("dj-track-analyzer");
+        let full = ap.format_help();
+        let listed = |h: &str| h.lines().filter(|l| l.starts_with("    ") && !l.starts_with("     ")).count();
+        // Full: every command 1.x had; `help` runs but isn't named (nor in the {…} list or an invalid choice's list)
+        let all = ap.subs.iter().filter(|s| s.help.is_some() && s.name != "help").count();
+        assert_eq!(listed(&full), all);
+        assert!(!full.contains("\n    help ") && !full.contains(",help}") && full.contains("\n    regenre ") && !full.contains(" more: "));
+        assert!(matches!(ap.parse_args(&["bogus".into()]), Err(crate::argparse::Exit::Error(e)) if e.contains("'sync')") && !e.contains("'help'")));
+        crate::spec::simple(&mut ap);
+        let h = ap.format_help();
+        assert_eq!(listed(&h), crate::spec::EVERYDAY.len(), "{h}");
+        let order: Vec<&str> = h.lines().filter(|l| l.starts_with("    ") && !l.starts_with("     ")).map(|l| l.split_whitespace().next().unwrap()).collect();
+        assert_eq!(order, crate::spec::EVERYDAY);
+        assert!(h.starts_with("usage: dj-track-analyzer [-h] {web,setup,scan,sync,update,stats} ..."), "{h}");
+        let more = all - crate::spec::EVERYDAY.len();
+        assert!(h.ends_with(&format!("\n\n{more} more: dj-track-analyzer help --all\n")), "{h}");
+        assert!(!h.contains("\n    regenre ") && !h.contains("SUPPRESS"));
+        for cmd in ["regenre", "help", "stats"] {
+            assert_eq!(crate::get(&ap.parse_args(&[cmd.to_string()]).unwrap(), "cmd"), &super::Json::Str(cmd.into()));
+        }
+        let ns = ap.parse_args(&["help".into(), "grids".into()]).unwrap();
+        assert_eq!(crate::text(&ns, "command"), "grids");
+        assert!(matches!(ap.parse_args(&["help".into(), "nope".into()]), Err(crate::argparse::Exit::Error(_))));
+        assert!(matches!(ap.parse_args(&["-h".into()]), Err(crate::argparse::Exit::Help(t)) if t == h));
+        assert!(matches!(ap.parse_args(&["regenre".into(), "-h".into()]), Err(crate::argparse::Exit::Help(t)) if t.starts_with("usage: dj-track-analyzer regenre")));
     }
 
     #[test]

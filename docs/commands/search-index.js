@@ -208,6 +208,8 @@ window.REF_INDEX = [
 {"k": "sec", "t": "Before you start", "a": "The app itself", "d": "The guide's Open the web page and Updating the app walk through them on the page.", "u": "app.html#before"},
 {"k": "cmd", "t": "web", "a": "The app itself", "d": "Starts the web page on this computer and opens it in your browser: Overview, Tracks, Hype, Colours, Tempo view, Mixes, Files and Setup.", "u": "app.html#web"},
 {"k": "cmd", "t": "update", "a": "The app itself", "d": "Installs the newest release and prints what it did as JSON.", "u": "app.html#update"},
+{"k": "cmd", "t": "help", "a": "The app itself", "d": "Lists the commands.", "u": "app.html#help"},
+{"k": "opt", "t": "--all", "a": "The app itself", "d": "With help · default off", "u": "app.html?opt=--all#all-options"},
 {"k": "opt", "t": "--check", "a": "The app itself", "d": "With update · default off", "u": "app.html?opt=--check#all-options"},
 {"k": "opt", "t": "--dry-run", "a": "The app itself", "d": "With update · default off", "u": "app.html?opt=--dry-run#all-options"},
 {"k": "opt", "t": "--export FILE.html", "a": "The app itself", "d": "With web · default off", "u": "app.html?opt=--export#all-options"},

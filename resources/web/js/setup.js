@@ -51,16 +51,22 @@ async function retrainBars(box, kinds, extra = {}) {
     catch (err) { b.disabled = false; b.textContent = r.button; box.querySelector(`[data-retrainmsg="${k}"]`).textContent = err.message; }
   });
 }
-async function pageSetup(main) {
+// The rows another tab's "do it in Setup" link opens (#setup/<name>): an element of the row, by id
+const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain" };
+async function pageSetup(main, at) {
   const me = S.routeId, st = await getSetup(true);
   if (me !== S.routeId) return;  // a newer page was picked meanwhile
   const b = jobRunning() ? "disabled" : "", tk = st.traktor, sc = st.scan;
   const jb = (id, text, primary, disabled, why) => `<button id="${id}" class="${primary ? "primary" : ""}" ${disabled || b} ${disabled && why ? `title="${esc(why)}"` : ""}>${text}</button>`;
+  // Simple: a row's checkboxes and fields fold under a small "Options" link under its buttons; Full: before them, as they are
+  const simple = SIMPLE();
+  const opt = (key, fields) => !fields ? "" : `<details class="help opts" data-more="setup-opt-${key}" ${FOLDS.has(`setup-opt-${key}`) ? "open" : ""}><summary>Options</summary><div class="opts-box">${fields}</div></details>`;
+  const act = (key, fields, buttons) => simple ? buttons + opt(key, fields) : fields + buttons;
   const models = st.models.ready
     ? step("done", 1, "Analysis models", `Downloaded${st.models.maest ? "" : ", without MAEST: genres come from the smaller EffNet model only"}. <span class="mono">${esc(st.models.folder)}</span>`,
         st.models.maest ? "" : jb("su-maest", "Download MAEST too"))
     : step("todo", 1, "Download the analysis models", "A few hundred MB, mostly MAEST (the better genre model). Only once.",
-        `<label class="inline small"><input type="checkbox" id="su-nomaest" ${SF.noMaest ? "checked" : ""}> skip MAEST (smaller, less accurate genres)</label>${jb("su-setup", "Download", true)}`);
+        act("models", `<label class="inline small"><input type="checkbox" id="su-nomaest" ${SF.noMaest ? "checked" : ""}> skip MAEST (smaller, less accurate genres)</label>`, jb("su-setup", "Download", true)));
   // Where collection.nml is: found automatically, or chosen here (the system's file dialog via the server, or a pasted path).
   const nmlPick = `<span id="su-nml-pick" style="display:${tk.collection ? "none" : "contents"}">
       ${tk.can_browse ? jb("su-nml-browse", "Browse…", !tk.collection) : ""}
@@ -102,9 +108,12 @@ async function pageSetup(main) {
       Scan again after adding music: only new and changed files are analysed.`;
   const notScanned = sc.app_not_scanned || 0;  // counted from the chosen DJ app's library
   const scanState = !st.models.ready ? "blocked" : sc.tracks && !notScanned && !sc.changed_since_scan ? "done" : "todo";
+  const scanFolder = `<input type="text" id="su-folder" placeholder="or a folder: ~/Music/Tracks" value="${esc(SF.folder)}">${jb("su-scan-dir", "Scan folder", !LIB && scanState === "todo", !st.models.ready && "disabled")}`;
   const scanStep = step(scanState, 3, sc.tracks ? "Your music, scanned" : "Scan your music", scanBody + (st.models.ready ? "" : " <b>Download the models first.</b>"),
-    `${LIB ? jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled") : ""}
-     <input type="text" id="su-folder" placeholder="or a folder: ~/Music/Tracks" value="${esc(SF.folder)}">${jb("su-scan-dir", "Scan folder", !LIB && scanState === "todo", !st.models.ready && "disabled")}`);
+    !LIB ? scanFolder  // without a DJ app, the folder is the only way in: never folded
+      : simple ? jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled") + opt("scan", scanFolder)
+      : `${jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled")}
+     ${scanFolder}`);
   const hypeStep = sc.hype ? step("done", 4, "Hype scores", `${plural(sc.hype, "track")} scored 1-10 within your collection. New scans keep them up to date.`)
     : sc.tracks >= 20 ? step("todo", 4, "Score hype", "Ranks every track 1-10 by rave sound and energy within your collection. Takes seconds.", jb("su-hype", "Score hype", true))
     : step("blocked", 4, "Hype scores", "Needs 20 scanned tracks.");
@@ -199,50 +208,61 @@ async function pageSetup(main) {
     `<label class="inline small">BPM <input type="number" id="su-bpm" value="${esc(bpm)}" min="60" max="250"></label>
      ${jb("su-tempo", haveView ? "Scan new tracks" : "Scan tempo view", !haveView && st.tools.rubberband && sc.tracks, (!st.tools.rubberband || !sc.tracks) && "disabled")}
      ${T.loaded ? `<button id="su-native">Switch ${esc(T.loaded_app || APP)} back…</button>` : T.views.length ? `<button id="su-load">Load into ${APP}…</button>` : ""}
-     ${T.views.length ? `<label class="inline small"><input type="checkbox" id="su-lexicon" ${SF.lexicon ?? T.lexicon_loaded ? "checked" : ""}> Lexicon too</label>` : ""}`);
+     ${act("tempo", T.views.length ? `<label class="inline small"><input type="checkbox" id="su-lexicon" ${SF.lexicon ?? T.lexicon_loaded ? "checked" : ""}> Lexicon too</label>` : "", "")}`);
   const G = st.grids || {};
   const gridStep = !LIB ? "" : step(!sc.tracks ? "blocked" : G.checked && G.checked >= (G.tracks || 0) ? "done" : "todo", 11, "Beat grids",
     `Optional: checks that ${APP}'s grid sits on the kicks, track by track. Grids that are off get a fix to approve in the track's panel (Tracks tab), with a click on the old and new grid to compare by ear; your cues move with the grid. About 3 minutes for 470 tracks; later only changed grids.
      ${G.checked ? `Checked ${G.checked} of ${G.tracks}: <b>${G.off} off</b>${G.drift ? `, ${G.drift} with a BPM that drifts (not fixable by moving the grid)` : ""}${G.approved ? `, ${G.approved} fix${G.approved > 1 ? "es" : ""} approved, not written yet` : ""}.` : ""}`,
     jb("su-grids", G.checked ? "Update beat-grids" : "Check the beat grids", !G.checked && !!sc.tracks,
       (!sc.tracks || (G.checked && G.checked >= (G.tracks || 0))) && "disabled", !sc.tracks ? "" : "Checking again wouldn't change anything: every grid is checked already, none is new or changed"));
-  const w = (id, title, body, extra = "", disabled) => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div>
-    <div class="act">${extra}<button id="${id}" ${disabled || ""}>Preview…</button></div></div>`;
+  // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview
+  const w = (id, title, body, extra = "", disabled, fields = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div>
+    <div class="act">${act(id, fields, `${extra}<button id="${id}" ${disabled || ""}>Preview…</button>`)}</div></div>`;
+  const undo = (id, title, body, button) => `<div class="step"><div class="ic">↶</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div><div class="act"><button id="${id}">${button}</button></div></div>`;
   const noScan = !sc.tracks && "disabled";
+  const W = {
+    tag: w("wr-tag", "Genre tags in your files", `Writes each track's genre into the file's genre tag, for Lexicon, other players, and the next step. Not needed if you only want genres in ${APP}: tick "only in ${APP}" in the next step instead.
+        ${st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} changed so far; their original tags are saved.` : ""}`,
+        st.tags.tagged_files ? `<button id="wr-untag">Put original tags back…</button>` : "", noScan,
+        `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>`),
+    sync: w("wr-sync", `Sync everything into ${APP}`, `New and moved tracks, genres and colours, hype, approved cues, grid fixes, crates and saved loop samples. A preview comes first: tick which steps to write. One undo for all of it. Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`,
+        "", (noScan || !LIB) && "disabled"),
+    copy: dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Everything ${OTHER} has: tracks ${APP} lacks, genres and colours (${OTHER}'s win where it has one; empty ones never erase), hot cues into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}, its playlists in a "From ${OTHER} (Track Analyzer)" folder, and its samples. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`,
+        "", !LIB && "disabled") : "",
+    traktor: w("wr-traktor", `Genres, colours and ${LISTS} in ${APP}`, `Puts the genre tags into ${APPLIB}, sets the predicted colour on tracks you haven't coloured (yours are never changed),
+        and adds a "Genres (Track Analyzer)" folder of ${LISTS}.`, "", (noScan || !LIB) && "disabled",
+        `<label class="inline small"><input type="checkbox" id="wr-colours" ${SF.colours ? "checked" : ""}> colours too</label>
+         <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`),
+    hype: w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment${dj.app === "rekordbox" ? "" : " (an old Hype in Comment 2 is moved)"}, so you can sort and search by it in ${APP}.`,
+        `<button id="wr-hype-rm">Take it out…</button>`, (!sc.hype || !LIB) && "disabled"),
+    capply: cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and gives the uncoloured ones their predicted colour${cm.model ? "" : " (from the starter scale)"}. Colours you set are never changed.`, "", !LIB && "disabled") : "",
+    recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "Recolours the few tracks whose colour clearly disagrees with how they sound (gap 2.5+ colours, confidence 75%+; the Colours tab lists them). Tracks you keep always are skipped.", "", !LIB && "disabled") : "",
+    syncUndo: st.sync_undo ? undo("wr-sync-undo", `Undo the last sync to ${APP}`, "Puts back every step of it at once.", "Undo sync…") : "",
+    copyUndo: st.copy_undo ? undo("wr-copy-undo", `Undo the last copy from ${OTHER}`, "Puts back every step of it at once.", "Undo copy…") : "",
+    undo: st.traktor_backup ? undo("wr-undo", `Undo the last change to ${APP}`, `Last backup: <span class="mono">${esc(st.traktor_backup)}</span>`, "Undo…") : "",
+  };
+  // Simple: only Sync everything and its undo; the other rows under "More ways to write", named in its line
+  const moreWrites = rows => {
+    const names = [...rows.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
+    return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary><div class="steps">${rows}</div></details>`;
+  };
+  const writes = simple ? `<div class="steps">${W.sync}${W.syncUndo}</div>${moreWrites(W.tag + W.copy + W.traktor + W.hype + W.capply + W.recolour + W.copyUndo + W.undo)}`
+    : `<div class="steps">${W.tag}${W.sync}${W.copy}${W.traktor}${W.hype}${W.capply}${W.recolour}${W.syncUndo}${W.copyUndo}${W.undo}</div>`;
+  const intoApp = `<div class="card"><h3>Into your files and ${APP}</h3>
+      <div class="note" style="margin:0 0 6px">Every change shows a preview first and nothing is written until you press Write. ${APPLIB} is backed up before each write, and you can undo it.</div>
+      ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:8px 0">${untested}</div>` : ""}
+      <div id="app-open-warn" class="err" style="margin:8px 0" ${st.traktor_running ? "" : "hidden"}>${APP} is open. Previews work, but quit ${APP} before writing to it: it saves its collection when it quits and would undo the changes.</div>
+      ${writes}</div>`;
+  const learnExtra = `<div class="card"><h3>Learn from your own work <span class="dim small">(optional)</span></h3><div class="steps">${colourStep}${cueStep}${genreStep}</div></div>
+    <div class="card"><h3>Extra tools <span class="dim small">(optional)</span></h3><div class="steps">
+      ${tool(8, "ffmpeg", "Plays loops and saves samples in a track's panel, keeps MP3 timing exact, and cuts mix clips.")}
+      ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}</div></div>`;
   main.innerHTML = `<div class="page-head"><div><h2>Setup</h2><div class="muted">From a fresh install to everything in ${APP}. Each button runs the same command as in a terminal (shown as it runs), in the background: you can use the other tabs meanwhile.</div></div></div>
     <div id="jobpanel"></div>
     <div id="updatecard"></div>
     <div class="card"><h3>Get started</h3><div class="steps">${models}${libStep}${scanStep}${hypeStep}</div></div>
-    <div class="card"><h3>Learn from your own work <span class="dim small">(optional)</span></h3><div class="steps">${colourStep}${cueStep}${genreStep}</div></div>
-    <div class="card"><h3>Extra tools <span class="dim small">(optional)</span></h3><div class="steps">
-      ${tool(8, "ffmpeg", "Plays loops and saves samples in a track's panel, keeps MP3 timing exact, and cuts mix clips.")}
-      ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}</div></div>
-    <div class="card"><h3>Into your files and ${APP}</h3>
-      <div class="note" style="margin:0 0 6px">Every change shows a preview first and nothing is written until you press Write. ${APPLIB} is backed up before each write, and you can undo it.</div>
-      ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:8px 0">${untested}</div>` : ""}
-      <div id="app-open-warn" class="err" style="margin:8px 0" ${st.traktor_running ? "" : "hidden"}>${APP} is open. Previews work, but quit ${APP} before writing to it: it saves its collection when it quits and would undo the changes.</div>
-      <div class="steps">
-      ${w("wr-tag", "Genre tags in your files", `Writes each track's genre into the file's genre tag, for Lexicon, other players, and the next step. Not needed if you only want genres in ${APP}: tick "only in ${APP}" in the next step instead.
-        ${st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} changed so far; their original tags are saved.` : ""}`,
-        `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>
-         ${st.tags.tagged_files ? `<button id="wr-untag">Put original tags back…</button>` : ""}`, noScan)}
-      ${w("wr-sync", `Sync everything into ${APP}`, `New and moved tracks, genres and colours, hype, approved cues, grid fixes, crates and saved loop samples. A preview comes first: tick which steps to write. One undo for all of it. Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`,
-        "", (noScan || !LIB) && "disabled")}
-      ${dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Everything ${OTHER} has: tracks ${APP} lacks, genres and colours (${OTHER}'s win where it has one; empty ones never erase), hot cues into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}, its playlists in a "From ${OTHER} (Track Analyzer)" folder, and its samples. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`,
-        "", !LIB && "disabled") : ""}
-      ${w("wr-traktor", `Genres, colours and ${LISTS} in ${APP}`, `Puts the genre tags into ${APPLIB}, sets the predicted colour on tracks you haven't coloured (yours are never changed),
-        and adds a "Genres (Track Analyzer)" folder of ${LISTS}.`,
-        `<label class="inline small"><input type="checkbox" id="wr-colours" ${SF.colours ? "checked" : ""}> colours too</label>
-         <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`, (noScan || !LIB) && "disabled")}
-      ${w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment${dj.app === "rekordbox" ? "" : " (an old Hype in Comment 2 is moved)"}, so you can sort and search by it in ${APP}.`,
-        `<button id="wr-hype-rm">Take it out…</button>`, (!sc.hype || !LIB) && "disabled")}
-      ${cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and gives the uncoloured ones their predicted colour${cm.model ? "" : " (from the starter scale)"}. Colours you set are never changed.`, "", !LIB && "disabled") : ""}
-      ${cm.model ? w("wr-recolour", "Recolour clear disagreements", "Recolours the few tracks whose colour clearly disagrees with how they sound (gap 2.5+ colours, confidence 75%+; the Colours tab lists them). Tracks you keep always are skipped.", "", !LIB && "disabled") : ""}
-      ${st.sync_undo ? `<div class="step"><div class="ic">↶</div><div><div class="st">Undo the last sync to ${APP}</div><div class="small muted">Puts back every step of it at once.</div></div><div class="act"><button id="wr-sync-undo">Undo sync…</button></div></div>` : ""}
-      ${st.copy_undo ? `<div class="step"><div class="ic">↶</div><div><div class="st">Undo the last copy from ${OTHER}</div><div class="small muted">Puts back every step of it at once.</div></div><div class="act"><button id="wr-copy-undo">Undo copy…</button></div></div>` : ""}
-      ${st.traktor_backup ? `<div class="step"><div class="ic">↶</div><div><div class="st">Undo the last change to ${APP}</div><div class="small muted">Last backup: <span class="mono">${esc(st.traktor_backup)}</span></div></div><div class="act"><button id="wr-undo">Undo…</button></div></div>` : ""}
-      </div></div>
-    <div class="note">Data folder: <span class="mono">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
+    ${simple ? intoApp + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + intoApp}
+    <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("su-quit", quitApp);
   const go = (action, opts) => startJob(action, opts).catch(e => { $("#jobpanel").innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; });
@@ -410,7 +430,13 @@ async function pageSetup(main) {
   on("wr-sync-undo", () => writeDialog("sync_undo", {}, () => getSetup(true).then(route)));
   on("wr-copy", () => writeDialog("copy", {}, () => getSetup(true).then(route)));
   on("wr-copy-undo", () => writeDialog("copy_undo", {}, () => getSetup(true).then(route)));
-  updateCard();
+  // another tab's link to a row (#setup/tempo): open the folds around it and show it, once (the address drops the row)
+  const row = SETUP_AT[at] && $("#" + SETUP_AT[at])?.closest(".step");
+  if (row) {
+    for (let d = row.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    history.replaceState(null, "", "#setup");
+  }
+  updateCard().then(() => { if (row?.isConnected) row.scrollIntoView({ block: "center" }); });  // once the card above it has its height
   jobPanel();
 }
 // The running (or last) job on the Setup page: progress, live log, result.

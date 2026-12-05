@@ -737,6 +737,44 @@ fn save_setting(k: &str, v: Option<Json>) -> Result<(), Error> {
     store::settings::save(&tk::settings(), k, v).map_err(|e| Error::Unsupported(format!("{e:?}")))
 }
 
+/// Stage 16's Simple / Full switch: `"mode"` in settings.json, so the page and the CLI agree. Without the key, a
+/// data folder with nothing scanned yet (no cache.db) is on Simple and one from 1.x on Full (the page it knows);
+/// `settle_mode` saves that choice when the page starts, so a first scan doesn't flip it.
+pub(crate) fn page_mode() -> Result<&'static str, Error> {
+    Ok(match setting("mode")? {
+        Some(Json::Str(m)) if m == "simple" => "simple",
+        Some(Json::Str(m)) if m == "full" => "full",
+        _ if host::home().join("cache.db").exists() => "full",
+        _ => "simple",
+    })
+}
+
+/// The web page's start: a data folder without a valid `"mode"` gets the one `page_mode` picks. A folder that
+/// can't be written keeps working on the picked mode.
+pub(crate) fn settle_mode() {
+    let r = (|| -> Result<(), Error> {
+        if matches!(setting("mode")?, Some(Json::Str(m)) if m == "simple" || m == "full") {
+            return Ok(());
+        }
+        let m = page_mode()?;
+        std::fs::create_dir_all(host::home())?;
+        save_setting("mode", Some(s(m)))
+    })();
+    if let Err(e) = r {
+        host::log(&format!("Couldn't save the page's Simple / Full choice in settings.json: {e:?}"));
+    }
+}
+
+/// POST /api/mode: {mode: "simple" | "full"}.
+pub fn set_mode(_: &Ctx, b: &Body) -> J {
+    let m = get(b, "mode").map(pystr).unwrap_or_default();
+    if m != "simple" && m != "full" {
+        return value_err(format!("Unknown page mode {}: simple or full.", py_repr(&m)));
+    }
+    save_setting("mode", Some(s(m.clone())))?;
+    Ok(obj(vec![("mode", s(m))]))
+}
+
 /// update.channel(): 'stable' (the default) or 'dev'. An installed copy is always on stable: the dev build has no
 /// installers (stage 15b-4; IDEAS.md).
 pub(crate) fn channel() -> Result<String, Error> {

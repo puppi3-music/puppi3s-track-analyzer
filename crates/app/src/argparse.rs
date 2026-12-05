@@ -113,6 +113,13 @@ pub struct Parser {
     pub description: Option<String>,
     pub args: Vec<Arg>,
     pub subs: Vec<Sub>,
+    /// Text after the options in -h (argparse's epilog)
+    pub epilog: Option<String>,
+    /// Some: -h and the usage list only these subcommands, in this order (stage 16's Simple mode); all still parse
+    pub listed: Option<Vec<String>>,
+    /// Subcommands that parse but that no list names (-h, the usage's {a,b,…}, an invalid choice's "choose from"):
+    /// `help`, new in 2.0, so Full's lists stay 1.x's
+    pub unnamed: Vec<String>,
 }
 
 /// How a parse ends early: help on stdout (exit 0) or an error on stderr (exit 2).
@@ -339,7 +346,38 @@ impl Parser {
     pub fn new(prog: &str, description: Option<&str>) -> Parser {
         let help = Arg { kind: Kind::Help, nargs: Nargs::Zero, default: Json::Null, help: Some("show this help message and exit".into()),
                          ..Arg::opt(&["-h", "--help"], "help") };
-        Parser { prog: prog.into(), description: description.map(Into::into), args: vec![help], subs: vec![] }
+        Parser { prog: prog.into(), description: description.map(Into::into), args: vec![help], subs: vec![], epilog: None, listed: None, unnamed: vec![] }
+    }
+
+    /// -h and the usage list only these subcommands, then the epilog; parsing still takes every subcommand.
+    pub fn list_only(&mut self, names: &[&str], epilog: &str) {
+        self.listed = Some(names.iter().map(|n| n.to_string()).collect());
+        self.epilog = Some(epilog.into());
+    }
+
+    /// The listed subcommands that exist, in the listed order; every one with a help line when nothing is listed.
+    fn shown_subs(&self) -> Vec<&Sub> {
+        match &self.listed {
+            Some(l) => l.iter().filter_map(|n| self.subs.iter().find(|s| &s.name == n)).collect(),
+            None => self.subs.iter().filter(|s| s.help.is_some() && !self.unnamed.contains(&s.name)).collect(),
+        }
+    }
+
+    /// The choices a list names: all but the unnamed subcommands.
+    fn named(&self, choices: &[String]) -> Vec<String> {
+        choices.iter().filter(|c| !self.unnamed.contains(c)).cloned().collect()
+    }
+
+    /// An argument as -h and the usage show it: the subcommand's {a,b,…} holds only the listed ones, never the
+    /// unnamed.
+    fn shown(&self, a: &Arg) -> Arg {
+        let mut a = a.clone();
+        if a.kind == Kind::Sub && self.listed.is_some() {
+            a.choices = Some(self.shown_subs().iter().map(|s| s.name.clone()).collect());
+        } else if a.kind == Kind::Sub {
+            a.choices = a.choices.as_deref().map(|c| self.named(c));
+        }
+        a
     }
 
     pub fn add(&mut self, a: Arg) {
@@ -373,7 +411,7 @@ impl Parser {
         if a.kind != Kind::Sub {
             return vec![];
         }
-        self.subs.iter().filter_map(|s| s.help.as_ref().map(|h| Arg::pos(&s.name).metavar(&s.name).help(h))).collect()
+        self.shown_subs().into_iter().filter_map(|s| s.help.as_ref().map(|h| Arg::pos(&s.name).metavar(&s.name).help(h))).collect()
     }
 
     fn fmt(&self) -> Fmt {
@@ -388,7 +426,8 @@ impl Parser {
 
     pub fn format_help(&self) -> String {
         let mut f = self.fmt();
-        for a in &self.args {
+        let args: Vec<Arg> = self.args.iter().map(|a| self.shown(a)).collect();
+        for a in &args {
             let mut l = clen(&invocation(a));
             for s in self.pseudo(a) {
                 l = l.max(clen(&invocation(&s)));
@@ -404,12 +443,16 @@ impl Parser {
         }
         for (title, positional) in [("positional arguments", true), ("options", false)] {
             let mut items = String::new();
-            for a in self.args.iter().filter(|a| a.opts.is_empty() == positional) {
+            for a in args.iter().filter(|a| a.opts.is_empty() == positional) {
                 items.push_str(&self.format_action(&f, a, 2));
             }
             if !items.is_empty() {
                 parts.push_str(&format!("\n{title}:\n{items}\n"));
             }
+        }
+        if let Some(e) = &self.epilog {
+            parts.push_str(&tw_wrap(&collapse(e), f.width.max(11) as usize, "").join("\n"));
+            parts.push_str("\n\n");
         }
         let mut s = format!("\n{parts}\n");
         let re = Regex::new(r"\n\n\n+").unwrap();
@@ -457,8 +500,9 @@ impl Parser {
     fn usage(&self, f: &Fmt) -> String {
         let prefix = "usage: ";
         let prog = &self.prog;
-        let opts: Vec<&Arg> = self.args.iter().filter(|a| !a.opts.is_empty()).collect();
-        let poss: Vec<&Arg> = self.args.iter().filter(|a| a.opts.is_empty()).collect();
+        let args: Vec<Arg> = self.args.iter().map(|a| self.shown(a)).collect();
+        let opts: Vec<&Arg> = args.iter().filter(|a| !a.opts.is_empty()).collect();
+        let poss: Vec<&Arg> = args.iter().filter(|a| a.opts.is_empty()).collect();
         let all: Vec<&Arg> = opts.iter().chain(poss.iter()).copied().collect();
         let action_usage = actions_usage(&all);
         let usage = [prog.clone(), action_usage].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
@@ -768,7 +812,7 @@ impl Parser {
     fn check_value(&self, a: &Arg, v: &Json) -> Result<(), PErr> {
         if let (Some(c), Json::Str(s)) = (&a.choices, v) {
             if !c.contains(s) {
-                let cs: Vec<String> = c.iter().map(|x| py_repr(x)).collect();
+                let cs: Vec<String> = self.named(c).iter().map(|x| py_repr(x)).collect();
                 return Err(PErr::Arg(arg_name(a), format!("invalid choice: {} (choose from {})", py_repr(s), cs.join(", "))));
             }
         }

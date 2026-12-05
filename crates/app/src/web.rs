@@ -415,6 +415,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/genres/browse", true, S(ww::genre_browse)),
         r("/api/update", false, G(wj::update_route)),
         r("/api/update/settings", true, S(wj::update_settings)),
+        r("/api/mode", true, S(wj::set_mode)),
         r("/api/restart", true, S(wj::restart)),
         r("/api/quit", true, S(wj::quit)),
         r("/api/jobs", false, G(wj::jobs_state)),
@@ -744,6 +745,7 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
     }
     let url = format!("http://{host}:{port}/");
     crate::host::log(&format!("Puppi3's Track Analyzer web page on {url}  (Ctrl-C to stop)"));
+    crate::native::webjobs::settle_mode();
     crate::native::webjobs::note_running_version();
     let shared = Arc::new(Shared { dirs, hosts: allowed_hosts(host) });
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().max_blocking_threads(40).build() {

@@ -290,5 +290,24 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--force"], "force").help("with --undo: restore even if your DJ app changed the library since"));
         p.add(Arg::flag(&["--json"], "json").help("full result as JSON"));
     }
+    {
+        let names: Vec<String> = ap.subs.iter().filter(|s| s.help.is_some()).map(|s| s.name.clone()).chain(["help".to_string()]).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let p = ap.add_parser("help", Some("list every command (--all), or show one command's options"), None, None);
+        p.add(Arg::pos("command").nargs(Nargs::Opt).choices(&names).metavar("COMMAND").help("the command whose options to show (same as COMMAND -h)"));
+        p.add(Arg::flag(&["--all"], "all").help("list every command, also on Simple"));
+        // it runs everywhere, but only Simple's last line names it: Full's lists stay 1.x's (tests/goldens_cli.rs)
+        ap.unnamed.push("help".into());
+    }
     ap
+}
+
+/// The commands `-h` lists on Simple (stage 16, docs/RUST.md "2.0.0: easier to use"): the everyday path.
+pub const EVERYDAY: &[&str] = &["web", "setup", "scan", "sync", "update", "stats"];
+
+/// Simple's `-h`: only the everyday commands, then how to see the rest. Every command still runs.
+pub fn simple(ap: &mut Parser) {
+    let more = ap.subs.iter().filter(|s| s.help.is_some() && !EVERYDAY.contains(&s.name.as_str()) && !ap.unnamed.contains(&s.name)).count();
+    let epilog = format!("{more} more: {} help --all", ap.prog);
+    ap.list_only(EVERYDAY, &epilog);
 }

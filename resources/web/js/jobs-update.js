@@ -287,7 +287,8 @@ async function updateCard(force = false) {
       <div class="steps" style="margin-top:6px">${P.steps.map(x => `<div class="step todo"><div class="ic">→</div><div><div class="st">${esc(x.label)}</div></div>
         <div class="act"><button class="primary" data-after="${esc(x.key)}" ${b}>Run</button></div></div>`).join("")}</div>
       <div class="filters" style="margin-top:6px"><button id="up-seen">Done, hide this</button></div></div>` : "";
-  const notes = (u.notes || []).map(n => `<details ${u.notes.length === 1 ? "open" : ""} style="margin-top:6px"><summary style="cursor:pointer"><b>What's new in ${esc(n.version)}</b></summary><div style="margin:4px 0 0 4px">${notesHtml(n.notes)}</div></details>`).join("");
+  // Simple folds What's new (opened, it stays open while the card redraws); Full opens it when there's one
+  const notes = (u.notes || []).map(n => `<details ${!SIMPLE() ? (u.notes.length === 1 ? "open" : "") : `data-more="news-${esc(n.version)}" ${FOLDS.has(`news-${n.version}`) ? "open" : ""}`} style="margin-top:6px"><summary style="cursor:pointer"><b>What's new in ${esc(n.version)}</b></summary><div style="margin:4px 0 0 4px">${notesHtml(n.notes)}</div></details>`).join("");
   const kind = u.kind === "git" ? " (a git clone: updates with git pull)"
     : u.kind === "win-installer" ? " (installed with its Windows setup)" : u.kind === "mac-app" ? " (the Mac app)" : u.kind === "deb" ? " (installed from its .deb)"
     : u.commit ? ` (dev build ${u.commit.slice(0, 7)})` : "";

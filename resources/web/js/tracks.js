@@ -184,6 +184,8 @@ async function pageTracks(main, open) {
   // a filter kept from before (a refresh, the Overview, another library) stays in its menu even when no track has it now
   const genres = [...new Set([TF.genre, ...all.flatMap(t => [t.genre, t.genre_2, t.my_genre])].filter(Boolean))].sort();
   const nNames = all.filter(t => t.names_from_dj).length;  // names shown from the DJ app: the files' tags have none
+  // Simple: mixes-with-it, type, held and cues fold behind "More filters", which counts the ones in use; Full: all in the row
+  const simple = SIMPLE();
   main.innerHTML = `
     <div class="page-head"><div><h2>Tracks</h2><div class="muted" id="tcount"></div></div><div class="spacer"></div>
       ${!SNAP && nNames ? `<button id="t-names" data-tip="${nNames} files have no artist or title tags, so this table shows ${DJ()}'s names for them. Writes those names into the files' empty tags (shows what changes first)">Write ${DJ()}'s names into ${nNames} files…</button>` : ""}${!SNAP ? `<button id="t-grids" data-tip="Move every approved beat grid (and its cues) in ${DJ()} (shows what changes first)">Write grid fixes to ${DJ()}…</button><button id="t-write" data-tip="Write every approved track's cues into ${DJ()} (shows what changes first)">Write approved cues to ${DJ()}…</button>` : ""}</div>
@@ -193,10 +195,12 @@ async function pageTracks(main, open) {
       <select id="f-colour"><option value="">All colours</option>${[...COLOURS, ...(TF.colour && !COLOURS.includes(TF.colour) ? [TF.colour] : [])].map(c => `<option ${c === TF.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
       <label class="inline">BPM <input type="number" id="f-bmin" placeholder="min" value="${esc(TF.bpmMin)}"> – <input type="number" id="f-bmax" placeholder="max" value="${esc(TF.bpmMax)}"></label>
       <label class="inline">Key <input type="text" id="f-key" placeholder="8A" style="width:56px" value="${esc(TF.key)}"></label>
+      <span id="f-more-box" style="display:${!simple || FOLDS.has("tracks-filters") ? "contents" : "none"}">
       <label class="inline"><input type="checkbox" id="f-harm" ${TF.harmonic ? "checked" : ""}> mixes with it</label>
       <select id="f-type"><option value="track">Tracks</option><option value="dj_mix">Mixes</option><option value="">Everything</option></select>
       <select id="f-held"><option value="">Held or not</option><option value="genre">Genre held</option><option value="colour">Colour held</option><option value="any">Anything held</option><option value="none">Nothing held</option></select>
       <select id="f-cues"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="guess">Colour guessed by the app, not checked yet</option></optgroup></select>
+      </span>${simple ? `<button id="f-more"></button>` : ""}
       <span id="f-chips" style="display:contents"></span>
     </div>
     ${viewBehind()}
@@ -212,6 +216,16 @@ async function pageTracks(main, open) {
   const bind = (id, key, ev = "input", get = el => el.value) => { $(id).addEventListener(ev, e => { TF[key] = get(e.target); draw(); }); };
   bind("#f-q", "q"); bind("#f-genre", "genre", "change"); bind("#f-colour", "colour", "change"); bind("#f-bmin", "bpmMin");
   bind("#f-bmax", "bpmMax"); bind("#f-key", "key"); bind("#f-harm", "harmonic", "change", el => el.checked); bind("#f-type", "type", "change"); bind("#f-held", "held", "change"); bind("#f-cues", "cues", "change");
+  const moreOn = () => [TF.harmonic, TF.type !== TF0.type, TF.held, TF.cues].filter(Boolean).length;
+  const moreLabel = () => { const b = $("#f-more"), open = FOLDS.has("tracks-filters"); if (!b) return;
+    b.textContent = open ? "Fewer filters" : `More filters${moreOn() ? ` (${moreOn()} on)` : ""}`; b.setAttribute("aria-expanded", open); };
+  $("#f-more")?.addEventListener("click", () => {
+    const open = !FOLDS.has("tracks-filters");
+    if (open) FOLDS.add("tracks-filters"); else FOLDS.delete("tracks-filters");
+    $("#f-more-box").style.display = open ? "contents" : "none"; moreLabel();
+  });
+  $("#f-more-box").addEventListener("change", moreLabel);
+  moreLabel();
   let shown = [];
   function selbar() {
     const n = SEL.size, box = $("#selbar");

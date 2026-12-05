@@ -1,5 +1,6 @@
 // ---------- hype ----------
 const HF = { colour: "", bpm: "", tolerance: 4, key: "", gems: false, least: false };
+const HYPE_TOP = 25;  // rows the Hype list shows on Simple before its "All … tracks" fold
 // the Hype list's columns (right-click its headers to pick more, from the Tracks tab too)
 const colourSort = n => n ? COLOURS.indexOf(n) + 1 || 98 : 99;
 const HSPEC = { store: "ta-cols-hype", sortKey: "hypeSort", def: ["hype", "stars", "plays", "colour", "track", "bpm", "key"],
@@ -39,8 +40,12 @@ async function pageHype(main) {
       if (!d.matches) { box.innerHTML = empty("No tracks match", `None of the ${d.scored} scored tracks match ${esc(d.filters.join(", "))}.`); return; }
       const rows = d.tracks;
       const draw = () => {
+        // Simple: the first 25 rows (in the order picked), a fold below the table shows the rest in the same table
+        const cut = SIMPLE() && rows.length > HYPE_TOP ? HYPE_TOP : 0;
         box.innerHTML = `<div class="muted small" style="margin-bottom:8px">${d.matches} of ${d.scored} tracks match (${esc(d.filters.join(", "))}); ${esc(d.order)}</div>
-          <div class="card" style="padding:0">${colTable(HSPEC, colSort(HSPEC, [...rows]), { rowAttr: t => `class="click" data-path="${esc(t.path)}"` })}</div>`;
+          <div class="card" style="padding:0">${colTable(HSPEC, colSort(HSPEC, [...rows]), { rowAttr: (t, i) => `class="click${cut && i >= cut ? " past" : ""}" data-path="${esc(t.path)}"` })}</div>
+          ${cut ? `<details class="more rest" data-more="hype" ${FOLDS.has("hype") ? "open" : ""}><summary><span class="nowrap">${rows.length < d.matches ? `The first ${rows.length}` : `All ${rows.length}`} tracks</span>
+            <span class="hint">the first ${cut} are shown; the filters above still search all of them</span></summary></details>` : ""}`;
         wireColHead(box.querySelector("thead"), HSPEC, draw);
       };
       joinTracks(rows, () => { if (ask === seq && box.isConnected) draw(); }); draw();
@@ -184,7 +189,8 @@ async function pageColours(main) {
     <div class="card"><h3>Profile per colour <span class="dim small">(${e.tracks} coloured tracks; darker = highest of the row)</span></h3>
       <div class="tablewrap"><table class="heat"><thead><tr><th>Feature</th>${names.map(n => `<th class="r">${colour(n)}<div class="dim small">${e.tracks_per_colour[n]}</div></th>`).join("")}</tr></thead><tbody>${profRows}</tbody></table></div>
       <div class="note">${e.notes.map(esc).join("<br>")}</div></div>
-    <div class="grid two">
+    ${SIMPLE() ? `<div id="c-kept"></div>` : ""}
+    ${details("colours", ["Strongest links to the scale", "Where in a set", "Playlists", "Artists"], `<div class="grid two">
       <div class="card"><h3>Strongest links to the scale</h3>${bars(e.strongest_links.map(l => ({ label: l.feature, value: Math.abs(l.correlation), valText: (l.correlation > 0 ? "+" : "") + l.correlation + (l.correlation > 0 ? " → Magenta" : " → Red") })), { max: 1 })}</div>
       <div class="card"><h3>Where in a set <span class="dim small">(${e.sets.sessions} History sessions)</span></h3>
         ${table([{ h: "Colour", f: n => colour(n) }, { h: "Plays", r: 1, f: n => sets[n].plays },
@@ -198,8 +204,8 @@ async function pageColours(main) {
           { h: "Stands out", f: p => p.stands_out.map(n => colour(n)).join(" ") }], e.playlists)}</div>
       <div class="card"><h3>Artists</h3>${e.artists ? `<div class="muted small" style="margin-bottom:8px">${e.artists.artists_with_3_plus} artists with 3+ tracks. Their tracks sit ${e.artists.spread_within_artist} colours from the artist's average, random groups ${e.artists.spread_random_groups}.</div>
         ${table([{ h: "Artist", f: a => esc(a.artist) }, { h: "Tracks", r: 1, f: a => a.tracks }, { h: "Average", f: a => `${colour(a.average_colour)} <span class="dim small">${a.average}</span>` }], e.artists.top)}` : `<div class="dim">Not enough artists with 3+ tracks.</div>`}</div>
-    </div>
-    <div id="c-kept"></div>`;
+    </div>`)}
+    ${SIMPLE() ? "" : `<div id="c-kept"></div>`}`;
   if (kp.status !== "fulfilled") return;
   let kept = kp.value.always_kept;
   const k = $("#c-kept");
@@ -226,7 +232,7 @@ async function pageTempo(main, bpmArg) {
   if (!views.length) {
     main.innerHTML = `<div class="page-head"><div><h2>Tempo view</h2></div></div>` + empty("No tempo view scanned yet",
       "A tempo view hears your catalogue stretched to the tempo you play at, with key lock, and shows which genres, colours and hype change.",
-      toSetup("Scan a tempo view"));
+      toSetup("Scan a tempo view", "tempo"));
     return;
   }
   const bpm = +(bpmArg || views[0].bpm), me = S.routeId;
@@ -240,6 +246,20 @@ async function pageTempo(main, bpmArg) {
   const max = Math.max(1, ...Object.values(d.genres_native), ...Object.values(d.genres_at_bpm));  // 1: a view with no genres or colours yet
   const cmax = Math.max(1, ...Object.values(d.colours_native), ...Object.values(d.colours_at_bpm));
   const ordered = o => COLOURS.filter(c => o[c]).map(c => ({ label: c, value: o[c] }));
+  // the cards, laid out per mode: Simple keeps your colours and most hype open, the rest in a Details fold
+  const gOwn = `<div class="card"><h3>Genres at own tempo</h3>${bars(toBars(d.genres_native), { max })}</div>`;
+  const gAt = `<div class="card"><h3>Genres at ${d.bpm} BPM</h3>${bars(toBars(d.genres_at_bpm), { max })}</div>`;
+  const flips = `<div class="card"><h3>Most common genre changes</h3>${table([{ h: "From", f: f => esc(f.from) }, { h: "", f: () => "→" }, { h: "To", f: f => esc(f.to) }, { h: "Tracks", r: 1, f: f => f.tracks }], d.genre_flips)}</div>`;
+  const yours = `<div class="card"><h3>Your colours at ${d.bpm} BPM</h3>
+        ${table([{ h: "Yours", f: ([n]) => colour(n) }, { h: "Tracks", r: 1, f: ([, v]) => v.tracks }, { h: "Mean shift", r: 1, f: ([, v]) => (v.mean_shift > 0 ? "+" : "") + v.mean_shift },
+          { h: `Now`, f: ([, v]) => `<div class="stack">${COLOURS.filter(c => v.now[c]).map(c => `<div class="sw-${c}" style="flex:${v.now[c]}" data-tip="${c}: ${v.now[c]}"></div>`).join("")}</div>` }],
+          COLOURS.filter(c => d.by_your_colour[c]).map(c => [c, d.by_your_colour[c]]))}
+        <div class="grid" style="margin-top:12px;grid-template-columns:1fr 1fr;gap:12px"><div><div class="small muted">own tempo</div>${bars(ordered(d.colours_native), { max: cmax, colourLabels: true })}</div>
+        <div><div class="small muted">at ${d.bpm} BPM</div>${bars(ordered(d.colours_at_bpm), { max: cmax, colourLabels: true })}</div></div></div>`;
+  const hardest = `<div class="card"><h3>Turn hardest at ${d.bpm} BPM</h3>${brief(d.hardest_turns)}</div>`;
+  const prettiest = `<div class="card"><h3>Stay prettiest / turn prettier</h3>${brief(d.prettiest_turns)}</div>`;
+  const most = `<div class="card"><h3>Most hype at ${d.bpm} BPM</h3>${brief(d.most_hype)}</div>`;
+  const risers = `<div class="card"><h3>Biggest hype risers</h3>${brief(d.hype_risers)}</div>`;
   main.innerHTML = `
     <div class="page-head"><div><h2>Tempo view: ${d.bpm} BPM</h2><div class="muted">Your catalogue as heard stretched to ${d.bpm} BPM with key lock, compared with each track at its own tempo.</div></div>
       <div class="spacer"></div>${views.length > 1 ? `<select onchange="location.hash='tempo/'+this.value">${views.map(v => `<option value="${v.bpm}" ${v.bpm === bpm ? "selected" : ""}>${v.bpm} BPM</option>`).join("")}</select>` : ""}
@@ -251,22 +271,9 @@ async function pageTempo(main, bpmArg) {
       <div class="tile"><div class="v">${d.colour_changed} <span class="dim" style="font-size:14px">/ ${d.colours_coloured_tracks}</span></div><div class="l">colour changed</div></div>
       <div class="tile"><div class="v">${d.colour_mean_shift > 0 ? "+" : ""}${fmt(d.colour_mean_shift)}</div><div class="l">mean colour shift (+ = prettier)</div></div>
     </div>
-    <div class="grid two">
-      <div class="card"><h3>Genres at own tempo</h3>${bars(toBars(d.genres_native), { max })}</div>
-      <div class="card"><h3>Genres at ${d.bpm} BPM</h3>${bars(toBars(d.genres_at_bpm), { max })}</div>
-    </div>
-    <div class="grid two">
-      <div class="card"><h3>Most common genre changes</h3>${table([{ h: "From", f: f => esc(f.from) }, { h: "", f: () => "→" }, { h: "To", f: f => esc(f.to) }, { h: "Tracks", r: 1, f: f => f.tracks }], d.genre_flips)}</div>
-      <div class="card"><h3>Your colours at ${d.bpm} BPM</h3>
-        ${table([{ h: "Yours", f: ([n]) => colour(n) }, { h: "Tracks", r: 1, f: ([, v]) => v.tracks }, { h: "Mean shift", r: 1, f: ([, v]) => (v.mean_shift > 0 ? "+" : "") + v.mean_shift },
-          { h: `Now`, f: ([, v]) => `<div class="stack">${COLOURS.filter(c => v.now[c]).map(c => `<div class="sw-${c}" style="flex:${v.now[c]}" data-tip="${c}: ${v.now[c]}"></div>`).join("")}</div>` }],
-          COLOURS.filter(c => d.by_your_colour[c]).map(c => [c, d.by_your_colour[c]]))}
-        <div class="grid" style="margin-top:12px;grid-template-columns:1fr 1fr;gap:12px"><div><div class="small muted">own tempo</div>${bars(ordered(d.colours_native), { max: cmax, colourLabels: true })}</div>
-        <div><div class="small muted">at ${d.bpm} BPM</div>${bars(ordered(d.colours_at_bpm), { max: cmax, colourLabels: true })}</div></div></div>
-    </div>
-    <div class="card"><h3>Turn hardest at ${d.bpm} BPM</h3>${brief(d.hardest_turns)}</div>
-    <div class="card"><h3>Stay prettiest / turn prettier</h3>${brief(d.prettiest_turns)}</div>
-    <div class="grid two"><div class="card"><h3>Most hype at ${d.bpm} BPM</h3>${brief(d.most_hype)}</div><div class="card"><h3>Biggest hype risers</h3>${brief(d.hype_risers)}</div></div>`;
+    ${SIMPLE() ? `${yours}${most}${details("tempo", [`Genres at own tempo`, `Genres at ${d.bpm} BPM`, `Most common genre changes`, `Biggest hype risers`, `Turn hardest at ${d.bpm} BPM`, `Stay prettiest / turn prettier`],
+      `<div class="grid two">${gOwn}${gAt}</div><div class="grid two">${flips}${risers}</div>${hardest}${prettiest}`)}`
+      : `<div class="grid two">${gOwn}${gAt}</div><div class="grid two">${flips}${yours}</div>${hardest}${prettiest}<div class="grid two">${most}${risers}</div>`}`;
   const lexicon = () => (S.libs.status?.loaded_in_lexicon || "").includes("BPM");
   $("#tv-load")?.addEventListener("click", () => writeDialog("tempo_load", { bpm: d.bpm, lexicon: SF.lexicon === true }));  // Lexicon too: the Setup tab's tick box
   $("#tv-native")?.addEventListener("click", () => writeDialog("tempo_native", { lexicon: lexicon() }));

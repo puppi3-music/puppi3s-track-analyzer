@@ -16,7 +16,7 @@ AREAS = {
     "cues-grids-sync.html": ["cues", "grids", "sync"],
     "tempo.html": ["tempo", "install"],
     "mixes.html": ["mixes", "clips", "clips-describe"],
-    "app.html": ["web", "serve", "update"],
+    "app.html": ["web", "serve", "update", "help"],
 }
 # options documented on another area's page as well (analyze's mix options live with the mixes)
 ALSO = {"analyze": ["mixes.html"]}

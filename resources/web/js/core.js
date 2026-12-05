@@ -136,7 +136,8 @@ setInterval(async () => {
 const errBox = e => `<div class="err">${esc(e.message || e)}${SNAP ? "" : ` <button style="margin-left:8px" onclick="route()">Retry</button>`}</div>`;
 // a friendly "nothing here yet": what it is, what to do, and (live only) a link to do it
 const empty = (title, body, action = "", card = true) => `<div class="${card ? "card " : ""}empty"><div class="et">${title}</div><div class="eb small">${body}</div>${action ? `<div class="ea">${action}</div>` : ""}</div>`;
-const toSetup = text => SNAP ? "" : `<a class="btn" href="#setup">${text} →</a>`;  // a snapshot has no Setup
+// a snapshot has no Setup; `row` (setup.js SETUP_AT) opens the folds around that row on Simple and shows it
+const toSetup = (text, row) => SNAP ? "" : `<a class="btn" href="#setup${row ? `/${row}` : ""}">${text} →</a>`;
 
 function bars(items, { max, fmtVal = v => fmt(v), colourLabels = false } = {}) {
   if (!items.length) return `<div class="dim">Nothing yet.</div>`;
@@ -160,6 +161,41 @@ function table(cols, rows, { onRow, rowAttr } = {}) {
   return `<div class="tablewrap"><table><thead><tr>${cols.map(c => `<th class="${c.r ? "r" : ""}">${c.raw ? c.h : esc(c.h)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map((r, i) => `<tr ${rowAttr ? rowAttr(r, i) : ""}>${cols.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
+
+// Simple / Full (stage 16, "mode" in settings.json): Simple folds the cards a tab doesn't need every day into one
+// closed "Details" fold at its end and hides the Files tab; Full shows everything open. Nothing is turned off.
+const SIMPLE = () => S.libs?.mode === "simple";
+const FOLDS = new Set();  // Details folds opened on this visit, by tab: still open when the tab draws again
+// on Simple: `html` (cards named `names`) inside the tab's Details fold (Setup's is "More"); on Full: `html` as it is
+function details(key, names, html, label = "Details") {
+  if (!SIMPLE()) return html;
+  return `<details class="more" data-more="${esc(key)}" ${FOLDS.has(key) ? "open" : ""}><summary>${esc(label)} <span class="hint">${names.length} more: ${names.map(esc).join(" · ")}</span></summary>${html}</details>`;
+}
+document.addEventListener("toggle", e => { const k = e.target.dataset?.more; if (k) { if (e.target.open) FOLDS.add(k); else FOLDS.delete(k); } }, true);
+function modeSwitch() {
+  const w = $("#modesw"), simple = SIMPLE();
+  w.hidden = !S.libs?.mode;
+  w.querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.mode === "simple") === simple));
+  document.querySelector('#nav a[href="#files"]')?.toggleAttribute("hidden", simple);  // its files still open from Mixes
+}
+$("#modesw").onclick = async e => {
+  const b = e.target.closest("button[data-mode]");
+  if (!b || b.classList.contains("on") || !S.libs) return;
+  const was = S.libs.mode;
+  S.libs.mode = b.dataset.mode;
+  modeSwitch();
+  if (!SNAP) {  // a snapshot switches only itself
+    try { await postJSON("/api/mode", { mode: b.dataset.mode }); }
+    catch (err) {
+      S.libs.mode = was; modeSwitch();
+      $("#main").insertAdjacentHTML("afterbegin", `<div class="err" style="margin-bottom:16px">Couldn't save Simple / Full: ${esc(err.message)}</div>`);
+      return;
+    }
+  }
+  const y = scrollY;
+  await route();
+  scrollTo(0, Math.min(y, document.documentElement.scrollHeight));
+};
 
 // tooltip
 const tip = $("#tip");

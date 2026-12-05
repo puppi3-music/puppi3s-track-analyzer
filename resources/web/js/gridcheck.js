@@ -243,7 +243,7 @@ async function openTrack(path) {
       ${genreScores.length ? `<div class="sub">Genres</div>${bars(genreScores, { max: Math.max(...genreScores.map(g => g.value || 0), 0.01) })}` : ""}
       ${t.styles ? `<div class="sub">Discogs styles</div>${bars(parseScores(t.styles))}` : ""}
       ${yourG || t.tag_genre ? `<dl class="facts">${yourG ? `<dt>Your genre</dt><dd>${esc(yourG)} <span class="dim small">${pct(t.trained_genre ? t.trained_genre_confidence : t.nearest_genre_confidence)}
-        ${t.trained_genre ? "" : "· closest of yours, doesn't clearly fit "}${t.my_genre === yourG ? "· in use" : t.my_genre ? "· your hand-set genre is used" : SNAP ? "· not in use" : `· not in use: <a href="#setup">Setup › Genres used</a>`}</span></dd>` : ""}${t.tag_genre ? `<dt>Genre tag</dt><dd>${esc(t.tag_genre)}</dd>` : ""}</dl>` : ""}`,
+        ${t.trained_genre ? "" : "· closest of yours, doesn't clearly fit "}${t.my_genre === yourG ? "· in use" : t.my_genre ? "· your hand-set genre is used" : SNAP ? "· not in use" : `· not in use: <a href="#setup/genres">Setup › Genres used</a>`}</span></dd>` : ""}${t.tag_genre ? `<dt>Genre tag</dt><dd>${esc(t.tag_genre)}</dd>` : ""}</dl>` : ""}`,
       hint(genreScores[0]?.label)) : ""}
     ${moods.length || t.instruments ? fold("mood", "Mood and instruments", `
       ${moods.length ? `<div class="sub">Mood</div>${bars(moods, { max: 1, fmtVal: v => pct(v) })}` : ""}

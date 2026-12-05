@@ -49,12 +49,19 @@ fn text(j: &Json) -> &str {
 
 /// The data folders dsp/check_cli.py's `_homes` makes, by label.
 fn homes(tmp: &Path, user: &Path) -> Vec<(&'static str, String)> {
+    // the goldens are Python's, which lists every command: each folder is on Full (stage 16's Simple, picked for a
+    // folder with nothing scanned, lists only the everyday ones; tests/cli.rs covers that)
+    let full = |d: &Path| {
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::write(d.join("settings.json"), r#"{"mode": "full"}"#).unwrap();
+    };
+    full(&tmp.join("home-parse"));
     let mut out = vec![("parse", tmp.join("home-parse").to_string_lossy().into_owned())];
     for (k, (label, state)) in [("none", None), ("view 145", Some(r#"{"bpm": 145}"#)),
                                 ("view 145.5", Some(r#"{"bpm": 145.5, "x": 1}"#)), ("view 1e-7", Some(r#"{"bpm": 1e-7}"#)),
                                 ("view 0", Some(r#"{"bpm": 0}"#))].into_iter().enumerate() {
         let d = tmp.join(format!("home-{k}"));
-        std::fs::create_dir_all(&d).unwrap();
+        full(&d);
         if let Some(s) = state {
             std::fs::write(d.join("tempo-loaded.json"), s).unwrap();
         }

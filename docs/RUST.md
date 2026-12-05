@@ -124,10 +124,36 @@ collected here as the stages go:
   - Setup tab: "Get started" open; "Learn from your own work" and "Extra tools" folded under "More" in Simple.
   - Each tab gives its headline answer first; the deeper cards (colour profile, links to the scale, mood by fifth
     of the set, sub-mixes, genre changes at a tempo, ...) go under "Details", folded in Simple.
-  - CLI: `--help` lists the handful of everyday commands; `help --all` lists all 30. Every command still works.
-  - To settle at stage 16, from screenshots: which cards count as everyday, the switch's name and place, and
-    whether Simple also hides options inside the cards it keeps.
-- (add more as they come up)
+  - CLI: on Simple (`"mode"` read as the page reads it), `-h` and no command list only the everyday commands
+    (`spec::EVERYDAY`: web, setup, scan, sync, update, stats), ending "22 more: dj-track-analyzer help --all";
+    `help --all` lists all 28, `help COMMAND` is `COMMAND -h`. Full lists every command as before. Every command
+    still works. Done 2026-12-04. Stage 17-1 (2026-12-05): `help` runs everywhere but only Simple's last line names
+    it (argparse's `unnamed`), so Full's `-h`, the usage's {…} and "invalid choice" stay 1.x's (goldens_cli).
+  - Settled 2026-12-03 from screenshots (logs/stage16/DECISIONS.md, mock-ups in logs/stage16/tools/s16.js):
+    - **Place:** a two-way switch in the header beside Export snapshot, on every tab (the page's `.seg-toggle`,
+      like Stable / Dev). On a phone it sits in the header's first row beside the theme button.
+    - **Name:** Simple / Full. Stored as `"mode": "simple"` or `"full"` in `settings.json`. A data folder without
+      the key gets it when the page first starts: `simple` if nothing is scanned yet (no `cache.db`), `full` for a
+      folder from 1.x, which keeps the page it knows.
+    - **Everyday cards** (open on Simple; the rest go into one closed "Details" fold at the end of the tab):
+      - Overview: open: the four numbers, Genres, BPM, Colours, Most common keys. Details: Tempo views.
+      - Hype: the table stops after 25 tracks; a fold opens the rest. Filters still search all tracks.
+      - Colours: open: the four numbers, Tracks that disagree, Profile per colour, Kept always. Details: Strongest
+        links to the scale, Where in a set, Playlists, Artists.
+      - Tempo view: open: Your colours at the tempo, Most hype at the tempo. Details: Genres at own tempo, Genres at
+        the tempo, Most common genre changes, Turn hardest, Stay prettiest, Biggest hype risers.
+      - One mix: open: Genre, Mood, Styles, Timeline, Tracklist check. Details: Video clip suggestions, Possible
+        sub-mixes, Raw JSON.
+      - All your mixes: open: Your sets start to end, Keys, Changes of track. Details: Mood as played vs alone, Mood
+        by fifth of the set.
+      - Files: the tab is hidden from the nav on Simple (its files still open from Mixes → Open a saved result…).
+      - Setup: the update card's What's new folded; Get started open; Into your files and Traktor shows only Sync
+        everything and Undo the last sync, the other rows under "More ways to write"; Learn from your own work and
+        Extra tools under a "More" fold.
+      - Tracks: one card, unchanged apart from the inner options below.
+    - **Options inside kept cards:** folded, never hidden. Tracks: search, genre, colour, BPM, key stay;
+      mixes-with-it, type, held and cues go behind "More filters". Setup rows: checkboxes and fields fold under a
+      small "Options" link beside the row's buttons. The three Write buttons on Tracks stay.
 
 ### Stage 4: plan (November 2026)
 - **`crates/store`**, plain Rust: cache.db in the same schema (`emb`, `deep`, `user_version` 1 and the column
