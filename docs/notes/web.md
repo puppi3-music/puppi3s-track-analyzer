@@ -100,3 +100,8 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   the files' empty tags only (record data/names-written.json, cumulative until undone), refreshes the row's
   artist/title/size/mtime + cache key, then with Traktor stamps the entries (`stamp_if_unchanged`, NML backup via
   `traktor._save`). `names_undo` removes only values still equal to what was written, and stamps again.
+- UX checks (docs/UX.md, 17-2): `scripts/ux.py make DIR --models …` makes the made-up states (fresh, small, big
+  = 5,000 rows, rekordbox via the ignored `crates/app/tests/ux_master.rs`, optional collection copy); `ux.py shots`
+  runs `scripts/ux.mjs` over `scripts/ux_shots.json`; `ux.py budget` measures S1's budgets (the baseline is in
+  UX.md's Log). `ux.mjs` counts a tab as settled when `#main` holds no `.loading` after the address changed: a new
+  tab that loads in parts needs a `.loading` box while it waits, or its time reads short.

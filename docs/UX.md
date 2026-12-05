@@ -269,7 +269,11 @@ split it at an item and hand off.
 5. Check that `git switch rust-rewrite` gives a clean tree, then go back to `ux-2.0`.
 
 **The shot list** (17-2). The screenshots move into the repo: a shot list (`scripts/ux_shots.json`, no paths or
-ports; the runner takes the base URL and output folder as arguments) beside `scripts/readme_shots.py`. It covers:
+ports; the runner, `scripts/ux.mjs`, takes the base URL and output folder as arguments) beside
+`scripts/readme_shots.py`. `python3 scripts/ux.py make DIR --models <a models folder>` makes the states once (a
+gitignored folder such as `logs/ux/states`); `python3 scripts/ux.py shots DIR OUT [--state …] [--tab …] [--width …]`
+starts the built binary on each state and shoots it; `python3 scripts/ux.py budget DIR` measures S1's budgets. It
+covers:
 - **States:** a fresh data folder (nothing downloaded or scanned), about 20 tracks, the test collection, and
   Rekordbox as the DJ app.
 - **Widths:** 400, 1024, 1280 and 1512 px (the last for the dock), light and dark, at 2×.
@@ -284,11 +288,13 @@ ports; the runner takes the base URL and output folder as arguments) beside `scr
    - Run the checkout's build (`sh scripts/app-build.sh`) against a scratch data folder (its own `HOME` and
      `TRACK_ANALYZER_HOME`).
    - On macOS, start the binary directly rather than through `nohup`: system binaries drop `DYLD_*` variables.
-   - Screenshot before and after from the shot list (states and widths above).
+   - Screenshot before and after from the shot list (states and widths above):
+     `python3 scripts/ux.py shots DIR OUT --state … --tab …` (it runs the binary on each state itself).
    - Go through the change with the keyboard only (Tab, Enter, Escape, the new keys).
    - **The look is OK'd from the screenshots before the commit.**
 4. **Check:**
-   - The budget script (from 17-2): no budget newly missed
+   - The budget script (from 17-2), `python3 scripts/ux.py budget DIR`: no budget newly missed, no number much
+     worse than the Log's baseline
    - `/audit-web` on the changed tabs
    - Export snapshot opens and works offline
    - Contrast of any new colour token against the backgrounds it sits on (4.5:1 text, 3:1 graphics)
@@ -309,7 +315,7 @@ says so.
 | Stage | State |
 |---|---|
 | 17-1 | ✅ 2026-12-05 |
-| 17-2 | to do |
+| 17-2 | ✅ 2026-12-05 |
 | 17-3 | to do |
 | 17-4 | to do |
 | 17-5 | to do |
@@ -352,3 +358,38 @@ says so.
     decision and open value (the plan's selected), notes, and "Your picks", which copies only the changes as text
     (kept in the browser's localStorage). Every pick was left as planned. At 400 px the page no longer scrolls sideways
     (grid items may shrink: `.layout > *, .phase > * { min-width: 0 }`).
+- **2026-12-05, stage 17-2 done (S1: the states, the shot list, the budget script).** No page change.
+  - `scripts/ux.py make DIR` makes the states, each with its own `home/` (where the DJ app is found), `data/` and
+    `music/`. **fresh** is empty. **small** has 20 made-up tracks with short audio. **big** has 5,000 made-up rows
+    with empty files. **rekordbox** is the 20 with Rekordbox chosen and a made-up `master.db`, which
+    `crates/app/tests/ux_master.rs` writes (ignored; SQLCipher needs the tests' Rust). `--copy-data` and
+    `--copy-traktor` add **collection**, a scratch copy of a real library (its shots show real names: they stay out of
+    the repo). The names are seeded and made up, and the columns are read from `collection.rs`.
+  - `--models` links a downloaded models folder in, and `ux.py` gives the server the checkout's TensorFlow
+    (`target/tf-*`), so every state but fresh counts as set up.
+  - `ux.py shots DIR OUT` starts the built binary on each state (its own `HOME` and data folder, a spare port) and
+    runs `scripts/ux.mjs` over `scripts/ux_shots.json`: 9 shots (the 8 tabs and the drawer) × 4 widths × 2 themes,
+    at 2×. The baseline set was taken.
+  - `ux.py budget DIR` (big and collection by default) exits 1 on a miss. It measures in the page with
+    `performance.now()`:
+    - a tab: from the address change to `#main` holding no "Loading…"
+    - cold: the same from a fresh load
+    - Tracks' first rows: a fresh load of `#tracks` to the first row
+    - a keystroke: a real key in Tracks' search, until the table has changed and painted (5 keys)
+    - median of 3 runs, plus the slowest `/api/` call per tab.
+  - Baseline (an M1 Pro Mac, release build, 1280 px at 2×; median ms, misses in bold):
+
+    | | big (5,000 tracks, Full) | test collection (491, Full) |
+    |---|---|---|
+    | Tracks' first rows, cold (500) | **1,212** | 430 |
+    | a search keystroke (50) | **447** | **57** |
+    | switch to Tracks (300) | **438** | 51 |
+    | switch to Setup | **397** (`/api/setup` 415) | 268 |
+    | Overview | 59 | 217 (`/api/stats` 241) |
+    | Colours | 196 | 118 |
+    | Hype | 136 | 34 (worst run 409: `/api/hype` 398) |
+    | Mixes, Files, Tempo view | 131, 54, 1 | 82, 37, 23 |
+
+    Small and fresh meet every budget. Tracks is 17-3's: it draws every row, and the keystroke redraws them all.
+    Setup's misses come from `/api/setup` (about 400 ms at 5,000 tracks): 17-15 (S2's rest), unless 17-3 finds it
+    cheap.

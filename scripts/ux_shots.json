@@ -1,0 +1,24 @@
+{
+  "_help": "The shot list (docs/UX.md, 'The shot list'): python3 scripts/ux.py shots DIR OUT [--state S] [--tab T] [--width W] [--theme T]. Every tab is shot at every width and theme for every state unless it names its own 'states' or 'widths'. A tab: hash (the page's address after #), maxH (px, the shot's height cap), wait (ms after the page settles, default 1200), js (runs then, may await), css (added to the page), clip (a selector: just that element). States are made by ux.py make.",
+  "states": {
+    "fresh": "a new data folder: nothing downloaded or scanned, no DJ app found",
+    "small": "20 made-up tracks with short audio, Traktor, Simple",
+    "big": "5,000 made-up tracks (empty files), Traktor, Full",
+    "rekordbox": "the 20 tracks with Rekordbox as the DJ app (a made-up master.db), Full",
+    "collection": "a scratch copy of a real library (ux.py make --copy-data): its shots show real names"
+  },
+  "widths": [400, 1024, 1280, 1512],
+  "themes": ["light", "dark"],
+  "tabs": [
+    { "tab": "overview", "hash": "overview", "maxH": 3000 },
+    { "tab": "tracks", "hash": "tracks", "maxH": 1600 },
+    { "tab": "drawer", "hash": "tracks", "maxH": 1800, "states": ["small", "rekordbox", "collection"],
+      "js": "document.querySelector('#ttable tbody tr[data-path]')?.click(); await new Promise(r => setTimeout(r, 2500));" },
+    { "tab": "hype", "hash": "hype", "maxH": 2400 },
+    { "tab": "colours", "hash": "colours", "maxH": 3000 },
+    { "tab": "tempo", "hash": "tempo", "maxH": 2400 },
+    { "tab": "mixes", "hash": "mixes", "maxH": 2400 },
+    { "tab": "files", "hash": "files", "maxH": 2000 },
+    { "tab": "setup", "hash": "setup", "maxH": 3600 }
+  ]
+}
