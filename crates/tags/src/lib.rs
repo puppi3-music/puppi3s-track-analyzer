@@ -1,6 +1,6 @@
 //! Audio file tags read and written as mutagen 1.48.1 does, byte for byte (docs/RUST.md stage 5), for the formats the
 //! track analyzer reads (`AUDIO_EXTS`): MP3 and WAV/AIFF (ID3), FLAC (Vorbis comments), MP4 (M4A and Traktor's
-//! .stem.mp4), Ogg Vorbis and Opus, ASF (WMA), and their audio length as mutagen computes it. The type of a file is chosen as `mutagen.File` chooses it: every type's score, the highest
+//! .stem.mp4), Ogg Vorbis, Opus and FLAC, ASF (WMA), and their audio length as mutagen computes it. The type of a file is chosen as `mutagen.File` chooses it: every type's score, the highest
 //! wins, ties to the last name in sort order; a winner this crate doesn't port is reported as unsupported.
 //!
 //! The API follows the Python app's use of mutagen (collection.py `_open_tags`/`_get_tag`/`_set_tag`, `read_tags`,
@@ -68,6 +68,7 @@ pub enum Kind {
     Mp4,
     OggVorbis,
     OggOpus,
+    OggFlac,
     Asf,
     Other(&'static str),
 }
@@ -126,6 +127,7 @@ pub fn detect(name: &str, file: &[u8], easy: bool) -> Option<Kind> {
         "EasyMP4" | "MP4" => Kind::Mp4,
         "OggVorbis" => Kind::OggVorbis,
         "OggOpus" => Kind::OggOpus,
+        "OggFLAC" => Kind::OggFlac,
         "ASF" => Kind::Asf,
         other => Kind::Other(other),
     })
@@ -221,8 +223,12 @@ impl TagFile {
                 let (l, t) = mp4::load(&data)?;
                 (Tags::Mp4(t), l)
             }
-            Kind::OggVorbis | Kind::OggOpus => {
-                let codec = if kind == Kind::OggVorbis { ogg::Codec::Vorbis } else { ogg::Codec::Opus };
+            Kind::OggVorbis | Kind::OggOpus | Kind::OggFlac => {
+                let codec = match kind {
+                    Kind::OggVorbis => ogg::Codec::Vorbis,
+                    Kind::OggOpus => ogg::Codec::Opus,
+                    _ => ogg::Codec::Flac,
+                };
                 let o = ogg::Ogg::load(&data, codec)?;
                 let l = o.length;
                 (Tags::Ogg(o), l)
@@ -441,6 +447,7 @@ impl TagFile {
             Kind::Mp4 => "MP4",
             Kind::OggVorbis => "OggVorbis",
             Kind::OggOpus => "OggOpus",
+            Kind::OggFlac => "OggFLAC",
             Kind::Asf => "ASF",
             Kind::Other(k) => k,
         }
@@ -453,8 +460,8 @@ impl TagFile {
             (Tags::Id3(Some(id3)), Kind::Wave) => iff::save_id3(Form::Wave, id3, &self.data)?,
             (Tags::Id3(Some(id3)), Kind::Aiff) => iff::save_id3(Form::Aiff, id3, &self.data)?,
             (Tags::Flac(f), _) => f.save(&self.data)?,
-            (Tags::Mp4(Some(t)), _) => partial(path, t.save(&self.data))?,
-            (Tags::Ogg(o), _) => partial(path, o.save(&self.data))?,
+            (Tags::Mp4(Some(t)), _) => partial(path, &self.data, t.save(&self.data))?,
+            (Tags::Ogg(o), _) => partial(path, &self.data, o.save(&self.data))?,
             (Tags::Asf(a), _) => {
                 let mut a = a.clone();
                 let new = a.save(&self.data)?;
@@ -463,18 +470,18 @@ impl TagFile {
             }
             _ => return Err(Error::Format("no tags to save".into())),
         };
-        write_in_place(path, &new)?;
+        write_in_place(path, &self.data, &new)?;
         self.data = new;
         Ok(())
     }
 }
 
 /// A save that mutagen can fail half-way through: the file gets what mutagen had written by then.
-fn partial(path: &Path, r: std::result::Result<Vec<u8>, (Option<Vec<u8>>, String)>) -> Result<Vec<u8>> {
+fn partial(path: &Path, old: &[u8], r: std::result::Result<Vec<u8>, (Option<Vec<u8>>, String)>) -> Result<Vec<u8>> {
     match r {
         Ok(v) => Ok(v),
         Err((Some(written), e)) => {
-            write_in_place(path, &written)?;
+            write_in_place(path, old, &written)?;
             Err(Error::Format(e))
         }
         Err((None, e)) => Err(Error::Format(e)),
@@ -482,17 +489,72 @@ fn partial(path: &Path, r: std::result::Result<Vec<u8>, (Option<Vec<u8>>, String
 }
 
 /// Write the new bytes into the same file (as mutagen does: same inode, so links, permissions and extended
-/// attributes stay).
-fn write_in_place(path: &Path, data: &[u8]) -> std::io::Result<()> {
+/// attributes stay), only from the first byte that differs from `old` (the bytes read at open): the same length
+/// writes just the changed range; longer grows the file first, then writes the tail from the change; shorter writes
+/// the tail, then cuts the file. A save that is stopped part-way leaves the bytes before the change as they were,
+/// a tag change in a WAV/AIFF whose size doesn't move doesn't rewrite the audio, and bytes outside the changed range
+/// that another app changed since the open aren't written back.
+fn write_in_place(path: &Path, old: &[u8], new: &[u8]) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom, Write};
+    let start = old.iter().zip(new).position(|(a, b)| a != b).unwrap_or(old.len().min(new.len()));
+    if start == new.len() && new.len() == old.len() {
+        return Ok(());
+    }
     let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
-    f.seek(SeekFrom::Start(0))?;
-    f.write_all(data)?;
-    f.set_len(data.len() as u64)?;
+    let end = if new.len() == old.len() {
+        // the last differing byte + 1 (one exists: start < len)
+        new.len() - old.iter().rev().zip(new.iter().rev()).position(|(a, b)| a != b).unwrap_or(0)
+    } else {
+        new.len()
+    };
+    if new.len() > old.len() {
+        f.set_len(new.len() as u64)?;
+    }
+    f.seek(SeekFrom::Start(start as u64))?;
+    f.write_all(&new[start..end])?;
+    if new.len() < old.len() {
+        f.set_len(new.len() as u64)?;
+    }
     f.flush()
 }
 
 /// analysis._audio_length: mutagen.File(p).info.length, None where mutagen fails or no type scores.
 pub fn audio_length(path: &Path) -> Option<f64> {
     TagFile::open(path, false).ok().flatten().map(|f| f.length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_in_place;
+
+    fn file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("tags-wip-{}-{name}", std::process::id()));
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_save_writes_only_from_the_first_changed_byte() {
+        let old = b"HEADtag1AUDIOAUDIOAUDIO".to_vec();
+        // same length: only the changed range; a byte another app changed outside it since the open stays
+        let p = file("same", &old);
+        let mut disk = old.clone();
+        disk[20] = b'x';
+        std::fs::write(&p, &disk).unwrap();
+        write_in_place(&p, &old, b"HEADtag2AUDIOAUDIOAUDIO").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"HEADtag2AUDIOAUDIOAUxIO");
+        // nothing changed: nothing written
+        std::fs::write(&p, &disk).unwrap();
+        write_in_place(&p, &old, &old).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), disk);
+        // longer: the head before the change isn't rewritten, the tail moves
+        std::fs::write(&p, b"HEAZtag1AUDIOAUDIOAUDIO").unwrap();
+        write_in_place(&p, &old, b"HEADtag1++AUDIOAUDIOAUDIO").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"HEAZtag1++AUDIOAUDIOAUDIO");
+        // shorter: the tail moves back and the file is cut
+        std::fs::write(&p, &old).unwrap();
+        write_in_place(&p, &old, b"HEADtagAUDIOAUDIOAUDIO").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"HEADtagAUDIOAUDIOAUDIO");
+        std::fs::remove_file(&p).unwrap();
+    }
 }

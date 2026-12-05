@@ -331,7 +331,7 @@ fn written(f: impl FnOnce() -> Result<(), Error>) -> R {
 
 pub const CACHE_VERSION: &str = "effnet-bs64-1/v2-main";
 
-/// cli.say_if_nothing.
+/// cli.say_if_nothing, silent after a run with errors.
 fn say_if_nothing(out: &Json, dry_run: bool) {
     let Json::Object(o) = out else { return };
     let parts: Vec<&Json> = if o.iter().any(|(k, _)| k == "changed") {
@@ -342,6 +342,11 @@ fn say_if_nothing(out: &Json, dry_run: bool) {
     let flags: Vec<&Json> = parts.iter().filter_map(|d| field(d, "changed")).collect();
     let counts: Vec<&Json> = ["written", "would_write", "restored", "would_restore", "top_genre_changed"]
         .iter().filter_map(|k| field(out, k)).collect();
+    // a run with errors didn't change everything it should have, so it isn't "up to date" (Python counted only)
+    let errors = std::iter::once(out).chain(parts.iter().copied()).any(|d| field(d, "errors").is_some_and(Json::truthy));
+    if errors {
+        return;
+    }
     if (!flags.is_empty() && !flags.iter().any(|f| f.truthy())) || (flags.is_empty() && !counts.is_empty() && !counts.iter().any(|c| c.truthy())) {
         host::log(if dry_run { "Nothing would change." } else { "Nothing to change: everything is already up to date." });
     }
@@ -4475,9 +4480,12 @@ fn undo_write(nml: Option<&str>, rekordbox: bool) -> Result<String, Error> {
 }
 
 /// gridfix.undo_write(nml): the backup restored and how many grid approvals came back (None: none were saved for it).
+/// grids-last-written.json is read before the restore, so a malformed one stops the undo instead of failing after it
+/// (Python read it after).
 fn undo_write_n(nml: Option<&str>, rekordbox: bool) -> Result<(String, Option<usize>), Error> {
+    let saved = grids_written()?;
     let rf = if rekordbox { rbsync::undo(None, false)? } else { traktor_undo(nml, false, tk::BACKUP_PREFIX)? };
-    let Some(saved) = grids_written()? else { return Ok((rf, None)) };
+    let Some(saved) = saved else { return Ok((rf, None)) };
     if jget(&saved, "backup") != Some(&Json::Str(rf.clone())) {
         return Ok((rf, None));
     }

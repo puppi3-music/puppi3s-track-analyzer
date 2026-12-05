@@ -92,6 +92,16 @@ fn grid_fix_into_rekordbox_and_undo() {
     assert!(!at(a, "grid_changed").truthy(), "{}", store::pyjson::dumps(a)); // the approval's grid moved along
     assert_eq!(num(at(&list(at(a, "add"))[0], "ms")), 1020.0);
 
+    // a malformed grids-last-written.json stops the undo before it restores anything
+    let saved = lib.data.join("grids-last-written.json");
+    let good = std::fs::read(&saved).unwrap();
+    let written = dats_now(&r);
+    std::fs::write(&saved, r#"{"backup": "x", "plans": 5}"#).unwrap();
+    let (code, u) = web.post("/api/grid/undo", "{}");
+    assert!(code != 200 && dats_now(&r) == written, "{code} {}", store::pyjson::dumps(&u));
+    assert_eq!(cue_rows(&r.db), [(2520, -1), (4520, 6520)]);
+    std::fs::write(&saved, good).unwrap();
+
     let (code, u) = web.post("/api/grid/undo", "{}");
     assert_eq!((code, int(at(&u, "approvals_restored"))), (200, 1), "{}", store::pyjson::dumps(&u));
     assert!(dats_now(&r) == r.before && cue_rows(&r.db) == [(2500, -1), (4500, 6500)]);

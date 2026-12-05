@@ -77,7 +77,7 @@ fn int(n: usize) -> Json {
 /// rekordbox.norm_path.
 pub(super) fn norm(p: &str) -> String {
     let p = library::text::nfc(p);
-    if cfg!(windows) && p.len() > 2 && p.as_bytes()[0].is_ascii_alphabetic() && &p[1..3] == ":/" {
+    if cfg!(windows) && p.len() > 2 && p.as_bytes()[0].is_ascii_alphabetic() && p.get(1..3) == Some(":/") {
         return p.replace('/', "\\");
     }
     p
@@ -2039,5 +2039,17 @@ mod colour_tests {
         assert_eq!(rb_to_our(6), Some(5)); // Aqua reads as Blue; never written
         assert!(!OUR_TO_RB.contains(&6));
         assert!((1..=7).all(|i| rb_to_our(OUR_TO_RB[i - 1]) == Some(i as i64)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_drive_letter_before_a_non_ascii_character_doesnt_panic() {
+        // "C:" and then a 2-byte character: byte 3 isn't a char boundary (sliced, it panicked on Windows)
+        assert_eq!(super::norm("C:é/x"), "C:é/x");
+        assert_eq!(super::norm("C:"), "C:");
+        let want = if cfg!(windows) { "C:\\Music\\a.mp3" } else { "C:/Music/a.mp3" };
+        assert_eq!(super::norm("C:/Music/a.mp3"), want);
     }
 }

@@ -521,6 +521,22 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   library setplan.rs's `b != b`, standalone.rs's `n <= 0` on a usize), so the crates after them were never linted.
   Rewritten to the same bits. `audio` (ffmpeg-next's default features name codecs FFmpeg 8.1 dropped) is linted only
   through app-build.sh's build, so lint with `--exclude audio`.
+- **Tag saves rewrote the whole audio file (Rust only)**: tags' `write_in_place` wrote every byte from 0, so a kill or
+  full disk mid-save left a corrupt file, a WAV/AIFF tag change rewrote 50-100 MB, and bytes another app changed
+  since the open were written back. It now writes from the first byte that differs from what was read: same length,
+  only the changed range; longer, the file grows first and the tail is written; shorter, the tail then a cut. Still
+  byte for byte mutagen 1.48.1's result (checked on all nine types, tag and untag). Test: tags lib.rs
+  `a_save_writes_only_from_the_first_changed_byte`.
+- **.ogg files holding FLAC weren't tagged (Rust only)**: stage 5 left mutagen's oggflac out ("OggFLAC files are not
+  supported", an error in `tag`), but ffmpeg writes FLAC into .ogg by default and 1.x tagged them. Ported
+  (`ogg::Codec::Flac`: the comment packet behind a 4-byte FLAC block header, no padding, new pages; the length from
+  STREAMINFO or the last page). Byte for byte mutagen's. Test: tags ogg.rs `ogg_flac_reads_and_saves_its_comment`.
+- **"Nothing to change: everything is already up to date." after a run with errors** (Python's say_if_nothing counted
+  only): it now says nothing when the output has errors. Test: cli.rs `a_tag_run_with_errors_isnt_up_to_date`.
+- **The page's grid undo restored the backup, then failed on a malformed grids-last-written.json** (Python's order
+  too): `undo_write_n` reads it before restoring. Test: rekordbox_grids.rs `grid_fix_into_rekordbox_and_undo`.
+- **rbsync's `norm` sliced `&p[1..3]` (Rust only, Windows)**: "C:" before a non-ASCII character panicked; now
+  `p.get(1..3)`. Test: rbsync.rs `a_drive_letter_before_a_non_ascii_character_doesnt_panic`.
 - **The dev build's zip had no binaries (Rust only, not shipped)**: dev.yml zipped `git archive HEAD`, as for 1.x, while
   release.yml adds app.yml's `bin/<system>/`. Once 2.0 was on main, a copy on the Dev channel would have updated the
   page's files and kept its old binary. dev.yml now calls app.yml and adds `bin/` as release.yml does. The restart

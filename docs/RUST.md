@@ -799,8 +799,9 @@ Settled when the stage started (user, 2026-12-05):
     Easy class, so the app's keys are attribute names as they are (`genre`, not `WM/Genre`), as with mutagen.
   - Bindings: `TagFile.kind`, `TagFile.raw_first(key)` (`gridfix._stem_names`, the .stem.mp4 index: MP4's ©ART/©nam
     without easy, `mutagen.File(f) or {}` falsy for a file whose tags have no keys). The NotImplementedError fallbacks
-    to mutagen are gone: a type mutagen.File would pick that isn't one of AUDIO_EXTS' formats (Ogg FLAC, Speex,
-    Theora, AAC/ADTS, AC-3, APEv2, ...) is now a ValueError, so such a file reads as unreadable (no tags, no length).
+    to mutagen are gone: a type mutagen.File would pick that isn't one of AUDIO_EXTS' formats (Speex, Theora,
+    AAC/ADTS, AC-3, APEv2, ...) is now a ValueError, so such a file reads as unreadable (no tags, no length). Ogg
+    FLAC was in that list until the 4 December 2026 bug check ported it (ffmpeg writes FLAC into .ogg by default).
   - Checks: `TAG_EXTS` = `AUDIO_EXTS` + .mp4; the reads include the stem index's names. 48 more synthetic files:
     ffmpeg's M4A/MP4 (AAC, moov first, ALAC, fragmented, AC-3, mono 8 kHz, chapters, two audio tracks), mutagen's
     tags of every MP4 value type, odd ilst atoms written raw through mutagen's `_failed_atoms`, no udta/meta/ilst/free
@@ -3502,6 +3503,10 @@ Settled when the stage started (user, 2026-12-05):
   deny-by-default lints that stopped `cargo clippy --workspace` (rewritten to the same bits; lint with
   `--exclude audio`). Not covered yet: crates/tags' writers, rbwrite's write session and rbsync, cue and grid maths,
   colour and ml training, mixes, html5.rs, pathpy's Windows rules, demucs (logs/bugcheck/FINDINGS.md).
+  Pass 2 (same day, those areas): tag saves now write only from the first changed byte (they rewrote the whole
+  file); Ogg FLAC is tagged (mutagen's oggflac ported); no "Nothing to change" after a run with errors; the page's
+  grid undo checks grids-last-written.json before restoring; rbsync's `norm` no longer slices mid-character on
+  Windows. Each with a test and a bugs.md line; tags still match mutagen 1.48.1 byte for byte on all nine types.
 - **Stage 15-11b: the fresh-install gate (4 December 2026).** `scripts/gate_fresh_install.py` (plain python3, on
   gate_1x_update.py's helpers: the candidate is the working tree as an unreferenced commit on HEAD and a zip as
   release.yml makes one, version 2.0.0; HOME is the work folder's, data folders are copies, GitHub's release list a

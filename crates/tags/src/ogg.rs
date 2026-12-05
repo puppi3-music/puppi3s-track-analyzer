@@ -397,9 +397,11 @@ fn find_last(d: &[u8], serial: u32) -> Option<Page> {
 pub enum Codec {
     Vorbis,
     Opus,
+    /// FLAC in Ogg (mutagen's oggflac)
+    Flac,
 }
 
-/// An Ogg Vorbis or Opus file as mutagen loads it.
+/// An Ogg Vorbis, Opus or FLAC file as mutagen loads it.
 #[derive(Clone, Debug)]
 pub struct Ogg {
     pub codec: Codec,
@@ -452,6 +454,42 @@ fn opus_head(d: &[u8], pos: &mut usize) -> R<(u32, u16)> {
         return Err(format!("version {} unsupported", h[0] >> 4));
     }
     Ok((page.serial, u16::from_le_bytes([h[2], h[3]])))
+}
+
+/// The first page whose first packet starts with `magic`, from `pos`.
+fn find_page(d: &[u8], pos: &mut usize, magic: &[u8]) -> R<Page> {
+    let mut page = Page::read(d, pos)?;
+    while !first_packet(&page)?.starts_with(magic) {
+        page = Page::read(d, pos)?;
+    }
+    Ok(page)
+}
+
+/// OggFLACStreamInfo: (serial, sample rate, length from the STREAMINFO's total samples), the position after its page.
+fn flac_head(d: &[u8], pos: &mut usize) -> R<(u32, u64, f64)> {
+    let page = find_page(d, pos, b"\x7FFLAC")?;
+    let p = &page.packets[0];
+    let h = crate::util::sl(p, 5, 13);
+    if h.len() != 8 {
+        return Err("unpack requires a buffer of 8 bytes".into());
+    }
+    if &h[4..8] != b"fLaC" {
+        return Err(format!("invalid FLAC marker ({})", crate::util::py_repr_bytes(&h[4..8])));
+    }
+    if (h[0], h[1]) != (1, 0) {
+        return Err(format!("unknown mapping version: {}.{}", h[0], h[1]));
+    }
+    // FLACStreamInfo on what follows the 4-byte block header (mutagen.flac.StreamInfo.load)
+    let si = crate::util::sl(p, 17, p.len() as i128);
+    let si = si.get(..18).ok_or("not enough data")?;
+    let be = crate::util::be_uint;
+    let scb = u64::from(si[12]);
+    let rate = (be(&si[10..12]) << 4) + (scb >> 4);
+    if rate == 0 {
+        return Err("A sample rate value of 0 is invalid".into());
+    }
+    let total = be(&si[13..18]) & 0xf_ffff_ffff;
+    Ok((page.serial, rate, total as f64 / rate as f64))
 }
 
 impl Ogg {
@@ -507,6 +545,29 @@ impl Ogg {
                 let length = (last.position - i64::from(pre_skip)) as f64 / 48000.0;
                 Ok(Ogg { codec, length, tags, serial, pad_data })
             }
+            Codec::Flac => {
+                let (serial, rate, mut length) = flac_head(d, &mut pos)?;
+                // OggFLACVComment: this stream's pages from the one after the head until the packet is complete
+                let mut pages = Vec::new();
+                loop {
+                    let page = Page::read(d, &mut pos)?;
+                    if page.serial == serial {
+                        let done = page.complete || page.packets.len() > 1;
+                        pages.push(page);
+                        if done {
+                            break;
+                        }
+                    }
+                }
+                let packet = to_packets(&pages)?.into_iter().next().ok_or("list index out of range")?;
+                let (tags, _) = VComment::load(crate::util::sl(&packet, 4, packet.len() as i128), false)?;
+                // _post_tags: the last page's position where the STREAMINFO has no total
+                if length == 0.0 {
+                    let last = find_last(d, serial).ok_or("OggFLACHeaderError")?;
+                    length = last.position as f64 / rate as f64;
+                }
+                Ok(Ogg { codec, length, tags, serial, pad_data: Vec::new() })
+            }
         }
     }
 
@@ -514,6 +575,9 @@ impl Ogg {
     pub fn save(&self, d: &[u8]) -> Result<Vec<u8>, (Option<Vec<u8>>, String)> {
         let fail = |e: String| (None, e);
         let mut pos = 0usize;
+        if self.codec == Codec::Flac {
+            return self.save_flac(d);
+        }
         let (old, packet) = match self.codec {
             Codec::Vorbis => {
                 let old = comment_pages(d, &mut pos, None, b"\x03vorbis").map_err(fail)?;
@@ -528,6 +592,7 @@ impl Ogg {
                 v.extend(self.tags.write(false));
                 (old, v)
             }
+            Codec::Flac => unreachable!("saved above"),
         };
         let mut packets = to_packets(&old).map_err(fail)?;
         let first_len = packets[0].len() as i64;
@@ -545,5 +610,91 @@ impl Ogg {
             Err((true, e)) => Err((Some(buf), e)),
             Err((false, e)) => Err((None, e)),
         }
+    }
+
+    /// OggFLACVComment._inject: the second page of the FLAC stream (sequence 1) and its continuations hold the
+    /// comment packet; its block header byte is kept, the length and comment replaced, no padding, new pages.
+    fn save_flac(&self, d: &[u8]) -> Result<Vec<u8>, (Option<Vec<u8>>, String)> {
+        let fail = |e: String| (None, e);
+        let mut pos = 0usize;
+        let first = find_page(d, &mut pos, b"\x7FFLAC").map_err(fail)?;
+        let mut page = first.clone();
+        while !(page.sequence == 1 && page.serial == first.serial) {
+            page = Page::read(d, &mut pos).map_err(|e| fail(e.into()))?;
+        }
+        let mut old = vec![page];
+        loop {
+            let last = old.last().expect("one");
+            if last.complete || last.packets.len() > 1 {
+                break;
+            }
+            let page = Page::read(d, &mut pos).map_err(|e| fail(e.into()))?;
+            if page.serial == first.serial {
+                old.push(page);
+            }
+        }
+        let mut packets = to_packets(&old).map_err(fail)?;
+        let data = self.tags.write(false);
+        let mut packet = packets[0].get(..1).unwrap_or_default().to_vec();
+        packet.extend_from_slice(&(data.len() as u32).to_be_bytes()[1..]);
+        packet.extend(data);
+        packets[0] = packet;
+        let new = from_packets(&packets, old[0].sequence);
+        let mut buf = d.to_vec();
+        match replace(&mut buf, &old, new) {
+            Ok(()) => Ok(buf),
+            Err((true, e)) => Err((Some(buf), e)),
+            Err((false, e)) => Err((None, e)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Codec, Ogg, Page};
+
+    /// A minimal Ogg FLAC stream: the head page (STREAMINFO: 8 kHz, `total` samples), the comment page, an audio
+    /// page ending the stream at granule `end`.
+    fn ogg_flac(total: u64, end: i64) -> Vec<u8> {
+        let page = |flags, sequence, position, packet: Vec<u8>| Page {
+            flags,
+            sequence,
+            position,
+            serial: 7,
+            complete: true,
+            packets: vec![packet],
+            ..Default::default()
+        };
+        let (rate, bps) = (8000u64, 16u64);
+        let mut si = vec![0u8; 10];
+        si.extend_from_slice(&((rate >> 4) as u16).to_be_bytes());
+        si.push((((rate & 15) << 4) | ((bps - 1) >> 4)) as u8);
+        si.push((((bps - 1) & 15) << 4 | (total >> 32)) as u8);
+        si.extend_from_slice(&(total as u32).to_be_bytes());
+        si.extend_from_slice(&[0; 16]);
+        let head = [&b"\x7FFLAC\x01\x00\x00\x01fLaC\x00\x00\x00\x22"[..], &si].concat();
+        let vc = [&b"\x02\0\0\0me\x01\0\0\0\x0a\0\0\0title=Orig"[..]].concat();
+        let comment = [&[0x84u8][..], &(vc.len() as u32).to_be_bytes()[1..], &vc].concat();
+        [page(2, 0, 0, head).write(), page(0, 1, 0, comment).write(), page(4, 2, end, b"audio".to_vec()).write()]
+            .concat()
+    }
+
+    #[test]
+    fn ogg_flac_reads_and_saves_its_comment() {
+        let d = ogg_flac(16000, 16000);
+        let mut o = Ogg::load(&d, Codec::Flac).unwrap();
+        assert_eq!((o.tags.get("title"), o.length), (Some(vec!["Orig".into()]), 2.0));
+        o.tags.set("genre", Some("House")).unwrap();
+        let saved = o.save(&d).unwrap();
+        assert!(saved.ends_with(b"audio") && saved.len() > d.len());
+        let o = Ogg::load(&saved, Codec::Flac).unwrap();
+        assert_eq!((o.tags.get("title"), o.tags.get("genre")), (Some(vec!["Orig".into()]), Some(vec!["House".into()])));
+        // no total in the STREAMINFO: the length comes from the last page's position
+        assert_eq!(Ogg::load(&ogg_flac(0, 24000), Codec::Flac).unwrap().length, 3.0);
+        // a mapping version mutagen doesn't know is an error
+        let mut bad = ogg_flac(16000, 16000);
+        let at = bad.windows(5).position(|w| w == b"\x7FFLAC").unwrap();
+        bad[at + 5] = 2;
+        assert!(Ogg::load(&bad, Codec::Flac).is_err());
     }
 }

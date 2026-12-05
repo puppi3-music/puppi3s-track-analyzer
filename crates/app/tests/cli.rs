@@ -37,6 +37,22 @@ fn styles_before_setup_says_to_run_it() {
     assert!(r.code == 1 && r.err.trim() == "Style models missing. Run `dj-track-analyzer setup` first.", "{}", r.both());
 }
 
+#[test]
+fn a_tag_run_with_errors_isnt_up_to_date() {
+    let lib = library_alone();
+    lib.scan();
+    let set_ro = |ro: bool| for f in &lib.files {
+        let mut p = std::fs::metadata(f).unwrap().permissions();
+        p.set_readonly(ro);
+        std::fs::set_permissions(f, p).unwrap();
+    };
+    set_ro(true);
+    let r = lib.run(&["tag", "--multi"]);
+    set_ro(false);
+    assert!(int(at(&r.json(), "errors")) > 0 && int(at(&r.json(), "written")) == 0, "{}", r.both());
+    assert!(!r.both().contains("Nothing to change"), "{}", r.both());
+}
+
 /// The made-up collection with Traktor's AutoGrid marker on the first track.
 fn with_autogrid(lib: &Lib) {
     let text = std::fs::read_to_string(&lib.nml).unwrap();
