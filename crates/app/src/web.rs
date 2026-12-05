@@ -739,6 +739,9 @@ fn export_file(out: &str, dirs: &[PathBuf]) -> ExitCode {
 
 /// web.serve(host, port, logs, open_browser).
 fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitCode {
+    if let Some(code) = crate::native::webjobs::setup_at_start(&format!("{host}:{port}"), open_browser) {
+        return code; // a Windows update's setup was waiting: it installs and starts the app again
+    }
     let url = format!("http://{host}:{port}/");
     crate::host::log(&format!("Puppi3's Track Analyzer web page on {url}  (Ctrl-C to stop)"));
     crate::native::webjobs::note_running_version();

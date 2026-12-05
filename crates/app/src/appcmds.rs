@@ -948,7 +948,7 @@ const DEB_NOTE: &str = "This copy was installed from the .deb: download the new 
                         install it as the card shows, then press Restart there.";
 
 /// Stage 15b-4, a copy installed with setup.exe: the release's setup, downloaded and checked, is left for the page's
-/// restart (webjobs::run_setup runs it once the server has stopped). The update record has no files: going back runs
+/// restart or the app's next start (webjobs::run_setup runs it once the server has stopped, or before `web` starts). The update record has no files: going back runs
 /// the earlier release's setup. `backups` None: going back, which records nothing.
 fn setup_update(setup: &Path, from: &str, to: &str, dry: bool, backups: Option<&Path>) -> Result<Row, Error> {
     let name = setup.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -969,8 +969,11 @@ fn setup_update(setup: &Path, from: &str, to: &str, dry: bool, backups: Option<&
     }
     let mark = vec![("setup".to_string(), s(ps(setup))), ("sha256".into(), s(sha256(setup)?)), ("from".into(), s(from)), ("to".into(), s(to))];
     std::fs::write(wj::setup_marker(), pyjson::dumps_indent_n(&Json::Object(mark), true, 1))?;
-    host::log(&format!("{name} is checked and waits for the page's restart."));
-    r.push(("note".into(), s(format!("Downloaded and checked. Now {next}."))));
+    host::log(&format!("{name} is checked and waits for the page's restart or the app's next start."));
+    // the page's restart dialog words its own (restartApp); this one is for a terminal
+    r.push(("note".into(), s(format!("Downloaded and checked. Version {to} installs the next time the analyzer starts (a small \
+        window shows the setup's progress, then the page opens). If its page is open now, press Quit the analyzer at the bottom of \
+        the Setup tab first, then start it from the Start menu."))));
     Ok(r)
 }
 

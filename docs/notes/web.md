@@ -83,7 +83,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   `check` gives a package its `download` and why not; packages stay on Stable. win-installer: the `update` job
   downloads and checks setup.exe and writes `updates/install.json`; /api/restart then stops the server, which runs it
   `/SILENT … /starterargs=--no-open` detached (`run_setup`, the SHA-256 checked again, only while the installed
-  version is the marker's `from`) and ends with 0; setup.iss starts the starter after it. mac-app: the job swaps the
+  version is the marker's `from`) and ends with 0; setup.iss starts the starter after it. A terminal's `update` writes the same marker: `web`'s start (`setup_at_start`, before the runtime) runs a pending one that passes those checks instead of starting the page, when nothing answers on its port, without `/starterargs=--no-open` unless `web` had it (nothing reloads a page then). mac-app: the job swaps the
   `.dmg`'s app in (hdiutil, ditto; the old one in app-backups, only the newest kept; `appcmds::mac_update`, undo swaps
   it back); a translocated or read-only copy gets a why-not. deb: the card links the `.deb` with the apt line; `running`
   (the version the server started with, when the disk has another) offers Restart; `version_ran`/`version_before`

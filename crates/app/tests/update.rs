@@ -218,3 +218,68 @@ fn the_shim_tells_an_intel_mac_to_stay_on_1_5() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("Apple silicon") && err.contains("version 1.5") && err.contains("data/"), "{err}");
 }
+
+// ---- a Windows install's setup, waiting after a terminal's update (A, after stage 15b-5) ----
+
+/// A made-up Windows install at 1.0.1 whose `update` left a checked setup for 1.0.2 waiting (`from` = the marker's),
+/// the setup a stand-in that writes its arguments to `ran.txt` beside it. A shell script: Unix only, the start's
+/// logic is the same on every system.
+#[cfg(unix)]
+fn setup_waiting(lib: &Lib, from: &str) -> (PathBuf, PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let (app, releases) = installed(lib);
+    std::fs::write(app.join("INSTALL_KIND"), "win-installer\n").unwrap();
+    let dir = lib.data.join("updates");
+    std::fs::create_dir_all(&dir).unwrap();
+    let setup = dir.join("puppi3s-track-analyzer-1.0.2-setup.exe");
+    std::fs::write(&setup, "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/ran.txt\"\n").unwrap();
+    std::fs::set_permissions(&setup, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let sha = library::model_files::sha256_file(&setup).unwrap();
+    let mark = Json::Object(vec![("setup".into(), Json::Str(setup.to_string_lossy().into())), ("sha256".into(), Json::Str(sha)),
+                                 ("from".into(), Json::Str(from.into())), ("to".into(), Json::Str("1.0.2".into()))]);
+    std::fs::write(dir.join("install.json"), store::pyjson::dumps(&mark)).unwrap();
+    (app, releases, dir)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_waiting_setup_installs_when_the_app_starts() {
+    let lib = library();
+    let (app, releases, dir) = setup_waiting(&lib, "1.0.1");
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port().to_string();
+    let mut child = lib.command(&["web", "--no-open", "--port", &port]).envs(env(&app, &releases))
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let t = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if t.elapsed().as_secs() > 60 {
+            let _ = child.kill();
+            panic!("the page started instead of the setup");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let out = child.wait_with_output().unwrap();
+    let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(status.success(), "{log}");
+    assert!(log.contains("installs version 1.0.2") && !log.contains("web page on"), "{log}");
+    assert!(!dir.join("install.json").exists(), "the marker is used once");
+    let ran = dir.join("ran.txt");
+    while !ran.exists() && t.elapsed().as_secs() < 60 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // --no-open asked: the setup's start of the app doesn't open the page either
+    assert_eq!(std::fs::read_to_string(&ran).unwrap().trim(), "/SILENT /SUPPRESSMSGBOXES /NORESTART /starterargs=--no-open");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_setup_from_another_version_doesnt_run_at_start() {
+    // the marker says it was downloaded from 1.0.0: this copy is 1.0.1 by now, so it must never run again
+    let lib = library();
+    let (app, releases, dir) = setup_waiting(&lib, "1.0.0");
+    let web = lib.web_with(&[], &env(&app, &releases));
+    assert_eq!(str_of(at(&web.get("/api/update"), "installed")), "1.0.1");
+    assert!(!dir.join("ran.txt").exists());
+}

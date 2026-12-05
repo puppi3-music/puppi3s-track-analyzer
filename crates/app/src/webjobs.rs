@@ -1324,6 +1324,17 @@ fn pending_setup() -> Option<Json> {
     (Some(jstr(&rec, "from")) == installed_version().ok() && Path::new(&jstr(&rec, "setup")).is_file()).then_some(rec)
 }
 
+/// `web`'s start (A, after stage 15b-5): a setup left waiting by a terminal's `update` (or the page's, then Quit) is
+/// installed now instead of starting the page, so starting the app again is enough. Only when nothing else answers on
+/// `addr` (that copy's own restart runs it), and only after pending_setup's checks and run_setup's SHA-256; if it can't
+/// run, the page starts on this version. `open`: the setup's own start of the app opens the page (nothing reloads one).
+pub fn setup_at_start(addr: &str, open: bool) -> Option<std::process::ExitCode> {
+    let rec = pending_setup()?;
+    drop(std::net::TcpListener::bind(addr).ok()?);
+    host::log(&format!("A checked setup for version {} is waiting: it installs first.", jstr(&rec, "to")));
+    run_setup(&rec, open)
+}
+
 /// The setup /api/restart chose: run by start_again.
 static INSTALL: Mutex<Option<Json>> = Mutex::new(None);
 
@@ -1331,7 +1342,7 @@ static INSTALL: Mutex<Option<Json>> = Mutex::new(None);
 /// questions; setup.iss's [Run] starts the starter after it, `--no-open` as the page reloads itself) and this process
 /// ends with 0, so the starter's loop ends too. The file is checked again first; if it can't run, the page starts
 /// again on this version.
-fn run_setup(rec: &Json) -> Option<std::process::ExitCode> {
+fn run_setup(rec: &Json, open: bool) -> Option<std::process::ExitCode> {
     let _ = std::fs::remove_file(setup_marker());
     let path = PathBuf::from(jstr(rec, "setup"));
     match library::model_files::sha256_file(&path) {
@@ -1342,8 +1353,11 @@ fn run_setup(rec: &Json) -> Option<std::process::ExitCode> {
         }
     }
     let mut cmd = std::process::Command::new(&path);
-    cmd.args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/starterargs=--no-open"])
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]);
+    if !open {
+        cmd.arg("/starterargs=--no-open");
+    }
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1367,7 +1381,7 @@ fn run_setup(rec: &Json) -> Option<std::process::ExitCode> {
 /// process is replaced with the new version's page. A Windows setup waiting to run goes first.
 pub fn start_again() -> std::process::ExitCode {
     let setup = INSTALL.lock().unwrap_or_else(|e| e.into_inner()).take();
-    if let Some(code) = setup.as_ref().and_then(run_setup) {
+    if let Some(code) = setup.as_ref().and_then(|r| run_setup(r, false)) {
         return code;
     }
     if std::env::var("TRACK_ANALYZER_LAUNCHER").is_ok_and(|v| !v.is_empty()) {

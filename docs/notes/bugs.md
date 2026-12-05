@@ -549,3 +549,9 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   retried for about 5 s (`retry_in_use`); after a whole copy whose old folder can't go yet, `.moved-from` in the data
   folder names it and the next start removes the rest. Found by gate-fresh run 47542157331. Test: host.rs
   `a_data_folder_left_after_its_copy_goes_at_the_next_start`.
+- **A Windows install's `update` from a terminal never installed (Rust only, not shipped)**: it downloaded and checked
+  setup.exe and wrote `updates/install.json`, but only the page's POST /api/restart ran it; starting the app again
+  started the old version, and the marker waited. Now `web`'s start runs a pending setup that passes the same checks
+  (installed = its `from`, the SHA-256 again) when nothing answers on its port (`webjobs::setup_at_start`), and the
+  CLI's note says to start the app again (Quit the analyzer first if the page is open). Tests: update.rs
+  `a_waiting_setup_installs_when_the_app_starts`, `a_setup_from_another_version_doesnt_run_at_start`.
