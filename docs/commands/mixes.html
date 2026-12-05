@@ -48,7 +48,7 @@
   <li><code>clips</code> and <code>clips describe &lt;analysis&gt; &lt;clips&gt;</code> need ffmpeg. The Setup tab installs it; or <code>brew install ffmpeg</code> on a Mac, <code>winget install ffmpeg</code> on Windows, <code>sudo apt install ffmpeg</code> on Linux.</li>
   <li>Everything here is fine with your DJ app open: it only reads Traktor's history and collection.</li>
 </ul>
-<p>On the web page, the Mixes tab's <b>Analyse a mix…</b> does all of this with ticks, and saves each result in <code>logs/</code>, and <b>All N mixes</b> is <code>mixes</code>. The guide's <a href="../GUIDE.html#mixes">My recorded mixes</a> walks through it.</p>
+<p>On the web page, the Mixes tab's <b>Analyse a mix…</b> does all of this with ticks, and saves each result in <a href="index.html#data-folder">the data folder</a>'s <code>logs/</code>, and <b>All N mixes</b> is <code>mixes</code>. The guide's <a href="../GUIDE.html#mixes">My recorded mixes</a> walks through it.</p>
 
 <h2 id="analyze-mix"><code>analyze &lt;mix&gt; --tracklist</code></h2>
 <p>Checks a recorded mix against Traktor's history of that session: each track placed in the recording, with its key, tempo and mood as played.</p>
@@ -65,7 +65,7 @@ dj-track-analyzer analyze "/path/to/mix.wav" --tracklist --start 22:00:00 --out 
   <li><b>Key lock:</b> history files don't record it. It's taken as on, unless the keys fit key lock off clearly better.</li>
   <li><b>Genre:</b> how the mix sounds as played, with the speed-up and your mixing (stems, layers, effects) counted. Only the models' habit of calling almost any sped-up track psytrance is held back, as in the tempo view.</li>
   <li>When no history file covers the recording, the mix is analysed without the check and the result says why, so <code>--tracklist</code> works on any file. A history file you name, or <code>--chapters</code>, has to work, or it stops.</li>
-  <li>The JSON is printed, then the readable summary; <code>--json-only</code> leaves the summary out. Save it with <code>--out</code> into <code>logs/</code> to see it on the Mixes tab and in <a href="#mixes">mixes</a>.</li>
+  <li>The JSON is printed, then the readable summary; <code>--json-only</code> leaves the summary out. Save it with <code>--out</code> into the data folder's <code>logs/</code> to see it on the Mixes tab (the examples' <code>logs/mix.json</code> is a <code>logs</code> folder in the current folder; <code>web --logs</code> adds one) and in <a href="#mixes">mixes</a>.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -134,7 +134,7 @@ dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --no-standalone</
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b></li>
   <li><b>Changes:</b> nothing</li>
-  <li><b>Needs:</b> mix analyses saved in <code>logs/</code> (by the page or <code>--out</code>)</li>
+  <li><b>Needs:</b> mix analyses saved in the data folder's <code>logs/</code> (by the page or <code>--out</code>)</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer mixes
 dj-track-analyzer mixes --logs ~/old-mixes --logs logs</pre></div>
@@ -150,7 +150,7 @@ dj-track-analyzer mixes --logs ~/old-mixes --logs logs</pre></div>
 <div class="table-wrap"><table>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
-<tr><td><code>--logs FOLDER</code></td><td>The folder with the saved mix analyses. Repeat it for several.</td><td class="def"><code>logs/</code></td></tr>
+<tr><td><code>--logs FOLDER</code></td><td>The folder with the saved mix analyses. Repeat it for several.</td><td class="def">the data folder's <code>logs/</code> (a clone: its own)</td></tr>
 <tr><td><code>--json</code></td><td>Prints the report as JSON.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
@@ -225,7 +225,7 @@ dj-track-analyzer clips describe logs/mix.json clip-1.mp4 clip-2.mp4 --offset 0:
 <tr><td><code>--highlights [N]</code></td><td>analyze</td><td class="def">off; 2</td></tr>
 <tr><td><code>--json</code></td><td>mixes, clips describe</td><td class="def">off</td></tr>
 <tr><td><code>--json-only</code></td><td>analyze</td><td class="def">off</td></tr>
-<tr><td><code>--logs FOLDER</code></td><td>mixes</td><td class="def"><code>logs/</code></td></tr>
+<tr><td><code>--logs FOLDER</code></td><td>mixes</td><td class="def">the data folder's <code>logs/</code> (a clone: its own)</td></tr>
 <tr><td><code>--no-solo-rework</code></td><td>analyze</td><td class="def">off</td></tr>
 <tr><td><code>--no-standalone</code></td><td>analyze</td><td class="def">off</td></tr>
 <tr><td><code>--offset SECONDS</code></td><td>analyze, clips describe</td><td class="def">none</td></tr>

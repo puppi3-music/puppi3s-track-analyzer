@@ -37,8 +37,8 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
-  <li>The launcher (<code>Start Puppi3's Track Analyzer.command</code> on a Mac, <code>.bat</code> on Windows; on Linux, run the <code>.command</code> file from a terminal) does the same as <code>web</code>, and also starts the page again after an update.</li>
+  <li>Run every command as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Opening the installed app (Applications on a Mac, the Start menu on Windows, the apps menu on Linux) does the same as <code>web</code> with no window, and also starts the page again after an update. The zip's launcher (<code>Start Puppi3's Track Analyzer.command</code> on a Mac, <code>.bat</code> on Windows; on Linux, run the <code>.command</code> file from a terminal) does the same in a window.</li>
   <li>Most of the page comes from your scan: <a href="library.html#scan">scan</a> first.</li>
   <li>Both are fine with your DJ app open.</li>
 </ul>
@@ -49,7 +49,7 @@
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b></li>
   <li><b>Changes:</b> nothing while you browse; only buttons that say so write (holds, cue approvals, saved samples, the Setup tab's writers), with a preview first</li>
-  <li><b>Needs:</b> a scan for most tabs; saved mix analyses in <code>logs/</code> for the Mixes tab</li>
+  <li><b>Needs:</b> a scan for most tabs; saved mix analyses in <a href="index.html#data-folder">the data folder</a>'s <code>logs/</code> for the Mixes tab</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer web
 dj-track-analyzer web --no-open --port 8800
@@ -66,16 +66,16 @@ dj-track-analyzer web --export snapshot.html</pre></div>
 <tbody>
 <tr><td><code>--host HOST</code></td><td>The address the page listens on.</td><td class="def"><code>127.0.0.1</code></td></tr>
 <tr><td><code>--port PORT</code></td><td>The port of the page.</td><td class="def">8766</td></tr>
-<tr><td><code>--logs FOLDER</code></td><td>A folder with saved JSON output, such as mix analyses. Repeat it for several.</td><td class="def"><code>logs/</code></td></tr>
+<tr><td><code>--logs FOLDER</code></td><td>A folder with saved JSON output, such as mix analyses. Repeat it for several.</td><td class="def">the data folder's <code>logs/</code> (a clone: its own)</td></tr>
 <tr><td><code>--no-open</code></td><td>Doesn't open the browser.</td><td class="def">off</td></tr>
 <tr><td><code>--export FILE.html</code></td><td>Saves a read-only snapshot of the page as one file instead of serving it.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
 <h2 id="update"><code>update</code></h2>
-<p>Installs the newest release and prints what it did as JSON. Your <code>data/</code> folder (scans, models, training, settings), <code>logs/</code> and the installed packages aren't touched. Every file it replaces is backed up first, so <code>--undo</code> goes back to the version you had.</p>
+<p>Installs the newest release and prints what it did as JSON. The data folder (scans, models, training, settings, logs) isn't touched. What it replaces is backed up first, so <code>--undo</code> goes back to the version you had.</p>
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b></li>
-  <li><b>Changes:</b> the app's own files; backups in <code>data/app-backups/</code></li>
+  <li><b>Changes:</b> the app's own files; backups in the data folder's <code>app-backups/</code></li>
   <li><b>Needs:</b> an internet connection</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer update --check
@@ -87,6 +87,7 @@ dj-track-analyzer update --undo</pre></div>
   <li>The release's download is checked against its checksum before anything is written; if it fails halfway, the old version is put back at once.</li>
   <li>After an update, start the analyzer again (its launcher, or <code>web</code>) to use the new version. From a terminal, then run <code>setup</code> for new models; the guide's <a href="../GUIDE.html#cli-update">Updating the app</a> lists the steps a release can need after that.</li>
   <li>Which builds you get follows the Setup tab's <b>Updates: Stable / Dev</b>: Stable installs only finished releases, Dev also the newest work in progress. It never goes back to an older version on its own.</li>
+  <li>The Mac app: it puts the new app in place of this one (the old one kept in <code>app-backups/</code>). A Windows install: it downloads and checks the new setup, which installs the next time the analyzer starts (a small window shows its progress, then the page opens); if the page is open, press <b>Quit the analyzer</b> at the bottom of the Setup tab first. The Setup tab's <b>Update now…</b> does it all in one go. A <code>.deb</code>: it stops and says to install the new <code>.deb</code> with the update card's <code>sudo apt install ./….deb</code> line. The installers stay on Stable.</li>
   <li>In a git clone it runs <code>git pull</code> on <code>main</code>, only without changes of your own; build it again afterwards (<code>sh scripts/app-build.sh</code>). <code>--undo</code> goes back to the commit it was on.</li>
   <li>On the page this is the Setup tab's <b>Update now…</b> and <b>Go back to …</b>.</li>
 </ul>
@@ -99,17 +100,38 @@ dj-track-analyzer update --undo</pre></div>
 <tr><td><code>--undo</code></td><td>Goes back to the version before the last update.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
+<h2 id="help"><code>help</code></h2>
+<p>Lists the commands. On <b>Simple</b> (the switch at the top of the web page) <code>--help</code>, and the app run with no command, list only the everyday ones: <code>web</code>, <code>setup</code>, <code>scan</code>, <code>sync</code>, <code>update</code> and <code>stats</code>. Every other command still works the same.</p>
+<ul class="facts">
+  <li class="ok"><b>Fine with your DJ app open</b></li>
+  <li><b>Changes:</b> nothing</li>
+</ul>
+<div class="cmd"><pre>dj-track-analyzer help --all
+dj-track-analyzer help grids</pre></div>
+<ul>
+  <li><code>help --all</code> lists every command, also on Simple. On <b>Full</b>, <code>--help</code> lists them all too.</li>
+  <li><code>help COMMAND</code> shows that command's options, the same as <code>COMMAND --help</code>.</li>
+</ul>
+<h3>Options</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><code>COMMAND</code></td><td>The command whose options to show.</td><td class="def">none: the list</td></tr>
+<tr><td><code>--all</code></td><td>Lists every command, also on Simple.</td><td class="def">off</td></tr>
+</tbody></table></div>
+
 <h2 id="all-options">All options</h2>
 <p>Every option of these commands and the commands it works with.</p>
 <input class="filter" data-table="opt-table" type="search" placeholder="Filter options…" aria-label="Filter options">
 <div class="table-wrap"><table id="opt-table">
 <thead><tr><th>Option</th><th>Commands</th><th>Default</th></tr></thead>
 <tbody>
+<tr><td><code>--all</code></td><td>help</td><td class="def">off</td></tr>
 <tr><td><code>--check</code></td><td>update</td><td class="def">off</td></tr>
 <tr><td><code>--dry-run</code></td><td>update</td><td class="def">off</td></tr>
 <tr><td><code>--export FILE.html</code></td><td>web</td><td class="def">off</td></tr>
 <tr><td><code>--host HOST</code></td><td>web</td><td class="def"><code>127.0.0.1</code></td></tr>
-<tr><td><code>--logs FOLDER</code></td><td>web</td><td class="def"><code>logs/</code></td></tr>
+<tr><td><code>--logs FOLDER</code></td><td>web</td><td class="def">the data folder's <code>logs/</code> (a clone: its own)</td></tr>
 <tr><td><code>--no-open</code></td><td>web</td><td class="def">off</td></tr>
 <tr><td><code>--port PORT</code></td><td>web</td><td class="def">8766</td></tr>
 <tr><td><code>--undo</code></td><td>update</td><td class="def">off</td></tr>

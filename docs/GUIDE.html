@@ -176,14 +176,15 @@ li > figure.shot { margin: 12px 0 4px; }
 <!-- ───────────────────────────── -->
 <h2 id="start">Open the web page</h2>
 <ol>
-  <li><b>Get the app:</b> download the zip from the <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest">latest release</a> (under <b>Assets</b>) and unzip it. That folder is the project folder.</li>
-  <li><b>Start it</b> from the project folder:
+  <li><b>Install it</b> from the <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest">latest release</a> (under <b>Assets</b>):
   <ul>
-    <li><b>On a Mac:</b> double-click <code>Start Puppi3's Track Analyzer.command</code> in the project folder. If macOS won't open it the first time, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14 or older: right-click it and choose <b>Open</b>). It starts the analyzer (nothing to install: the zip holds it) and opens the page in your browser. It needs a Mac with Apple silicon (M1 or later); on an Intel Mac, keep using version 1.5.</li>
-    <li><b>On Windows:</b> double-click <code>Start Puppi3's Track Analyzer.bat</code> in the project folder. If Windows warns that it's from the internet, choose <b>More info → Run anyway</b>.</li>
-    <li><b>On Linux:</b> run <code>./"Start Puppi3's Track Analyzer.command"</code> from a terminal in the project folder. Traktor and Rekordbox don't run on Linux, so the steps that read or write them don't apply: scan a folder instead (the full list is under Linux in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#linux">README.md</a>).</li>
-  </ul></li>
-  <li>The page lives at <code>http://127.0.0.1:8766/</code> and runs only on this computer; no audio leaves it. Close the Terminal (on Windows, Command Prompt) window, or press Ctrl-C in it, to stop it.</li>
+    <li><b>On a Mac</b> (Apple silicon, M1 or later; on an Intel Mac, keep using version 1.5): download the <code>.dmg</code>, open it and drag <b>Puppi3's Track Analyzer</b> onto <b>Applications</b>. Open it from Applications. The first time, macOS says it can't verify the app (it isn't signed with a paid Apple certificate): press <b>Done</b>, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14: right-click the app and choose <b>Open</b>).</li>
+    <li><b>On Windows:</b> download <code>…-setup.exe</code> and run it. If Windows says <b>Windows protected your PC</b>, choose <b>More info → Run anyway</b> (it isn't signed with a paid Microsoft certificate). It installs for your user, with no admin prompt, adds <b>Puppi3's Track Analyzer</b> to the Start menu and starts it.</li>
+    <li><b>On Linux</b> (Ubuntu 24.04, Debian 13 or later): download the <code>.deb</code> and, in a terminal in the folder it went to, run <code>sudo apt install ./puppi3s-track-analyzer_<i>version</i>_amd64.deb</code>. Open <b>Puppi3's Track Analyzer</b> from your apps menu. Traktor and Rekordbox don't run on Linux, so the steps that read or write them don't apply: scan a folder instead (the full list is under Linux in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#linux">README.md</a>).</li>
+  </ul>
+  <p class="small">Prefer not to install anything? The zip runs from any folder: unzip it and double-click <code>Start Puppi3's Track Analyzer.command</code> (on Windows <code>.bat</code>; on Linux run it from a terminal), and keep its window open while you use the page. More in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#portable-the-zip">README.md</a>.</p></li>
+  <li><b>The page opens</b> in your browser. The analyzer runs in the background with no window; opening it again while it runs just opens the page. The page lives at <code>http://127.0.0.1:8766/</code> and runs only on this computer; no audio leaves it.</li>
+  <li><b>To stop it,</b> press <b>Quit the analyzer</b> at the bottom of the Setup tab (the zip: close its window).</li>
 </ol>
 
 <figure class="shot">
@@ -482,12 +483,13 @@ li > figure.shot { margin: 12px 0 4px; }
 <h3 id="update">Updating the app</h3>
 <ol>
   <li>When a new release is out, the <b>Setup</b> link gets a dot, and the card at the top of the Setup tab says <b>Version … is out</b>, with <b>What's new</b> under it.</li>
-  <li>Press <b>Update now…</b>. It shows how many of the app's files change, then <b>Write it</b> installs them. Your <code>data</code> folder (scans, models, training, settings) isn't touched.</li>
+  <li>Press <b>Update now…</b>. It shows what changes, then <b>Write it</b> installs it: on a Mac it puts the new app in place of this one, on Windows it runs the new setup without asking anything, and the zip replaces its own files. Your <a href="#storage">data folder</a> (scans, models, training, settings) isn't touched.</li>
   <li>The page starts again by itself with the new version and reloads.</li>
   <li>If the release needs something done once (work out the genres again, analyse everything again, new models), the card lists it under <b>After updating to version …</b>, each with a <b>Run</b> button. Press <b>Done, hide this</b> when you've done them.</li>
-  <li>Something wrong with the new version? <b>Go back to …</b> on the same card installs the version you had (the app's files were backed up before the update).</li>
+  <li>Something wrong with the new version? <b>Go back to …</b> on the same card installs the version you had (the app, or its files, were kept before the update).</li>
 </ol>
-<p class="small">The page asks GitHub for the newest release at most every 6 hours, and nothing else is sent; untick <b>check when the page opens</b> to turn that off.</p><p class="small"><b>Updates: Stable / Dev</b>: Stable installs only finished releases; Dev installs the newest work in progress (rebuilt after every change, may have bugs). Back on Stable you keep the dev build until the next release is out, nothing goes back. A clone is updated with <code>git pull</code> (only on <code>main</code> without changes of your own), then built again with <code>sh scripts/app-build.sh</code>. <i>Updating from 1.x:</i> the update card installs 2.0 like any release; your scans and trained models stay (models trained in 1.x are converted, the old files kept). Afterwards the card offers <b>Download the new analysis models</b>: 2.0 runs them on a TensorFlow of its own. On an Intel Mac, stay on 1.5. <i>Updating from 1.0.1 on Windows:</i> after that one update, close the launcher's window and double-click <code>Start Puppi3's Track Analyzer.bat</code> again; later updates restart by themselves.</p>
+<p><b>Installed from the <code>.deb</code> (Linux)?</b> apt installs it, so instead of <b>Update now…</b> the card links the new <code>.deb</code> with the line to type in the folder it went to (<b>Copy</b> copies it): <code>sudo apt install ./puppi3s-track-analyzer_<i>version</i>_amd64.deb</code>. Then press <b>Restart</b> on the card. To go back, the card links the earlier release's <code>.deb</code> with the same line; apt asks before installing an older version: answer <b>y</b>.</p>
+<p class="small">The page asks GitHub for the newest release at most every 6 hours, and nothing else is sent; untick <b>check when the page opens</b> to turn that off.</p><p class="small"><b>Updates: Stable / Dev</b> (the zip only; installed copies stay on Stable): Stable installs only finished releases; Dev installs the newest work in progress (rebuilt after every change, may have bugs). Back on Stable you keep the dev build until the next release is out, nothing goes back. A clone is updated with <code>git pull</code> (only on <code>main</code> without changes of your own), then built again with <code>sh scripts/app-build.sh</code>. <i>Updating from 1.x:</i> 1.x was a zip: update it with its update card first, which installs 2.0 like any release and moves its data into the data folder, where the installers find it too. Your scans and trained models stay (models trained in 1.x are converted, the old files kept). Afterwards the card offers <b>Download the new analysis models</b>: 2.0 runs them on a TensorFlow of its own. On an Intel Mac, stay on 1.5. Installed a package straight away and the page is empty, or want to go back to 1.x? README's <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#updating">Updating</a> shows both, by hand. <i>Updating from 1.0.1 on Windows:</i> after that one update, close the launcher's window and double-click <code>Start Puppi3's Track Analyzer.bat</code> again; later updates restart by themselves.</p>
 
 <!-- ───────────────────────────── -->
 <h2 id="reading">Reading the page</h2>
@@ -536,7 +538,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>Half "rave sound" (how much the style model hears Trance, Hard Trance, Hands Up, Hardstyle or Tech Trance rather than deep styles) and half energy (loudness, party and aggressive moods, minus relaxed). Each part is ranked within your own collection, so Hype 8 means "more hype than about 70–80% of my tracks", not an absolute value.</p>
 
 <h3 id="how-tempo">5. The tempo view</h3>
-<p>Played at 145 BPM with key lock, a 124 BPM house track sounds different. <code>tempo scan</code> stretches each track to the target tempo with Rubber Band (pitch kept, like Traktor's key lock) and runs the same analysis again, stored separately in <code>data/at-145/</code>. Your colour is shifted by how much the colour model thinks the track changes, not replaced. A colour you <a href="#hold">hold</a> stays as it is.</p>
+<p>Played at 145 BPM with key lock, a 124 BPM house track sounds different. <code>tempo scan</code> stretches each track to the target tempo with Rubber Band (pitch kept, like Traktor's key lock) and runs the same analysis again, stored separately in the data folder's <code>at-145/</code>. Your colour is shifted by how much the colour model thinks the track changes, not replaced. A colour you <a href="#hold">hold</a> stays as it is.</p>
 
 <h3 id="how-write">6. Writing to Traktor</h3>
 <p>Traktor keeps its own copy of track info in <code>collection.nml</code>. The app makes small text edits there rather than rewriting the file, so everything else stays byte-for-byte the same. It edits:</p>
@@ -557,7 +559,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tbody>
 <tr><td>Wrote genres, colours, recolourings, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo…</b> on Setup's "Undo the last change to Traktor"</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The <b>Undo</b> after writing cues or grids also brings your approvals back.</td></tr>
 <tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Setup)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
-<tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from <code>data/rekordbox-backups/</code>.</td></tr>
+<tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from the data folder's <code>rekordbox-backups/</code>.</td></tr>
 <tr><td>Wrote hype into Comment</td><td><b>Take it out…</b> (Setup)</td><td><code>hype --traktor --remove</code></td><td>Takes only the Hype part out of Comment; your own text stays.</td></tr>
 <tr><td>Changed one track with <b>✎ Edit</b></td><td><b>Undo</b> under the track, right after saving</td><td><code>edit "&lt;track&gt;" --clear colour</code> (or <code>genre</code>, <code>hype</code>, <code>bpm</code>), or <code>traktor --undo</code></td><td>The DJ app must be closed. A backup is made first; <code>--clear</code> goes back to the analysis, <code>traktor --undo</code> to the backup.</td></tr>
 <tr><td>Wrote a set or crates as Traktor playlists in a terminal</td><td>(terminal only; crates from <b>Sync everything</b> go with <b>Undo sync…</b>)</td><td><code>set --remove "&lt;name&gt;"</code> / <code>crates --remove</code></td><td>Traktor must be closed. Takes out only those playlists, so it works while a tempo view is loaded too; the folder goes when it's empty. <code>traktor --undo</code> doesn't undo these.</td></tr>
@@ -575,7 +577,13 @@ li > figure.shot { margin: 12px 0 4px; }
 
 <!-- ───────────────────────────── -->
 <h2 id="storage">Where things are stored</h2>
-<p>Everything lives in <code>data/</code>:</p>
+<p>Everything lives in one folder for your user, the <b>data folder</b>, outside the app, so updating, reinstalling or uninstalling the app leaves it as it is. The bottom of the Setup tab shows where it is:</p>
+<ul>
+  <li><b>Mac:</b> <code>~/Library/Application Support/Puppi3's Track Analyzer</code></li>
+  <li><b>Windows:</b> <code>%LOCALAPPDATA%\Puppi3's Track Analyzer</code></li>
+  <li><b>Linux:</b> <code>~/.local/share/puppi3s-track-analyzer</code> (<code>$XDG_DATA_HOME/puppi3s-track-analyzer</code> when that's set)</li>
+</ul>
+<p>The installers and the zip use the same one. A zip folder's own <code>data/</code> (from 1.x) moves there on 2.0's first start; a git clone keeps its own <code>data/</code>. In it:</p>
 <div class="table-wrap"><table>
 <thead><tr><th>File</th><th>What</th></tr></thead>
 <tbody>
@@ -600,7 +608,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><code>deck-audio/</code>, <code>uploads/</code></td><td>Temporary: audio for the page's player, and a mix dropped on the page while it's analysed. Safe to delete</td></tr>
 </tbody></table></div>
 <p>Traktor backups sit next to <code>collection.nml</code> in <code>~/Documents/Native Instruments/Traktor &lt;version&gt;/</code> (Windows: <code>Documents\Native Instruments\Traktor &lt;version&gt;\</code>), named <code>collection.nml.before-track-analyzer-&lt;date-time&gt;</code> (for set and crate playlists: <code>collection.nml.before-set-&lt;date-time&gt;</code>).</p>
-<p>A mix analysed on the page is saved as a <code>.json</code> in the Mixes tab's folder (normally <code>logs/</code>).</p>
+<p>A mix analysed on the page is saved as a <code>.json</code> in the Mixes tab's folder (normally the data folder's <code>logs/</code>).</p>
 <p>A track is only re-analysed if the file's audio changes, or it moves or gets renamed. Tagging, by this app or another tagger, doesn't count.</p>
 
 
@@ -610,6 +618,9 @@ li > figure.shot { margin: 12px 0 4px; }
 <div class="table-wrap"><table>
 <thead><tr><th>You see</th><th>What to do</th></tr></thead>
 <tbody>
+<tr><td>Mac: "Apple could not verify …" the first time you open the app</td><td>It isn't signed with a paid Apple certificate. Press <b>Done</b>, then <b>System Settings → Privacy &amp; Security</b>, scroll down, <b>Open Anyway</b> (on macOS 14: right-click the app, <b>Open</b>). Only the first time</td></tr>
+<tr><td>Windows: "Windows protected your PC" when you run the setup</td><td>It isn't signed with a paid Microsoft certificate. Choose <b>More info → Run anyway</b></td></tr>
+<tr><td>The page is empty after installing, but you used 1.x</td><td>1.x kept its data in its zip folder's <code>data/</code>. Quit the analyzer, copy everything in that <code>data/</code> into the <a href="#storage">data folder</a>, and start it again (README's <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#updating">Updating</a>, "From 1.x")</td></tr>
 <tr><td>"Traktor is running. Quit Traktor first" (or Rekordbox)</td><td>Quit the DJ app fully (⌘Q on a Mac), then press <b>Check again</b> in the dialog (or run the command again)</td></tr>
 <tr><td>"No colour model yet"</td><td>Setup tab: <b>Your colour scale → Learn your colours</b> (<code>colors train</code>)</td></tr>
 <tr><td>"…from before confidence was measured properly. Retrain it"</td><td>Setup tab: <b>Your colour scale → Update training</b> (<code>colors train</code>)</td></tr>
@@ -635,11 +646,10 @@ li > figure.shot { margin: 12px 0 4px; }
 <div class="ref-areas"><a href="commands/colours.html">Colours</a><a href="commands/library.html">Library and analysis</a><a href="commands/genres.html">Genres and tags</a><a href="commands/hype-sets.html">Hype, sets and crates</a><a href="commands/cues-grids-sync.html">Cues, grids and sync</a><a href="commands/tempo.html">Tempo view</a><a href="commands/mixes.html">Mixes and clips</a><a href="commands/app.html">The app itself</a></div></div>
 <p>Every button in the page runs a command, shown while it runs, so you can do the same from a terminal (Terminal, or VS Code's). A few things are terminal-only for now:</p><ul><li>planning a set, and taking set or crate playlists out again</li><li>saving a tempo view as a spreadsheet or standalone collection (<code>tempo export</code>, <code>tempo nml</code>)</li><li>cutting clips from a mix's video (describing clips an editor made is on the page)</li><li>working out genres again or re-analysing everything outside an update (after an update, its card has a <b>Run</b> button for them)</li></ul>
 <ul>
-  <li><b>Run every command from the project folder</b> in Terminal (or VS Code's terminal):
-    <div class="cmd"><pre>cd ~/Downloads/puppi3s-track-analyzer-2.0.0</pre></div> (the folder you unzipped, wherever you put it). On Windows, use PowerShell or Command Prompt.</li>
-  <li><b>Every command starts with <code>dj-track-analyzer</code></b>, for example <code>dj-track-analyzer stats</code>. The copy buttons on this page copy the whole command. The program is in the folder's <code>bin/</code> (<code>bin/macos-arm64/</code>, <code>bin/linux-x86_64/</code> or <code>bin/windows-x86_64/</code>): put that folder on your PATH once, as <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#running-a-command">README's Running a command</a> shows.</li>
+  <li><b>Open a terminal:</b> Terminal (or VS Code's terminal); on Windows, PowerShell or Command Prompt. Commands find your <a href="#storage">data folder</a> wherever you run them.</li>
+  <li><b>Every command starts with <code>dj-track-analyzer</code></b>, for example <code>dj-track-analyzer stats</code>. The copy buttons on this page copy the whole command. The <code>.deb</code> puts the program on your PATH. Otherwise it's in the Mac app (<code>Contents/MacOS/</code>), the Windows install's <code>bin\</code>, or the zip's <code>bin/&lt;system&gt;/</code>: put that folder on your PATH once, as <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#running-a-command">README's Running a command</a> shows.</li>
   <li><b>Try <code>--dry-run</code> first</b> on anything that changes files. It shows what would happen and changes nothing.</li>
-  <li><b>To keep a copy of the output</b>, add <code>2>&amp;1 | tee logs/something.txt</code> to the end of a command. Handy when asking for help.</li>
+  <li><b>To keep a copy of the output</b>, add <code>2>&amp;1 | tee something.txt</code> to the end of a command; it goes into the current folder. Handy when asking for help. Examples here that save to <code>logs/…</code> need a <code>logs</code> folder there (make one, or leave out <code>logs/</code>).</li>
 </ul>
 
 <div class="cards">
@@ -707,7 +717,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li>The web page itself: <div class="cmd"><pre>dj-track-analyzer web</pre></div> (<code>--export set.html</code> saves a snapshot instead).</li>
   <li>What each colour means (see <a href="#res-explain">reading <code>colors explain</code></a>): <div class="cmd"><pre>dj-track-analyzer colors explain</pre></div></li>
   <li>Tracks per genre, keys, BPM spread, tracks per colour: <div class="cmd"><pre>dj-track-analyzer stats</pre></div></li>
-  <li>The spreadsheet: <div class="cmd"><pre>open data/collection.csv</pre></div> On Windows: <code>start data\collection.csv</code>; on Linux: <code>xdg-open data/collection.csv</code>.</li>
+  <li>The spreadsheet (kept as <code>collection.csv</code> in the <a href="#storage">data folder</a>), as a copy on your desktop: <div class="cmd"><pre>dj-track-analyzer export ~/Desktop/collection.csv</pre></div> On Windows: <code>dj-track-analyzer export "$HOME\Desktop\collection.csv"</code> in PowerShell.</li>
 </ul>
 
 <h3 id="cli-hold">Holding a genre or colour</h3>
@@ -799,7 +809,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <h3 id="cli-tempo">Hearing my catalogue at my play tempo</h3>
 <p class="ref-link">All options: <a href="commands/tempo.html">Tempo view</a> reference</p>
 <p>If you play a set at one tempo with key lock, this shows what the models hear there. Every track is stretched to that tempo (pitch kept) and analysed again for genre, moods, colour and hype. Your normal results are never touched.</p>
-<p><b>Any tempo works.</b> The default is 145. Add <code>--bpm 140</code> (or any tempo) to <code>scan</code>, <code>report</code>, <code>export</code>, <code>nml</code>, <code>refresh</code> and <code>load</code>; each tempo is its own view in <code>data/at-&lt;bpm&gt;/</code>. Only one can be loaded at a time, and <code>native</code> switches back whichever one is. The steps below use the default.</p>
+<p><b>Any tempo works.</b> The default is 145. Add <code>--bpm 140</code> (or any tempo) to <code>scan</code>, <code>report</code>, <code>export</code>, <code>nml</code>, <code>refresh</code> and <code>load</code>; each tempo is its own view in the data folder's <code>at-&lt;bpm&gt;/</code>. Only one can be loaded at a time, and <code>native</code> switches back whichever one is. The steps below use the default.</p>
 <ol>
   <li>Once: install Rubber Band, the time-stretcher. On a Mac:
     <div class="cmd"><pre>brew install rubberband</pre></div>On Windows: <code>dj-track-analyzer install rubberband</code>. On Linux: <code>sudo apt install rubberband-cli</code> (version 3.0 or newer).</li>
@@ -808,7 +818,7 @@ li > figure.shot { margin: 12px 0 4px; }
     <div class="cmd"><pre>dj-track-analyzer tempo scan 2>&amp;1 | tee logs/tempo-scan.txt</pre></div></li>
   <li>See what changes (see <a href="#res-tempo">reading <code>tempo report</code></a>):
     <div class="cmd"><pre>dj-track-analyzer tempo report</pre></div></li>
-  <li>Optional, look at it without touching Traktor: a spreadsheet, or a standalone copy of your collection. Both go to <code>data/at-145/</code> (<code>at-&lt;bpm&gt;/</code> for other tempos).
+  <li>Optional, look at it without touching Traktor: a spreadsheet, or a standalone copy of your collection. Both go to the data folder's <code>at-145/</code> (<code>at-&lt;bpm&gt;/</code> for other tempos).
     <div class="cmd"><pre>dj-track-analyzer tempo export</pre></div>
     <div class="cmd"><pre>dj-track-analyzer tempo nml</pre></div></li>
   <li>Optional, switch Traktor to the view. Quit Traktor, preview, then load:
@@ -842,10 +852,11 @@ li > figure.shot { margin: 12px 0 4px; }
 <h3 id="cli-update">Updating the app</h3>
 <p class="ref-link">All options: <a href="commands/app.html#update">The app itself</a> reference</p>
 <ol>
-  <li>See what's new, then install it (<code>--dry-run</code> first shows what would change; <code>--undo</code> goes back to the version before):
+  <li>See what's new, then install it (<code>--dry-run</code> first shows what would change; <code>--undo</code> goes back to the version before). A <code>.deb</code>: <code>update</code> says to install the new <code>.deb</code> with the update card's <code>sudo apt install</code> line instead.
     <div class="cmd"><pre>dj-track-analyzer update --check</pre></div>
     <div class="cmd"><pre>dj-track-analyzer update</pre></div></li>
-  <li>Start the analyzer again (its launcher, or <code>web</code>), then download any new models:
+  <li>Start the analyzer again (open the app, the zip's launcher, or <code>web</code>). On Windows, <code>update</code> only downloaded and checked the new setup: it installs now, in a small window, then the page opens. If the page is open, press <b>Quit the analyzer</b> at the bottom of the Setup tab first.</li>
+  <li>Download any new models:
     <div class="cmd"><pre>dj-track-analyzer setup</pre></div></li>
   <li>If the release notes say so, retrain your colours: <code>colors train</code> (about a minute).</li>
   <li>If the genre list changed, redo the genres from the saved analysis (seconds), then tag and sync as in <a href="#cli-genres">Genres</a>:
@@ -866,7 +877,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><a href="commands/library.html#scan"><code>scan --traktor</code></a></td><td>Analyses every track in your Traktor collection that's new or changed</td><td>App database + CSV</td></tr>
 <tr><td><a href="commands/library.html#scan"><code>scan &lt;folder&gt;</code></a></td><td>The same for a folder (both can be combined)</td><td>App database + CSV</td></tr>
 <tr><td><a href="commands/library.html#stats"><code>stats</code></a></td><td>Summary of the scanned collection</td><td>Nothing</td></tr>
-<tr><td><a href="commands/library.html#export"><code>export [file]</code></a></td><td>Rewrites the CSV (default <code>data/collection.csv</code>)</td><td>CSV</td></tr>
+<tr><td><a href="commands/library.html#export"><code>export [file]</code></a></td><td>Rewrites the CSV (default <code>collection.csv</code> in the data folder)</td><td>CSV</td></tr>
 <tr><td><a href="commands/genres.html#tag"><code>tag</code></a></td><td>Writes the genre (optionally BPM/key) into the audio files' tags</td><td class="changes">Your files<br><small>undo: <code>untag</code></small></td></tr>
 <tr><td><a href="commands/genres.html#untag"><code>untag</code></a></td><td>Puts back the tags files had before <code>tag</code></td><td class="changes">Your files</td></tr>
 <tr><td><a href="commands/genres.html#regenre"><code>regenre</code></a></td><td>Genres of every scanned track again from the saved analysis, after editing dj_genres.json (seconds)</td><td>App database + CSV</td></tr>

@@ -45,7 +45,7 @@
 <ul>
   <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>All of them work on scanned tracks: run <a href="library.html#scan">scan</a> first. Nothing here analyses audio again, except <code>train</code> for example tracks it hasn't heard yet.</li>
-  <li>The usual order: <code>scan</code>, check the <code>genres_multi</code> column in <code>data/collection.csv</code>, then <code>tag</code> for the files and <code>traktor</code> for your DJ app.</li>
+  <li>The usual order: <code>scan</code>, check the <code>genres_multi</code> column in <code>collection.csv</code> in <a href="index.html#data-folder">the data folder</a>, then <code>tag</code> for the files and <code>traktor</code> for your DJ app.</li>
   <li>Everything that writes has <code>--dry-run</code> (except <code>hold</code> and <code>train</code>, which only change the app's own files) and an undo: <code>untag</code> for the files, <code>traktor --undo</code> for your DJ app.</li>
   <li>Quit your DJ app before <code>traktor</code> and <code>edit</code>: they refuse while Traktor runs.</li>
 </ul>
@@ -132,7 +132,7 @@ dj-track-analyzer names --undo</pre></div>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer regenre</pre></div>
 <ul>
-  <li>Run it after editing <code>data/dj_genres.json</code>, or after an update changed the built-in genre list. <a href="library.html#styles">styles</a> checks your edits first.</li>
+  <li>Run it after editing <code>dj_genres.json</code> in the data folder, or after an update changed the built-in genre list. <a href="library.html#styles">styles</a> checks your edits first.</li>
   <li>It gives the same genres a new scan would. Genres you set with <code>edit</code> are kept.</li>
   <li>Files and your DJ app only change when you run <code>tag</code> and <code>traktor</code> afterwards.</li>
 </ul>

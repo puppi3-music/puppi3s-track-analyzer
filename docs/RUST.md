@@ -108,8 +108,8 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 13 | Scan, jobs and the small modules | a full scan gives the same `collection.db` and CSV |
 | 14 | The Rust shell: CLI, web, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; no MCP server (dropped 2026-12-01) |
 | 15 | Remove Python (plan below; `src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
-| 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind, done: log "Stage 15b-4"; 5 the gate, done: log "Stage 15b-5a", and docs): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
 | 16 | **2.0.0**: usability and visual pass (list below), then the version bump PR (docs/RELEASING.md) | each change shown as screenshots (light, dark, phone width) before it counts as done |
+| 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind, done: log "Stage 15b-4"; 5 the gate, done: log "Stage 15b-5a", and docs, done: log "Stage 15b-5b"): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
 
 ### 2.0.0: easier to use
 The page and CLI stay exactly as they are until stage 14 has proven that the Rust shell gives the same answers.
@@ -426,7 +426,7 @@ Settled when the stage started (user, 2026-12-05):
 | 15b-2 | Starting without a launcher: `crates/starter` (`puppi3s-track-analyzer`, std only, beside the binary; the launchers' loop with no window, `<data>/logs/web.log`, a message box when the page stops with an error), `DJTA_PRINT_HOME`, POST /api/quit and the Setup tab's Quit button with a "stopped" card (done 2026-12-05) |
 | 15b-3 | The packages, built in CI and attached by release.yml next to the zip: Inno Setup `setup.exe` (per-user, Start-menu entry on the starter, uninstaller that leaves the data folder), the `.app` in a `.dmg` (the starter as `CFBundleExecutable`, `LSUIElement`, ad-hoc signed), the `.deb` (cargo-deb; the binaries and libraries in `/usr/lib/puppi3s-track-analyzer`, the starter linked from `/usr/bin`, a `.desktop` entry). `install_kind()` tells them apart |
 | 15b-4 | The update card per install kind (above), and the page's launcher wording ("close the analyzer's window", "double-click Start …") for installed copies (done 2026-12-05) |
-| 15b-5 | (split: a the gate, `scripts/gate_packages.py` and gate-packages.yml, done 2026-12-05: log "Stage 15b-5a"; b the docs) Docs (README/GUIDE install, the data folder's place, the "unsigned" steps, the way back to 1.x by hand, docs/commands' `data/…` paths) and the gate: a fresh install and an update from the previous release with each package (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` moved, opening with no rescan; uninstall leaving the data folder |
+| 15b-5 | (split: a the gate, `scripts/gate_packages.py` and gate-packages.yml, done 2026-12-05: log "Stage 15b-5a"; b the docs, done 2026-12-05: log "Stage 15b-5b") Docs (README/GUIDE install, the data folder's place, the "unsigned" steps, the way back to 1.x by hand, docs/commands' `data/…` paths) and the gate: a fresh install and an update from the previous release with each package (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` moved, opening with no rescan; uninstall leaving the data folder |
 
 ## Risks
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
@@ -3682,3 +3682,23 @@ Settled when the stage started (user, 2026-12-05):
     installing again; the Update job's refusal is in the job's `error`, not its lines.
   - Not covered: a real user's Gatekeeper and SmartScreen prompts (the gate's downloads carry no quarantine flag or
     Mark-of-the-Web, as the app's own downloads don't); a 1.x zip's data met by a package (15b-5b's docs).
+- **Stage 15b-5b: the install docs (5 December 2026).** Settled with the user first: README's Install opens with a
+  download table (the `.dmg`, `setup.exe`, `.deb`; the zip for any system without installing, and for Linux without
+  apt), then a section per package with its first-open step, "Portable: the zip" last; the GUIDE's "Open the web page"
+  lists the three packages with the zip in one line; CHANGELOG's Unreleased gets an "Installers" block (the release
+  notes); docs/commands links the first "the data folder" on each page.
+  - README: "Mac: the .dmg" (Open Anyway after **Done**; right-click Open on macOS 14), "Windows: the setup" (Keep,
+    then SmartScreen's More info → Run anyway; per user, Start menu), "Linux: the .deb" (`sudo apt install ./….deb`;
+    apt's "unsandboxed" note is harmless), each with Quit on the Setup tab and its uninstall; "The Setup tab";
+    "Where your data is" (the three places, the Setup tab's footer, shared by the zip and the installers, a zip's
+    `data/` moved once, a clone's own); "Updating" per kind (the app swap, the silent setup, the `.deb` card's line and
+    Restart, going back: apt asks before a downgrade; Stable/Dev only on the zip); "From 1.x": update through 1.x's
+    card first, a package installed straight away starts empty (copy 1.x's `data/` into the data folder), back to 1.x
+    by hand (1.5.0's zip, the data folder copied into its `data/`). Running a command gives each kind's program folder;
+    Settings, Project layout, Uninstall and the other `data/…` paths say "the data folder".
+  - GUIDE: install per package, Quit to stop, the update steps per kind with the `.deb`'s line, "Where things are
+    stored" opens with the data folder, the command-line intro without a project folder, three trouble rows (Apple
+    could not verify, Windows protected your PC, an empty page after 1.x).
+  - docs/commands: index.html's "The data folder" (`#data-folder`); the 18 `data/…` mentions on app, library, genres,
+    colours, tempo and mixes now say "… in the data folder" (the `--logs` and `--csv` defaults too); app.html's update
+    per kind. ref_coverage.py: missing 0; ref_index.py rebuilt (218 entries); doc_drift.py: no broken anchors.

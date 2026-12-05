@@ -48,44 +48,113 @@ Everything runs from the web page. In a terminal, every command starts with `dj-
 
 ## 1. Install (one time)
 
-### The easy way: no Terminal (Mac)
+Download the file for your computer from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**):
 
-On Windows, see [Windows](#windows) below: its launcher is a `.bat` you double-click. On Linux, see [Linux](#linux): the same launcher runs from a terminal.
+| Your computer | Download | Then |
+|---|---|---|
+| Mac with Apple silicon (M1 or later), macOS 14 or newer | `puppi3s-track-analyzer-<version>-macos-arm64.dmg` | [Mac](#mac-the-dmg) |
+| Windows 10 or 11 (x64) | `puppi3s-track-analyzer-<version>-setup.exe` | [Windows](#windows-the-setup) |
+| Linux x86_64 with apt (Ubuntu 24.04, Debian 13 and later) | `puppi3s-track-analyzer_<version>_amd64.deb` | [Linux](#linux-the-deb) |
+| Any of these without installing, or another Linux (Fedora 39 and later) | `puppi3s-track-analyzer-<version>.zip` | [Portable: the zip](#portable-the-zip) |
 
-1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), unzip it, and open the folder in Finder. (To build it yourself from a clone, see [Build from source](#build-from-source).)
-2. Double-click **`Start Puppi3's Track Analyzer.command`**. If macOS won't open it the first time, go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway** (on macOS 14 or older: right-click it and choose **Open**).
-3. A Terminal window opens and starts the analyzer. There's nothing to install: the zip holds the program and the audio decoder it uses. The web page opens in your browser.
-4. The page starts on its **Setup** tab, a checklist that:
-   - downloads the models and TensorFlow, which runs them (see [What the first start downloads](#what-the-first-start-downloads))
-   - scans your Traktor collection or a music folder
-   - learns your colours and cue points
-   - installs ffmpeg and rubberband (with Homebrew on a Mac, if you have it; on Windows with winget and Rubber Band's own build)
-   - puts the results into your files and Traktor
+The installers aren't signed with a paid Apple or Microsoft certificate, so macOS and Windows warn the first time you open one: each section shows the extra click. On an Intel Mac, keep using 1.5. To build the app yourself from a clone, see [Build from source](#build-from-source).
 
-   Each button runs the same command as below, in the background, with a progress bar and a live log. **Stop** is safe: scans carry on where they stopped next time.
+### Mac: the .dmg
 
-Keep the Terminal window open while you use the page; close it to stop. Double-click again any time: if the page is already running, it just opens it.
+1. Open the `.dmg` and drag **Puppi3's Track Analyzer** onto **Applications**.
+2. Open it from Applications. The first time, macOS says it can't verify the app: press **Done**, go to **System Settings → Privacy & Security**, scroll down to the line about Puppi3's Track Analyzer and press **Open Anyway** (then **Open Anyway** again, with your password). On macOS 14 you can instead right-click the app and choose **Open**. Only the first time.
+3. The analyzer runs in the background, with no window or Dock icon, and opens the web page in your browser. Opening it again while it runs just opens the page. To stop it, press **Quit the analyzer** at the bottom of the page's Setup tab.
 
-**Updating.** The **Setup** tab says when a new release is out, with its notes. Press **Update now…**: it shows what changes, then installs it, and the page starts again with the new version.
+To uninstall, drag the app from Applications to the Bin. Your [data folder](#where-your-data-is) stays.
 
-- Your `data` folder (scans, models, training, settings) isn't touched.
-- The app's own files are backed up first, and **Go back to …** on the same card returns to the version you had.
-- If a release needs a step afterwards (genres again, a rescan, new models), the card offers it as a button.
+### Windows: the setup
+
+1. Run the `setup.exe` you downloaded. If your browser warns that it isn't commonly downloaded, choose **Keep**. When Windows says **Windows protected your PC**, choose **More info → Run anyway**.
+2. It installs for your user only, with no admin prompt, into `%LOCALAPPDATA%\Programs\Puppi3's Track Analyzer`, adds **Puppi3's Track Analyzer** to the Start menu (and to the desktop if you tick it), and starts it. Microsoft's Visual C++ runtime comes with it.
+3. The analyzer runs in the background, with no window, and opens the web page in your browser. Opening it again from the Start menu while it runs just opens the page. To stop it, press **Quit the analyzer** at the bottom of the page's Setup tab.
+
+To uninstall: **Settings → Apps → Installed apps** (Windows 10: **Apps & features**), **Puppi3's Track Analyzer → Uninstall**. Your [data folder](#where-your-data-is) stays.
+
+### Linux: the .deb
+
+1. In a terminal, in the folder the download went to (usually Downloads), install it with apt, which asks for your password:
+   ```bash
+   sudo apt install ./puppi3s-track-analyzer_<version>_amd64.deb
+   ```
+   apt also installs `curl` and `xdg-utils` if they're missing. A note that the download "is performed unsandboxed as root" is harmless: apt is reading a file from your home folder.
+2. Open **Puppi3's Track Analyzer** from your apps menu, or run `puppi3s-track-analyzer` in a terminal. It runs in the background and opens the web page in your browser. To stop it, press **Quit the analyzer** at the bottom of the page's Setup tab.
+
+To uninstall: `sudo apt remove puppi3s-track-analyzer`. Your [data folder](#where-your-data-is) stays. What runs on Linux and what doesn't (no Traktor): [Linux](#linux).
+
+### Portable: the zip
+
+The zip runs from any folder with nothing installed, and updates itself in that folder. Unzip it (on Windows: right-click, **Extract All**), open the folder, and start its launcher:
+
+- **Mac:** double-click **`Start Puppi3's Track Analyzer.command`**. If macOS won't open it the first time, go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway** (on macOS 14: right-click it and choose **Open**).
+- **Windows:** double-click **`Start Puppi3's Track Analyzer.bat`**. If Windows warns that it's from the internet, choose **More info → Run anyway**.
+- **Linux:** run `./"Start Puppi3's Track Analyzer.command"` from a terminal in the folder (it opens the page with `xdg-open`).
+
+A Terminal (on Windows, Command Prompt) window starts the analyzer and the web page opens in your browser. There's nothing to install: the zip holds the program and the audio decoder it uses (on Windows with Microsoft's Visual C++ runtime) in `bin/`. Keep the window open while you use the page; close it to stop. Double-click again any time: if the page is already running, it just opens it.
+
+### The Setup tab
+
+However you installed it, the page starts on its **Setup** tab, a checklist that:
+
+- downloads the models and TensorFlow, which runs them (see [What the first start downloads](#what-the-first-start-downloads))
+- scans your Traktor collection or a music folder
+- learns your colours and cue points
+- installs ffmpeg and rubberband (with Homebrew on a Mac, if you have it; on Windows with winget and Rubber Band's own build)
+- puts the results into your files and Traktor
+
+Each button runs the same command as below, in the background, with a progress bar and a live log. **Stop** is safe: scans carry on where they stopped next time.
+
+### Where your data is
+
+Your scans, models, training, settings and saved logs are kept in one folder for your user, the **data folder**, outside the app. Updating, reinstalling or uninstalling the app leaves it as it is.
+
+| System | The data folder |
+|---|---|
+| Mac | `~/Library/Application Support/Puppi3's Track Analyzer` |
+| Windows | `%LOCALAPPDATA%\Puppi3's Track Analyzer` |
+| Linux | `~/.local/share/puppi3s-track-analyzer` (`$XDG_DATA_HOME/puppi3s-track-analyzer` when that's set) |
+
+- The bottom of the Setup tab shows it, next to **Quit the analyzer**.
+- The installers and the zip use the same data folder, so you can change from one to the other and keep everything.
+- A zip folder with a `data/` folder of its own (from 1.x) moves it, and its `logs/`, into the data folder on 2.0's first start, once, and says so in the window. If the data folder already has files, nothing is written over: the zip's `data/` is left unused, and the window says that too.
+- A git clone keeps its own `data/` and `logs/`. `TRACK_ANALYZER_HOME` picks any other folder ([Settings](#settings)).
+
+To remove everything, uninstall the app as above, then delete the data folder.
+
+### Updating
+
+The **Setup** tab says when a new release is out, with its notes. Press **Update now…**: it shows what changes, then installs it. Your data folder isn't touched. How it installs depends on how you installed the app:
+
+- **Mac app:** it downloads the new `.dmg`, checks it, puts the new app in place of this one (the old one is kept in the data folder's `app-backups/`), and the page starts again with the new version. If the app can't be replaced where it is (opened from the disk image or a folder you can't write to), the card links the `.dmg` instead: drag the new app onto Applications as the first time.
+- **Windows setup:** it downloads the new `setup.exe` and checks it; the page then restarts, the setup runs without asking anything, and the app starts again by itself.
+- **Linux .deb:** apt installs packages, and it needs your password, so the card links the new `.deb` with the line to type in the folder it went to, and a **Copy** button: `sudo apt install ./puppi3s-track-analyzer_<version>_amd64.deb`. Then press **Restart** on the card: until then the page still runs the version it started with, and says so.
+- **Zip:** it replaces the app's files in its folder (backed up first in the data folder's `app-backups/`), and the page starts again with the new version.
+
+Going back: **Go back to …** on the same card returns to the version you had (the Mac app kept, the earlier release's setup, or the zip's backed-up files). On a `.deb` the card links the earlier release's `.deb` with the same line instead; apt asks before installing an older version, answer **y**.
+
+If a release needs a step afterwards (genres again, a rescan, new models), the card offers it as a button.
 
 To check, the page asks GitHub for the newest release at most every 6 hours, and nothing else is sent. Untick **check when the page opens** to turn that off (**Check now** still works).
 
-**Stable or Dev.** The same card has an **Updates: Stable / Dev** switch. Stable (the default) installs only finished releases. Dev installs the newest work in progress, rebuilt after every change to the app: new things arrive first, but may have bugs. Switching back to Stable never goes back a version: you keep the dev build until the next release is out. (A git clone follows `main` anyway.) Other ways to update:
+**Stable or Dev.** The zip's card has an **Updates: Stable / Dev** switch. Stable (the default) installs only finished releases. Dev installs the newest work in progress, rebuilt after every change to the app: new things arrive first, but may have bugs. Switching back to Stable never goes back a version: you keep the dev build until the next release is out. The installers stay on Stable (dev builds come only as a zip), and a git clone follows `main` anyway. Other ways to update:
 
-- In a terminal: `dj-track-analyzer update` (`--check`, `--dry-run`, `--undo`), then start the launcher again.
+- In a terminal: `dj-track-analyzer update` (`--check`, `--dry-run`, `--undo`), then start the app again. On Windows it only downloads and checks the setup, which installs the new version when the app starts again (if the page is open, press **Quit the analyzer** first). For a `.deb` it says to use the card's line.
 - A clone: `git pull` (only on `main` without local changes of your own), then build again (`sh scripts/app-build.sh`). If a pull moves the app from `track-analyzer/` to the top of the folder, the update moves `data/`, `logs/` and your own untracked files after it; start the app again from there.
 
-**From 1.x.** 1.x's update card installs 2.0 like any other release. Your `data` folder stays: tracks already scanned aren't analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back to 1.x, which doesn't see models trained in 2.0). Afterwards the card offers **Download the new analysis models**: 2.0 runs the models on a TensorFlow of its own, downloaded once (the Python install isn't used any more). On an Intel Mac, keep using 1.5: 2.0 needs Apple silicon, and its launcher says so.
+**From 1.x.** 1.x was a zip, and its update card installs 2.0 like any other release: update through the card first. 2.0's first start moves the zip's `data/` into the [data folder](#where-your-data-is), and from then on the zip and the installers both find it. Tracks already scanned aren't analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back to 1.x, which doesn't see models trained in 2.0). Afterwards the card offers **Download the new analysis models**: 2.0 runs the models on a TensorFlow of its own, downloaded once (the Python install isn't used any more). On an Intel Mac, keep using 1.5: 2.0 needs Apple silicon, and its launcher says so.
+
+- **Installed a package straight away instead?** Then the app starts empty, because 1.x's data is still in its zip folder's `data/`. Quit the analyzer (Setup tab), copy everything in that `data/` folder into the data folder, replacing what's there (with nothing scanned yet there's nothing to lose), and start it again.
+- **Back to 1.x.** There's no **Go back** button to 1.x. By hand: quit 2.0, download and unzip the zip of [release 1.5.0](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/v1.5.0), copy everything in the data folder into that folder's `data/` (copy, don't move: 2.0 keeps its own), and start 1.5.0's launcher, which sets itself up as 1.x always did. Models trained in 2.0 aren't seen by 1.x; the ones from 1.x are still there.
 
 Each release's notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ### What the first start downloads
 
-The zip holds the app. The rest comes from where it's published, the first time it's needed, and is kept in `data/models/`:
+The download holds the app. The rest comes from where it's published, the first time it's needed, and is kept in the [data folder](#where-your-data-is)'s `models/`:
 
 | What | When | From | Size |
 |---|---|---|---|
@@ -95,22 +164,25 @@ The zip holds the app. The rest comes from where it's published, the first time 
 
 Each file is checked against its pinned SHA-256 before it's used. Nothing else is downloaded, and the analysis runs offline after that.
 
-- **Model server unreachable?** `setup` tries a few ways, then prints a download link for each file it couldn't get. Open them in a browser, drop the files into `data/models/`, and run `setup` again to confirm.
+- **Model server unreachable?** `setup` tries a few ways, then prints a download link for each file it couldn't get. Open them in a browser, drop the files into the data folder's `models/`, and run `setup` again to confirm.
 
 ### Running a command
 
-Everything is on the web page, and each button runs a command. To run one yourself, the program is `dj-track-analyzer` in the zip's `bin/<system>/` folder. Put that folder on your PATH once, from the unzipped folder:
+Everything is on the web page, and each button runs a command. To run one yourself, the program is `dj-track-analyzer`. The `.deb` puts it on your PATH already. Otherwise put its folder on your PATH once (then open a new terminal window):
 
 ```bash
-# Mac (zsh)
-echo "export PATH=\"$PWD/bin/macos-arm64:\$PATH\"" >> ~/.zshrc       # then open a new Terminal
-# Linux (bash)
-echo "export PATH=\"$PWD/bin/linux-x86_64:\$PATH\"" >> ~/.bashrc     # then open a new terminal
+# The Mac app (zsh)
+echo "export PATH=\"/Applications/Puppi3's Track Analyzer.app/Contents/MacOS:\$PATH\"" >> ~/.zshrc
+# The zip on a Mac (zsh), from the unzipped folder
+echo "export PATH=\"$PWD/bin/macos-arm64:\$PATH\"" >> ~/.zshrc
+# The zip on Linux (bash), from the unzipped folder
+echo "export PATH=\"$PWD/bin/linux-x86_64:\$PATH\"" >> ~/.bashrc
 ```
 
-On Windows, in PowerShell (then open a new window):
+On Windows, in PowerShell, for the setup's install or (the second line) from the unzipped folder:
 
 ```powershell
+[Environment]::SetEnvironmentVariable("Path", "$env:LOCALAPPDATA\Programs\Puppi3's Track Analyzer\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
 [Environment]::SetEnvironmentVariable("Path", "$PWD\bin\windows-x86_64;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
 ```
 
@@ -121,7 +193,7 @@ dj-track-analyzer setup                       # the models and TensorFlow, if th
 dj-track-analyzer analyze ~/Music/some-track.mp3
 ```
 
-Under `genre_basis` it should say `"models": "EffNet + MAEST"`. If it says only `EffNet`, the reason is next to it under `maest`. Run commands from the app's folder: they find `data/` beside the program wherever you start them, but examples like `… 2>&1 | tee logs/scan.txt` write into the current folder. For the tempo view (section 6) also install Rubber Band: `brew install rubberband` (Linux: `sudo apt install rubberband-cli`, 3.0 or newer), or **Install** on the Setup tab.
+Under `genre_basis` it should say `"models": "EffNet + MAEST"`. If it says only `EffNet`, the reason is next to it under `maest`. Commands find the [data folder](#where-your-data-is) wherever you start them. Examples that end in `… 2>&1 | tee logs/scan.txt` save the output into a `logs/` folder in the current folder: run them from the zip's folder, or give `tee` any path you like. For the tempo view (section 6) also install Rubber Band: `brew install rubberband` (Linux: `sudo apt install rubberband-cli`, 3.0 or newer), or **Install** on the Setup tab.
 
 - **Speed.** The first track takes a few extra seconds while TensorFlow loads; after that a typical track takes about 10–15 seconds on an M1 Pro Mac (MAEST is about half of that).
 - **Requirements.** One of:
@@ -158,19 +230,15 @@ Traktor and Rekordbox don't run on Linux, so the steps that read or write a DJ a
 
 `set` and `crates` work, without stars; their `--traktor`, `--playlist` and `set --arc mine` need Traktor.
 
-Install the same way: unzip the release and run `./"Start Puppi3's Track Analyzer.command"` from a terminal (it opens the page with `xdg-open`). Install the tools with your package manager, for example `sudo apt install ffmpeg rubberband-cli`. The tempo view needs Rubber Band 3.0 or newer (Ubuntu 24.04 and Debian 12 have it; Ubuntu 22.04's 2.0 is too old). A drive that isn't plugged in (under `/media`, `/run/media` or `/mnt`) keeps its tracks in the database, as on a Mac.
+Install the `.deb` or run the zip as above ([Linux: the .deb](#linux-the-deb), [Portable: the zip](#portable-the-zip)). Install the tools with your package manager, for example `sudo apt install ffmpeg rubberband-cli`. The tempo view needs Rubber Band 3.0 or newer (Ubuntu 24.04 and Debian 12 have it; Ubuntu 22.04's 2.0 is too old). A drive that isn't plugged in (under `/media`, `/run/media` or `/mnt`) keeps its tracks in the database, as on a Mac.
 
 ### Windows
 
-Everything works on Windows 10 and 11 (x64), Traktor and Lexicon included, with the same results as on a Mac.
-
-1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), right-click it, choose **Extract All**, and open the folder. Or clone this project and open its folder.
-2. Double-click **`Start Puppi3's Track Analyzer.bat`**. Windows may warn that it's from the internet: choose **More info → Run anyway**.
-3. A Command Prompt window starts the analyzer (nothing to install: the zip holds it, with Microsoft's Visual C++ runtime beside it), then the web page opens in your browser. Keep the window open while you use the page; close it to stop.
-4. On the **Setup** tab, **Install with winget** installs ffmpeg, and **Install** under Rubber Band downloads Rubber Band's own Windows build (4.0.0) into the analyzer's `data` folder. Nothing else on your PC changes.
+Everything works on Windows 10 and 11 (x64), Traktor and Lexicon included, with the same results as on a Mac. Install it with the setup or run the zip as above ([Windows: the setup](#windows-the-setup), [Portable: the zip](#portable-the-zip)).
 
 Good to know:
 
+- On the **Setup** tab, **Install with winget** installs ffmpeg, and **Install** under Rubber Band downloads Rubber Band's own Windows build (4.0.0) into the data folder's `tools/`. Nothing else on your PC changes.
 - Scans run at below-normal priority, so the PC stays usable while one uses every core; whatever you're doing comes first.
 - Traktor's collection is found in `Documents\Native Instruments\Traktor <version>`, as on a Mac, also when Documents is in OneDrive or moved to another drive. If it isn't found, choose it on the Setup tab (**Browse…**, or paste its path). Writes to Traktor refuse while Traktor (`Traktor Pro 4.exe`) is running, as on a Mac.
 - A drive letter that isn't plugged in keeps its tracks in the database, as an unplugged drive does on a Mac.
@@ -262,10 +330,10 @@ dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 | `--workers N` | Parallel analysers | half your cores, max 5 |
 | `--rescan` | Analyse everything again, even unchanged files (slow; some updates need it) | off |
 | `--write-tags genre` | Tag the files right after scanning (same fields as `tag --fields`) | off |
-| `--csv <file>` | Write the spreadsheet somewhere else | `data/collection.csv` |
+| `--csv <file>` | Write the spreadsheet somewhere else | `collection.csv` in the data folder |
 
 **Results:**
-- `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/#results)). Write it again any time with `dj-track-analyzer export [file]`.
+- `collection.csv` in the [data folder](#where-your-data-is), a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/#results)). Write it again any time with `dj-track-analyzer export [file]`.
 - A database that the hype and colour tools read.
 - `dj-track-analyzer stats`: tracks per genre with average BPM, common keys, a BPM histogram, tracks per colour.
 
@@ -575,7 +643,7 @@ On the web page's **Setup** tab, step 2, pick **DJ app: Rekordbox** and its `mas
 A `--nml` path is Traktor's and is ignored with Rekordbox.
 
 - **Quit Rekordbox before writing**; previews work while it's open.
-- Before every write, `master.db` (and, for grid fixes, the tracks' analysis files) is copied to `data/rekordbox-backups/`. `traktor --undo` puts back the last one, and refuses if Rekordbox changed the library since (`--force` restores anyway and loses those changes).
+- Before every write, `master.db` (and, for grid fixes, the tracks' analysis files) is copied to the data folder's `rekordbox-backups/`. `traktor --undo` puts back the last one, and refuses if Rekordbox changed the library since (`--force` restores anyway and loses those changes).
 - Rekordbox has 8 fixed colours (Pink … Purple) rather than Traktor's 7; the colour scale is mapped onto them.
 - **Grid fixes** (`grids apply`) rewrite the beat grid in the track's analysis file as one steady tempo, and move its cues with it. Tracks Rekordbox hasn't analysed are listed and left alone; tracks with tempo changes in their grid are listed, not moved. Re-analysing a track in Rekordbox replaces the grid.
 - Works on Mac and Windows. Tested with Rekordbox 7.
@@ -856,7 +924,7 @@ Approachability is a model's guess at how easy a track is to get into; it runs w
 
 If you play a set at one tempo with key lock, `tempo` stretches every scanned track to that tempo with [Rubber Band](https://breakfastquay.com/rubberband/) (pitch kept, like key lock; its R2 engine, which changes the sound for the models far less than R3 does). Then it analyses it again: genre, moods, colour and hype. Your normal results are never touched.
 
-**Pick any tempo.** The default is 145; add `--bpm 140` (or any tempo) to `scan`, `report`, `export`, `nml`, `refresh` and `load`. Each tempo is a separate view with its own data in `data/at-<bpm>/`, so several can exist side by side. Only one can be loaded at a time, and `native` switches back whichever one is. The examples below use the default.
+**Pick any tempo.** The default is 145; add `--bpm 140` (or any tempo) to `scan`, `report`, `export`, `nml`, `refresh` and `load`. Each tempo is a separate view with its own data in the data folder's `at-<bpm>/`, so several can exist side by side. Only one can be loaded at a time, and `native` switches back whichever one is. The examples below use the default.
 
 ```bash
 dj-track-analyzer scan --traktor                     # new tracks first
@@ -939,7 +1007,7 @@ While Lexicon has the view, **don't sync Lexicon → Traktor or import from Trak
 
 **New tracks in Traktor.** Lexicon's *Sync to Traktor* only sends Lexicon's tracks to Traktor; it never brings in tracks added in Traktor. For those, choose **Import → Traktor** in Lexicon. When Traktor has tracks Lexicon lacks (your mix recordings aside), the web page says so in a notice at the top.
 
-**Backup.** Before every real `load --lexicon` / `native --lexicon`, Lexicon's library is copied to `data/lexicon-backups/` (newest 10). Last resort only, since it also undoes everything else changed in Lexicon since: quit Lexicon, copy the backup over `~/Library/Application Support/lexicon/main.db`, delete `main.db-wal` and `main.db-shm`.
+**Backup.** Before every real `load --lexicon` / `native --lexicon`, Lexicon's library is copied to the data folder's `lexicon-backups/` (newest 10). Last resort only, since it also undoes everything else changed in Lexicon since: quit Lexicon, copy the backup over `~/Library/Application Support/lexicon/main.db`, delete `main.db-wal` and `main.db-shm`.
 
 > **Tested:** a real `load --lexicon` on about 480 tracks, with every smartlist holding exactly the expected tracks. `native --lexicon` has so far only been tested against a stand-in API.
 
@@ -973,7 +1041,7 @@ There are 45 DJ genres, from Deep House to Speedcore. Psytrance is split by temp
 > - **One track at a time:** type **Hyperpop** as the genre in a track's **✎ Edit**. It's kept from then on, through rescans and in Traktor.
 > - **Your whole collection:** learn your own genres (section 8) from a Hyperpop folder of 20–50 example tracks plus at least one other genre, then set **Genres used** to **Both**. Only tracks that clearly sound like hyperpop get it; the rest keep their built-in genre.
 
-**To change the genres:** copy `dj_genres.json` to `data/dj_genres.json` (so updates don't overwrite it), edit it, run `dj-track-analyzer styles` to list all 400 style names and check for typos, then `regenre`.
+**To change the genres:** copy the app's `resources/dj_genres.json` into the [data folder](#where-your-data-is) (so updates don't overwrite it; in the Mac app it's under **Show Package Contents** → `Contents/Resources/resources/`), edit it, run `dj-track-analyzer styles` to list all 400 style names and check for typos, then `regenre`.
 
 ### Moods, instruments and vocals
 
@@ -1063,7 +1131,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `regenre` | Genres again from saved scores after editing `dj_genres.json` | app database, CSV |
 | `keys` | The key model's key for tracks scanned before it, compared with Essentia's and Traktor's (see [Keys of tracks scanned earlier](#keys-of-tracks-scanned-earlier)) | app database |
 | `styles` | List the 400 Discogs styles, check `dj_genres.json` | nothing |
-| `update [--check] [--dry-run] [--undo]` | Install the newest release (a clone: `git pull`), keeping `data/`; `--undo` goes back to the version before (also the Setup tab's update card) | **the app's own files** (backed up in `data/app-backups/`) |
+| `update [--check] [--dry-run] [--undo]` | Install the newest release (a clone: `git pull`), keeping the data folder; `--undo` goes back to the version before (also the Setup tab's update card) | **the app's own files** (backed up in the data folder's `app-backups/`) |
 | `colors train\|review\|explain\|apply` | Your colour scale (section 4) | `apply`, `review --apply`: **Traktor** |
 | `hype` | Tracks by hype, with filters (section 5) | app database; `--traktor`: **Traktor** |
 | `crates [--tempo 145] [--traktor] [--remove]` | Warm-up, peak and closing crates from colour and hype (section 5) | nothing; `--traktor`: **Traktor** (undo: `crates --remove`) |
@@ -1085,8 +1153,8 @@ Environment variables, set in your shell:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TRACK_ANALYZER_HOME` | `data` | Where models, caches, the database and your trained models live |
-| `TRACK_ANALYZER_TENSORFLOW` | the download in `data/models/` | A TensorFlow 2.15 library of your own to run the models with (`libtensorflow.so.2`, `tensorflow.dll`, or the Mac package's `libtensorflow_cc.2.dylib`) |
+| `TRACK_ANALYZER_HOME` | the [data folder](#where-your-data-is) (a clone: its `data/`) | Where models, caches, the database, your trained models and logs live |
+| `TRACK_ANALYZER_TENSORFLOW` | the download in the data folder's `models/` | A TensorFlow 2.15 library of your own to run the models with (`libtensorflow.so.2`, `tensorflow.dll`, or the Mac package's `libtensorflow_cc.2.dylib`) |
 | `TRACK_ANALYZER_BPM_MIN` / `_MAX` | `85` / `220` | Window detected BPMs are folded into. Raise `_MAX` for speedcore |
 | `TRACK_ANALYZER_MIX_THRESHOLD` | `720` | Seconds above which a file counts as a DJ mix |
 | `TRACK_ANALYZER_MAEST` | `1` | `0` skips MAEST (faster, slightly less accurate genres) |
@@ -1119,8 +1187,8 @@ puppi3s-track-analyzer/
 │   ├── IDEAS.md            features, ideas, what was tried
 │   └── img/                the README's screenshots
 ├── scripts/                app-build.sh (the build), readme_shots.py (the screenshots, names made up)
-├── data/                   your models, caches, database and trained models (not in git)
-├── logs/                   saved command output (`… 2>&1 | tee logs/scan.txt`), not in git
+├── data/                   a clone's models, caches, database and trained models (not in git; elsewhere the data folder)
+├── logs/                   a clone's saved command output (`… 2>&1 | tee logs/scan.txt`), not in git
 └── .claude/                Claude Code skills for this project
 ```
 
@@ -1137,4 +1205,4 @@ puppi3s-track-analyzer/
   - Demucs and its weights are MIT, © Meta Platforms; ONNX Runtime, which runs it, is MIT, © Microsoft. TensorFlow is Apache-2.0, © Google; FFmpeg is LGPL-3.0 or later, and the x264 and x265 it's built with are GPL-2.0 or later, used as GPL-3.0.
 
   Every third-party project, package and licence is listed in [`THIRD-PARTY.md`](THIRD-PARTY.md).
-- **Uninstall.** Delete this folder (`data` is inside it).
+- **Uninstall.** Remove the app as its [Install](#1-install-one-time) section says (the zip: delete its folder). Your scans and training stay in the [data folder](#where-your-data-is): delete it too to remove everything.

@@ -18,6 +18,23 @@ module's builds, which installs download by themselves.
   card then offers **Download the new analysis models** for TensorFlow.
 - A clone needs Rust to build the program (`sh scripts/app-build.sh`; README's "Build from source").
 
+**Installers**
+- Each release now has an installer for each system next to the zip: a Mac app in a `.dmg`, a Windows
+  `…-setup.exe` (for your user only, no admin prompt, with a Start-menu entry) and a Linux `.deb` for apt. They run
+  with no window: the page opens in your browser, and **Quit the analyzer** at the bottom of the Setup tab stops it.
+  The zip stays as the portable download that runs from any folder.
+- They aren't signed with a paid certificate, so the first start asks once. Mac: press **Done**, then
+  **System Settings → Privacy & Security → Open Anyway**. Windows: **More info → Run anyway**.
+- Updates: the Mac app and the Windows setup update from the Setup tab's card as the zip does, with **Go back to …**.
+  The `.deb` card links the new `.deb` with its `sudo apt install ./….deb` line to type.
+- Your scans, models, training, settings and logs now live in one data folder for your user, outside the app
+  (`~/Library/Application Support/Puppi3's Track Analyzer`, `%LOCALAPPDATA%\Puppi3's Track Analyzer`,
+  `~/.local/share/puppi3s-track-analyzer`), shown at the bottom of the Setup tab. A zip's `data/` and `logs/` move
+  there on the first start. Uninstalling leaves it.
+- From 1.x: update through 1.x's update card first, which moves your data, then use the zip or an installer. An
+  installer used straight away starts empty; README's "Updating" shows how to copy the data across by hand, and how
+  to go back to 1.x.
+
 **Faster** (docs/SPEED.md, measured on a test collection of about 490 tracks against 1.5.0, same results on every
 track)
 - Everything from the first scan to a mix's tracklist in half the time: 1 h 29 min → 44 min.

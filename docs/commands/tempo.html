@@ -47,7 +47,7 @@
   <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>The view needs Rubber Band 3.0 or newer. On a Mac: <code>brew install rubberband</code>; on Linux: <code>sudo apt install rubberband-cli</code>; on Windows: <a href="#install">install rubberband</a>. The Setup tab's <b>Extra tools</b> card installs it too.</li>
   <li>Scan your music normally first (<a href="library.html#scan">scan</a>): the view only takes tracks that have a normal scan.</li>
-  <li><b>Pick any tempo.</b> The default is 145; add <code>--bpm 140</code> (or any tempo) to every action except <code>native</code> and <code>status</code>. Each tempo is a separate view with its own data in <code>data/at-&lt;bpm&gt;/</code>, so several can exist side by side. Only one can be loaded at a time.</li>
+  <li><b>Pick any tempo.</b> The default is 145; add <code>--bpm 140</code> (or any tempo) to every action except <code>native</code> and <code>status</code>. Each tempo is a separate view with its own data in <a href="index.html#data-folder">the data folder</a>'s <code>at-&lt;bpm&gt;/</code>, so several can exist side by side. Only one can be loaded at a time.</li>
   <li>Scanning, reports and files are fine with your DJ app open. Quit it before <code>tempo load</code> and <code>tempo native</code>: they refuse while it runs. Their <code>--dry-run</code> works either way.</li>
   <li><b>How to read it.</b> The models learned from tracks at the tempo they were released at. Almost no house was released at 145, so stretched there a rolling house track sounds to them like trance and psytrance. Read the view as how the models hear the sped-up track, not as facts. Psytrance, the worst case, is held back: in the view it counts at most 1.5× what the track had at its own tempo.</li>
 </ul>
@@ -57,7 +57,7 @@
 <p>Stretches every scanned track to the view tempo and analyses it again.</p>
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b>; reads its collection only</li>
-  <li><b>Changes:</b> the view's own data in <code>data/at-&lt;bpm&gt;/</code></li>
+  <li><b>Changes:</b> the view's own data in the data folder's <code>at-&lt;bpm&gt;/</code></li>
   <li><b>Needs:</b> Rubber Band, and a normal <code>scan</code></li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer tempo scan
@@ -152,7 +152,7 @@ dj-track-analyzer tempo load --lexicon</pre></div>
   <li>It refuses while Traktor writes tags to your files (Preferences → File Management), because Traktor could write the view's genres into them and <code>native</code> only restores the collection. <code>--force</code> loads anyway.</li>
   <li>While the view is loaded, <code>hype</code>, <code>stats</code> and <code>export</code> use its data; add <code>--native</code> for each track at its own tempo. Commands that write your own values refuse to run so they can't mix them into the view: <code>traktor</code>, <code>sync</code>, <code>hype --traktor</code>, <code>colors apply</code>, <code>colors train</code>, <code>cues apply</code>, <code>grids apply</code>, <code>edit</code> and others.</li>
   <li>Works with Rekordbox as your DJ app too (chosen on the Setup tab); it has no clock tempo to switch.</li>
-  <li><code>--lexicon</code> also switches <a href="https://www.lexicondj.com">Lexicon</a>: its genre, colour, comment and Energy (the view's hype, 1–10), plus a "Genres @145 (Track Analyzer)" Smartlist folder. Once: open Lexicon and turn on Settings → Integrations → <b>Local API</b>. Lexicon's library is copied to <code>data/lexicon-backups/</code> first. While Lexicon has the view, don't sync Lexicon → Traktor or import from Traktor into Lexicon; syncing to a USB is fine.</li>
+  <li><code>--lexicon</code> also switches <a href="https://www.lexicondj.com">Lexicon</a>: its genre, colour, comment and Energy (the view's hype, 1–10), plus a "Genres @145 (Track Analyzer)" Smartlist folder. Once: open Lexicon and turn on Settings → Integrations → <b>Local API</b>. Lexicon's library is copied to the data folder's <code>lexicon-backups/</code> first. While Lexicon has the view, don't sync Lexicon → Traktor or import from Traktor into Lexicon; syncing to a USB is fine.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -179,7 +179,7 @@ dj-track-analyzer tempo native --lexicon</pre></div>
   <li>It puts back only genre, colour, Comment and the genre Smartlists, so cue points, plays, History and tracks added meanwhile all stay. The clock always goes back to your tempo.</li>
   <li>A genre, colour or Comment you changed yourself while the view was loaded is kept, and listed under <code>kept</code>.</li>
   <li>If Lexicon still has the view, it says so: run it again with <code>--lexicon</code>. With <code>--lexicon</code> both are switched back, a Lexicon field only where it still holds the view's value.</li>
-  <li>Backups are named <code>collection.nml.before-tempo-view-…</code>; <code>traktor --undo</code> ignores them. Don't delete <code>data/tempo-loaded.json</code> while a view is loaded: it holds your own values.</li>
+  <li>Backups are named <code>collection.nml.before-tempo-view-…</code>; <code>traktor --undo</code> ignores them. Don't delete <code>tempo-loaded.json</code> in the data folder while a view is loaded: it holds your own values.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -218,7 +218,7 @@ dj-track-analyzer tempo native --lexicon</pre></div>
 <p>Installs Rubber Band, the time-stretcher the tempo view needs. On Windows it downloads Rubber Band's own build.</p>
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b></li>
-  <li><b>Changes:</b> puts the program in <code>data/tools/rubberband/</code></li>
+  <li><b>Changes:</b> puts the program in the data folder's <code>tools/rubberband/</code></li>
   <li><b>Needs:</b> Windows and an internet connection</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer install rubberband</pre></div>

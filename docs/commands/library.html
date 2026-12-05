@@ -45,7 +45,7 @@
   <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>Run <code>setup</code> once first: <code>scan</code> refuses until the style models are there.</li>
   <li>None of these change your DJ app, so they're all fine with it open. Quit it before <code>scan --traktor</code> if you've just added tracks, so its collection is saved.</li>
-  <li>The app keeps its results in its <code>data/</code> folder: <code>collection.db</code> (the scan), <code>collection.csv</code> (the spreadsheet) and <code>models/</code>.</li>
+  <li>The app keeps its results in <a href="index.html#data-folder">the data folder</a>: <code>collection.db</code> (the scan), <code>collection.csv</code> (the spreadsheet) and <code>models/</code>.</li>
   <li><code>scan</code>, <code>analyze</code> and <code>keys</code> always work on each track at its own tempo. <code>stats</code> and <code>export</code> use the loaded <a href="tempo.html">tempo view</a> while one is loaded; add <code>--native</code> for the normal library. Each says on its first line which library it uses.</li>
 </ul>
 <p>On the web page, the same things live on the Setup tab (models, <b>Scan</b>) and the <b>Tracks</b> tab.</p>
@@ -54,7 +54,7 @@
 <p>Downloads the models the analysis uses, then checks the genre rules (as <a href="#styles">styles</a> does).</p>
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b></li>
-  <li><b>Changes:</b> the app's files only (<code>data/models/</code>)</li>
+  <li><b>Changes:</b> the app's files only (the data folder's <code>models/</code>)</li>
   <li><b>Needs:</b> an internet connection, once</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer setup</pre></div>
@@ -101,7 +101,7 @@ dj-track-analyzer scan --traktor "/path/to/New tracks"</pre></div>
 <tr><td><code>--workers N</code></td><td>How many tracks to analyse at once.</td><td class="def">half the cores, at most 5</td></tr>
 <tr><td><code>--rescan</code></td><td>Analyses every file again, even ones already scanned.</td><td class="def">off</td></tr>
 <tr><td><code>--write-tags FIELDS</code></td><td>Also writes results into the files' own tags: any of <code>genre</code>, <code>bpm</code>, <code>key</code>, <code>camelot</code>, comma-separated (key or camelot, not both). The old tags are backed up first, so <code>untag</code> restores them.</td><td class="def">off</td></tr>
-<tr><td><code>--csv PATH</code></td><td>Writes the spreadsheet here.</td><td class="def"><code>data/collection.csv</code></td></tr>
+<tr><td><code>--csv PATH</code></td><td>Writes the spreadsheet here.</td><td class="def"><code>collection.csv</code> in the data folder</td></tr>
 </tbody></table></div>
 <p>Examples:</p>
 <div class="cmd"><pre>dj-track-analyzer scan --traktor --exclude "/path/to/Old stuff"
@@ -166,12 +166,12 @@ dj-track-analyzer scan "/path/to/Music" --write-tags genre,bpm,camelot</pre></di
 </ul>
 <div class="cmd"><pre>dj-track-analyzer export
 dj-track-analyzer export "/path/to/collection.csv"</pre></div>
-<p>Without a path it writes <code>data/collection.csv</code>. To open it: <code>open data/collection.csv</code> on a Mac, <code>start data\collection.csv</code> on Windows, <code>xdg-open data/collection.csv</code> on Linux.</p>
+<p>Without a path it writes <code>collection.csv</code> in the data folder. Give it a path, as above, for a copy that's easy to find and open.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
-<tr><td><code>PATH</code></td><td>Where to write the spreadsheet.</td><td class="def"><code>data/collection.csv</code></td></tr>
+<tr><td><code>PATH</code></td><td>Where to write the spreadsheet.</td><td class="def"><code>collection.csv</code> in the data folder</td></tr>
 <tr><td><code>--native</code></td><td>Uses the normal library even while a tempo view is loaded.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
@@ -207,7 +207,7 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <div class="cmd"><pre>dj-track-analyzer styles</pre></div>
 <ul>
   <li>Use it when you edit the genre rules: each DJ genre is made from Discogs styles, and a misspelled style is ignored. The last line says how many DJ genres there are and whether every style name is valid, or names the ones that aren't.</li>
-  <li>Your own copy in <code>data/dj_genres.json</code> wins over the built-in one. After editing it, <code>regenre</code> works out the genres again without a new scan.</li>
+  <li>Your own copy, <code>dj_genres.json</code> in the data folder, wins over the built-in one. After editing it, <code>regenre</code> works out the genres again without a new scan.</li>
   <li>How styles become DJ genres: <a href="../GUIDE.html#how-genre">From styles to DJ genres</a> in the guide.</li>
 </ul>
 <p>No options.</p>
@@ -218,7 +218,7 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <div class="table-wrap"><table id="opt-table">
 <thead><tr><th>Option</th><th>Commands</th><th>Default</th></tr></thead>
 <tbody>
-<tr><td><code>--csv PATH</code></td><td>scan</td><td class="def"><code>data/collection.csv</code></td></tr>
+<tr><td><code>--csv PATH</code></td><td>scan</td><td class="def"><code>collection.csv</code> in the data folder</td></tr>
 <tr><td><code>--exclude FOLDER</code></td><td>scan</td><td class="def">none</td></tr>
 <tr><td><code>--include-recordings</code></td><td>scan</td><td class="def">off</td></tr>
 <tr><td><code>--json</code></td><td>keys</td><td class="def">off</td></tr>
