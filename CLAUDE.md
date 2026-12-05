@@ -8,7 +8,8 @@ checkout's `data/`, else the per-user folder (`host::user_home`; a zip's `data/`
 
 Docs: README.md (install + full reference), docs/GUIDE.html (task-first guide, self-contained, opened in a browser), docs/commands/ (command reference, a page per area;
 `ref_coverage.py` checks it; `ref_index.py` rebuilds its search index after a page changes),
-docs/IDEAS.md (features, ideas, tried-and-failed), docs/WINDOWS.md (what a Windows port needs), docs/RELEASING.md
+docs/IDEAS.md (features, ideas, tried-and-failed), docs/UX.md (2.0.0's usability and visual plan, branch `ux-2.0`;
+RUST.md's last stage), docs/WINDOWS.md (what a Windows port needs), docs/RELEASING.md
 (version bump PR, `AFTER` steps, tag `v<version>`). Keep them in sync when commands, options or numbers change: the
 `/update-docs` skill does this (`.claude/skills/update-docs/scripts/doc_drift.py` lists CLI options the docs miss).
 Public docs stay impersonal: numbers come from "a test collection of about 470 tracks", no personal track names.

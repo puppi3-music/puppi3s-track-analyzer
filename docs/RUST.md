@@ -108,8 +108,9 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 13 | Scan, jobs and the small modules | a full scan gives the same `collection.db` and CSV |
 | 14 | The Rust shell: CLI, web, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; no MCP server (dropped 2026-12-01) |
 | 15 | Remove Python (plan below; `src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
-| 16 | **2.0.0**: usability and visual pass (list below), then the version bump PR (docs/RELEASING.md) | each change shown as screenshots (light, dark, phone width) before it counts as done |
 | 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind, done: log "Stage 15b-4"; 5 the gate, done: log "Stage 15b-5a", and docs, done: log "Stage 15b-5b"): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
+| 16 | **2.0.0**: usability and visual pass (list below) | each change shown as screenshots (light, dark, phone width) before it counts as done |
+| 17 | **2.0.0, the last step**: the usability and visual plan, [UX.md](UX.md) (its own plan and branch, `ux-2.0`: stages 17-1 to 17-15), then the version bump PR (docs/RELEASING.md) | UX.md's: every stage's screenshots OK'd, the whole suite green, its speed budgets met |
 
 ### 2.0.0: easier to use
 The page and CLI stay exactly as they are until stage 14 has proven that the Rust shell gives the same answers.
@@ -154,6 +155,8 @@ collected here as the stages go:
     - **Options inside kept cards:** folded, never hidden. Tracks: search, genre, colour, BPM, key stay;
       mixes-with-it, type, held and cues go behind "More filters". Setup rows: checkboxes and fields fold under a
       small "Options" link beside the row's buttons. The three Write buttons on Tracks stay.
+- Everything after Simple / Full (the look, the phone layout, keyboard and palette, typed filters, the changes tray,
+  speed) is its own plan, [UX.md](UX.md), stage 17: the last step before the 2.0.0 version bump.
 
 ### Stage 4: plan (November 2026)
 - **`crates/store`**, plain Rust: cache.db in the same schema (`emb`, `deep`, `user_version` 1 and the column
