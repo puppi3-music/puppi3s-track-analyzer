@@ -400,7 +400,7 @@ fn nums(r: &Json, k: &str) -> Result<Vec<Option<f64>>, Error> {
         None | Some(Json::Null) => Ok(vec![]),
         Some(Json::List(l)) => l.iter().map(|v| match v {
             Json::Null => Ok(None),
-            v => num(Some(v)).map(Some).map_or_else(bad_value, Ok),
+            v => num(Some(v)).map(Some).or_bad(),
         }).collect(),
         _ => bad_value(),
     }
@@ -415,13 +415,13 @@ fn classify(r: &Json) -> Result<Json, Error> {
     put(&mut out, "preview_ms", Json::Null);
     let whole = match field(r, "whole_ms") {
         None | Some(Json::Null) => return Ok(Json::Object(out)),
-        v => num(v).map_or_else(bad_value, Ok)?,
+        v => num(v).or_bad()?,
     };
     let (secs, starts) = (nums(r, "sections")?, nums(r, "section_starts_ms")?);
     let mut read: Vec<(f64, f64)> = vec![];
     for (t, x) in starts.iter().zip(&secs) {
         if let Some(x) = x {
-            read.push((t.map_or_else(bad_value, Ok)?, *x));
+            read.push((t.or_bad()?, *x));
         }
     }
     let ok: Vec<(f64, f64)> = read.iter().copied().filter(|(_, x)| (x - whole).abs() <= OUTLIER_MS).collect();
@@ -780,7 +780,7 @@ fn check(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, 
         let fresh = !rescan && match have.get(&key(p, *bpm, *g).map_err(Error::Unsupported)?) {
             None | Some(Value::Null) => false,
             Some(d) => {
-                let d = real(d).map_or_else(bad_value, Ok)?;
+                let d = real(d).or_bad()?;
                 let length = tags::audio_length(Path::new(p));
                 length.is_none_or(|l| d <= 0.0 || (l - d).abs() <= 0.25)
             }
@@ -830,7 +830,7 @@ fn check(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, 
     let mut off: Vec<(String, f64)> = vec![];
     for (p, r) in &res {
         if state(r) == "off" {
-            off.push((name(p), num(field(r, "offset_ms")).map_or_else(bad_value, Ok)?));
+            off.push((name(p), num(field(r, "offset_ms")).or_bad()?));
         }
     }
     off.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));

@@ -494,9 +494,7 @@ fn replace(dest: &Path, data: &[u8], mode: Option<u32>) -> Result<(), String> {
         let moved = match std::fs::rename(&tmp, dest) {
             // Windows can't replace a running program (the web page's own binary) but can rename it: move it aside
             Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && dest.exists() => {
-                let old = dest.with_file_name(format!("{}.old", dest.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())));
-                let _ = std::fs::remove_file(&old);
-                std::fs::rename(dest, &old).and_then(|_| std::fs::rename(&tmp, dest))
+                move_aside_and_replace(&tmp, dest, |a, b| std::fs::rename(a, b))
             }
             r => r,
         };
@@ -506,6 +504,18 @@ fn replace(dest: &Path, data: &[u8], mode: Option<u32>) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp); // else a later update would list it in src/ as a file to remove
     }
     r
+}
+
+/// `dest` renamed to `<dest>.old`, then `tmp` to `dest`. If that second rename fails, `.old` goes back to `dest`:
+/// before, the file was left missing and the update's restore skipped it (it wasn't written), so "nothing was
+/// changed" wasn't true for it.
+fn move_aside_and_replace(tmp: &Path, dest: &Path, rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    let old = dest.with_file_name(format!("{}.old", dest.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())));
+    let _ = std::fs::remove_file(&old);
+    rename(dest, &old)?;
+    rename(tmp, dest).inspect_err(|_| {
+        let _ = rename(&old, dest);
+    })
 }
 
 /// A text file read as Python's open() fails: "FileNotFoundError: [Errno 2] No such file or directory: 'p'".
@@ -1174,6 +1184,28 @@ mod tests {
         assert!(format!("{e:?}").contains("isn't the expected file"), "{e:?}");
         assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
         assert_eq!(std::fs::read(dest.join("rubberband.exe")).unwrap(), b"an earlier one");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Windows' move-aside: when the new file can't be renamed in, the old one is put back, not left missing.
+    #[test]
+    fn a_file_moved_aside_comes_back_when_the_new_one_cant_go_in() {
+        let d = std::env::temp_dir().join(format!("djta-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (dest, tmp) = (d.join("dj-track-analyzer.exe"), d.join("dj-track-analyzer.exe.update-part"));
+        std::fs::write(&dest, b"running").unwrap();
+        std::fs::write(&tmp, b"new").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let flaky = |a: &Path, b: &Path| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 { Err(std::io::Error::other("in use")) } else { std::fs::rename(a, b) }
+        };
+        assert!(super::move_aside_and_replace(&tmp, &dest, flaky).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"running");
+        super::move_aside_and_replace(&tmp, &dest, |a, b| std::fs::rename(a, b)).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert_eq!(std::fs::read(d.join("dj-track-analyzer.exe.old")).unwrap(), b"running");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

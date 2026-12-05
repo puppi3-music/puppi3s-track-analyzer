@@ -498,6 +498,29 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `block` as a template: a `\` in a playlist's or folder's name raised re.error (and `\1` or `\n` would have changed
   the text). The Rust code handed that case back to Python; it now puts the node in as it is. Found by stage 15-8's
   goldens. Test: library traktor.rs `backslash_node_goes_in_as_it_is`, tests/goldens_nml.rs.
+- **A scan whose workers all died ended as if it had finished (Rust only)**: workers.rs's pool didn't replace a dead
+  worker; with none left it read the closed channel as the end, and the tracks never handed out were dropped without
+  a line (exit 0, "analyzed" short). A dead worker is now replaced while tracks are left (one replacement a track at
+  most); if none can start, each track left gets an error row. Test: collection_write.rs
+  `tracks_left_when_every_worker_died_are_still_analysed` (the stand-in's "die").
+- **A scan that failed mid-run analysed every track left before saying so** (Python's `finally: pool.close();
+  pool.join()`, carried over): the scan loop's error now stops the pool at once (`imap_unordered_until`'s cancel flag,
+  set by the scan hooks' `stop`). Test: collection_write.rs `a_scan_error_stops_the_workers_at_once`.
+- **Errors named core's ops/function.rs instead of their line (Rust only)**: `.map_or_else(bad_value, Ok)` passed the
+  #[track_caller] bad_value as a function value. 35 sites now use `fail::OrBad::or_bad()`; a Traktor number that isn't
+  one says `invalid literal for int() with base 10: '…' (Traktor's collection)`. Test: fail.rs
+  `or_bad_says_where_it_was_called`.
+- **Windows update could leave a file missing (Rust only)**: replace()'s move-aside renamed the running file to `.old`;
+  when the new file then couldn't be renamed in, the target was gone and the restore skipped it. `.old` now goes back.
+  Test: appcmds.rs `a_file_moved_aside_comes_back_when_the_new_one_cant_go_in`.
+- **Multipart Range answers on Windows had a boundary of 26 zeros (Rust only)**: read from /dev/urandom, the error
+  ignored. Now std's randomly seeded hasher. Test: web.rs `multipart_boundaries_are_random_hex`.
+- **`styles` before setup said only "No such file or directory"**: now "Style models missing. Run `dj-track-analyzer
+  setup` first." Test: cli.rs `styles_before_setup_says_to_run_it`.
+- **`cargo clippy --workspace` stopped at deny-by-default lints** (analysis groove.rs's percentile `1.0 - 1.0 - 1.0`,
+  library setplan.rs's `b != b`, standalone.rs's `n <= 0` on a usize), so the crates after them were never linted.
+  Rewritten to the same bits. `audio` (ffmpeg-next's default features name codecs FFmpeg 8.1 dropped) is linted only
+  through app-build.sh's build, so lint with `--exclude audio`.
 - **The dev build's zip had no binaries (Rust only, not shipped)**: dev.yml zipped `git archive HEAD`, as for 1.x, while
   release.yml adds app.yml's `bin/<system>/`. Once 2.0 was on main, a copy on the Dev channel would have updated the
   page's files and kept its old binary. dev.yml now calls app.yml and adds `bin/` as release.yml does. The restart

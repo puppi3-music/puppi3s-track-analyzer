@@ -187,31 +187,31 @@ fn kill(ws: &mut [Worker]) {
 /// finishes it, in any order; workers == 1 runs the jobs in this process, in order (Python's plain map).
 /// Ok(false) when Ctrl-C stopped it (the workers are killed, as `pool.terminate()`); an error from `each`
 /// stops it too.
-pub fn imap_unordered<E>(kind: &str, jobs: &[Json], workers: usize, mut each: impl FnMut(Json) -> Result<(), E>)
+pub fn imap_unordered<E>(kind: &str, jobs: &[Json], workers: usize, each: impl FnMut(Json) -> Result<(), E>)
     -> Result<bool, E> {
+    imap_unordered_until(kind, jobs, workers, &AtomicBool::new(false), each)
+}
+
+/// `imap_unordered`, also ended (as Ctrl-C ends it) once `cancel` is set: the scan's own error stops its workers at
+/// once instead of waiting for every track left (Python's `finally: pool.close(); pool.join()` waited for them).
+pub fn imap_unordered_until<E>(kind: &str, jobs: &[Json], workers: usize, cancel: &AtomicBool,
+                               mut each: impl FnMut(Json) -> Result<(), E>) -> Result<bool, E> {
+    let halted = || stopped() || cancel.load(Ordering::SeqCst);
     if workers <= 1 {
         for j in jobs {
-            if stopped() {
+            if halted() {
                 return Ok(false);
             }
             each(job(kind, j))?;
         }
-        return Ok(!stopped());
+        return Ok(!halted());
     }
     let exe = std::env::current_exe().unwrap_or_else(|_| "dj-track-analyzer".into());
     let (tx, rx) = mpsc::channel::<(usize, Option<String>)>();
-    let mut ws: Vec<Worker> = vec![];
-    for i in 0..workers {
-        let mut child = match Command::new(&exe).env(ENV, kind).stdin(Stdio::piped()).stdout(Stdio::piped())
-            .stderr(Stdio::inherit()).spawn() {
-            Ok(c) => c,
-            Err(_) if !ws.is_empty() => break, // fewer workers than asked for
-            Err(e) => {
-                // none at all: run them here
-                eprintln!("(couldn't start a worker process: {e}; working in this one)");
-                return imap_unordered(kind, jobs, 1, each);
-            }
-        };
+    // worker i: the binary as a worker, its answers read on a thread into the channel (None when its output ends)
+    let spawn = |i: usize| -> std::io::Result<Worker> {
+        let mut child = Command::new(&exe).env(ENV, kind).stdin(Stdio::piped()).stdout(Stdio::piped())
+            .stderr(Stdio::inherit()).spawn()?;
         let out = child.stdout.take().unwrap();
         let tx = tx.clone();
         std::thread::spawn(move || {
@@ -228,9 +228,20 @@ pub fn imap_unordered<E>(kind: &str, jobs: &[Json], workers: usize, mut each: im
             let _ = tx.send((i, None));
         });
         let stdin = child.stdin.take();
-        ws.push(Worker { child, stdin, job: None });
+        Ok(Worker { child, stdin, job: None })
+    };
+    let mut ws: Vec<Worker> = vec![];
+    for i in 0..workers {
+        match spawn(i) {
+            Ok(w) => ws.push(w),
+            Err(_) if !ws.is_empty() => break, // fewer workers than asked for
+            Err(e) => {
+                // none at all: run them here
+                eprintln!("(couldn't start a worker process: {e}; working in this one)");
+                return imap_unordered_until(kind, jobs, 1, cancel, each);
+            }
+        }
     }
-    drop(tx);
     let mut next = 0;
     let give = |w: &mut Worker, next: &mut usize| {
         if *next < jobs.len() {
@@ -248,27 +259,49 @@ pub fn imap_unordered<E>(kind: &str, jobs: &[Json], workers: usize, mut each: im
     for w in ws.iter_mut() {
         give(w, &mut next);
     }
+    let mut live = ws.len(); // workers whose output hasn't ended
+    // a worker that dies is replaced while jobs are left (each replacement takes at least one job, or a binary that
+    // can't run would be started again and again: no more than one per job)
+    let mut replacements = jobs.len();
     let mut done = 0;
-    while done < jobs.len() {
-        if stopped() {
+    while done < jobs.len() && live > 0 {
+        if halted() {
             kill(&mut ws);
             return Ok(false);
         }
         let (i, line) = match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(m) => m,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(_) => continue, // a timeout (this function holds a sender: never disconnected)
         };
         let r = match line {
             Some(l) => match pyjson::loads(&l) {
                 Ok(r) => r,
                 Err(_) => continue, // not an answer (nothing else writes to its stdout)
             },
-            None => match ws[i].job.take() {
+            None => {
+                live -= 1;
                 // the worker died with a job: that job fails, the others go on
-                Some(k) => failed(kind, &jobs[k], &format!("RuntimeError: the worker process stopped{}", why_stopped(&mut ws[i].child))),
-                None => continue,
-            },
+                let lost = ws[i].job.take().map(|k| {
+                    failed(kind, &jobs[k], &format!("RuntimeError: the worker process stopped{}", why_stopped(&mut ws[i].child)))
+                });
+                let _ = ws[i].child.wait();
+                if next < jobs.len() && replacements > 0 {
+                    replacements -= 1;
+                    if let Ok(w) = spawn(i) {
+                        ws[i] = w;
+                        live += 1;
+                        give(&mut ws[i], &mut next);
+                    }
+                }
+                if let Some(r) = lost {
+                    done += 1;
+                    if let Err(e) = each(r) {
+                        kill(&mut ws);
+                        return Err(e);
+                    }
+                }
+                continue;
+            }
         };
         ws[i].job = None;
         done += 1;
@@ -278,9 +311,20 @@ pub fn imap_unordered<E>(kind: &str, jobs: &[Json], workers: usize, mut each: im
         }
         give(&mut ws[i], &mut next);
     }
+    // every worker gone with jobs never handed out (none could be started again): each one fails, none is dropped
+    for j in &jobs[next.min(jobs.len())..] {
+        if done >= jobs.len() {
+            break;
+        }
+        done += 1;
+        if let Err(e) = each(failed(kind, j, "RuntimeError: not analysed: no worker process was left to run it")) {
+            kill(&mut ws);
+            return Err(e);
+        }
+    }
     for w in ws.iter_mut() {
         w.stdin = None;
         let _ = w.child.wait();
     }
-    Ok(!stopped())
+    Ok(!halted())
 }

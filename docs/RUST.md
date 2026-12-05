@@ -3492,6 +3492,16 @@ Settled when the stage started (user, 2026-12-05):
     binary with the new resources/); `--standalone-separate`'s help still says "needs the stems extra" (spec.rs,
     and the CLI goldens); a bare `cargo build` leaves `target/release/dj-track-analyzer` on delocate's
     `/DLC/av/.dylibs/` install names, which the macOS launcher's fallback can't start (app-build.sh fixes them).
+- **Bug check after 15-10 step 4b (4 December 2026).** Today's range 217b023..528ed81 read against Python's #89 and run
+  in a temp home (forget rule, unread-apps rule, the 1.x leftovers): clean. The scan, worker pool, update, cache,
+  NML and master.db save/undo, job runner, HTTP server and analysis pipeline read; 32 CLI commands and 241 page
+  requests with bad values probed (no panic, no 500). Fixed, each with a test and a docs/notes/bugs.md line: a scan
+  whose workers all died dropped the tracks left silently (a dead worker is now replaced); a scan error waited for
+  every track left (the pool stops at once now); 35 error sites named core's ops/function.rs (`fail::OrBad`); the
+  Windows move-aside could lose a file; the Windows Range boundary was all zeros; `styles` before setup; three
+  deny-by-default lints that stopped `cargo clippy --workspace` (rewritten to the same bits; lint with
+  `--exclude audio`). Not covered yet: crates/tags' writers, rbwrite's write session and rbsync, cue and grid maths,
+  colour and ml training, mixes, html5.rs, pathpy's Windows rules, demucs (logs/bugcheck/FINDINGS.md).
 - **Stage 15-11b: the fresh-install gate (4 December 2026).** `scripts/gate_fresh_install.py` (plain python3, on
   gate_1x_update.py's helpers: the candidate is the working tree as an unreferenced commit on HEAD and a zip as
   release.yml makes one, version 2.0.0; HOME is the work folder's, data folders are copies, GitHub's release list a

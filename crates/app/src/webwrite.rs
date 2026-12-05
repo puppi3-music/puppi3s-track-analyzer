@@ -573,7 +573,7 @@ pub fn undo_cues(_: &Ctx, _: &Body) -> J {
         for (p, v) in dict(plans) {
             let field = |k: &str| index(&v, k).cloned();
             let (g, plan, at) = (field("grid")?, field("plan")?, field("at")?);
-            let val = |j: &Json| json_value(j).map_or_else(bad_value, Ok);
+            let val = |j: &Json| json_value(j).or_bad();
             exec(&mut con, "INSERT OR REPLACE INTO cue_plan VALUES (?,?,?,?)", &[Value::Text(p.clone()), val(&g)?,
                  Value::Text(pyjson::dumps(&plan)), val(&at)?])?;
         }

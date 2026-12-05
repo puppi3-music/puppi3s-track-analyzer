@@ -29,6 +29,22 @@ pub fn bad_value<T>() -> Result<T, Error> {
                                    at(Location::caller()))))
 }
 
+/// `opt.or_bad()`: an Option's value, else `bad_value()` saying where this call is. (`.map_or_else(bad_value, Ok)`
+/// passed bad_value as a function value, and #[track_caller] then named core's ops/function.rs, not the caller.)
+pub trait OrBad<T> {
+    fn or_bad(self) -> Result<T, Error>;
+}
+
+impl<T> OrBad<T> for Option<T> {
+    #[track_caller]
+    fn or_bad(self) -> Result<T, Error> {
+        match self {
+            Some(v) => Ok(v),
+            None => bad_value(),
+        }
+    }
+}
+
 /// Stored arrays of another length or shape (embeddings, a model's coefficients): numpy's ValueError.
 #[track_caller]
 pub fn shape<T>() -> Result<T, Error> {
@@ -265,5 +281,13 @@ mod tests {
     fn not_built_is_its_message() {
         assert_eq!(said(&not_built::<()>("TensorFlow").unwrap_err()),
                    Said::Exit("This build has no TensorFlow: build it with scripts/app-build.sh".into()));
+    }
+
+    /// or_bad names the line that called it (the old `.map_or_else(bad_value, Ok)` named core's ops/function.rs).
+    #[test]
+    fn or_bad_says_where_it_was_called() {
+        let l = line(None::<i64>.or_bad().unwrap_err());
+        assert!(l.contains(&format!("crates/app/src/fail.rs:{}", line!() - 1)), "{l}");
+        assert_eq!(Some(3).or_bad().unwrap(), 3);
     }
 }

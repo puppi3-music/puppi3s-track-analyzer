@@ -391,7 +391,7 @@ pub(super) struct Cv {
 
 fn nums(j: &Json) -> Result<Vec<f64>, Error> {
     match plain(j)? {
-        Json::List(l) => l.iter().map(|v| jnum(v).map_or_else(bad_value, Ok)).collect(),
+        Json::List(l) => l.iter().map(|v| jnum(v).or_bad()).collect(),
         _ => bad_value(),
     }
 }
@@ -405,7 +405,7 @@ impl Cb {
         };
         let (mut model, mut cal, mut kind, mut instruments) = (None, None, String::new(), None);
         if fs.is_some() {
-            model = Some(model_of(&b, "model")?.map_or_else(bad_value, Ok)?);
+            model = Some(model_of(&b, "model")?.or_bad()?);
             cal = model_of(&b, "calibrator")?.map(|m| m.0);
             kind = match jkey(&b, "kind") { Some(Json::Str(k)) => k.clone(), _ => return bad_value() };
             instruments = match jkey(&b, "instruments").map(plain).transpose()? {
@@ -592,7 +592,7 @@ fn both_cv(own: &Cb) -> Result<Option<Cv>, Error> {
         if *s == Json::Null {
             continue;
         }
-        let s = jnum(s).map_or_else(bad_value, Ok)?;
+        let s = jnum(s).or_bad()?;
         p.push(w * cv.p[i] + (1.0 - w) * s);
         y.push(cv.y[i]);
     }
@@ -993,7 +993,7 @@ pub(super) fn colors(ns: &Namespace, note: &dyn Fn()) -> R {
     let ostr = |k: &str| match get(ns, k) { Json::Null => Ok(None), Json::Str(s) => Ok(Some(s.clone())), _ => internal() };
     let use_ = ostr("use")?;
     let nml = ostr("nml")?;
-    let fnum = |k: &str| match get(ns, k) { Json::Null => Ok(None), j => jnum(j).map(Some).map_or_else(bad_value, Ok) };
+    let fnum = |k: &str| match get(ns, k) { Json::Null => Ok(None), j => jnum(j).map(Some).or_bad() };
     if action == "switch" {
         let Some(mode) = use_ else {
             note();
@@ -1435,7 +1435,7 @@ fn ask_each(changes: &[(String, (i64, i64))], names: &HashMap<String, String>) -
 
 fn idx(name: &Json) -> Result<i64, Error> {
     match name {
-        Json::Str(s) => COLOR_NAMES.iter().position(|c| c == s).map(|i| i as i64 + 1).map_or_else(bad_value, Ok),
+        Json::Str(s) => COLOR_NAMES.iter().position(|c| c == s).map(|i| i as i64 + 1).or_bad(),
         _ => bad_value(),
     }
 }
@@ -1550,10 +1550,10 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
         if o.apply && keep_forever_.contains(&p) {
             continue;
         }
-        let pos = jnum(jkey(d, "position").ok_or(Error::Unsupported("position".into()))?).map_or_else(bad_value, Ok)?;
+        let pos = jnum(jkey(d, "position").ok_or(Error::Unsupported("position".into()))?).or_bad()?;
         let sl = idx(jkey(d, "sounds_like").unwrap_or(&Json::Null))?;
         let conf = if scale { Some(color_confidence(cv.ok_or(Error::Unsupported("cv".into()))?, pos, sl, 1)) } else { None };
-        let gap = jnum(jkey(d, "gap").ok_or(Error::Unsupported("gap".into()))?).map_or_else(bad_value, Ok)?;
+        let gap = jnum(jkey(d, "gap").ok_or(Error::Unsupported("gap".into()))?).or_bad()?;
         let chosen = scale && !changed && (use_picked || gap >= o.min_gap && conf.unwrap() >= o.min_conf);
         if chosen {
             changes.push((p.clone(), (idx(&Json::Str(yours.clone()))?, sl)));
@@ -1582,9 +1582,9 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
     }
     let gf = |x: f64| pyjson::float_repr(x);
     let mut out: Vec<(String, Json)> = vec![
-        ("trained_at".into(), b.get("trained_at").map(plain).transpose()?.map_or_else(bad_value, Ok)?),
+        ("trained_at".into(), b.get("trained_at").map(plain).transpose()?.or_bad()?),
         ("model".into(), b.get("name").map(plain).transpose()?.unwrap_or(Json::Null)),
-        ("accuracy".into(), b.get("metrics").map(plain).transpose()?.map_or_else(bad_value, Ok)?),
+        ("accuracy".into(), b.get("metrics").map(plain).transpose()?.or_bad()?),
         ("note".into(), Json::Str("Tracks whose sound (in cross-validation, i.e. without having seen them) points to a \
             colour at least 1.5 steps from the one you gave them, biggest gap first. Some will \
             be the model's mistakes, some may be worth recolouring. gap = distance in colours \

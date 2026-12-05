@@ -34,7 +34,8 @@ enum Pool {
     Here { jobs: Vec<Json>, next: usize },
     /// Worker processes on a thread, their results through a channel in the order they finish.
     #[cfg(feature = "tf")]
-    Threads { rx: std::sync::mpsc::Receiver<Json>, thread: Option<std::thread::JoinHandle<bool>> },
+    Threads { rx: std::sync::mpsc::Receiver<Json>, thread: Option<std::thread::JoinHandle<bool>>,
+              cancel: std::sync::Arc<std::sync::atomic::AtomicBool> },
 }
 
 /// The scan's hooks, answered from what was read before it started (in Python's order of their log lines).
@@ -128,7 +129,13 @@ impl ScanHooks for Hooks {
         next_row(self)
     }
 
+    /// pool.terminate(): the workers stopped now (Ctrl-C, or an error in the scan loop: it waited for every track
+    /// left before, as Python's `finally: pool.close(); pool.join()` did)
     fn stop(&mut self) -> Result<(), Error> {
+        #[cfg(feature = "tf")]
+        if let Pool::Threads { cancel, .. } = &self.pool {
+            cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         self.close()
     }
 
@@ -231,10 +238,12 @@ fn start_pool(h: &mut Hooks, jobs: &[(String, Value)], workers: usize) -> Result
         Pool::Here { jobs, next: 0 }
     } else {
         let (tx, rx) = std::sync::mpsc::channel();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let c = cancel.clone();
         let thread = std::thread::spawn(move || {
-            crate::workers::imap_unordered("scan", &jobs, workers, |r| tx.send(r)).unwrap_or(false)
+            crate::workers::imap_unordered_until("scan", &jobs, workers, &c, |r| tx.send(r)).unwrap_or(false)
         });
-        Pool::Threads { rx, thread: Some(thread) }
+        Pool::Threads { rx, thread: Some(thread), cancel }
     };
     Ok(())
 }

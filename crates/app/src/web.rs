@@ -968,6 +968,21 @@ fn parse_range(http_range: &str, size: i64) -> Result<Vec<(i64, i64)>, RangeErr>
     Ok(out)
 }
 
+/// Starlette's multipart boundary, token_hex(13): 26 hex digits, new for each answer. From std's randomly seeded
+/// hasher, on every system (it read /dev/urandom and ignored the error, so on Windows it was always 26 zeros).
+fn boundary() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::with_capacity(26);
+    for k in 0..2u64 {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(k);
+        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out.truncate(26);
+    out
+}
+
 /// email.utils.formatdate(t, usegmt=True).
 pub fn http_date(t: f64) -> String {
     let secs = t.floor() as i64;
@@ -1117,11 +1132,7 @@ async fn file_answer(p: &std::path::Path, h: &axum::http::HeaderMap, head: bool)
             vec![Piece::File(a as u64, z as u64)]
         }
         _ => {
-            let boundary: String = {
-                let mut b = [0u8; 13];
-                let _ = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut b));
-                b.iter().map(|x| format!("{x:02x}")).collect()
-            };
+            let boundary = boundary();
             let mut pieces = vec![];
             let mut len = 0i64;
             for &(a, z) in &ranges {
@@ -1187,6 +1198,14 @@ async fn upload(req: axum::extract::Request, q: &Query) -> Response<Body> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multipart_boundaries_are_random_hex() {
+        let (a, b) = (boundary(), boundary());
+        assert!(a.len() == 26 && a.bytes().all(|c| c.is_ascii_hexdigit()), "{a}");
+        assert_ne!(a, b);
+        assert_ne!(a, "0".repeat(26));
+    }
 
     #[test]
     fn query_as_starlette_reads_it() {

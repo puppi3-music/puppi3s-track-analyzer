@@ -386,8 +386,8 @@ fn measured(sb: &Json, rows: &[Row], x: &[f64], ncol: usize, off: &[usize], pc: 
         }
     }
     let w = both[best].0;
-    let s_thr = match jkey(sb, "threshold") { Some(v) => jnum(v).map_or_else(bad_value, Ok)?, None => threshold };
-    let s_max = match jkey(sb, "max_cues") { Some(v) => jnum(v).map_or_else(bad_value, Ok)?.max(0.0) as usize, None => max_cues };
+    let s_thr = match jkey(sb, "threshold") { Some(v) => jnum(v).or_bad()?, None => threshold };
+    let s_max = match jkey(sb, "max_cues") { Some(v) => jnum(v).or_bad()?.max(0.0) as usize, None => max_cues };
     let errors = vec![
         ("mine", score(pc, pl, threshold, max_cues)),
         ("both", both[best].1.clone()),

@@ -28,6 +28,15 @@ fn bad_offset_stops_first() {
     assert!(r.code != 0 && r.both().contains("--offset takes seconds"), "{}", r.both());
 }
 
+/// `styles` before setup said only "FileNotFoundError: [Errno 2] No such file or directory", no file and no way out
+/// (docs/notes/bugs.md).
+#[test]
+fn styles_before_setup_says_to_run_it() {
+    let lib = library();
+    let r = lib.run(&["styles"]);
+    assert!(r.code == 1 && r.err.trim() == "Style models missing. Run `dj-track-analyzer setup` first.", "{}", r.both());
+}
+
 /// The made-up collection with Traktor's AutoGrid marker on the first track.
 fn with_autogrid(lib: &Lib) {
     let text = std::fs::read_to_string(&lib.nml).unwrap();

@@ -177,7 +177,7 @@ fn instrument_check(rows: &[Option<&Json>], y: &[i64], used: &[i64], names: &[St
     for name in names {
         let v: Vec<f64> = rows.iter().map(|r| match r.and_then(|r| jkey(r, name)) {
             None => Ok(0.0),
-            Some(j) => jnum(j).map_or_else(bad_value, Ok),
+            Some(j) => jnum(j).or_bad(),
         }).collect::<Result<_, Error>>()?;
         if np_std(&v) < 1e-6 {
             continue;

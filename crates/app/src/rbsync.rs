@@ -489,7 +489,7 @@ fn cur_fields(c: &rw::Content) -> Result<[Option<String>; 3], Error> {
 }
 
 fn field_at(f: &str) -> Result<usize, Error> {
-    FIELDS.iter().position(|x| *x == f).map_or_else(bad_value, Ok)
+    FIELDS.iter().position(|x| *x == f).or_bad()
 }
 
 /// rekordbox._set_fields: Genre through its row (None or "" clears it), the others as they are.
@@ -720,7 +720,7 @@ fn write_cues(want: &HashSet<String>, db: Option<&str>, dry: bool, stats: &mut S
             let mut rows = cue_rows(s, &d.content_id)?;
             let find = |rows: &[Q], sl: i64, ms: f64, kind: Option<&str>| -> Result<usize, Error> {
                 rows.iter().position(|q| q.in_ms.is_some_and(|i| slot(q) == sl && (i as f64 + sh - ms).abs() < 1.0
-                    && kind.is_none_or(|k| (if is_loop(q) { "loop" } else { "cue" }) == k))).map_or_else(bad_value, Ok)
+                    && kind.is_none_or(|k| (if is_loop(q) { "loop" } else { "cue" }) == k))).or_bad()
             };
             for (h, ms, kind) in &got.removes {
                 let i = find(&rows, *h, *ms, Some(kind))?;
@@ -869,7 +869,7 @@ pub(super) fn tk_grids(path: &Path) -> Result<Vec<(String, Rc<TkTrack>)>, Error>
     let (Some(c0), Some(c1)) = (text.find("<COLLECTION"), text.find("</COLLECTION>")) else { return bad_value() };
     let body = if c1 >= c0 { &text[c0..c1] } else { "" };
     let mut out: Vec<(String, Rc<TkTrack>)> = vec![];
-    let num = |v: Option<&str>| v.and_then(library::py::float).map_or_else(bad_value, Ok);
+    let num = |v: Option<&str>| v.and_then(library::py::float).or_bad();
     for e in library::traktor::entries(body) {
         let tag = |n: &str| library::traktor::search_tag(e, n, 0).map(|(a, b)| library::traktor::attrs(&e[a..b]));
         let (Some(loc), Some(tm)) = (tag("LOCATION"), tag("TEMPO")) else { continue };
@@ -892,7 +892,7 @@ pub(super) fn tk_grids(path: &Path) -> Result<Vec<(String, Rc<TkTrack>)>, Error>
             let ms = num(library::traktor::get(c, "START"))?;
             let hot = match library::traktor::get(c, "HOTCUE") {
                 None => -1,
-                Some(h) => i64::try_from(library::py::int(h).map_or_else(bad_value, Ok)?).map_err(un)?,
+                Some(h) => i64::try_from(library::py::int(h).or_bad()?).map_err(un)?,
             };
             held.push(hot);
             every.push((ms, cue_type(t.as_deref()), hot));

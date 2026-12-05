@@ -588,10 +588,7 @@ fn dlapy2(x: f64, y: f64) -> f64 {
 
 /// LAPACK dlarfgp: the elementary reflector H with beta >= 0; x (the rest of the vector) becomes v[1..].
 fn dlarfgp(alpha: &mut f64, x: &mut [f64]) -> f64 {
-    let n = x.len() + 1;
-    if n <= 0 {
-        return 0.0;
-    }
+    // LAPACK's `if n <= 0 return` can't happen here: the vector always has alpha
     let mut xnorm = dnrm2(x);
     if xnorm == 0.0 {
         if *alpha >= 0.0 {

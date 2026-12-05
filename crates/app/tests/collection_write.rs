@@ -16,6 +16,103 @@ fn paths(files: &[std::path::PathBuf]) -> BTreeSet<String> {
     files.iter().map(|f| f.to_str().unwrap().to_string()).collect()
 }
 
+/// A worker process that dies (the system killing it for memory) loses only its own track: the pool starts another
+/// one for the tracks left. Before, two workers both dying ended the scan as if it had finished, the third track
+/// never analysed and never said (docs/notes/bugs.md).
+#[test]
+fn tracks_left_when_every_worker_died_are_still_analysed() {
+    let lib = library();
+    let names: Vec<String> = lib.files.iter().map(|f| f.file_name().unwrap().to_str().unwrap().to_string()).collect();
+    // the first two tracks a scan hands out (path order) end their worker
+    let die = |n: &str| names[..2].contains(&n.to_string());
+    let table: Vec<(String, store::pyjson::Json)> = TRACKS.iter().map(|(_, n, g, c)| {
+        let mut v = vec![store::pyjson::Json::Str(g.to_string()), store::pyjson::Json::Str(c.to_string())];
+        if die(n) {
+            v.push(store::pyjson::Json::Str("die".into()));
+        }
+        (n.to_string(), store::pyjson::Json::List(v))
+    }).collect();
+    std::fs::write(lib.tmp.0.join("stand-in.json"), store::pyjson::dumps(&store::pyjson::Json::Object(table))).unwrap();
+    let out = lib.cli(&["scan", lib.music.to_str().unwrap(), "--workers", "2", "--nml", lib.nml.to_str().unwrap()]);
+    assert!(out.out.contains("\"analyzed\": 3") && out.out.contains("\"errors\": 2"), "{}\n{}", out.out, out.err);
+    let con = lib.db();
+    let rows: Vec<(String, Option<String>)> = con.prepare("SELECT path, error FROM tracks ORDER BY path").unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    for (p, e) in rows {
+        let name = std::path::Path::new(&p).file_name().unwrap().to_str().unwrap().to_string();
+        if die(&name) {
+            assert!(e.as_deref().is_some_and(|e| e.starts_with("RuntimeError: the worker process stopped")), "{p}: {e:?}");
+        } else {
+            assert_eq!(e, None, "{p}");
+        }
+    }
+}
+
+fn wait_for(seconds: u64, mut cond: impl FnMut() -> bool) -> bool {
+    let t = std::time::Instant::now();
+    while t.elapsed() < std::time::Duration::from_secs(seconds) {
+        if cond() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+/// The stand-in table with these seconds per track (path order), as genre, colour, seconds.
+fn stand_in_seconds(lib: &Lib, seconds: &[f64]) {
+    use store::pyjson::Json;
+    let mut names: Vec<(String, &str, &str)> = lib.files.iter().map(|f| {
+        let n = f.file_name().unwrap().to_str().unwrap();
+        let (_, _, g, c) = TRACKS.iter().find(|t| t.1 == n).unwrap();
+        (f.to_str().unwrap().to_string(), *g, *c)
+    }).collect();
+    names.sort();
+    let table = names.iter().zip(seconds).map(|((f, g, c), s)| {
+        (std::path::Path::new(f).file_name().unwrap().to_str().unwrap().to_string(),
+         Json::List(vec![Json::Str(g.to_string()), Json::Str(c.to_string()), Json::Float(*s)]))
+    }).collect();
+    std::fs::write(lib.tmp.0.join("stand-in.json"), store::pyjson::dumps(&Json::Object(table))).unwrap();
+}
+
+/// An error in the scan loop (here collection.db locked by another program when the first result is saved) stops
+/// the workers at once. Before, the scan waited for every track left (a minute here; Python's pool.close() and
+/// join() did the same) before saying anything.
+#[test]
+fn a_scan_error_stops_the_workers_at_once() {
+    use std::io::Read;
+    use std::sync::{Arc, Mutex};
+    let lib = library();
+    stand_in_seconds(&lib, &[1.0, 1.0, 60.0]);
+    let start = std::time::Instant::now();
+    let mut child = lib.command(&["scan", lib.music.to_str().unwrap(), "--workers", "2", "--nml", lib.nml.to_str().unwrap()])
+        .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let err = Arc::new(Mutex::new(String::new()));
+    let mut stderr = child.stderr.take().unwrap();
+    let e2 = err.clone();
+    let reader = std::thread::spawn(move || {
+        let mut b = [0u8; 4096];
+        while let Ok(n) = stderr.read(&mut b) {
+            if n == 0 {
+                break;
+            }
+            e2.lock().unwrap().push_str(&String::from_utf8_lossy(&b[..n]));
+        }
+    });
+    assert!(wait_for(60, || err.lock().unwrap().contains("Using 2 workers")), "{}", err.lock().unwrap());
+    let lock = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let st = child.wait().unwrap();
+    let took = start.elapsed();
+    drop(lock);
+    reader.join().unwrap();
+    let err = err.lock().unwrap().clone();
+    assert_eq!(st.code(), Some(1), "{err}");
+    assert!(err.contains("database is locked"), "{err}");
+    assert!(took < std::time::Duration::from_secs(40), "the scan took {took:?}: it waited for the 60 s track\n{err}");
+}
+
 #[test]
 fn scan_finds_the_tracks_traktor_has() {
     let lib = library();

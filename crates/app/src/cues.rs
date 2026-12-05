@@ -346,7 +346,7 @@ impl Ready {
         Ok(Ready { b: b.clone(), cue, loop_: model_of(b, "loop_model")?.map(|m| m.0), length: model_of(b, "length_model")? })
     }
     fn num(&self, k: &str) -> Result<f64, Error> {
-        jkey(&self.b, k).and_then(jnum).map_or_else(bad_value, Ok)
+        jkey(&self.b, k).and_then(jnum).or_bad()
     }
 }
 
@@ -510,7 +510,7 @@ use super::parts::parts_available;
 fn parts_of(m: &Json) -> Result<Json, Error> {
     let list = |v: Option<&Json>| -> Result<Vec<f64>, Error> {
         match v {
-            Some(Json::List(l)) => l.iter().map(|x| jnum(x).map_or_else(bad_value, Ok)).collect(),
+            Some(Json::List(l)) => l.iter().map(|x| jnum(x).or_bad()).collect(),
             _ => bad_value(),
         }
     };
@@ -710,7 +710,7 @@ pub(super) fn suggest(a: &Active, path: &str, bpm: f64, grid_ms: f64, measure_if
         Some(o) => {
             let grid = jkey(o, "grid");
             let p = match jkey(o, "p").map(plain).transpose()? {
-                Some(Json::List(l)) => Some(l.iter().map(|v| jnum(v).map_or_else(bad_value, Ok)).collect::<Result<Vec<f64>, Error>>()?),
+                Some(Json::List(l)) => Some(l.iter().map(|v| jnum(v).or_bad()).collect::<Result<Vec<f64>, Error>>()?),
                 _ => return bad_value(),
             };
             match p {
@@ -753,7 +753,7 @@ pub(super) fn suggest(a: &Active, path: &str, bpm: f64, grid_ms: f64, measure_if
             return bad_value();
         }
         let l = l as usize;
-        let align = match jkey(&a.b.b, "loop_align") { None => 1, Some(v) => jnum(v).map_or_else(bad_value, Ok)? as i64 };
+        let align = match jkey(&a.b.b, "loop_align") { None => 1, Some(v) => jnum(v).or_bad()? as i64 };
         if align == 0 {
             return bad_value(); // ZeroDivisionError
         }

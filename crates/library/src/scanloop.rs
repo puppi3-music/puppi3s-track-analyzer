@@ -418,7 +418,7 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             h.stop()?;
         }
         Err(e) => {
-            h.close()?;
+            h.stop()?; // the tracks left aren't analysed first (Python's pool.close(); pool.join() waited for them)
             return Err(e);
         }
     }

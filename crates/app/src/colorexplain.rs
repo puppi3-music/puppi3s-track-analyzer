@@ -55,7 +55,7 @@ fn artists(re: &Regex, credit: &str) -> Vec<String> {
 
 /// `float(s)`; ValueError (Python's crash) and NaN (its sort) handed to Python.
 fn pyfloat(s: &str) -> Result<f64, Error> {
-    library::py::float(s).filter(|x| !x.is_nan()).map_or_else(bad_value, Ok)
+    library::py::float(s).filter(|x| !x.is_nan()).or_bad()
 }
 
 /// colors._history_colours(hroot, colour_of): the colours of a History file's plays in play order (the HISTORY

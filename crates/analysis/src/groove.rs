@@ -108,7 +108,10 @@ pub fn percentile(v: &[f64], q: f64) -> f64 {
     s.sort_by(f64::total_cmp);
     let n = s.len();
     let qq = q / 100.0;
-    let vi = (n as f64 * qq + (1.0 + qq * (1.0 - 1.0 - 1.0))) - 1.0;
+    // numpy's n*q + (alpha + q*(1 - alpha - beta)) - 1 with alpha = beta = 1: q*(1-1-1) is -q exactly and 1 + -q is
+    // 1 - q exactly, so the same bits (spelled out, it was clippy's deny-by-default eq_op, which stopped the
+    // workspace's lint at this crate)
+    let vi = (n as f64 * qq + (1.0 - qq)) - 1.0;
     let prev = vi.floor();
     let (i, j) = if vi >= (n - 1) as f64 { (n - 1, n - 1) } else if vi < 0.0 { (0, 0) } else { (prev as usize, prev as usize + 1) };
     let g = vi - prev;

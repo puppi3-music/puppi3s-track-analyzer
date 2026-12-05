@@ -152,7 +152,7 @@ pub(super) fn switch_weight(own: &Json) -> Result<f64, Error> {
     let sw = jkey(own, "switch").map(plain).transpose()?;
     match sw.as_ref().and_then(|s| jkey(s, "both_weight")) {
         None | Some(Json::Null) => Ok(SWITCH_DEFAULT_WEIGHT),
-        Some(v) => jnum(v).map_or_else(bad_value, Ok),
+        Some(v) => jnum(v).or_bad(),
     }
 }
 

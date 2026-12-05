@@ -296,7 +296,7 @@ pub fn transition_costs(tracks: &[Track], bpm_step: Option<f64>, neighbours: &dy
 // ---- numpy 1.26's argpartition (npysort/selection.cpp, introselect_<Tag, arg=true>) ----------------------------------
 
 fn less(a: f64, b: f64) -> bool {
-    a < b || (b != b && a == a)
+    a < b || (b.is_nan() && !a.is_nan()) // numpy's `a < b || (b != b && a == a)`: NaN sorts last
 }
 
 fn msb(mut n: usize) -> i64 {

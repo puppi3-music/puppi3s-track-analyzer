@@ -28,7 +28,7 @@ pub enum Done {
 
 type R = Result<Done, Error>;
 
-pub(crate) use crate::fail::{bad_value, internal, nan, not_built, shape, Said};
+pub(crate) use crate::fail::{bad_value, internal, nan, not_built, shape, OrBad, Said};
 
 fn sql(e: store::BoxError) -> Error {
     Error::Raised(e)
@@ -128,6 +128,10 @@ fn style_of(label: &str) -> &str {
 /// `styles`: the Discogs style names, then check_rules' line.
 fn styles() -> R {
     let models = host::home().join("models");
+    if !models.join("genre_discogs400-discogs-effnet-1.json").exists() {
+        // Python's FileNotFoundError traceback; the binary said only "No such file or directory", no file, no way out
+        return tk::exit("Style models missing. Run `dj-track-analyzer setup` first.");
+    }
     let classes = strs(field(&read_json(&models.join("genre_discogs400-discogs-effnet-1.json"))?, "classes"))?;
     let mut names: Vec<&str> = classes.iter().map(|c| style_of(c)).collect();
     names.sort();
@@ -748,7 +752,7 @@ fn edit_current(path: &str) -> Result<Json, Error> {
         return Err(Error::Py(format!("SystemExit: {path} isn't scanned")));
     };
     let col = |k: &str| -> Result<Value, Error> {
-        cols.iter().position(|c| c == k).map(|i| r[i].clone()).map_or_else(bad_value, Ok)
+        cols.iter().position(|c| c == k).map(|i| r[i].clone()).or_bad()
     };
     let or = |a: Value, b: Value| if truthy_v(&a) { a } else { b };
     let bpm = or(col("traktor_bpm")?, col("bpm")?);
@@ -853,7 +857,7 @@ fn edit_set_track(path: &str, colour: Option<i64>, cam: Option<&str>, genre: Opt
     let mut stats = vec![("collection".to_string(), Json::Str(nml.display().to_string())), ("changed_fields".into(), Json::List(vec![]))];
     let key = match cam {
         None => None,
-        Some(c) => Some((camelot_value(c).map_or_else(bad_value, Ok)?.to_string(), open_key(c).map_or_else(bad_value, Ok)?)),
+        Some(c) => Some((camelot_value(c).or_bad()?.to_string(), open_key(c).or_bad()?)),
     };
     let tw = hype.is_some() && tag_writing_on(nml)?;
     let a = library::write::TrackIn { path: path.into(), colour, key, genre, hype, tag_writing: tw };
@@ -984,7 +988,7 @@ pub(super) fn edit_json(path: &str, changes: &[(String, String)], clear: &[Strin
     }
     // what Traktor gets
     let colour = match got("colour") {
-        Some(Json::Str(c)) => Some(COLOR_NAMES.iter().position(|n| n == c).map_or_else(bad_value, Ok)? as i64 + 1),
+        Some(Json::Str(c)) => Some(COLOR_NAMES.iter().position(|n| n == c).or_bad()? as i64 + 1),
         _ => None,
     };
     let cam = jstr(got("key"));
@@ -1310,6 +1314,13 @@ pub(crate) fn stand_in(path: &str) -> Option<Json> {
         // a third element: the seconds this track takes (a scan still running when the test stops it)
         if let [Json::Float(t)] = rest {
             std::thread::sleep(std::time::Duration::from_secs_f64(*t));
+        }
+        // "die": the worker process analysing it ends at once (a worker the system killed), the binary itself not
+        if let [Json::Str(d)] = rest
+            && d == "die"
+            && std::env::var_os(crate::workers::ENV).is_some()
+        {
+            std::process::exit(137);
         }
     }
     let s = |x: &str| Json::Str(x.into());
@@ -1755,7 +1766,11 @@ struct TkInfo {
 fn nml_int(v: Option<&str>) -> Result<i64, Error> {
     match v.filter(|s| !s.is_empty()) {
         None => Ok(0),
-        Some(s) => library::py::int(s).filter(|n| n.abs() < 1 << 62).map(|n| n as i64).map_or_else(bad_value, Ok),
+        // int(s)'s ValueError, naming the value (it said only "a stored value of a type or shape...")
+        Some(s) => library::py::int(s).filter(|n| n.abs() < 1 << 62).map(|n| n as i64).ok_or_else(|| {
+            Error::Py(format!("ValueError: invalid literal for int() with base 10: {} (Traktor's collection)",
+                              crate::web::py_repr(s)))
+        }),
     }
 }
 
@@ -2270,7 +2285,7 @@ fn analyze_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
             }
         }
     }
-    let segments = match get(ns, "segments") { Json::Null => None, j => Some(jnum(j).map_or_else(bad_value, Ok)?) };
+    let segments = match get(ns, "segments") { Json::Null => None, j => Some(jnum(j).or_bad()?) };
     let mut result = match stand_in(&file) {
         Some(r) => r,
         None => {
@@ -4889,7 +4904,7 @@ fn tk_grids_ungridded(text: &str) -> Result<Vec<(String, std::rc::Rc<TkGrid>)>, 
     let (Some(c0), Some(c1)) = (text.find("<COLLECTION"), text.find("</COLLECTION>")) else { return bad_value() };
     let body = if c1 >= c0 { &text[c0..c1] } else { "" };
     let mut out: Vec<(String, std::rc::Rc<TkGrid>)> = vec![];
-    let num = |v: Option<&str>| library::py::float(v.unwrap_or("")).map_or_else(bad_value, Ok);
+    let num = |v: Option<&str>| library::py::float(v.unwrap_or("")).or_bad();
     for e in library::traktor::entries(body) {
         let tag = |n: &str| library::traktor::search_tag(e, n, 0).map(|(a, b)| library::traktor::attrs(&e[a..b]));
         let (Some(loc), Some(tm)) = (tag("LOCATION"), tag("TEMPO")) else { continue };
@@ -4909,7 +4924,7 @@ fn tk_grids_ungridded(text: &str) -> Result<Vec<(String, std::rc::Rc<TkGrid>)>, 
             }
             let h = match library::traktor::get(c, "HOTCUE") {
                 None => -1,
-                Some(h) => i64::try_from(library::py::int(h).map_or_else(bad_value, Ok)?).map_err(un)?,
+                Some(h) => i64::try_from(library::py::int(h).or_bad()?).map_err(un)?,
             };
             held.push(h);
         }
