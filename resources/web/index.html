@@ -12,19 +12,16 @@
 <body>
 <header>
   <div class="bar-top">
-    <div class="brand"><i class="logo" aria-hidden="true"></i>Puppi3's Track Analyzer <span id="mode"></span></div>
+    <div class="brand"><i class="logo" aria-hidden="true"></i><span class="brand-name">Puppi3's Track Analyzer</span> <span id="mode"></span></div>
     <nav id="nav">
       <a href="#overview">Overview</a><a href="#tracks">Tracks</a><a href="#hype">Hype</a><a href="#colours">Colours</a>
       <a href="#tempo">Tempo view</a><a href="#mixes">Mixes</a><a href="#files">Files</a><a href="#setup">Setup</a>
     </nav>
     <div class="spacer"></div>
-    <a id="loaded" href="#tempo" hidden></a>
-    <label class="inline small muted" id="libwrap" data-tip="What the tabs here show: each track as heard at its own BPM, or every track stretched to one tempo (a tempo view you scanned). Only this page changes; your DJ app and Lexicon stay as the tempo view labels beside this say.">This page shows <select id="lib"></select></label>
-    <div class="seg-toggle" id="modesw" hidden data-tip="Simple: the everyday cards, the rest folded under Details at the end of each tab. Full: every card open, as before 2.0.0. Nothing is turned off either way."><button data-mode="simple">Simple</button><button data-mode="full">Full</button></div>
-    <a id="export" class="btn" href="/export" download data-tip="Save every tab as one HTML file you can keep or send. It can't change anything.">Export snapshot</a>
-    <button id="theme">◐</button>
+    <label class="hsearch"><span class="vh">Search tracks</span><input type="search" id="q" placeholder="Search tracks…" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></label>
+    <button id="viewbtn" aria-haspopup="menu" aria-expanded="false">View<span id="viewnow"></span></button>
   </div>
-  <div class="libnote" id="libnote" hidden></div>
+  <div class="libnote" id="libnote" hidden><a id="loaded" href="#tempo" hidden></a><span id="libtext"></span></div>
   <div class="jobbar" id="jobbar" hidden></div>
   <div class="banner" id="setupnote" hidden></div>
   <div class="banner" id="lexnote" hidden></div>

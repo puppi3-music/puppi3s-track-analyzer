@@ -363,7 +363,7 @@ Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's 
 - **Files**: any other saved JSON.
 - **Setup**: what's done and what's next, with a button for each step (below).
 
-The **This page shows** menu switches the page between your normal library and a tempo view; it changes only the page. The **Traktor tempo view** and **Lexicon tempo view** labels beside it (Lexicon only if you use it) say what is loaded there right now, on every tab. They update when you come back to the page after a `tempo load` or `native` in a terminal.
+**View → This page shows** (at the top right) switches the page between your normal library and a tempo view; it changes only the page. While a tempo view is loaded in Traktor or Lexicon (Lexicon only if you use it), a label under the tabs says so, on every tab. They update when you come back to the page after a `tempo load` or `native` in a terminal.
 
 Browsing changes nothing. The page only writes when you press a button that says so (holds, cue approvals, saved samples, and the writers on the Setup tab), and anything that changes your files or Traktor shows a preview first.
 
@@ -548,7 +548,7 @@ On the test collection, 403 of 473 grids were on the kicks (median 0 ms), 62 off
 
 **Starter model.** Until you train your own, suggestions and loop ideas come from a starter model that ships with the app. It learned from one DJ's hand-placed cues on that test collection (cues on 8-bar phrases, a 4-bar mix loop near the end). Run `cues scan` so it can hear your tracks. It doesn't propose corrections of your own cues; `cues train` replaces it.
 
-**Share it.** **Export snapshot** (top right) saves the whole page as one HTML file, with the data inside: open it in any browser, offline, or send it to someone. It includes track names, file paths, playlists and play counts. A snapshot can't change anything, and mix suggestions in it use the default rule (same genre, BPM ±4%). From a terminal: `dj-track-analyzer web --export set.html`.
+**Share it.** **View → Export snapshot** (top right) saves the whole page as one HTML file, with the data inside: open it in any browser, offline, or send it to someone. It includes track names, file paths, playlists and play counts. A snapshot can't change anything, and mix suggestions in it use the default rule (same genre, BPM ±4%). From a terminal: `dj-track-analyzer web --export set.html`.
 
 The Mixes and Files tabs read `logs/`. To get a mix there:
 

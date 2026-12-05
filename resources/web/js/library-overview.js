@@ -1,13 +1,8 @@
 // ---------- library ----------
 const VIEWAPP = () => S.libs?.loaded_app || DJ();  // the DJ app holding the loaded tempo view (maybe not the chosen one)
 async function loadLibs() {
-  S.libs = await api("libraries");
-  const sel = $("#lib");
-  const inTraktor = l => (l.bpm || null) === (S.libs.loaded_view || null);  // the one Traktor has loaded
-  sel.innerHTML = S.libs.libraries.map(l => `<option value="${esc(l.id)}" title="${esc(l.label)}">${l.bpm ? `all tracks at ${esc(l.bpm)} BPM` : "tracks at own BPM"}${!SNAP && inTraktor(l) ? ` (as ${esc(VIEWAPP())})` : ""}</option>`).join("");
+  S.libs = await api("libraries");  // the View menu's "This page shows" picks one (core.js setLib)
   if (!S.libs.libraries.some(l => l.id === S.lib)) S.lib = "native";
-  sel.value = S.lib;
-  sel.onchange = () => { S.lib = sel.value; try { localStorage.setItem("ta-lib", S.lib); } catch (e) {} route(); };
   libNote();
   lexNote();
   modeSwitch();
@@ -28,24 +23,24 @@ async function lexNote() {  // tracks in Traktor that Lexicon hasn't imported: i
 }
 function libNote() {
   const n = $("#libnote"), v = S.libs.loaded_view, usesLib = ["overview", "tracks", "hype"].includes(S.page);
-  $("#libwrap").style.visibility = usesLib ? "visible" : "hidden";
   loadedChips();
   const parts = [], shown = S.lib !== "native" ? +S.lib.replace("at-", "") : null;
-  if (v) parts.push(`${esc(VIEWAPP())} has the <b>${v} BPM view</b> loaded, so its Genre/Colour/Comment show ${v} BPM values.`);
+  if (v) parts.push(SNAP ? `${esc(VIEWAPP())} has the <b>${v} BPM view</b> loaded, so its Genre/Colour/Comment show ${v} BPM values.`
+    : `${esc(VIEWAPP())}'s Genre, Colour and Comment show the tracks as heard at <b>${v} BPM</b>.`);  // the chip before it names the view
   if (usesLib && shown) parts.push(`This page shows <b>every track at ${esc(shown)} BPM</b>: as heard stretched to that tempo with key lock.`);
   if (!SNAP && usesLib && shown && shown !== v) parts.push(`${v ? esc(VIEWAPP()) : DJ()} itself has ${v ? `the ${v} BPM tempo view` : "<b>no tempo view</b> loaded (each track's own values)"}.`);
-  n.innerHTML = parts.join(" "); n.hidden = !parts.length;
+  $("#libtext").innerHTML = parts.join(" "); n.hidden = !parts.length && $("#loaded").hidden;  // the chip leads the line (docs/UX.md L2)
 }
 function loadedChips() {  // what Traktor (and Lexicon, if you use it) has loaded right now, on every tab
   const el = $("#loaded"), L = S.libs;
-  el.hidden = !!SNAP;  // a snapshot can't know what's loaded now
-  if (SNAP) return;
-  const chip = (app, bpm) => `<span class="chip${bpm ? " warn" : ""}">${app} tempo view: ${bpm ? `${esc(bpm)} BPM` : "off"}</span>`;
+  el.hidden = !!SNAP || !(L.loaded_view || (L.lexicon && L.lexicon_view));  // only while one is loaded (docs/UX.md L2); a snapshot can't know
+  if (el.hidden) return;
+  const chip = (app, bpm) => `<span class="chip${bpm ? " warn" : ""}">${app}: ${bpm ? `${esc(bpm)} BPM view` : "no tempo view"}</span>`;
   el.innerHTML = L.lexicon && L.lexicon_view === L.loaded_view ? chip(`${esc(VIEWAPP())} + Lexicon`, L.loaded_view)  // saves a header row
     : chip(esc(VIEWAPP()), L.loaded_view) + (L.lexicon ? chip("Lexicon", L.lexicon_view) : "");
   el.dataset.tip = `${VIEWAPP()}: ${L.loaded_view ? `the ${L.loaded_view} BPM tempo view is loaded (genres, colours and Comment as heard with every track at ${L.loaded_view} BPM)` : "no tempo view loaded, so genres, colours and Comment are each track's own, at its own BPM"}`
     + (L.lexicon ? `. Lexicon: ${L.lexicon_view ? `the ${L.lexicon_view} BPM tempo view is loaded` : "no tempo view loaded"}` : "")
-    + ". The Library picker only changes what this page shows. Switch on the Tempo view tab.";
+    + ". View → This page shows only changes this page. Switch on the Tempo view tab.";
 }
 document.addEventListener("visibilitychange", () => {  // `tempo load` / `native` may have run in a terminal meanwhile
   if (!document.hidden && S.libs && !SNAP) loadLibs().then(() => { if (S.page === "overview") route(); }, () => {});  // its Tempo views card too

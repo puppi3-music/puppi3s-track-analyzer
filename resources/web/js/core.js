@@ -15,7 +15,9 @@ const mmss = s => { if (s == null) return "–"; const t = Math.round(s); return
 const sw = (c, predicted) => c ? `<span class="sw sw-${esc(c)}${predicted ? " pred" : ""}"></span>` : "";
 const colour = (c, predicted) => c ? `<span class="colour" data-tip="${predicted ? "Predicted by the colour model (not set by you)" : `Your colour in ${DJ()}`}">${sw(c, predicted)}${esc(c)}${predicted ? "?" : ""}</span>` : `<span class="dim">–</span>`;
 // title and artist, the file name on hover (docs/UX.md L4); a track without a title shows its file
-const trackName = t => { const file = t.filename || t.file || ""; return `<div class="trk"${t.title && file ? ` title="${esc(file)}"` : ""}><div class="t">${esc(t.title || file)}</div>${t.artist ? `<div class="a">${esc(t.artist)}</div>` : ""}</div>`; };
+// tip: the artist and file in a tooltip instead (Tracks' compact rows hide the artist line, docs/UX.md A9)
+const trackName = (t, tip) => { const file = t.filename || t.file || "", say = tip && [t.artist, t.title && file].filter(Boolean).join(" · ");
+  return `<div class="trk"${say ? ` data-tip="${esc(say)}"` : t.title && file ? ` title="${esc(file)}"` : ""}><div class="t">${esc(t.title || file)}</div>${t.artist ? `<div class="a">${esc(t.artist)}</div>` : ""}</div>`; };
 // hype 1-10 on one hue (style.css' --h1…--h10), the digit always readable
 function hypeBadge(h) {
   if (h == null) return `<span class="dim">–</span>`;
@@ -43,11 +45,10 @@ const lock = what => `<span class="lock" data-tip="${what} held: kept as it is w
 const GUESS_TIP = () => `The app guessed this colour into ${DJ()} and nobody has checked it yet, so the colour model doesn't learn from it. Change it in ${DJ()}, or mark it right here, and it counts as yours.`;
 const guessMark = () => `<span class="guess" data-tip="${GUESS_TIP()}">?</span>`;
 if (SNAP) {
-  $("#mode").textContent = `· snapshot of ${SNAP.made}`;
-  $("#export").remove();
+  $("#mode").innerHTML = `· snapshot<span class="snapdate"> of ${esc(SNAP.made)}</span>`; $("#mode").dataset.tip = `A snapshot of ${SNAP.made}: it can't change anything`;
   document.querySelector('#nav a[href="#files"]').remove();
   document.querySelector('#nav a[href="#setup"]').remove();
-} else $("#mode").textContent = "· local";
+} else { $("#mode").textContent = "· local"; $("#mode").className = "local"; }
 function snapHype(h, p) {
   const src = p.gems == 1 ? h.gems : p.least == 1 ? h.least : h.most;
   if (src.error) return src;
@@ -210,20 +211,18 @@ function details(key, names, html, label = "Details") {
   return `<details class="more" data-more="${esc(key)}" ${FOLDS.has(key) ? "open" : ""}><summary>${esc(label)} <span class="hint">${names.length} more: ${names.map(esc).join(" · ")}</span></summary>${html}</details>`;
 }
 document.addEventListener("toggle", e => { const k = e.target.dataset?.more; if (k) { if (e.target.open) FOLDS.add(k); else FOLDS.delete(k); } }, true);
-function modeSwitch() {
-  const w = $("#modesw"), simple = SIMPLE();
-  w.hidden = !S.libs?.mode;
-  w.querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.mode === "simple") === simple));
-  document.querySelector('#nav a[href="#files"]')?.toggleAttribute("hidden", simple);  // its files still open from Mixes
+function modeSwitch() {  // the mode beside View (Q1); Files has no tab on Simple
+  $("#viewnow").textContent = S.libs?.mode ? ` · ${SIMPLE() ? "Simple" : "Full"}` : "";
+  document.querySelector('#nav a[href="#files"]')?.toggleAttribute("hidden", SIMPLE());  // its files still open from Mixes
+  viewFill(); fitHeader();
 }
-$("#modesw").onclick = async e => {
-  const b = e.target.closest("button[data-mode]");
-  if (!b || b.classList.contains("on") || !S.libs) return;
+async function setMode(mode) {
+  if (!S.libs?.mode || S.libs.mode === mode) return;
   const was = S.libs.mode;
-  S.libs.mode = b.dataset.mode;
+  S.libs.mode = mode;
   modeSwitch();
   if (!SNAP) {  // a snapshot switches only itself
-    try { await postJSON("/api/mode", { mode: b.dataset.mode }); }
+    try { await postJSON("/api/mode", { mode }); }
     catch (err) {
       S.libs.mode = was; modeSwitch();
       $("#main").insertAdjacentHTML("afterbegin", `<div class="err" style="margin-bottom:16px">Couldn't save Simple / Full: ${esc(err.message)}</div>`);
@@ -233,7 +232,7 @@ $("#modesw").onclick = async e => {
   const y = scrollY;
   await route();
   scrollTo(0, Math.min(y, document.documentElement.scrollHeight));
-};
+}
 
 // tooltip: follows the mouse; on keyboard focus it sits under the element; a tap shows it, and a second tap or a
 // tap elsewhere hides it (docs/UX.md L5). Escape hides it.
@@ -272,17 +271,98 @@ document.addEventListener("mousemove", e => {
   tip.style.left = x + "px"; tip.style.top = y + "px";
 });
 
-// theme: follow the system → light → dark → system
-const THEMES = { "": ["◐", "Theme: follows your system (click for light)"], light: ["☀", "Theme: light (click for dark)"], dark: ["☾", "Theme: dark (click to follow your system)"] };
-function themeButton() { const [icon, tipText] = THEMES[document.documentElement.dataset.theme] || THEMES[""]; $("#theme").textContent = icon; $("#theme").dataset.tip = tipText; $("#theme").setAttribute("aria-label", tipText); }
-$("#theme").onclick = () => {
-  const root = document.documentElement, next = { light: "dark", dark: "" }[root.dataset.theme] ?? "light";
-  if (next) root.dataset.theme = next; else delete root.dataset.theme;
-  try { if (next) localStorage.setItem("ta-theme", next); else localStorage.removeItem("ta-theme"); } catch (e) {}
-  themeButton(); tip.textContent = $("#theme").dataset.tip;
-};
-themeButton();
-
+// ---------- header (docs/UX.md L2) ----------
+// One row: the name, the tabs, the Tracks search and View. View holds what the page shows (a tempo view), Simple /
+// Full, the Tracks rows (A9), the theme, Export snapshot and the key list: rows of real buttons, ↑ ↓ between rows,
+// ← → along one, Escape closes. When the row would wrap, fitHeader() folds the name to the logo (.tight).
+function setTheme(t) {  // "" follows the system
+  const root = document.documentElement;
+  if (t) root.dataset.theme = t; else delete root.dataset.theme;
+  try { if (t) localStorage.setItem("ta-theme", t); else localStorage.removeItem("ta-theme"); } catch (e) {}
+  viewFill();
+}
+function setLib(id) {
+  if (S.lib === id) return;
+  S.lib = id; try { localStorage.setItem("ta-lib", id); } catch (e) {}
+  viewFill(); route();
+}
+let ROWS = "comfortable";  // the Tracks table's rows, per browser beside its columns (ta-cols)
+try { if (localStorage.getItem("ta-rows") === "compact") ROWS = "compact"; } catch (e) {}
+const COMPACT = () => ROWS === "compact";
+function setRows(v) {
+  ROWS = v; try { if (v === "compact") localStorage.setItem("ta-rows", v); else localStorage.removeItem("ta-rows"); } catch (e) {}
+  viewFill(); if ($("#ttable")) S.redrawTracks?.();
+}
+let viewMenu = null;
+function viewHtml() {
+  const L = S.libs, seg = (key, label, opts, on, note = "") => `<div class="vrow" role="group" aria-label="${label}"><span aria-hidden="true">${label}</span>
+    <div class="seg-toggle">${opts.map(([v, text]) => `<button role="menuitemradio" aria-checked="${v === on}" class="${v === on ? "on" : ""}" data-${key}="${esc(v)}">${text}</button>`).join("")}</div>${note ? `<div class="note">${note}</div>` : ""}</div>`;
+  return (L?.libraries?.length > 1 ? seg("lib", "This page shows", L.libraries.map(l => [l.id, l.bpm ? `${esc(l.bpm)} BPM` : "Own BPM"]), S.lib,
+      `On Overview, Tracks and Hype.${SNAP ? "" : ` ${esc(VIEWAPP())} has ${L.loaded_view ? `the ${esc(L.loaded_view)} BPM view` : "no tempo view"} loaded.`}`) : "")
+    + (L?.mode ? seg("mode", "Mode", [["simple", "Simple"], ["full", "Full"]], L.mode, "Simple folds the rest of each tab under Details.") : "")
+    + seg("rows", "Track rows", [["comfortable", "Comfortable"], ["compact", "Compact"]], ROWS, "Compact: one line a track; the rest shows on hover.")
+    + seg("theme", "Theme", [["", "System"], ["light", "Light"], ["dark", "Dark"]], document.documentElement.dataset.theme || "")
+    + `<div class="sep" role="separator"></div>`
+    + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/export" download>Export snapshot<span class="small muted">every tab in one HTML file</span></a>`)
+    + `<button class="vitem" role="menuitem" data-keys>Keyboard keys <kbd>?</kbd></button>`;
+}
+function viewFill() {  // keeps the keyboard's place across the redraw
+  if (!viewMenu?.isConnected) return;
+  const f = document.activeElement, at = viewMenu.contains(f) ? [...viewMenu.querySelectorAll("button, a")].indexOf(f) : -1;
+  viewMenu.innerHTML = viewHtml();
+  if (at >= 0) viewMenu.querySelectorAll("button, a")[at]?.focus();
+}
+function viewOpen() {
+  document.querySelectorAll(".usemenu").forEach(m => m.remove());
+  hideTip();
+  const b = $("#viewbtn"), m = viewMenu = document.createElement("div");
+  m.className = "usemenu viewmenu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "View");
+  document.body.append(m); viewFill(); viewPlace();
+  b.setAttribute("aria-expanded", "true");
+  (m.querySelector("[aria-checked=true]") || m.querySelector("button, a")).focus();
+}
+function viewPlace() {  // under View, its right edge on View's (a phone: inside the screen)
+  if (!viewMenu?.isConnected) return;
+  const r = $("#viewbtn").getBoundingClientRect(), m = viewMenu;
+  m.style.top = `${r.bottom + 6}px`; m.style.left = `${Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8))}px`;
+}
+function viewClose(back) {
+  if (!viewMenu) return;
+  viewMenu.remove(); viewMenu = null;
+  $("#viewbtn").setAttribute("aria-expanded", "false");
+  if (back) $("#viewbtn").focus();
+}
+$("#viewbtn").onclick = () => viewMenu?.isConnected ? viewClose() : viewOpen();
+$("#viewbtn").onkeydown = e => { if (e.key === "ArrowDown" && !viewMenu?.isConnected) { e.preventDefault(); viewOpen(); } };
+document.addEventListener("mousedown", e => { if (viewMenu && !viewMenu.contains(e.target) && !e.target.closest("#viewbtn")) viewClose(); });
+addEventListener("resize", () => viewPlace());
+document.addEventListener("click", e => {
+  const m = e.target.closest(".viewmenu"); if (!m) return;
+  const b = e.target.closest("button, a"); if (!b) return;
+  const d = b.dataset;
+  if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("theme" in d) setTheme(d.theme);
+  else viewClose();  // Export downloads; Keyboard keys opens its list (the click goes on to its handler)
+});
+document.addEventListener("keydown", e => {  // before the page-wide keys: none of them acts in the menu
+  if (!viewMenu?.isConnected || !viewMenu.contains(e.target)) return;
+  const rows = [...viewMenu.querySelectorAll(".vrow, .vitem")], row = e.target.closest(".vrow, .vitem"), at = rows.indexOf(row);
+  const into = r => (r.matches(".vitem") ? r : r.querySelector("[aria-checked=true]") || r.querySelector("button")).focus();
+  const along = row.matches(".vrow") ? [...row.querySelectorAll("button")] : [row], i = along.indexOf(e.target);
+  const go = { ArrowDown: () => into(rows[(at + 1) % rows.length]), ArrowUp: () => into(rows[(at - 1 + rows.length) % rows.length]),
+    Home: () => into(rows[0]), End: () => into(rows.at(-1)), ArrowRight: () => along[Math.min(along.length - 1, i + 1)].focus(),
+    ArrowLeft: () => along[Math.max(0, i - 1)].focus(), Escape: () => viewClose(true) }[e.key];
+  if (e.key === "Tab") { viewClose(true); return; }  // on from View, as the menu weren't there
+  if (go) { e.preventDefault(); e.stopPropagation(); go(); }
+}, true);
+// the name folds to the logo only when the row would wrap (Simple has 7 tabs, a snapshot 6, the chip comes and goes)
+function fitHeader() {
+  const bar = $(".bar-top"); bar.classList.remove("tight");
+  if (innerWidth <= 760) return;
+  const rs = [".brand", "#nav", ".hsearch", "#viewbtn"].map(q => $(q).getBoundingClientRect());
+  if (Math.max(...rs.map(r => r.top)) >= Math.min(...rs.map(r => r.bottom))) bar.classList.add("tight");
+}
+new ResizeObserver(fitHeader).observe($("#nav"));
+addEventListener("resize", fitHeader);
 
 // ---------- keys (docs/UX.md A2) ----------
 // One router for the page-wide keys: / searches, G then a letter switches tab, J / K walk a track list (the open
@@ -296,7 +376,7 @@ let gAt = 0;  // when G was pressed: the next key within 1.5 s picks the tab
 const typing = el => !!el?.closest?.("input, textarea, select, [contenteditable]");
 const panelOpen = () => $("#drawer").classList.contains("open");
 document.addEventListener("keydown", e => {
-  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]")) return;
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]") || e.target.closest?.(".usemenu")) return;
   const g = gAt && Date.now() - gAt < 1500; gAt = 0;
   if (e.key === "Enter" && e.target.matches?.("#main tr[data-path]") && !e.target.closest("#ttable")) {  // a focused row in another list: open it
     e.preventDefault(); openTrack(e.target.dataset.path); return;
@@ -312,11 +392,7 @@ function goTab(page) {
   if (SNAP && (page === "files" || page === "setup")) return;  // a snapshot has neither
   if (location.hash.slice(1).split("/")[0] !== page) location.hash = "#" + page;
 }
-async function focusSearch() {  // the Tracks search (the header's field from L2 on)
-  if (location.hash.slice(1).split("/")[0] !== "tracks") location.hash = "#tracks";
-  for (let i = 0; i < 150 && !$("#f-q"); i++) await new Promise(ok => setTimeout(ok, 20));
-  $("#f-q")?.focus(); $("#f-q")?.select();
-}
+function focusSearch() { $("#q").focus(); $("#q").select(); }  // the header's field: typing in it opens Tracks
 // the next (1) or previous (-1) track in the list on screen: focused, and opened when the panel is open
 function stepRow(dir) {
   const r = S.stepRow?.(dir);  // the Tracks table: through every row the filters pass, drawn or not

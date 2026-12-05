@@ -318,7 +318,7 @@ says so.
 | 17-3 | ✅ 2026-12-05 |
 | 17-4 | ✅ 2026-12-05 |
 | 17-5 | ✅ 2026-12-05 |
-| 17-6 | to do |
+| 17-6 | ✅ 2026-12-05 |
 | 17-7 | to do |
 | 17-8 | to do |
 | 17-9 | to do |
@@ -479,3 +479,28 @@ says so.
     Escape, the switch) and the exported snapshot offline: no problems left. The key list's columns didn't line up
     and it opened scrolled down at 400 px: fixed. `cargo test -p app`: 256 passed. Shots in `logs/ux/17-5-after`
     (the shot list gains `keys` and `loading`).
+- **2026-12-05, stage 17-6 done (L2 with Q1, A9).** The maintainer kept every choice as built
+  (`logs/ux/17-6-review.html`, gitignored).
+  - L2: one header row: logo and name, the tabs, a "Search tracks…" field and **View · Simple/Full**. The field is
+    the Tracks search (the filters row lost its own): typing on another tab opens Tracks, `/` focuses it, Enter or ↓
+    goes to the first row, Escape clears it. View holds This page shows (shown when a tempo view exists), Simple /
+    Full, Track rows, Theme (System / Light / Dark), Export snapshot and Keyboard keys: rows of real buttons, ↑ ↓
+    between rows, ← → along one, Escape back to View, Tab on. When the row would wrap (1024 px, 8 tabs) the name folds
+    to the logo (`fitHeader()`, measured, since Simple has 7 tabs and a snapshot 6). The tempo-view chip shows only
+    while a view is loaded, at the start of the note line under the header (in the row it wrapped it at 1024 px); the
+    note's sentence after it was shortened. Phone: logo, field and View on one line, the tabs scrolling under it (two
+    lines, was five).
+  - A9: **Columns** at the end of the filters row opens the column menu, now by keyboard too (focus in, ↑ ↓, Space,
+    Escape back). Comfortable rows measure 52 px (a two-line row; three lines 75), compact 34–36: one line, the
+    artist, 2nd genre and the other key in the cell's tooltip; kept per browser (`ta-rows`, beside `ta-cols`).
+  - Docs: README, GUIDE and `docs/commands/tempo.html` name View → This page shows / Export snapshot; the audit-web
+    skill's header line. The shot list gains `header`, `view`, `viewon` and `compact`.
+  - Checks: every budget met (big: a keystroke 44 ms, Tracks' first rows 439; the collection: 42 and 290). The header
+    is one row (53 px) in every state at 1024, 1280 and 1512 px, the exported snapshot too (its label folds to
+    "· snapshot"); 400 px two lines. Keyboard pass over CDP with real keys (`/`, typing on Overview, ↓ to the first
+    row, Escape, the menu's arrows, Home / End, Enter, Escape and Tab, `J` inside it, Columns) and the snapshot
+    offline: no problems left. Fixed on the way: the field's fixed width wrapped the snapshot's row (it now wraps at
+    130 px and grows to 240); compact rows with a chip or a guessed colour measured 35–36 px. No new colours (the
+    field's `/` hint is 4.7:1). No Rust change. Shots in `logs/ux/17-6-after`, the header's before set in
+    `17-6-before`.
+

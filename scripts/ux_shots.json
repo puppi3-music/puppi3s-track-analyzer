@@ -11,6 +11,13 @@
   "themes": ["light", "dark"],
   "tabs": [
     { "tab": "overview", "hash": "overview", "maxH": 3000 },
+    { "tab": "header", "hash": "tracks", "clip": "header", "maxH": 400 },
+    { "tab": "view", "hash": "tracks", "maxH": 700, "states": ["fresh", "small", "collection"],
+      "js": "document.getElementById('viewbtn').focus(); document.getElementById('viewbtn').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await new Promise(r => setTimeout(r, 300));" },
+    { "tab": "viewon", "hash": "overview", "clip": "header", "maxH": 400, "states": ["small", "collection"],
+      "js": "S.libs.loaded_view = 145; S.libs.libraries = [...S.libs.libraries.filter(l => l.bpm !== 145), { id: 'at-145', bpm: 145, label: '145' }]; loadedChips(); libNote(); await new Promise(r => setTimeout(r, 300));" },
+    { "tab": "compact", "hash": "tracks", "maxH": 1200, "states": ["small", "big", "collection"],
+      "js": "ROWS = 'compact'; S.redrawTracks(); await new Promise(r => setTimeout(r, 300));" },
     { "tab": "tracks", "hash": "tracks", "maxH": 1600 },
     { "tab": "drawer", "hash": "tracks", "maxH": 1800, "states": ["small", "rekordbox", "collection"],
       "js": "document.querySelector('#ttable tbody tr[data-path]')?.click(); await new Promise(r => setTimeout(r, 2500));" },

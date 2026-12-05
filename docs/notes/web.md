@@ -133,3 +133,15 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   link's dot is `setupDot(part, why)` (not set up, update, labels to learn from); Tracks' retrain box shows from
   `LEARN_BOX_AT` (20) new labels. Overview tiles: `overviewTiles(d)` from `/api/stats`, then `tileSparks(list)` when
   the tracks list arrives. The Colours review and kept lists carry `artist`/`title` (`webread::add_names`).
+- Header and rows (docs/UX.md, 17-6): one row: brand, tabs, `#q` (the Tracks search; typing on another tab opens
+  Tracks, Enter or ↓ goes to the first row via `S.firstRow`, Escape clears; `TF.q` is its state and `draw()` writes it
+  back after Clear filters or an Overview link) and `#viewbtn`. `fitHeader()` adds `.tight` (the name folds to the
+  logo) only when the row would wrap; it runs on resize and when the nav changes size. The View menu (`viewOpen`,
+  `viewHtml`, `viewFill` keeps the focus across a redraw) is a `.usemenu.viewmenu` built on open: rows of
+  `menuitemradio` buttons calling `setLib`, `setMode`, `setRows`, `setTheme`, then Export and Keyboard keys; its
+  capture-phase keydown takes ↑↓ (rows), ←→ (along one), Home/End, Escape (back to View) and Tab. No `data-tip` in
+  it (a tip on keyboard focus would cover the next row). The key router skips anything inside a `.usemenu`. The
+  tempo-view chip (`#loaded`) leads the `#libnote` line, only while a view is loaded. Rows: `ROWS`
+  (`ta-rows` in localStorage, beside `ta-cols`), `COMPACT()`; `#ttable.compact` keeps one line per row (`trackName(t,
+  true)` and the genre cell move the second line into `data-tip`). `colMenu(x, y, redraw, spec, opener)`: with an
+  opener (Tracks' **Columns** button) the focus goes in, ↑↓/Home/End move, Escape gives it back.

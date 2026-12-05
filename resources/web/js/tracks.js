@@ -2,6 +2,13 @@
 const TF0 = { q: "", genre: "", colour: "", key: "", harmonic: false, bpmMin: "", bpmMax: "", type: "track", held: "", cues: "", errors: false, genreTop: false };
 const TF = { ...TF0 };
 try { const { _sort, ...tf } = JSON.parse(sessionStorage.getItem("ta-tf") || "{}"); Object.assign(TF, tf); if (_sort) S.trackSort = _sort; } catch (e) {}  // a refresh keeps the Tracks filters
+// the header's search field (docs/UX.md L2; the palette from A1 on): it filters Tracks, and typing on another tab opens it
+$("#q").value = TF.q;
+$("#q").addEventListener("input", e => { TF.q = e.target.value; if (S.page === "tracks" && $("#ttable")) S.searchTracks?.(); else goTab("tracks"); });
+$("#q").addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); if (e.target.value) { e.target.value = ""; e.target.dispatchEvent(new Event("input")); } else e.target.blur(); }
+  else if ((e.key === "Enter" || e.key === "ArrowDown") && !e.isComposing) { e.preventDefault(); if (S.page !== "tracks") goTab("tracks"); else S.firstRow?.(); }
+});
 addEventListener("pagehide", () => { try { sessionStorage.setItem("ta-tf", JSON.stringify({ ...TF, _sort: S.trackSort })); sessionStorage.setItem("ta-scroll", JSON.stringify({ hash: location.hash, y: scrollY })); } catch (e) {} });
 // the open track lives in the address (#tracks/<path>), so a refresh opens it again; replaceState doesn't fire hashchange or add history
 const hashTrack = path => { if (S.page === "tracks") try { history.replaceState(null, "", "#tracks" + (path ? "/" + encodeURIComponent(path) : "")); } catch (e) {} };
@@ -40,11 +47,11 @@ const isRb = () => DJ() === "Rekordbox";
 // id: {h: header (text or function), sort: key for SORTS, r: right-aligned, cell, apps: only for these DJ apps, group}
 const TCOLS = {
   colour: { h: "Colour", sort: SORTS.colour, cell: t => `${colour(colourOf(t), !t.traktor_color)}${t.colour_guess ? guessMark() : ""}${t.held_colour ? lock("Colour") : ""}` },
-  track: { h: "Track", fixed: 1, sort: SORTS.track, cell: t => `${trackName(t)}${t.names_from_dj ? ` <span class="chip" data-tip="The file has no ${t.names_from_dj.join(" or ")} tag: this is ${DJ()}'s. The button at the top writes it into the file.">${DJ()}'s name</span>` : ""}${t.type === "track" && !t.own_cues ? ` <span class="chip" data-tip="${t.own_cues === 0 ? `No cue points or loops set in ${DJ()}` : `Not in ${DJ()}'s collection (or no beat grid)`}">no cues</span>` : ""}` },
+  track: { h: "Track", fixed: 1, sort: SORTS.track, cell: t => `${trackName(t, COMPACT())}${t.names_from_dj ? ` <span class="chip" data-tip="The file has no ${t.names_from_dj.join(" or ")} tag: this is ${DJ()}'s. The button at the top writes it into the file.">${DJ()}'s name</span>` : ""}${t.type === "track" && !t.own_cues ? ` <span class="chip" data-tip="${t.own_cues === 0 ? `No cue points or loops set in ${DJ()}` : `Not in ${DJ()}'s collection (or no beat grid)`}">no cues</span>` : ""}` },
   bpm: { h: "BPM", r: 1, sort: SORTS.bpm, td: t => t.source_bpm ? `data-tip="own tempo ${Math.round(t.source_bpm)} BPM"` : "", cell: t => fmt(t.mix_bpm) },
   key: { h: "Key", sort: SORTS.key, td: t => t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? `data-tip="${DJ()} ${esc(t.traktor_camelot)}, ours ${esc(t.camelot)}"` : "",
     cell: t => `${esc(t.mix_camelot || "–")}${t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? ` <span class="dim small">(${esc(t.camelot)})</span>` : ""}` },
-  genre: { h: "Genre", sort: SORTS.genre, cell: t => `${esc(t.my_genre || t.genre || "–")}${t.held_genre ? lock("Genre") : ""}${t.genre_2 ? `<div class="dim small">${esc(t.genre_2)}</div>` : ""}${t.error && !t.error.startsWith("tags:") ? `<div class="chip bad" data-tip="${esc(t.error)}">error</div>` : ""}` },
+  genre: { h: "Genre", sort: SORTS.genre, td: t => COMPACT() && t.genre_2 ? `data-tip="2nd genre: ${esc(t.genre_2)}"` : "", cell: t => `${esc(t.my_genre || t.genre || "–")}${t.held_genre ? lock("Genre") : ""}${t.genre_2 ? `<div class="dim small">${esc(t.genre_2)}</div>` : ""}${t.error && !t.error.startsWith("tags:") ? `<div class="chip bad" data-tip="${esc(t.error)}">error</div>` : ""}` },
   hype: { h: "Hype", r: 1, sort: SORTS.hype, cell: t => hypeBadge(t.hype) },
   cues: { h: "Cues", r: 1, sort: SORTS.cues, td: t => `data-tip="${t.own_cues ? `${t.own_cues} cue${t.own_cues > 1 ? "s" : ""} set in ${DJ()}` : `no cues set in ${DJ()}`}${t.corrections ? ` · ${t.corrections} proposed correction${t.corrections > 1 ? "s" : ""}` : ""}${t.cues_approved ? ` · approved, not written yet: ${approvedText(t.cues_approved, true)}` : ""}"`,
     cell: t => `${t.own_cues ?? "–"}${t.corrections ? ` <span class="chip warn">${t.corrections} fix${t.corrections > 1 ? "es" : ""}</span>` : ""}${t.cues_approved ? ` <span class="chip good">${approvedText(t.cues_approved)}</span>` : ""}${S.fixesPending && t.own_cues ? ` <span class="dim small">counting…</span>` : ""}${t.grid_off != null ? ` <span class="chip warn" data-tip="${DJ()}'s beat grid is ${Math.abs(t.grid_off).toFixed(0)} ms ${t.grid_off > 0 ? "before" : "after"} the kicks: see Beat grid in the track's panel">grid ${t.grid_off > 0 ? "+" : ""}${t.grid_off.toFixed(0)} ms</span>` : t.grid_approved != null ? ` <span class="chip good" data-tip="Grid fix approved, not written yet">grid fix approved</span>` : t.grid_drift ? ` <span class="chip warn" data-tip="The kick drifts against the grid along the track: the BPM looks off">BPM drifts</span>` : ""}` },
@@ -119,19 +126,29 @@ function wireColHead(th, spec, redraw) {
   };
 }
 // the right-click menu: tick a column to show it; Reset brings back the usual ones
-function colMenu(x, y, redraw, spec = TSPEC) {
+// opener: the button that opened it (the Columns button, docs/UX.md A9): it takes the focus in, ↑ ↓ move, Escape
+// closes and gives the focus back
+function colMenu(x, y, redraw, spec = TSPEC, opener = null) {
   document.querySelectorAll(".usemenu").forEach(m => m.remove());
-  const menu = document.createElement("div"); menu.className = "usemenu colmenu";
-  const close = () => { menu.remove(); removeEventListener("keydown", key); document.removeEventListener("mousedown", out); removeEventListener("scroll", scr, true); };
-  const key = e => { if (e.key === "Escape") close(); };
-  const out = e => { if (!menu.contains(e.target)) close(); };
+  const menu = document.createElement("div"); menu.className = "usemenu colmenu"; menu.setAttribute("role", "dialog"); menu.setAttribute("aria-label", "Columns");
+  const close = back => { menu.remove(); opener?.setAttribute("aria-expanded", "false"); if (back) opener?.focus(); removeEventListener("keydown", key, true); document.removeEventListener("mousedown", out); removeEventListener("scroll", scr, true); };
+  const key = e => {
+    if (!menu.isConnected) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
+    if (!menu.contains(e.target)) return;
+    const its = [...menu.querySelectorAll("input:not(:disabled), button")], at = its.indexOf(e.target);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: its.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); e.stopPropagation(); its[Math.max(0, Math.min(its.length - 1, to))].focus(); }
+    else if (e.key === "Tab") close(true);
+  };
+  const out = e => { if (!menu.contains(e.target) && !opener?.contains(e.target)) close(); };
   const scr = e => { if (!menu.contains(e.target)) close(); };
   const fill = () => {
     const on = shownCols(spec), C = spec.cols, item = id => `<label class="${C[id].fixed ? "dim" : ""}"><input type="checkbox" data-col="${id}" ${on.includes(id) ? "checked" : ""} ${C[id].fixed ? "disabled" : ""}> ${esc(colHead(C[id]))}</label>`;
     const ids = Object.keys(C).filter(id => colOffered(spec, id));
     menu.innerHTML = spec.groups.map(([g, title]) => { const its = ids.filter(id => colGroup(C[id], id) === g);
       return its.length ? `<div class="hd">${typeof title === "function" ? title() : title}</div>${its.map(item).join("")}` : ""; }).join("")
-      + `<div class="sep"></div><div data-reset>Reset to the usual columns</div>`;
+      + `<div class="sep"></div><button data-reset>Reset to the usual columns</button>`;
   };
   fill();
   menu.addEventListener("change", e => {
@@ -139,11 +156,12 @@ function colMenu(x, y, redraw, spec = TSPEC) {
     const on = shownCols(spec).filter(x => x !== id);
     saveCols(spec, e.target.checked ? [...on, id] : on); redraw();
   });
-  menu.addEventListener("click", e => { if (e.target.closest("[data-reset]")) { try { localStorage.removeItem(spec.store); } catch (e) {} redraw(); fill(); } });
+  menu.addEventListener("click", e => { if (e.target.closest("[data-reset]")) { try { localStorage.removeItem(spec.store); } catch (e) {} redraw(); fill(); menu.querySelector("[data-reset]").focus(); } });
   document.body.append(menu);
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
-  addEventListener("keydown", key); document.addEventListener("mousedown", out); addEventListener("scroll", scr, true);
+  if (opener) { opener.setAttribute("aria-expanded", "true"); menu.querySelector("input:not(:disabled)")?.focus(); }
+  addEventListener("keydown", key, true); document.addEventListener("mousedown", out); addEventListener("scroll", scr, true);
 }
 // the Tracks tab's columns for another table whose rows carry a path: each row's track from the Tracks list (row.tr)
 // fills them, blank until that list has loaded. skip: the ids the table has columns of its own for
@@ -190,7 +208,6 @@ async function pageTracks(main, open) {
     <div class="page-head"><div><h2>Tracks</h2><div class="muted" id="tcount"></div></div><div class="spacer"></div>
       ${!SNAP && nNames ? `<button id="t-names" data-tip="${nNames} files have no artist or title tags, so this table shows ${DJ()}'s names for them. Writes those names into the files' empty tags (shows what changes first)">Write ${DJ()}'s names into ${nNames} files…</button>` : ""}${!SNAP ? `<button id="t-grids" data-tip="Move every approved beat grid (and its cues) in ${DJ()} (shows what changes first)">Write grid fixes to ${DJ()}…</button><button id="t-write" data-tip="Write every approved track's cues into ${DJ()} (shows what changes first)">Write approved cues to ${DJ()}…</button>` : ""}</div>
     <div class="filters">
-      <input type="search" id="f-q" placeholder="Search artist, title, file, album…" style="width:260px" value="${esc(TF.q)}">
       <select id="f-genre"><option value="">All genres</option>${genres.map(g => `<option ${g === TF.genre ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
       <select id="f-colour"><option value="">All colours</option>${[...COLOURS, ...(TF.colour && !COLOURS.includes(TF.colour) ? [TF.colour] : [])].map(c => `<option ${c === TF.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
       <label class="inline">BPM <input type="number" id="f-bmin" placeholder="min" value="${esc(TF.bpmMin)}"> – <input type="number" id="f-bmax" placeholder="max" value="${esc(TF.bpmMax)}"></label>
@@ -202,6 +219,7 @@ async function pageTracks(main, open) {
       <select id="f-cues"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="guess">Colour guessed by the app, not checked yet</option></optgroup></select>
       </span>${simple ? `<button id="f-more"></button>` : ""}
       <span id="f-chips" style="display:contents"></span>
+      <button id="f-cols" aria-haspopup="true" aria-expanded="false" style="margin-left:auto" data-tip="Pick the table's columns (or right-click its head). Comfortable or compact rows: View at the top">Columns</button>
     </div>
     ${viewBehind()}
     <div id="t-learn"></div>
@@ -211,13 +229,15 @@ async function pageTracks(main, open) {
   $("#t-write")?.addEventListener("click", () => writeToTraktor(() => S.reloadTracks()));
   $("#t-grids")?.addEventListener("click", () => writeGrids(() => S.reloadTracks()));
   $("#t-names")?.addEventListener("click", () => writeDialog("names", {}, () => S.reloadTracks()));
-  $("#t-native")?.addEventListener("click", () => { const sel = $("#lib"); sel.value = "native"; sel.onchange(); });
+  $("#t-native")?.addEventListener("click", () => setLib("native"));
   $("#f-type").value = TF.type; $("#f-held").value = TF.held; $("#f-cues").value = TF.cues;
   // typing redraws once per frame, with the latest value: keys typed faster than the table draws don't queue up
   let drawPending = false;
   const drawSoon = () => { if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; if ($("#ttable")) draw(); }); } };
   const bind = (id, key, ev = "input", get = el => el.value) => { $(id).addEventListener(ev, e => { TF[key] = get(e.target); ev === "input" ? drawSoon() : draw(); }); };
-  bind("#f-q", "q"); bind("#f-genre", "genre", "change"); bind("#f-colour", "colour", "change"); bind("#f-bmin", "bpmMin");
+  S.searchTracks = drawSoon;  // the header's field (core.js L2) types into TF.q
+  $("#f-cols").addEventListener("click", e => { const r = e.currentTarget.getBoundingClientRect(); colMenu(r.left, r.bottom + 4, draw, TSPEC, e.currentTarget); });
+  bind("#f-genre", "genre", "change"); bind("#f-colour", "colour", "change"); bind("#f-bmin", "bpmMin");
   bind("#f-bmax", "bpmMax"); bind("#f-key", "key"); bind("#f-harm", "harmonic", "change", el => el.checked); bind("#f-type", "type", "change"); bind("#f-held", "held", "change"); bind("#f-cues", "cues", "change");
   const moreOn = () => [TF.harmonic, TF.type !== TF0.type, TF.held, TF.cues].filter(Boolean).length;
   const moreLabel = () => { const b = $("#f-more"), open = FOLDS.has("tracks-filters"); if (!b) return;
@@ -324,6 +344,8 @@ async function pageTracks(main, open) {
     const { key, dir } = S.trackSort, f = SORTS[key] || SORTS.track;  // a sort kept from an older page may be gone
     rows = rows.map(t => [f(t), t]).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0) * dir).map(r => r[1]);
     shown = rows;
+    if ($("#q").value !== TF.q) $("#q").value = TF.q;  // Clear filters, or an Overview link, set it
+    $("#ttable").classList.toggle("compact", COMPACT());
     $("#tcount").innerHTML = `${rows.length} of ${all.length} files${S.fixesPending ? ` · <span class="counting">counting proposed corrections (about 30 s)…</span>` : ""}`;
     const cols = shownCols();
     const wrap0 = $("#ttable .tablewrap"), scroll = wrap0?.scrollTop || 0, hadFocus = !!document.activeElement?.closest?.("#ttable tbody");
@@ -376,6 +398,7 @@ async function pageTracks(main, open) {
     selbar();
   }
   S.redrawTracks = draw;
+  S.firstRow = () => { if (!shown.length || !$("#ttable tbody")) return false; moveTo(shown[0].path); return true; };
   S.reloadTracks = async () => { delete S.tracks[S.lib]; const list = await getTracks(); if ($("#ttable")) { all = list; draw(); } };  // a write that ends after you left the tab
   S.refreshTracks = () => { if (S.tracks[S.lib] && $("#ttable")) { all = S.tracks[S.lib]; draw(); } };
   draw();

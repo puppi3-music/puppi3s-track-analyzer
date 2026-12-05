@@ -167,7 +167,7 @@ async function budget() {
     // a keystroke in Tracks' search: from the key's event to the table redrawn and painted
     await open("tracks");
     await sleep(800);
-    await evaluate(`document.getElementById("f-q").focus(); window.__ks = [];
+    await evaluate(`document.getElementById("q").focus(); window.__ks = [];
       document.addEventListener("keydown", e => {
         const t0 = e.timeStamp, box = document.getElementById("ttable") || document.getElementById("main");
         const mo = new MutationObserver(() => { mo.disconnect(); requestAnimationFrame(() => { const ch = new MessageChannel();

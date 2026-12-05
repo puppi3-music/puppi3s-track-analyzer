@@ -69,7 +69,7 @@ Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rech
   a bare file name only (`Path(name).name == name`, no `\`: Windows).
 - Cache cleanup (`_prune_deck_audio`) skips `*.tmp.flac`, which another request may be writing, and files another
   track's cleanup deletes mid-sort (the locks are per file).
-- Phone header: ◐ beside the name (`#theme` order 1), library + export on the next line, nav below.
+- Header (docs/UX.md L2): one row at 1024 px and up (`fitHeader()` folds the name to the logo when it would wrap); phone: logo, search and View on one line, the tabs scrolling below. The View menu: ↑ ↓ / ← → / Escape.
 - Work repeated per request that could be cached by mtime (NML, Settings.tsi); the sample folder walk is once per run.
 
 **Page (web/style.css, web/js/*.js; index.html is the shell they are put into)**
