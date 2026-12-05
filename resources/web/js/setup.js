@@ -5,8 +5,12 @@ const setupReady = st => st.models.ready && st.scan.tracks > 0;
 async function refreshSetupNote() {
   if (SNAP) return;
   let st; try { st = await getSetup(); } catch (e) { return; }
-  const todo = !setupReady(st), n = $("#setupnote"), link = document.querySelector('#nav a[href="#setup"]');
-  link.innerHTML = `Setup${todo ? `<span class="dot" data-tip="Not set up yet"></span>` : ""}`;
+  const todo = !setupReady(st), n = $("#setupnote");
+  setupDot("setup", todo && "Not set up yet");
+  setupDot("learn", todo ? "" : [[st.colours?.new, "colour", "colour model"], [st.cues?.new, "track", "cue model"]].map(([c, what, model]) => {
+    const k = c ? c.added + c.changed + c.removed : 0;
+    return k ? `${plural(k, what)} to learn from since the ${model} was trained: Update training on Setup` : "";
+  }).filter(Boolean).join("\n"));
   if (UPD) updateDot(); else getUpdate(false, true).then(updateDot, () => {});
   n.hidden = !todo || S.page === "setup";
   n.innerHTML = !st.models.ready && st.scan.tracks > 0  // scanned, but no models here (a moved data folder, a new computer)
@@ -14,6 +18,17 @@ async function refreshSetupNote() {
     : !st.models.ready ? `<b>New here?</b> Nothing is set up yet: the analysis models aren't downloaded and nothing is scanned. <a href="#setup">Set it up →</a>`
     : `<b>Nothing scanned yet</b>, so the tabs are empty. <a href="#setup">Scan your music →</a>`;
 }
+// The Setup link's dot, with a line per reason (not set up, an update, new labels to learn from). A notice is a dot
+// first; a box only when it's worth the interruption (docs/UX.md B5: Tracks' retrain box from LEARN_BOX_AT on).
+const DOT_WHY = {};
+function setupDot(part, why) {
+  DOT_WHY[part] = why || "";
+  const link = document.querySelector('#nav a[href="#setup"]'); if (!link) return;
+  link.querySelector(".dot")?.remove();
+  const all = Object.values(DOT_WHY).filter(Boolean);
+  if (all.length) link.insertAdjacentHTML("beforeend", `<span class="dot" data-tip="${esc(all.join("\n"))}"></span>`);
+}
+const LEARN_BOX_AT = 20;
 let G_TRAKTOR = null;  // the Setup tab's Traktor choices for learning genres (/api/genres/traktor), read once per visit
 const SF = { folder: "", gfolder: "", gsrc: "", gpl: null, ggenres: null, bpm: "", noMaest: false, multi: true, colours: true, onlyTraktor: false, lexicon: null };  // lexicon: null until ticked/unticked here (then the tick follows Lexicon having the view)
 function step(state, n, title, body, actions = "") {
@@ -35,13 +50,14 @@ const RETRAIN = {
   cues: { what: "track", model: "cue model", job: "cues_train", opts: {}, button: "Retrain cues",
     does: "Retraining learns from their cues and updates the suggestions and corrections in each track's panel." },
 };
-async function retrainBars(box, kinds, extra = {}) {
+// `min`: the box shows from that many new labels on (fewer: the Setup tab's dot says it)
+async function retrainBars(box, kinds, extra = {}, min = 1) {
   if (!box?.isConnected || SNAP) return;  // also an earlier tab's bar, gone since
-  S.refreshRetrain = () => retrainBars(box, kinds, extra);
+  S.refreshRetrain = () => retrainBars(box, kinds, extra, min);
   let n;
   try { n = await api("to-learn"); } catch (e) { return; }
   if (!box.isConnected) return;
-  box.innerHTML = kinds.filter(k => n[k] && n[k].added + n[k].changed + n[k].removed).map(k => {
+  box.innerHTML = kinds.filter(k => n[k] && n[k].added + n[k].changed + n[k].removed >= min).map(k => {
     const r = RETRAIN[k], m = n[k], parts = [m.added && `${m.added} new`, m.changed && `${m.changed} changed`, m.removed && `${m.removed} gone`, extra[k]].filter(Boolean).join(", ");
     return `<div class="selbar"><span><b>${plural(m.added + m.changed + m.removed, r.what)} to learn from since the ${r.model} was trained</b> (${parts}). ${r.does}</span>
       <button class="primary" data-retrain="${k}" ${jobRunning() ? `disabled title="Wait for the job that's running"` : ""}>${r.button}</button><span class="small muted" data-retrainmsg="${k}"></span></div>`;

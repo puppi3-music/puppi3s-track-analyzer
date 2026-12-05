@@ -324,8 +324,55 @@ pub fn colour_review(_: &Ctx, q: &Query) -> J {
     let _l = lib_lock();
     colour_checks()?;
     let b = colors::review_bundle()?;
-    colors::review(&b, colors::ReviewOpts { apply: false, dry: false, min_gap: 2.5, min_conf: 0.75, nml: None, ask: false,
-                                            only: None, planned: false, limit })
+    let mut out = colors::review(&b, colors::ReviewOpts { apply: false, dry: false, min_gap: 2.5, min_conf: 0.75, nml: None, ask: false,
+                                                          only: None, planned: false, limit })?;
+    add_names(&mut out, "tracks")?;
+    Ok(out)
+}
+
+/// The Colours tab's lists name each track by its file; the page shows title and artist as Tracks does
+/// (docs/UX.md L4): `artist`/`title` from collection.db, an empty one filled from the DJ app as `tracks` fills it
+/// (`dj_meta`, `names::usable`). Rows without a name get neither field, and the page falls back to the file.
+pub(super) fn add_names(out: &mut Json, key: &str) -> Result<(), Error> {
+    let Json::Object(o) = out else { return Ok(()) };
+    let Some((_, Json::List(rows))) = o.iter_mut().find(|(k, _)| k == key) else { return Ok(()) };
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let text = |v: &Value| match v { Value::Text(t) if !t.trim().is_empty() => Some(t.clone()), _ => None };
+    let mut names: HashMap<String, [Option<String>; 2]> = HashMap::new();
+    for r in db()?.query("SELECT path, artist, title FROM tracks", &[]).map_err(sql)? {
+        if let Value::Text(p) = &r[0] {
+            names.insert(p.clone(), [text(&r[1]), text(&r[2])]);
+        }
+    }
+    let mut meta = None; // read only when a name is missing
+    for row in rows.iter_mut() {
+        let Json::Object(t) = row else { continue };
+        let Some(p) = t.iter().find_map(|(k, v)| match v { Json::Str(p) if k == "path" => Some(p.clone()), _ => None }) else { continue };
+        let [mut artist, mut title] = names.remove(&p).unwrap_or_default();
+        if artist.is_none() || title.is_none() {
+            if meta.is_none() {
+                meta = Some(dj_meta()?);
+            }
+            if let Some(dj) = meta.as_ref().and_then(|m| m.get(&p)) {
+                let field = |k: &str| match jkey(dj, k) { Some(Json::Str(x)) => Some(x.as_str()), _ => None };
+                for (k, v) in library::names::usable(&p, &[("artist", field("artist")), ("title", field("title"))])? {
+                    match k {
+                        "artist" if artist.is_none() => artist = Some(v),
+                        "title" if title.is_none() => title = Some(v),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for (k, v) in [("artist", artist), ("title", title)] {
+            if let Some(v) = v {
+                tk::put(t, k, s(v));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// web.colour_explain(): colors.explain(extract=False).
@@ -339,7 +386,9 @@ pub fn colour_explain(_: &Ctx, _: &Query) -> J {
 pub fn colour_kept(_: &Ctx, _: &Query) -> J {
     let _l = lib_lock();
     colour_checks()?;
-    colors::kept(None, None, None)
+    let mut out = colors::kept(None, None, None)?;
+    add_names(&mut out, "always_kept")?;
+    Ok(out)
 }
 
 // ---- /api/tempo/report -------------------------------------------------------------------------------------------

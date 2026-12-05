@@ -216,7 +216,7 @@ function deckUi() {
   show(pho, true); pho.style.transform = `translateX(${t / w.dur * W}px)`;
 }
 document.addEventListener("keydown", e => {
-  if (!DECK.path || !$("#drawer").classList.contains("open") || DECK.path !== $("#drawer").dataset.path || e.target.closest("input, textarea, select") || overlayOpen()) return;
+  if (e.defaultPrevented || !DECK.path || !$("#drawer").classList.contains("open") || DECK.path !== $("#drawer").dataset.path || e.target.closest("input, textarea, select") || overlayOpen()) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;  // leave the browser's own shortcuts alone (⌘1 switches tab, alt+← goes back)
   const c = DECK.c, t = deckTime();
   if (e.code === "Space") { e.preventDefault(); e.target.closest("button")?.blur(); deckToggle(); }  // blur: a focused ▶ Play would toggle again on keyup

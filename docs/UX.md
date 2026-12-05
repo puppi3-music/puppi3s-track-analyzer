@@ -317,7 +317,7 @@ says so.
 | 17-2 | ✅ 2026-12-05 |
 | 17-3 | ✅ 2026-12-05 |
 | 17-4 | ✅ 2026-12-05 |
-| 17-5 | to do |
+| 17-5 | ✅ 2026-12-05 |
 | 17-6 | to do |
 | 17-7 | to do |
 | 17-8 | to do |
@@ -454,3 +454,28 @@ says so.
     295). A keyboard pass over CDP (Tab through Overview and Setup, the fold, Enter/Space on bars, Escape, taps)
     found one bug, fixed: a tap's focus hid the tip it had just shown. Shots in `logs/ux/17-4-before`,
     `17-4-after`, `17-4-compare`.
+- **2026-12-05, stage 17-5 done (A2 without ⌘K, L3, L6, L4's names, B5).** The maintainer kept every choice as built
+  (`logs/ux/17-5-review.html`, gitignored).
+  - A2: one keydown router in `core.js`: `/` focuses the Tracks search, `G` then O/T/H/C/V/M/F/S switches tab, `J`/`K`
+    walk the list on screen (Tracks through every shown row, other tabs through their `tr[data-path]` rows) and an
+    open panel follows (also on ↑/↓ in Tracks), `?` opens the list of keys, the panel's included. Nothing while
+    typing, over a dialog or with ⌘/Ctrl/Alt; `deck.js` skips a key the router took (`G` `C` adds no cue). The list's
+    switch turns the page-wide keys off, kept per browser (`ta-keys`); the rows' and the panel's keys stay.
+    "Keyboard keys" in the footer, a `?` button in the panel head.
+  - L3: the tiles show the files added over 12 months (the DJ app's Date added, else when scanned) with "+N in 30
+    days", the genre split (the top 3 in the accent, as the label counts them), the 10 BPM holding the most tracks
+    (opens Tracks filtered to it) and scans per week; the last scan as "10 days ago" (the date on hover) with "scan
+    new music →". The errors tile shows only when there are errors. The two charts that need the tracks list draw
+    when it arrives. A first try gave the genre split six shades; the light ones were under 3:1.
+  - L6: `skeleton(kind)` (tiles, cards, table, rows, card, panel) in place of every "Loading…" line in `#main` and
+    the panel; the blocks fade in after 120 ms and pulse gently, a tab's content fades in over 150 ms, none with
+    reduced motion.
+  - L4: `/api/colours/review`, `/kept` and `/forget` gain `artist`/`title` (`webread::add_names`: collection.db, an
+    empty one from the DJ app as `/api/tracks` fills it); `trackName()` shows the file on hover everywhere.
+  - B5: Tracks' retrain box from `LEARN_BOX_AT` (20) new labels; the Colours tab keeps its box from 1. The Setup
+    tab's dot lists each reason (not set up, an update, labels to learn from: `setupDot`).
+  - Checks: every budget met (big: a keystroke 46 ms, Tracks' first rows 440; the collection: 40 and 290; Colours
+    69 → 81 ms from the names). Keyboard pass over CDP with real keys (tiles, `/`, `G`, J/K/↓ with the panel, `?`,
+    Escape, the switch) and the exported snapshot offline: no problems left. The key list's columns didn't line up
+    and it opened scrolled down at 400 px: fixed. `cargo test -p app`: 256 passed. Shots in `logs/ux/17-5-after`
+    (the shot list gains `keys` and `loading`).

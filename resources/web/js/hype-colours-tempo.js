@@ -25,7 +25,7 @@ async function pageHype(main) {
       <label class="inline">Mixes with key <input type="text" id="h-key" value="${esc(HF.key)}" placeholder="8A" style="width:56px"></label>
       <label class="inline" data-tip="hype 8+ but 4 stars or fewer, or played at most once"><input type="checkbox" id="h-gems" ${HF.gems ? "checked" : ""}> gems</label>
       <label class="inline"><input type="checkbox" id="h-least" ${HF.least ? "checked" : ""}> least hype first</label>
-    </div><div id="hres" class="loading">Loading…</div>`;
+    </div><div id="hres">${skeleton("rows")}</div>`;
   const read = () => { HF.colour = $("#h-colour").value; HF.bpm = $("#h-bpm").value; HF.tolerance = $("#h-tol").value; HF.key = $("#h-key").value; HF.gems = $("#h-gems").checked; HF.least = $("#h-least").checked; load(); };
   main.querySelectorAll(".filters select, .filters input").forEach(el => el.addEventListener("change", read));
   $("#h-write")?.addEventListener("click", () => writeDialog("hype_traktor"));
@@ -62,7 +62,7 @@ const reviewStatus = t => (t.meets_apply_threshold ? `<span class="chip warn">ov
 const CSPEC = { store: "ta-cols-colours", sortKey: "colourSort", def: ["track", "yours", "sounds", "gap", "confidence", "status"],
   groups: [["main", "Columns <span class=\"dim\">· drag a header to move it</span>"], ...TRACKS_GROUPS],
   cols: {
-    track: { h: "Track", fixed: 1, sort: t => (t.file || "").toLowerCase(), cell: t => `<div class="trk"><div class="t">${esc(t.file)}</div></div>` },
+    track: { h: "Track", fixed: 1, sort: t => `${t.artist || ""} ${t.title || t.file}`.toLowerCase(), cell: trackName },  // as Tracks sorts; the file on hover (L4)
     yours: { h: "Yours", sort: t => colourSort(t.your_colour), cell: t => colour(t.your_colour) },
     sounds: { h: "Sounds like", sort: t => colourSort(t.sounds_like), cell: t => colour(t.sounds_like) },
     gap: { h: "Gap", r: 1, sort: t => -(t.gap ?? -1), cell: t => fmt(t.gap) },
@@ -84,7 +84,7 @@ async function pageColours(main) {
       f: t => t.kept || t.recoloured ? "" : `<input type="checkbox" data-ck="${esc(t.path)}" aria-label="Tick" ${RSEL.has(t.path) ? "checked" : ""}>` }],
     tail: SNAP ? [] : [{ h: "", r: 1, f: markCell }], rowAttr: t => `class="click" data-path="${esc(t.path)}"` });
   main.innerHTML = `<div class="page-head"><div><h2>Colours</h2><div class="muted">What your colour scale means, and where the model disagrees with you.</div></div></div>
-    <div id="c-learn"></div><div id="c-model" class="loading">Loading model…</div><div id="c-explain" class="loading">Loading profile (reads ${DJ()}'s collection and History)…</div>`;
+    <div id="c-learn"></div><div id="c-model">${skeleton("card", "Loading the colour model…")}</div><div id="c-explain">${skeleton("card", `Loading the profile (reads ${DJ()}'s collection and History)…`)}</div>`;
   const [rv, ex, kp] = await Promise.allSettled([api("colours/review", { limit: 200 }), api("colours/explain"), api("colours/kept")]);
   const m = $("#c-model"); if (!m || me !== S.routeId) return;  // left the tab (or came back to it) while it loaded
   m.className = "";
@@ -211,7 +211,7 @@ async function pageColours(main) {
   const k = $("#c-kept");
   const drawKept = (msg = "") => {
     k.innerHTML = kept.length ? `<div class="card"><h3>Kept always <span class="dim small">(Recolour them… skips these)</span></h3>
-      ${table([{ h: "Track", f: t => esc(t.file) }, { h: "Your colour", f: t => colour(t.your_colour) }, { h: "Since", f: t => esc(t.kept_since) },
+      ${table([{ h: "Track", f: trackName }, { h: "Your colour", f: t => colour(t.your_colour) }, { h: "Since", f: t => esc(t.kept_since) },
         ...(SNAP ? [] : [{ h: "", f: t => `<button class="mini" data-forget="${esc(t.path)}" data-tip="Take it off this list, so the review can suggest a new colour for it again">Forget</button>` }])], kept)}
       <div class="small muted" id="c-keptmsg">${esc(msg)}</div></div>` : "";
   };

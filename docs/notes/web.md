@@ -123,3 +123,13 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   Space). `#tip` (core.js) follows the mouse, keyboard focus and taps. `bars(items, {fold: {from, what, id}})` folds
   the items from `from` on under a "+ N …" button (Overview: `FOLD_AT` 6 tracks, `FOLD_FROM` 100 tracks).
 
+- Keys, loading, tiles (docs/UX.md, 17-5): core.js' one keydown router takes the page-wide keys (`/` → `focusSearch`,
+  `G` + O/T/H/C/V/M/F/S → `goTab`, `J`/`K` → `stepRow`, `?` → `keySheet`); it skips fields, open dialogs and
+  ⌘/Ctrl/Alt, and runs before deck.js', which skips a key the router took (`e.defaultPrevented`). The sheet's switch
+  (`ta-keys` = `off` in localStorage) turns the page-wide keys off; the rows' (tracks.js) and the panel's (deck.js)
+  stay. `stepRow` asks `S.stepRow` (the Tracks table, through `shown`) and else walks `#main tr[data-path]`; an open
+  panel follows. A new key: add it to the router and to `KEY_LIST`. `skeleton(kind, say)` draws a `.loading` box
+  (tiles, cards, table, rows, card, panel; `SKELS` picks a tab's); the `.doing` line still lands in it. The Setup
+  link's dot is `setupDot(part, why)` (not set up, update, labels to learn from); Tracks' retrain box shows from
+  `LEARN_BOX_AT` (20) new labels. Overview tiles: `overviewTiles(d)` from `/api/stats`, then `tileSparks(list)` when
+  the tracks list arrives. The Colours review and kept lists carry `artist`/`title` (`webread::add_names`).

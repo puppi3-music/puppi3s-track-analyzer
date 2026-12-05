@@ -353,10 +353,9 @@ async function updateCard(force = false) {
 }
 // The Setup link's dot: an update is out, or steps after one are left
 function updateDot() {
-  const link = document.querySelector('#nav a[href="#setup"]'), u = UPD;
-  if (!link || !u) return;
-  link.querySelector(".dot")?.remove();  // drawn again from the latest check: gone once the update or its steps are done
-  const why = u.newer ? (u.target?.dev ? `Dev build ${u.latest.replace("dev ", "")} is out` : `Version ${u.latest} is out`) : u.pending?.steps?.length ? "Steps left after the update" : "";
-  if (why) link.insertAdjacentHTML("beforeend", `<span class="dot" data-tip="${esc(why)}"></span>`);
+  const u = UPD;
+  if (!u) return;
+  // from the latest check: gone once the update or its steps are done
+  setupDot("update", u.newer ? (u.target?.dev ? `Dev build ${u.latest.replace("dev ", "")} is out` : `Version ${u.latest} is out`) : u.pending?.steps?.length ? "Steps left after the update" : "");
 }
 

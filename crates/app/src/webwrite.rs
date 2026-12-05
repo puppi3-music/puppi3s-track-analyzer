@@ -315,7 +315,9 @@ pub fn accept_colours(_: &Ctx, b: &Body) -> J {
 pub fn colour_forget(_: &Ctx, b: &Body) -> J {
     let paths = strs(body(b, "paths")?)?;
     let _l = wr::lib_lock();
-    colors::kept_with(None, &paths, None, None)
+    let mut out = colors::kept_with(None, &paths, None, None)?;
+    wr::add_names(&mut out, "always_kept")?;
+    Ok(out)
 }
 
 /// POST /api/colours/mark: web.colour_mark(paths, action): colors.set_plan.

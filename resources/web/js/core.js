@@ -14,7 +14,8 @@ const nearRange = c => { const i = COLOURS.indexOf(c); return i < 0 ? c : `${COL
 const mmss = s => { if (s == null) return "–"; const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };  // 59.6 s is 1:00, not 0:60
 const sw = (c, predicted) => c ? `<span class="sw sw-${esc(c)}${predicted ? " pred" : ""}"></span>` : "";
 const colour = (c, predicted) => c ? `<span class="colour" data-tip="${predicted ? "Predicted by the colour model (not set by you)" : `Your colour in ${DJ()}`}">${sw(c, predicted)}${esc(c)}${predicted ? "?" : ""}</span>` : `<span class="dim">–</span>`;
-const trackName = t => `<div class="trk"><div class="t">${esc(t.title || t.filename || t.file || "")}</div>${t.artist ? `<div class="a">${esc(t.artist)}</div>` : ""}</div>`;
+// title and artist, the file name on hover (docs/UX.md L4); a track without a title shows its file
+const trackName = t => { const file = t.filename || t.file || ""; return `<div class="trk"${t.title && file ? ` title="${esc(file)}"` : ""}><div class="t">${esc(t.title || file)}</div>${t.artist ? `<div class="a">${esc(t.artist)}</div>` : ""}</div>`; };
 // hype 1-10 on one hue (style.css' --h1…--h10), the digit always readable
 function hypeBadge(h) {
   if (h == null) return `<span class="dim">–</span>`;
@@ -133,6 +134,20 @@ setInterval(async () => {
     if (el) el.textContent = text;
   }
 }, 700);
+// Loading looks like the page (docs/UX.md L6): grey blocks shaped like what's coming, in a .loading box. They fade
+// in after a moment (a quick answer shows nothing) and the live .doing step lands under them; `say` is a fixed line
+// (what is being read). Kinds: tiles (Overview), cards, table, rows, card, panel.
+const SK_PART = {
+  head: `<div class="sk-head"><i class="h1"></i><i class="h2"></i></div>`,
+  tiles: `<div class="sk-tiles">${"<i></i>".repeat(4)}</div>`,
+  two: `<div class="sk-two"><i></i><i></i></div>`,
+  bar: `<i class="sk-bar"></i>`,
+  rows: `<div class="sk-rows">${"<i></i>".repeat(8)}</div>`,
+  card: `<i class="sk-card"></i>`,
+  wave: `<i class="sk-wave"></i><div class="sk-pads">${"<i></i>".repeat(8)}</div>`,
+};
+const SK_KIND = { tiles: ["head", "tiles", "two"], cards: ["head", "two"], table: ["head", "bar", "rows"], rows: ["rows"], card: ["card"], panel: ["wave"] };
+const skeleton = (kind = "cards", say = "") => `<div class="loading skel" role="status" aria-label="${esc(say || "Loading")}"><div class="sk">${SK_KIND[kind].map(p => SK_PART[p]).join("")}</div>${say ? `<div class="say">${esc(say)}</div>` : ""}</div>`;
 const errBox = e => `<div class="err">${esc(e.message || e)}${SNAP ? "" : ` <button style="margin-left:8px" onclick="route()">Retry</button>`}</div>`;
 // a friendly "nothing here yet": what it is, what to do, and (live only) a link to do it
 const empty = (title, body, action = "", card = true) => `<div class="${card ? "card " : ""}empty"><div class="et">${title}</div><div class="eb small">${body}</div>${action ? `<div class="ea">${action}</div>` : ""}</div>`;
@@ -268,3 +283,74 @@ $("#theme").onclick = () => {
 };
 themeButton();
 
+
+// ---------- keys (docs/UX.md A2) ----------
+// One router for the page-wide keys: / searches, G then a letter switches tab, J / K walk a track list (the open
+// panel follows), ? shows the list of keys. The rows' own keys are on the Tracks table (tracks.js), the panel's in
+// deck.js. None acts while typing in a field, over a dialog, or with ⌘ / Ctrl / Alt held (the browser's own).
+// The list's switch turns these off ("ta-keys" = "off"); the rows' and the panel's keys stay.
+const GO_KEYS = { KeyO: "overview", KeyT: "tracks", KeyH: "hype", KeyC: "colours", KeyV: "tempo", KeyM: "mixes", KeyF: "files", KeyS: "setup" };
+let keysOn = true;
+try { keysOn = localStorage.getItem("ta-keys") !== "off"; } catch (e) {}
+let gAt = 0;  // when G was pressed: the next key within 1.5 s picks the tab
+const typing = el => !!el?.closest?.("input, textarea, select, [contenteditable]");
+const panelOpen = () => $("#drawer").classList.contains("open");
+document.addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]")) return;
+  const g = gAt && Date.now() - gAt < 1500; gAt = 0;
+  if (e.key === "Enter" && e.target.matches?.("#main tr[data-path]") && !e.target.closest("#ttable")) {  // a focused row in another list: open it
+    e.preventDefault(); openTrack(e.target.dataset.path); return;
+  }
+  if (!keysOn) return;
+  if (g && GO_KEYS[e.code] && !e.shiftKey) { e.preventDefault(); goTab(GO_KEYS[e.code]); }
+  else if (e.key === "?") { e.preventDefault(); keySheet(); }
+  else if (e.key === "/") { e.preventDefault(); focusSearch(); }
+  else if (e.code === "KeyG" && !e.shiftKey) gAt = Date.now();
+  else if ((e.code === "KeyJ" || e.code === "KeyK") && !e.shiftKey && stepRow(e.code === "KeyJ" ? 1 : -1)) e.preventDefault();
+});
+function goTab(page) {
+  if (SNAP && (page === "files" || page === "setup")) return;  // a snapshot has neither
+  if (location.hash.slice(1).split("/")[0] !== page) location.hash = "#" + page;
+}
+async function focusSearch() {  // the Tracks search (the header's field from L2 on)
+  if (location.hash.slice(1).split("/")[0] !== "tracks") location.hash = "#tracks";
+  for (let i = 0; i < 150 && !$("#f-q"); i++) await new Promise(ok => setTimeout(ok, 20));
+  $("#f-q")?.focus(); $("#f-q")?.select();
+}
+// the next (1) or previous (-1) track in the list on screen: focused, and opened when the panel is open
+function stepRow(dir) {
+  const r = S.stepRow?.(dir);  // the Tracks table: through every row the filters pass, drawn or not
+  if (r != null) return r;
+  const rows = [...document.querySelectorAll("#main tr[data-path]")];
+  if (!rows.length) return false;
+  const open = panelOpen() ? $("#drawer").dataset.path : null;
+  let at = rows.indexOf(document.activeElement?.closest?.("tr[data-path]"));
+  if (at < 0 && open) at = rows.findIndex(r => r.dataset.path === open);
+  const tr = rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + dir))];
+  if (!tr.hasAttribute("tabindex")) tr.tabIndex = -1;
+  tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "nearest" });
+  if (open && open !== tr.dataset.path) openTrack(tr.dataset.path);
+  return true;
+}
+const KEY_LIST = () => [
+  ["Anywhere", [[["/"], "Search tracks"], [["G", "then", "O", "T", "H", "C", "V", "M", ...(SNAP ? [] : SIMPLE() ? ["S"] : ["F", "S"])],
+    `Go to a tab by its letter: Overview, Tracks, Hype, Colours, Tempo view (V), Mixes${SNAP ? "" : SIMPLE() ? ", Setup" : ", Files, Setup"}`], [["?"], "This list"]]],
+  ["A list of tracks", [[["J", "K"], "Next / previous track (with the panel open, it follows)"], [["↓", "↑"], "The same, on the Tracks tab"],
+    [["Page Up", "Page Down", "Home", "End"], "A screen up or down, the first or last (Tracks)"], [["Enter"], "Open the track's panel"], ...(SNAP ? [] : [[["X"], "Tick the track (Tracks)"]])]],
+  ["Track panel", [[["Space"], "Play / pause"], [["1", "…", "8"], "Jump to hot cue 1–8"], ...(SNAP ? [] : [[["C"], "Add a cue where it plays"]]),
+    [["←", "→"], "Back / forward a bar (with Shift: 8 bars)"], [["Esc"], "Close the panel"]]],
+];
+function keySheet() {
+  let d = $("#keysheet");
+  if (!d) { d = document.createElement("dialog"); d.id = "keysheet"; d.className = "write keysheet"; d.setAttribute("aria-labelledby", "keysheet-h"); document.body.append(d); }
+  const k = ks => ks.map(x => x === "then" || x === "…" ? `<span class="dim">${x}</span>` : `<kbd>${esc(x)}</kbd>`).join(" ");
+  d.innerHTML = `<h3 id="keysheet-h">Keyboard keys</h3><dl>${KEY_LIST().map(([h, rows]) => `<dt class="sec"><h4>${h}</h4></dt>${rows.map(([ks, what]) => `<dt>${k(ks)}</dt><dd>${what}</dd>`).join("")}`).join("")}</dl>
+    <label class="keys-on"><input type="checkbox" id="keys-on" ${keysOn ? "checked" : ""}> Single-key shortcuts anywhere on the page: <span><kbd>/</kbd> <kbd>G</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>?</kbd></span></label>
+    <div class="small muted">Off: only the track list's and the panel's keys work, and this list opens from <b>Keyboard keys</b> at the foot of the page. None of them acts while you type in a field.</div>
+    <div class="ea"><button class="primary" id="keys-close">Close</button></div>`;
+  d.querySelector("#keys-on").onchange = e => { keysOn = e.target.checked; try { if (keysOn) localStorage.removeItem("ta-keys"); else localStorage.setItem("ta-keys", "off"); } catch (err) {} };
+  d.querySelector("#keys-close").onclick = () => d.close();
+  d.onclick = e => { if (e.target === d) d.close(); };  // a click on the backdrop
+  hideTip(); d.showModal(); d.querySelector("#keys-close").focus({ preventScroll: true }); d.scrollTop = 0;  // the list's start in view on a phone
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-keys]")) { e.preventDefault(); keySheet(); } });

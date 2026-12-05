@@ -96,12 +96,43 @@ footer.legal a { color: inherit; }
 .tile.go { cursor: pointer; } .tile.go:hover { border-color: var(--text-3); }
 .tile .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .tile .l { font-size: 12px; color: var(--text-2); }
+/* L3: what's behind each number, and a link to it (an <a> tile keeps the tile's look) */
+a.tile { display: block; color: inherit; } a.tile:hover { border-color: var(--text-3); } .tile .tl { color: var(--accent-strong); }
+.tile .tsv { height: 28px; margin-top: 8px; } .tile .tsv svg { display: block; width: 100%; height: 28px; overflow: visible; }
+.tile .tsv rect { fill: color-mix(in srgb, var(--accent) 35%, var(--surface)); } .tile .tsv rect.on { fill: var(--accent); }
+.tile .tsv .area { fill: var(--accent-soft); } .tile .tsv .line { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .err { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line));
   color: var(--text); padding: 12px 14px; border-radius: var(--radius); white-space: pre-wrap; }
 .loading { color: var(--text-3); padding: 24px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .loading > .doing { flex-basis: 100%; box-sizing: border-box; padding-left: 20px; font-size: 12px; }
 .loading::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
+/* L6: loading looks like the page; the blocks fade in after a moment, so a quick answer shows nothing */
+.loading.skel { display: block; padding: 0; animation: sk-in .15s ease-out .12s both; }
+.loading.skel::before { display: none; }
+.sk i { display: block; border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, var(--bg)); animation: sk-pulse 1.6s ease-in-out infinite; }
+.sk-head { display: grid; gap: 8px; margin-bottom: 18px; } .sk-head .h1 { width: min(220px, 50%); height: 26px; } .sk-head .h2 { width: min(440px, 80%); height: 14px; }
+.sk-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; } .sk-tiles i { height: 100px; }
+.sk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .sk-two i { height: 280px; }
+.sk-bar { height: 34px; margin-bottom: 12px; } .sk-card { height: 140px; margin-bottom: 16px; }
+.sk-rows { display: grid; gap: 6px; } .sk-rows i { height: 34px; }
+.sk-wave { height: 96px; margin-bottom: 10px; } .sk-pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .sk-pads i { height: 30px; }
+.loading.skel > .say, .loading.skel > .doing { margin-top: 10px; padding-left: 0; font-size: 12px; color: var(--text-3); }
+#main > :not(.loading) { animation: fade-in .15s ease-out; }
+@keyframes sk-in { from { opacity: 0; } }
+@keyframes sk-pulse { 50% { opacity: .55; } }
+@keyframes fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .loading.skel, .sk i, #main > * { animation: none; } }
+/* A2: the keys */
+kbd { font: 12px/1 var(--mono); display: inline-block; min-width: 22px; text-align: center; padding: 4px 6px 3px; border: 1px solid var(--line-strong);
+  border-bottom-width: 2px; border-radius: 5px; background: var(--surface-2); color: var(--text); }
+dialog.keysheet { width: min(580px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
+dialog.keysheet dt.sec { grid-column: 1 / -1; } dialog.keysheet h4 { margin: 10px 0 0; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+dialog.keysheet dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; align-items: baseline; }
+dialog.keysheet dt { white-space: nowrap; } dialog.keysheet dd { margin: 0; color: var(--text-2); }
+dialog.keysheet .keys-on { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 18px 0 4px; }
+dialog.keysheet .ea { display: flex; justify-content: flex-end; margin-top: 14px; }
+button.linkish { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 .empty { text-align: center; padding: 32px 20px; color: var(--text-2); }
 .empty .et { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 .empty .eb { max-width: 520px; margin: 0 auto; }
@@ -443,6 +474,8 @@ dialog.write .warnbox, #gridbox .warnbox, #updatecard .warnbox { background: col
   .drawer-head .wide-btn { display: none; }
   main { padding: 16px; }
   footer.legal { padding: 8px 16px 20px; }
+  dialog.keysheet dl { grid-template-columns: 1fr; gap: 2px; } dialog.keysheet dt { white-space: normal; } dialog.keysheet dd { margin-bottom: 8px; }
+  .sk-two { grid-template-columns: 1fr; } .sk-two i + i { display: none; }
   .split { grid-template-columns: minmax(0, 1fr); }
   .grid.two { grid-template-columns: minmax(0, 1fr); }
   .bars .lab { max-width: 130px; }

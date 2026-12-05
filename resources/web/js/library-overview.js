@@ -79,6 +79,7 @@ function navCounts() {
 }
 
 // ---------- router ----------
+const SKELS = { overview: "tiles", tracks: "table", hype: "table", colours: "table" };  // the shape each tab loads in (L6)
 const PAGES = { overview: pageOverview, tracks: pageTracks, hype: pageHype, colours: pageColours, tempo: pageTempo, mixes: pageMixes, files: pageFiles, setup: pageSetup };
 async function route() {
   const [page, ...rest] = (location.hash.slice(1) || "overview").split("/");
@@ -88,7 +89,7 @@ async function route() {
   if (!SNAP) { jobBar(); refreshSetupNote(); }
   if (S.page !== "tracks") getTracks().then(navCounts, () => {});  // in the background (cached): the tab's count
   const main = $("#main"), me = S.routeId = (S.routeId || 0) + 1;
-  main.innerHTML = `<div class="loading">Loading…</div>`;
+  main.innerHTML = skeleton(SKELS[S.page] || "cards");
   try { await PAGES[S.page](main, decodeURIComponent(rest.join("/"))); }
   catch (e) { if (me === S.routeId) main.innerHTML = errBox(e); }
 }
@@ -114,14 +115,9 @@ async function pageOverview(main) {
   const st = S.libs.status;
   main.innerHTML = `
     <div class="page-head"><div><h2>Overview</h2><div class="muted">${esc(S.libs.libraries.find(l => l.id === S.lib)?.label || "")}</div></div></div>
-    <div class="tiles">
-      <div class="tile go" data-go="{}" data-tip="Click to show every file"><div class="v">${d.tracks}</div><div class="l">scanned files</div></div>
-      <div class="tile"><div class="v">${Object.keys(d.genres).length}</div><div class="l">genres in use</div></div>
-      <div class="tile ${d.errors ? "bad go" : "good"}" ${d.errors ? `data-go='{"errors":true}' data-tip="Click to show the files that couldn't be analysed"` : ""}><div class="v">${d.errors}</div><div class="l">analysis errors</div></div>
-      <div class="tile"><div class="v" style="font-size:16px;padding-top:6px">${esc(d.last_scan || "–")}</div><div class="l">last scan</div></div>
-    </div>
+    <div class="tiles">${overviewTiles(d)}</div>
     <div class="grid two">
-      <div class="card"><h3>Genres <span class="dim small">(top genre per track)</span></h3>${bars(genres, { fold: fold(genres, "genre", "genres") })}</div>
+      <div class="card" id="ov-genres"><h3>Genres <span class="dim small">(top genre per track)</span></h3>${bars(genres, { fold: fold(genres, "genre", "genres") })}</div>
       <div>
         <div class="card"><h3>BPM <span class="dim small">(${DJ()}'s where it has one, in 5-BPM bins)</span></h3>${hist.length ? columns(hist) : `<div class="dim">Nothing yet.</div>`}</div>
         <div class="card"><h3>Colours <span class="dim small">(yours, else predicted)</span></h3>${bars(cols, { colourLabels: true })}</div>
@@ -132,5 +128,70 @@ async function pageOverview(main) {
       <dl class="facts">${SNAP ? "" : `<dt>${esc(VIEWAPP())}</dt><dd>${esc(st.loaded_in_traktor)}</dd>`}${!SNAP && S.libs.lexicon ? `<dt>Lexicon</dt><dd>${esc(st.loaded_in_lexicon)}</dd>` : ""}
       ${Object.entries(st.views).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v.tracks} tracks <span class="dim mono">${esc(v.folder)}</span></dd>`).join("") || "<dt>Views</dt><dd class='dim'>none scanned yet: make one on the <a href='#tempo'>Tempo view</a> tab</dd>"}</dl>
     </div>`)}`;
+  getTracks().then(list => { if (me === S.routeId) tileSparks(list); }, () => {});  // the tracks list comes in the background
+}
+
+// ---------- the Overview's number tiles (docs/UX.md L3) ----------
+// Each says what's behind its number in a small picture and opens what it counts. Tracks added over time and scans
+// need the tracks list, which loads in the background: those two draw when it comes (tileSparks).
+const timeAgo = when => {
+  const t = Date.parse(String(when).replace(" ", "T")), m = (Date.now() - t) / 60000;
+  if (!(m >= 0)) return null;  // unreadable, or in the future (another computer's clock)
+  const n = (v, w) => `${Math.floor(v)} ${w}${Math.floor(v) === 1 ? "" : "s"} ago`;
+  return m < 1 ? "just now" : m < 60 ? n(m, "minute") : m < 1440 ? n(m / 60, "hour") : m < 2880 ? "yesterday" : m < 43200 ? n(m / 1440, "day")
+    : m < 525600 ? n(m / 43200, "month") : n(m / 525600, "year");
+};
+const svgBox = inner => `<svg viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">${inner}</svg>`;
+// bars for a list of counts; `on` picks the ones drawn full (the rest lighter)
+const tileBars = (vals, on = () => true) => { const mx = Math.max(...vals, 1), w = 120 / vals.length;
+  return svgBox(vals.map((v, i) => `<rect x="${(i * w + w * 0.12).toFixed(2)}" y="${(28 - Math.max(v ? 1.5 : 0, v / mx * 28)).toFixed(2)}" width="${(w * 0.76).toFixed(2)}" height="${Math.max(v ? 1.5 : 0, v / mx * 28).toFixed(2)}" rx="1" class="${on(i) ? "on" : ""}"/>`).join("")); };
+function overviewTiles(d) {
+  const tile = (cls, attrs, v, l, svg = "") => `<div class="tile${cls}" ${attrs}><div class="v">${v}</div><div class="l">${l}</div><div class="tsv">${svg}</div></div>`;
+  const link = (go, tip) => `data-go="${esc(JSON.stringify(go))}" tabindex="0" role="link" data-tip="${esc(tip)}"`;
+  // genres: the top three (what the label counts) in the accent, the next two and the rest lighter
+  const g = Object.entries(d.genres).map(([k, v]) => [k, v.tracks]), gt = g.reduce((a, x) => a + x[1], 0) || 1;
+  const top3 = Math.round(g.slice(0, 3).reduce((a, x) => a + x[1], 0) / gt * 100);
+  let x = 0;
+  const parts = [...g.slice(0, 5), ...(g.length > 5 ? [["other genres", g.slice(5).reduce((a, y) => a + y[1], 0)]] : [])];
+  const stack = svgBox(parts.map(([, n], i) => { const w = n / gt * 120, r = `<rect x="${x.toFixed(2)}" y="8" width="${Math.max(0, w - 1).toFixed(2)}" height="12" class="${i < 3 ? "on" : ""}"/>`; x += w; return r; }).join(""));
+  const gtip = parts.map(([k, n]) => `${k}: ${Math.round(n / gt * 100)}%`).join("\n") + "\nClick to go to Genres";
+  // BPM: the 10 BPM (two 5-BPM bins) holding the most tracks
+  const h = Object.entries(d.bpm_histogram).map(([b, n]) => [b.split("-").map(Number), n]), ht = h.reduce((a, y) => a + y[1], 0);
+  let best = 0, bestN = -1;  // the window's upper bin
+  for (let i = 0; i < h.length; i++) { const n = h[i][1] + (i ? h[i - 1][1] : 0); if (n > bestN) { bestN = n; best = i; } }
+  const lo = h.length ? h[Math.max(0, best - 1)][0][0] : null, hi = h.length ? h[best][0][1] : null;
+  const inWin = h.filter(([[a]]) => a >= lo && a <= hi).reduce((a, y) => a + y[1], 0), share = ht ? Math.round(inWin / ht * 100) : 0;
+  const last = timeAgo(d.last_scan), lastTile = SNAP
+    ? tile("", `data-tip="${esc(`Last scan: ${d.last_scan || "–"}`)}"`, esc(last || d.last_scan || "–"), "last scan", `<i data-spark="scans"></i>`)
+    : `<a class="tile" href="#setup" data-tip="${esc(`Last scan: ${d.last_scan || "–"}\nClick to scan new music on the Setup tab`)}"><div class="v">${esc(last || d.last_scan || "–")}</div><div class="l">last scan · <span class="tl">scan new music →</span></div><div class="tsv"><i data-spark="scans"></i></div></a>`;
+  return [
+    tile(" go", link({}, "Click to show every file"), d.tracks, `scanned files<span data-spark-l="added"></span>`, `<i data-spark="added"></i>`),
+    tile(" go", `data-jump="ov-genres" tabindex="0" role="link" data-tip="${esc(gtip)}"`, g.length, `genres${g.length > 3 ? ` · top 3 hold ${top3}%` : ""}`, g.length ? stack : ""),
+    h.length ? tile(" go", link({ bpmMin: lo, bpmMax: hi }, `${inWin} of ${ht} tracks between ${lo} and ${hi} BPM\nClick to show them`), `${lo}–${hi}`, `BPM for ${share}% of tracks`,
+      tileBars(h.map(y => y[1]), i => h[i][0][0] >= lo && h[i][0][0] <= hi)) : "",
+    d.errors ? tile(" bad go", link({ errors: true }, "Click to show the files that couldn't be analysed"), d.errors, `analysis error${d.errors === 1 ? "" : "s"}`) : "",
+    lastTile,
+  ].join("");
+}
+document.addEventListener("click", e => {  // a tile that jumps to a card on the same tab
+  const j = e.target.closest("[data-jump]"); if (!j) return;
+  const c = document.getElementById(j.dataset.jump); if (!c) return;
+  c.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  c.querySelector("[tabindex], a, button")?.focus({ preventScroll: true });
+});
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("[tabindex][data-jump]")) { e.preventDefault(); e.target.click(); } });
+// tracks added (the DJ app's Date added, else when it was scanned) over the last 12 months, and scans per week
+function tileSparks(list) {
+  const day = 86400000, now = Date.now(), when = v => { const t = Date.parse(String(v || "").slice(0, 10).replace(/\//g, "-")); return isNaN(t) ? null : t; };
+  const added = list.map(t => when(t.dj?.added) ?? when(t.scanned_at)), month = 30.44 * day;
+  const pts = Array.from({ length: 13 }, (_, i) => added.filter(a => a == null || a <= now - (12 - i) * month).length);
+  const recent = added.filter(a => a != null && a > now - 30 * day).length, mx = Math.max(...pts, 1), mn = Math.min(...pts);
+  const y = v => (26 - (mx === mn ? 0.5 : (v - mn) / (mx - mn)) * 22).toFixed(2), line = pts.map((v, i) => `${(i * 10).toFixed(1)},${y(v)}`).join(" ");
+  for (const el of document.querySelectorAll('#main [data-spark="added"]')) el.outerHTML = svgBox(`<polygon points="0,28 ${line} 120,28" class="area"/><polyline points="${line}" class="line" vector-effect="non-scaling-stroke"/>`);
+  for (const el of document.querySelectorAll('#main [data-spark-l="added"]')) el.textContent = recent ? ` · +${recent} in 30 days` : "";
+  const tile = document.querySelector('#main [data-go="{}"]');
+  if (tile) tile.dataset.tip = `${pts[12]} files; ${pts[0]} of them a year ago${recent ? `, ${recent} added in the last 30 days` : ""} (by ${DJ()}'s Date added, else when scanned)\nClick to show every file`;
+  const scanned = list.map(t => when(t.scanned_at)), weeks = Array.from({ length: 12 }, (_, i) => scanned.filter(a => a != null && a > now - (12 - i) * 7 * day && a <= now - (11 - i) * 7 * day).length);
+  for (const el of document.querySelectorAll('#main [data-spark="scans"]')) el.outerHTML = tileBars(weeks);
 }
 

@@ -207,7 +207,7 @@ async function pageTracks(main, open) {
     <div id="t-learn"></div>
     <div id="selbar"></div>
     <div class="card" style="padding:0"><div id="ttable"></div></div>`;
-  retrainBars($("#t-learn"), ["cues", "colours"]);
+  retrainBars($("#t-learn"), ["cues", "colours"], {}, LEARN_BOX_AT);  // fewer: the Setup tab's dot (docs/UX.md B5)
   $("#t-write")?.addEventListener("click", () => writeToTraktor(() => S.reloadTracks()));
   $("#t-grids")?.addEventListener("click", () => writeGrids(() => S.reloadTracks()));
   $("#t-names")?.addEventListener("click", () => writeDialog("names", {}, () => S.reloadTracks()));
@@ -255,6 +255,16 @@ async function pageTracks(main, open) {
     drawMore(at); return $("#ttable tbody").querySelector(`tr[data-path="${CSS.escape(path)}"]`);
   };
   S.trackRow = path => $("#ttable") ? rowFor(path) : null;
+  // a key moved the focus to this track's row: an open panel follows it (docs/UX.md A2: J and Space audition a list)
+  const moveTo = path => { focusRow(rowFor(path)); if (panelOpen() && $("#drawer").dataset.path !== path) openTrack(path); };
+  // J / K from anywhere on the tab (core.js' router): from the focused row, else the open track's, else the first
+  S.stepRow = dir => {
+    if (!$("#ttable") || !shown.length) return null;
+    const from = document.activeElement?.closest?.("#ttable tr[data-path]")?.dataset.path ?? (panelOpen() ? $("#drawer").dataset.path : focusPath);
+    const at = shown.findIndex(t => t.path === from);
+    moveTo(shown[at < 0 ? 0 : Math.max(0, Math.min(shown.length - 1, at + dir))].path);
+    return true;
+  };
   // the one row Tab stops on (the last one moved to or clicked, else the first)
   function focusRow(tr, scroll = true) {
     if (!tr) return;
@@ -357,7 +367,7 @@ async function pageTracks(main, open) {
       const tr = e.target.closest?.("tr[data-path]"); if (!tr || e.target !== tr || e.metaKey || e.ctrlKey || e.altKey) return;
       const at = shown.findIndex(t => t.path === tr.dataset.path), page = Math.max(1, Math.floor(wrap.clientHeight / tr.offsetHeight) - 1);
       const to = { ArrowDown: at + 1, KeyJ: at + 1, ArrowUp: at - 1, KeyK: at - 1, PageDown: at + page, PageUp: at - page, Home: 0, End: shown.length - 1 }[e.code];
-      if (to !== undefined) { e.preventDefault(); focusRow(rowFor(shown[Math.max(0, Math.min(shown.length - 1, to))].path)); }
+      if (to !== undefined) { e.preventDefault(); moveTo(shown[Math.max(0, Math.min(shown.length - 1, to))].path); }
       else if (e.key === "Enter") { e.preventDefault(); openTrack(tr.dataset.path); }
       else if (e.code === "KeyX" && !SNAP) { e.preventDefault(); tick(tr); }
     };
