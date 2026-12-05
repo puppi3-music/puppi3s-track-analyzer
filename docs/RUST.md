@@ -3357,7 +3357,9 @@ Settled when the stage started (user, 2026-12-05):
     of the log's 18,000 lines (19, with nets' and the tests' other warnings). Runs: 47267092336 (Windows, 55b1b24)
     green; 47337469504 (all three, 55b1b24): Ubuntu and Windows green, macOS failed only page_doing's timing;
     47341459442 (all three, 0e711cf) green in 38 minutes (Windows built cold after 19's RUSTFLAGS). app.yml
-    47341448982 (0e711cf) green on all three; the Windows build without a warning.
+    47341448982 (0e711cf) green on all three; the Windows build without a warning. With step 22: tests.yml
+    47357421808 (all three, 242bf59) green in 29 minutes (Windows' job 21); app.yml 47357423124 (242bf59) green on
+    all three, the Windows build (memory.rs's first, `GlobalMemoryStatusEx`) without a warning.
   - **setup (20):** a host that can't be reached (curl's 6 or 7, or 28 with nothing new in the `.part`) is tried
     once; its other files are skipped into the "download these in the browser" list. A down essentia.upf.edu held
     app.yml's macOS TensorFlow step for 50 minutes: about 3 minutes of retries for each of 17 files.
