@@ -988,6 +988,13 @@ pub fn summary(sql: &mut dyn Sql, color_names: &[String]) -> Result<Json> {
     ]))
 }
 
+/// Every Camelot key in use with its track count, most tracks first (ties by key), for the page's Overview, which
+/// folds the keys with few tracks (docs/UX.md L7). `summary`'s `top_camelot_keys` keeps the CLI's top 8.
+pub fn camelot_counts(sql: &mut dyn Sql) -> Result<Json> {
+    let keys = q(sql, &format!("SELECT {CAMELOT_SQL} camelot, COUNT(*) n FROM tracks WHERE {CAMELOT_SQL} IS NOT NULL GROUP BY 1 ORDER BY n DESC, 1"), &[])?;
+    Ok(Json::Object(keys.iter().map(|r| Ok((key_json(&r[0])?, to_json(&r[1])?))).collect::<Result<_>>()?))
+}
+
 /// camelot_neighbors: same key, ±1 on the wheel, relative major/minor. Unsupported where Python raises.
 pub fn camelot_neighbors(code: &str) -> Result<Vec<String>> {
     let code = py::strip(code).to_uppercase();

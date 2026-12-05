@@ -95,6 +95,7 @@ async function route() {
 addEventListener("hashchange", route);
 
 // ---------- overview ----------
+const FOLD_AT = 6, FOLD_FROM = 100;  // L7: a genre or key with under 6 tracks folds; under 100 tracks nothing folds
 async function pageOverview(main) {
   const me = S.routeId, d = await api("stats", { lib: S.lib });
   if (me !== S.routeId) return;  // a newer page or library was picked meanwhile
@@ -106,7 +107,9 @@ async function pageOverview(main) {
   const genres = Object.entries(d.genres).map(([g, v]) => ({ label: g, value: v.tracks, valText: `${v.tracks} · ${v.avg_bpm ?? "–"} BPM`, go: { genre: g, genreTop: true },
     tip: `${g}: ${v.tracks} tracks with it as their top genre, average ${v.avg_bpm ?? "–"} BPM` }));
   const hist = Object.entries(d.bpm_histogram).map(([b, n]) => { const [lo, hi] = b.split("-"); return { label: `${b} BPM`, short: lo, value: n, go: n ? { bpmMin: lo, bpmMax: hi } : null }; });
-  const keys = Object.entries(d.top_camelot_keys).map(([k, n]) => ({ label: k, value: n, go: { key: k } }));
+  const keys = Object.entries(d.camelot_keys || d.top_camelot_keys).map(([k, n]) => ({ label: k, value: n, go: { key: k } }));
+  // long tails fold (L7): genres and keys with under FOLD_AT tracks, on a collection of FOLD_FROM tracks or more
+  const fold = (list, what, id) => d.tracks >= FOLD_FROM ? { from: list.findIndex(i => i.value < FOLD_AT) < 0 ? list.length : list.findIndex(i => i.value < FOLD_AT), what, id } : null;
   const cols = COLOURS.filter(c => d.colours[c]).map(c => ({ label: c, value: d.colours[c], go: { colour: c } }));
   const st = S.libs.status;
   main.innerHTML = `
@@ -118,11 +121,11 @@ async function pageOverview(main) {
       <div class="tile"><div class="v" style="font-size:16px;padding-top:6px">${esc(d.last_scan || "–")}</div><div class="l">last scan</div></div>
     </div>
     <div class="grid two">
-      <div class="card"><h3>Genres <span class="dim small">(top genre per track)</span></h3>${bars(genres)}</div>
+      <div class="card"><h3>Genres <span class="dim small">(top genre per track)</span></h3>${bars(genres, { fold: fold(genres, "genre", "genres") })}</div>
       <div>
         <div class="card"><h3>BPM <span class="dim small">(${DJ()}'s where it has one, in 5-BPM bins)</span></h3>${hist.length ? columns(hist) : `<div class="dim">Nothing yet.</div>`}</div>
         <div class="card"><h3>Colours <span class="dim small">(yours, else predicted)</span></h3>${bars(cols, { colourLabels: true })}</div>
-        <div class="card"><h3>Most common keys <span class="dim small">(Camelot)</span></h3>${bars(keys)}</div>
+        <div class="card"><h3>Keys <span class="dim small">(Camelot)</span></h3>${bars(keys, { fold: fold(keys, "key", "keys") })}</div>
       </div>
     </div>
     ${details("overview", ["Tempo views"], `<div class="card"><h3>Tempo views</h3>

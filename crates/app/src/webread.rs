@@ -244,6 +244,10 @@ pub fn stats(_: &Ctx, q: &Query) -> J {
     let _l = lib_lock();
     let mut con = lib_con(&lib)?;
     let mut out = colledit::summary(&mut con, &colors())?;
+    let keys = colledit::camelot_counts(&mut con)?;
+    if let Json::Object(o) = &mut out {
+        tk::put(o, "camelot_keys", keys); // every key, for the Overview's fold
+    }
     if is_view(&lib) {
         let vc = view_colours(&mut con)?;
         let mut n: HashMap<String, i64> = HashMap::new();

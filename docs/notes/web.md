@@ -115,3 +115,11 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   inode, ctime) is unchanged. `rbsync::tk_grids`, `dj_meta`'s Traktor `track_meta` and `colors::read_traktor_colors`
   use it, so `/api/tracks` and `/api/setup` parse collection.nml once per change, not on every request. Errors aren't
   kept. A new NML reader on a hot path should use it too.
+- Look and focus (docs/UX.md, 17-4): text on a filled button uses `--on-accent`, the button `--accent-strong` (also
+  links and accent-coloured text); `--accent` is for bars, rings and fills. Hype badges are `hypeBadge(n)` → class
+  `hype h<n>` (`--h1…--h10`, the ink in style.css). A Traktor colour drawn as a fill: class `sw-<Colour>` (yellow,
+  orange and green get `--sw-edge` in light). One `:focus-visible` ring for everything; an element that acts but isn't
+  a link or button needs `tabindex="0"`, a role, and `data-go`/`data-mixsel` (core.js' keydown clicks it on Enter or
+  Space). `#tip` (core.js) follows the mouse, keyboard focus and taps. `bars(items, {fold: {from, what, id}})` folds
+  the items from `from` on under a "+ N …" button (Overview: `FOLD_AT` 6 tracks, `FOLD_FROM` 100 tracks).
+

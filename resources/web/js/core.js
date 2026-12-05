@@ -15,10 +15,10 @@ const mmss = s => { if (s == null) return "–"; const t = Math.round(s); return
 const sw = (c, predicted) => c ? `<span class="sw sw-${esc(c)}${predicted ? " pred" : ""}"></span>` : "";
 const colour = (c, predicted) => c ? `<span class="colour" data-tip="${predicted ? "Predicted by the colour model (not set by you)" : `Your colour in ${DJ()}`}">${sw(c, predicted)}${esc(c)}${predicted ? "?" : ""}</span>` : `<span class="dim">–</span>`;
 const trackName = t => `<div class="trk"><div class="t">${esc(t.title || t.filename || t.file || "")}</div>${t.artist ? `<div class="a">${esc(t.artist)}</div>` : ""}</div>`;
+// hype 1-10 on one hue (style.css' --h1…--h10), the digit always readable
 function hypeBadge(h) {
   if (h == null) return `<span class="dim">–</span>`;
-  const a = 0.12 + (h - 1) / 9 * 0.7;
-  return `<span class="hype" style="background:color-mix(in srgb, var(--bar) ${Math.round(a * 100)}%, transparent);color:var(--text)">${h}</span>`;
+  return `<span class="hype h${Math.max(1, Math.min(10, Math.round(h)))}">${esc(h)}</span>`;
 }
 const parseScores = s => (s || "").split(";").map(x => x.trim()).filter(Boolean).map(x => {
   const m = x.match(/^(.*)\s+(-?[\d.]+)$/); return m ? { label: m[1], value: +m[2] } : { label: x, value: null };
@@ -139,18 +139,41 @@ const empty = (title, body, action = "", card = true) => `<div class="${card ? "
 // a snapshot has no Setup; `row` (setup.js SETUP_AT) opens the folds around that row on Simple and shows it
 const toSetup = (text, row) => SNAP ? "" : `<a class="btn" href="#setup${row ? `/${row}` : ""}">${text} →</a>`;
 
-function bars(items, { max, fmtVal = v => fmt(v), colourLabels = false } = {}) {
+// `fold`: {from, what, id}: items from index `from` on stay folded under a "+ N <what>s with a–b tracks" button
+// (docs/UX.md L7); `id` keeps it open across redraws
+const FOLD_OPEN = new Set();
+function bars(items, { max, fmtVal = v => fmt(v), colourLabels = false, fold = null } = {}) {
   if (!items.length) return `<div class="dim">Nothing yet.</div>`;
+  const from = fold && fold.from < items.length ? fold.from : items.length, rest = items.slice(from).map(i => i.value || 0);
+  const more = k => k >= from ? " more" : "", open = from < items.length && FOLD_OPEN.has(fold.id);
   const m = max ?? Math.max(...items.map(i => i.value || 0), 1e-9);
   // an item with `go` (a Tracks filter) opens the Tracks tab filtered that way when clicked
   // one with `sel` (a mix's genre, style or mood) shows where it is in the mix (`on` = the one shown)
   const go = i => i.go ? ` go" data-go="${esc(JSON.stringify(i.go))}` : i.sel ? ` go${i.on ? " on" : ""}" data-mixsel="${esc(JSON.stringify(i.sel))}` : "";
   const tipOf = i => esc((i.tip || `${i.label}: ${fmtVal(i.value)}`) + (i.go ? "\nClick to show these tracks" : i.sel ? `\nClick to ${i.on ? "stop showing it" : "show where it is in the mix"}` : ""));
-  return `<div class="bars${items.some(i => i.on) ? " has-on" : ""}">${items.map(i => `
-    <div class="lab${go(i)}" title="${esc(i.label)}">${colourLabels ? sw(i.label) : ""}${esc(i.label)}</div>
-    <div class="track row-h${go(i)}" data-tip="${tipOf(i)}"><div class="fill" style="width:${Math.max(0, (i.value || 0) / m * 100)}%"></div></div>
-    <div class="val">${i.valText ?? fmtVal(i.value)}</div>`).join("")}</div>`;
+  // a label that acts is a keyboard stop too (Enter or Space clicks it: see the keydown below)
+  const role = i => i.go ? ` tabindex="0" role="link"` : i.sel ? ` tabindex="0" role="button"` : "";
+  const lo = Math.min(...rest), hi = Math.max(...rest), closed = rest.length ? `+ ${plural(rest.length, fold.what)} with ${lo === hi ? plural(lo, "track") : `${lo}–${hi} tracks`}` : "";
+  return `<div class="bars${items.some(i => i.on) ? " has-on" : ""}${open ? " open" : ""}">${items.map((i, k) => `
+    <div class="lab${more(k)}${go(i)}" title="${esc(i.label)}"${role(i)}>${colourLabels ? sw(i.label) : ""}${esc(i.label)}</div>
+    <div class="track row-h${more(k)}${go(i)}" data-tip="${tipOf(i)}"><div class="fill${colourLabels ? ` tc sw-${esc(i.label)}` : ""}" style="width:${Math.max(0, (i.value || 0) / m * 100)}%"></div></div>
+    <div class="val${more(k)}">${i.valText ?? fmtVal(i.value)}</div>`).join("")}</div>${from < items.length ? `
+    <button class="bars-more" data-fold="${esc(fold.id)}" data-what="${esc(fold.what)}" data-closed="${esc(closed)}" aria-expanded="${open}">${open ? `Fewer ${esc(fold.what)}s` : esc(closed)}</button>` : ""}`;
 }
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-fold]"); if (!b) return;
+  const box = b.previousElementSibling, open = !box.classList.contains("open"), id = b.dataset.fold, n = box.querySelectorAll(".lab.more").length;
+  box.classList.toggle("open", open); open ? FOLD_OPEN.add(id) : FOLD_OPEN.delete(id);
+  b.setAttribute("aria-expanded", open);
+  b.textContent = open ? `Fewer ${b.dataset.what}s` : b.dataset.closed;
+  if (open) box.querySelector(".lab.more")?.focus({ preventDefault: true });
+});
+// Enter or Space on a focused bar label (or tile) that acts: the same as a click
+document.addEventListener("keydown", e => {
+  if ((e.key !== "Enter" && e.key !== " ") || e.target.matches("a, button, input, select, textarea, summary, tr")) return;
+  if (!e.target.matches("[tabindex][data-go], [tabindex][data-mixsel]")) return;
+  e.preventDefault(); e.target.click();
+});
 function columns(items) {
   const m = Math.max(...items.map(i => i.value), 1);
   const every = Math.ceil(items.length / 12);
@@ -197,15 +220,39 @@ $("#modesw").onclick = async e => {
   scrollTo(0, Math.min(y, document.documentElement.scrollHeight));
 };
 
-// tooltip
+// tooltip: follows the mouse; on keyboard focus it sits under the element; a tap shows it, and a second tap or a
+// tap elsewhere hides it (docs/UX.md L5). Escape hides it.
 const tip = $("#tip");
-document.addEventListener("mouseover", e => {
+let tipFor = null, tipPlaced = false, touchAt = 0;
+const hideTip = () => { tip.style.display = "none"; tipFor = null; tipPlaced = false; };
+function showTip(el, under) {
+  tipFor = el; tipPlaced = under; tip.textContent = el.dataset.tip; tip.style.display = "block";
+  if (!under) return;
+  const r = el.getBoundingClientRect(), x = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8));
+  tip.style.left = x + "px"; tip.style.top = (r.bottom + 6 + tip.offsetHeight > innerHeight ? r.top - tip.offsetHeight - 6 : r.bottom + 6) + "px";
+}
+document.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse") return;
+  touchAt = Date.now();
   const el = e.target.closest("[data-tip]");
-  if (!el) { tip.style.display = "none"; return; }
-  tip.textContent = el.dataset.tip; tip.style.display = "block";
+  if (!el || el === tipFor) hideTip(); else showTip(el, true);
+}, true);
+document.addEventListener("focusin", e => {
+  const el = e.target.closest?.("[data-tip]");
+  if (el && e.target.matches(":focus-visible")) showTip(el, true); else if (tipPlaced && el !== tipFor) hideTip();  // a tap focuses what it showed
+});
+document.addEventListener("focusout", e => { if (tipPlaced && tipFor?.contains(e.target) && Date.now() - touchAt > 800) hideTip(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && tipFor) hideTip(); });
+addEventListener("scroll", () => { if (tipPlaced) hideTip(); }, { capture: true, passive: true });
+addEventListener("hashchange", hideTip);
+document.addEventListener("mouseover", e => {
+  if (Date.now() - touchAt < 800) return;  // the mouse events a tap also fires
+  const el = e.target.closest("[data-tip]");
+  if (!el) { if (!tipPlaced) hideTip(); return; }
+  showTip(el, false);
 });
 document.addEventListener("mousemove", e => {
-  if (tip.style.display !== "block") return;
+  if (tip.style.display !== "block" || tipPlaced || Date.now() - touchAt < 800) return;
   const x = Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)), y = e.clientY + 16 + tip.offsetHeight > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 16;
   tip.style.left = x + "px"; tip.style.top = y + "px";
 });

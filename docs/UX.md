@@ -28,11 +28,10 @@ speed measured first, accessibility and security rules added (see the Log).
     phone cards and the docked panel work.
 
 ### Still to settle (proposed values; decided from screenshots at the stage that builds them)
+(L7's small collection was settled in 17-4: under 100 tracks nothing folds.)
 - **B3's words** (17-7): share of the top score ≥ 0.6 "mostly", ≥ 0.3 "a lot", ≥ 0.15 "some", below "a little".
 - **B2's "keys with few tracks"** (17-12): a Camelot key with under 3 tracks while both its neighbours on the wheel
   have 10 or more (a gap in what mixes together).
-- **L7 on a small collection** (17-4): under 100 tracks, no fold (every genre shown), so a 20-track library
-  doesn't get an empty Genres card.
 - **`bpm:` in A3** (17-9): the BPM the page shows (the tempo view's when one is on, as the BPM column), with
   `ownbpm:` for the track's own.
 
@@ -233,7 +232,7 @@ split it at an item and hand off.
 | 17-1 | A | Branch `ux-2.0`; commit Simple / Full; commit this plan + `docs/UX-mockups.html` | first the port files, then `goldens_cli` (below) |
 | 17-2 | G | S1: the 5,000-track folder, the budget script, the shot list (below); baseline numbers in the Log | no page change |
 | 17-3 | G | S2's table drawing + typing debounce; row focus (L5's rows) | budgets for Tracks met |
-| 17-4 | B | F7, L5, L1, L7 | page only |
+| 17-4 | B | F7, L5, L1, L7 | page, plus every key in `/api/stats` for L7 |
 | 17-5 | B | A2 (without ⌘K), B5, L3, L6, L4 names | colours review JSON gains artist/title |
 | 17-6 | C | L2 (+ Q1), A9 | 1024 px fits one row |
 | 17-7 | D | B4 (+ Q3), B3 | before B6 |
@@ -317,7 +316,7 @@ says so.
 | 17-1 | ✅ 2026-12-05 |
 | 17-2 | ✅ 2026-12-05 |
 | 17-3 | ✅ 2026-12-05 |
-| 17-4 | to do |
+| 17-4 | ✅ 2026-12-05 |
 | 17-5 | to do |
 | 17-6 | to do |
 | 17-7 | to do |
@@ -427,3 +426,31 @@ says so.
 
     Every budget is met. `/api/update` (~380 ms, at times 1.3 s: the release check) and the 6.5 MB tracks answer
     are left for 17-15.
+- **2026-12-05, stage 17-4 done (F7, L5's rest, L1, L7).** The maintainer picked on `logs/ux/17-4-options.html`
+  (gitignored): every planned option.
+  - F7: with tracks scanned but no models in the data folder, the banner says the models are missing and links to
+    download them again; "New here?" only when nothing is scanned either. B1 (17-11) replaces the banner.
+  - L5 tokens, in all three theme blocks: `--text-3` light `#6b6a64` (5.0:1 on `--bg`); `--accent-strong`
+    (`#2466b8` light, `#5b9ef0` dark) for links, accent text and filled buttons; `--on-accent` (`#fff` light,
+    `#0b1a2e` dark: 5.7 and 6.3:1) for text on them. On `--accent-soft` (job bar, filter chips, picked rows, the
+    current tab) `--text-3` is redefined as `--text-2` (6.5:1). `--sw-edge`: a 1 px inside outline on yellow,
+    orange and green in light (`--text-3`, 5.3:1 on cards; transparent in dark, where they are 6–10:1).
+  - L5 focus: one `:focus-visible` ring (2 px `--accent`, 2 px out) on links, buttons, fields, summaries and
+    anything with `tabindex`; inside `.seg-toggle` it is drawn inside (the box clips). Bar labels that act
+    (Overview's genres, colours and keys; a mix's genre, style and mood) take focus, and Enter or Space clicks them.
+  - L5 tips: `#tip` shows under the element on keyboard focus and on a tap (a second tap or one elsewhere hides it),
+    Escape and scrolling hide it, and the mouse events a tap also fires are ignored. A tap on something that acts
+    still acts. `button.mini` is at least 28 px tall (the Colours review list grows about 10%).
+  - L1: the Colours bars (Overview, Tempo view) take the Traktor colours. Hype badges use `--h1…--h10` as in the
+    mock-up's option A, but the digit's ink changes where it reads best (1–7 `--text`, 8–10 `--on-accent`) and dark's
+    step 7 is `#336cb3`, not `#3873bd`: the mock-up's switch points left 6 and 7 at 2.9 and 3.7:1. Every digit is
+    now 4.6:1 or more.
+  - L7: `bars()` takes `fold: {from, what, id}`; Overview's genres and keys with under 6 tracks fold under
+    "+ N genres with 1–5 tracks" (open state kept while the page is open), on 100 tracks or more. The server sent only
+    the top 8 keys, so `/api/stats` gains `camelot_keys` (every key, `colledit::camelot_counts`;
+    `crates/app/tests/page_stats.rs`); the CLI's `stats` keeps `top_camelot_keys`. The card is "Keys" now, and on the
+    test collection shows 17 keys plus "+ 7 keys with 1–4 tracks".
+  - Checks: every budget met (big: a keystroke 36–45 ms, Tracks' first rows 442–458; the collection: 39–41 and
+    295). A keyboard pass over CDP (Tab through Overview and Setup, the fold, Enter/Space on bars, Escape, taps)
+    found one bug, fixed: a tap's focus hid the tip it had just shown. Shots in `logs/ux/17-4-before`,
+    `17-4-after`, `17-4-compare`.
