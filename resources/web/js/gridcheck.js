@@ -69,14 +69,14 @@ async function loadGrid(t, g) {
   box.className = ""; box.innerHTML = renderGrid(g) + gridWaveHTML(g);
   const shift = () => +($("#gr-shift")?.value || 0), msg = m => { const e = $("#gr-msg"); if (e) e.textContent = m; };
   gridWave(t.path, g, box, shift);
-  const after = async (d, text) => { await loadGrid(t, d); msg(text); S.tracks = {}; if (S.page === "tracks") S.reloadTracks?.(); };
+  const after = async (d, text) => { await loadGrid(t, d); msg(text); S.tracks = {}; trayDraw(); if (S.page === "tracks") S.reloadTracks?.(); };
   $("#gr-now")?.addEventListener("click", e => gridClick(t.path, g, 0, e.currentTarget));
   $("#gr-moved")?.addEventListener("click", e => gridClick(t.path, g, shift(), e.currentTarget));  // the moved lines: the old ones + the shift
   $("#gr-shift")?.addEventListener("change", () => { if (GRIDPLAY.btn?.id === "gr-moved") { const b = GRIDPLAY.btn; gridStop(); gridClick(t.path, g, shift(), b); } });
   $("#gr-approve")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: shift() }), "Approved"); } catch (e) { msg(e.message); } });
   $("#gr-unapprove")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: null }), "Taken back"); } catch (e) { msg(e.message); } });
   $("#gr-ignore")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/ignore", { path: t.path, on: true }), "Marked as right"); } catch (e) { msg(e.message); } });
-  $("#gr-write")?.addEventListener("click", () => writeGrids(async () => { const top = $("#drawer").scrollTop; await openTrack(t.path); $("#drawer").scrollTop = top; S.tracks = {}; if (S.page === "tracks") S.reloadTracks?.(); }));
+  $("#gr-write")?.addEventListener("click", () => writeGrids(async () => { const top = $("#drawer").scrollTop; await openTrack(t.path); $("#drawer").scrollTop = top; S.tracks = {}; trayDraw(); if (S.page === "tracks") S.reloadTracks?.(); }));
 }
 // A close look at a few beats: the waveform with Traktor's grid lines on it (and the moved ones, dashed), to check by eye
 const GRID_VIEW = { beats: 2 };  // beats on screen, kept from track to track
@@ -231,7 +231,7 @@ async function openTrack(path) {
       <dt>Colour</dt><dd>${ed(t, "colour", colour(colourOf(t), !t.traktor_color) + guessOk(t))}${colourNotes(t)}${t.kept ? ` <span class="chip">kept always</span>` : ""}${colourReview(t)}</dd>
       <dt>Genre</dt><dd>${ed(t, "genre", esc(t.my_genre || t.genre || "–") + (t.held_genre ? lock("Genre") : ""), all)}</dd>
       <dt>Hype</dt><dd>${ed(t, "hype", hypeBadge(t.hype))} <span class="dim small">${t.hype != null ? "of 10, " : ""}compared with your collection</span></dd>
-      <dt>Loudness</dt><dd>${t.lufs != null ? `${fmt(t.lufs, 1)} LUFS${t.loudness_range != null ? ` · range ${fmt(t.loudness_range, 1)} LU` : ""}` : "–"}</dd>
+      <dt>Loudness</dt><dd>${t.lufs != null ? `${fmt(t.lufs, 1)} ${term("lufs")}${t.loudness_range != null ? ` · range ${fmt(t.loudness_range, 1)} ${term("lu")}` : ""}` : "–"}</dd>
       <dt>Length</dt><dd>${mmss(t.duration_sec)}</dd>
       ${t.error ? `<dt>Note</dt><dd class="small">${esc(t.error)}</dd>` : ""}
     </dl>${editBar(t)}
@@ -240,8 +240,8 @@ async function openTrack(path) {
     ${t.type === "track" ? `<div class="section"><h3>Cues and phrases</h3><div id="cuebox">${skeleton("panel")}</div></div>` : ""}
     ${t.type === "track" && !SNAP ? fold("grid", "Beat grid", `<div id="gridbox" class="loading small">Checking where the kicks land…</div>`, `<span id="gridstate" class="hint"></span>`) : ""}
     ${genreScores.length || t.styles || yourG || t.tag_genre ? fold("genre", "Genre and style", `
-      ${genreScores.length ? `<div class="sub">Genres</div>${bars(genreScores, { max: Math.max(...genreScores.map(g => g.value || 0), 0.01) })}` : ""}
-      ${t.styles ? `<div class="sub">Discogs styles</div>${bars(parseScores(t.styles))}` : ""}
+      ${genreScores.length ? `<div class="sub">Genres</div>${bars(worded(genreScores), { max: Math.max(...genreScores.map(g => g.value || 0), 0.01) })}` : ""}
+      ${t.styles ? `<div class="sub">Discogs styles</div>${bars(worded(parseScores(t.styles)))}` : ""}
       ${yourG || t.tag_genre ? `<dl class="facts">${yourG ? `<dt>Your genre</dt><dd>${esc(yourG)} <span class="dim small">${pct(t.trained_genre ? t.trained_genre_confidence : t.nearest_genre_confidence)}
         ${t.trained_genre ? "" : "· closest of yours, doesn't clearly fit "}${t.my_genre === yourG ? "· in use" : t.my_genre ? "· your hand-set genre is used" : SNAP ? "· not in use" : `· not in use: <a href="#setup/genres">Setup › Genres used</a>`}</span></dd>` : ""}${t.tag_genre ? `<dt>Genre tag</dt><dd>${esc(t.tag_genre)}</dd>` : ""}</dl>` : ""}`,
       hint(genreScores[0]?.label)) : ""}
@@ -280,7 +280,7 @@ async function openTrack(path) {
       const r = await postJSON("/api/track/edit", { path: t.path, changes: { colour: b.dataset.cuse } });
       const tk = typeof r.traktor === "string" ? r.traktor : r.traktor?.changed ? `${DJ()}: ${r.traktor.changed_fields.join(", ")} written` : `${DJ()} already had it`;
       S.editMsg = { path: t.path, text: `Colour set to ${b.dataset.cuse} · ${tk}${r.traktor?.warning ? ` · ${r.traktor.warning}` : ""}`, undo: r.undo };
-      S.tracks = {}; SETUP = null;
+      S.tracks = {}; trayDraw(); SETUP = null;
       await reopen(t.path);
       if (S.page === "tracks") { S.reloadTracks?.(); S.refreshRetrain?.(); }
     } catch (e) { b.disabled = false; b.parentElement.querySelector(".err")?.remove(); b.parentElement.insertAdjacentHTML("beforeend", ` <span class="small err" style="color:var(--bad)">${esc(e.message)}</span>`); }
@@ -375,7 +375,7 @@ function bindEdit(t) {
       const tk = typeof d.traktor === "string" ? d.traktor : d.traktor?.changed ? `${DJ()}: ${d.traktor.changed_fields.join(", ")} written${d.traktor.key ? ` (${d.traktor.key})` : ""}` : `${DJ()} already had it`;
       S.editMsg = { path: t.path, text: `${done} · ${tk}${d.traktor?.warning ? ` · ${d.traktor.warning}` : ""}${d.traktor?.hype_comment_skipped ? ` · ${d.traktor.hype_comment_skipped}` : ""}`,
         undo: body.undo ? null : d.undo };
-      S.editing = null; S.tracks = {}; SETUP = null;
+      S.editing = null; S.tracks = {}; trayDraw(); SETUP = null;
       await reopen(t.path);
       if (S.page === "tracks") { S.reloadTracks?.(); S.refreshRetrain?.(); }
       if (S.page === "colours") S.reloadColours?.().catch(() => {});
@@ -662,13 +662,13 @@ async function writeToTraktor(onDone) {
       const btn = e.currentTarget;  // currentTarget is null once the handler awaits
       btn.disabled = true; btn.textContent = "Writing…";
       let r; try { r = await postJSON("/api/cues/write", { dry_run: false }); } catch (err) { btn.disabled = false; btn.textContent = `Write to ${DJ()}`; return fail(err); }
-      S.tracks = {};
+      S.tracks = {}; trayDraw();
       show(`<div style="color:var(--good)"><b>✓ Written:</b> ${r.cues_added} new cue${r.cues_added === 1 ? "" : "s"}, ${r.cues_moved} correction${r.cues_moved === 1 ? "" : "s"}${r.cues_renumbered ? `, ${r.cues_renumbered} renumbered` : ""}${r.cues_deleted ? `, ${r.cues_deleted} deleted` : ""} on ${r.tracks} track${r.tracks === 1 ? "" : "s"}.</div>
         <div class="note">Open ${DJ()}: the cues are there. Backup: <span class="mono">${esc(r.backup || "")}</span><br>${DJ() === "Rekordbox" ? "Undo works until Rekordbox changes master.db again." : "Undo works until Traktor saves the collection again (it does when it quits)."}</div>`,
         `<button data-undo>Undo</button>`);
       dlg.querySelector("[data-undo]").onclick = async ev => {
         const btn = ev.currentTarget; btn.disabled = true;
-        try { const u = await postJSON("/api/cues/undo", {}); S.tracks = {};
+        try { const u = await postJSON("/api/cues/undo", {}); S.tracks = {}; trayDraw();
           show(`<div><b>Undone.</b> ${DJ() === "Rekordbox" ? "master.db is" : "collection.nml is"} back to how it was${u.approvals_restored ? `, and your ${u.approvals_restored} approval${u.approvals_restored > 1 ? "s are" : " is"} back` : ""}.</div>`, "");
           onDone?.(); }
         catch (err) { btn.disabled = false; fail(err); }
@@ -695,6 +695,7 @@ function bindApprove(c, box, t) {
     for (const list of Object.values(S.tracks)) for (const x of list) if (x.path === t.path) {  // the list's approved chip
       const ap = fresh.approved; if (ap) x.cues_approved = { add: ap.add.length, move: ap.move.length, remove: (ap.remove || []).length, renumber: ap.renumber ? 1 : 0 }; else delete x.cues_approved;
     }
+    trayDraw();
     if (!box.isConnected || $("#drawer").dataset.path !== t.path) { if (S.page === "tracks") S.redrawTracks?.(); return; }  // approved, then moved on: the open track's panel stays
     box.innerHTML = renderCues(fresh); drawWave(fresh, box); bindApprove(fresh, box, t); deckAttach(fresh, box);
     const msg = box.querySelector("#ap-msg"); if (msg && msgText) msg.textContent = msgText;
@@ -969,7 +970,7 @@ function bindApprove(c, box, t) {
       addEventListener("keydown", esc_); document.addEventListener("mousedown", out); addEventListener("scroll", scr, true);
     }));
   }
-  box.querySelector("#ap-write")?.addEventListener("click", () => writeToTraktor(async () => { S.tracks = {}; await refresh({}, ""); if (S.page === "tracks") S.reloadTracks?.(); }));
+  box.querySelector("#ap-write")?.addEventListener("click", () => writeToTraktor(async () => { S.tracks = {}; trayDraw(); await refresh({}, ""); if (S.page === "tracks") S.reloadTracks?.(); }));
   box.querySelector("#ap-all")?.addEventListener("click", () => box.querySelectorAll('#approve input[data-key^="a"]:not(:disabled):not([data-more])').forEach(i => { i.checked = true; }) || showSlots());
   const sel = box.querySelector("#smp-folder");
   if (sel) {

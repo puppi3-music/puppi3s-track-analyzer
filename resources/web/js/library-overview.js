@@ -28,7 +28,7 @@ function libNote() {
   if (v) parts.push(SNAP ? `${esc(VIEWAPP())} has the <b>${v} BPM view</b> loaded, so its Genre/Colour/Comment show ${v} BPM values.`
     : `${esc(VIEWAPP())}'s Genre, Colour and Comment show the tracks as heard at <b>${v} BPM</b>.`);  // the chip before it names the view
   if (usesLib && shown) parts.push(`This page shows <b>every track at ${esc(shown)} BPM</b>: as heard stretched to that tempo with key lock.`);
-  if (!SNAP && usesLib && shown && shown !== v) parts.push(`${v ? esc(VIEWAPP()) : DJ()} itself has ${v ? `the ${v} BPM tempo view` : "<b>no tempo view</b> loaded (each track's own values)"}.`);
+  if (!SNAP && usesLib && shown && shown !== v) parts.push(`${v ? esc(VIEWAPP()) : DJ()} itself has ${v ? `the ${v} BPM ${term("tempo")}` : `<b>no ${term("tempo")}</b> loaded (each track's own values)`}.`);
   $("#libtext").innerHTML = parts.join(" "); n.hidden = !parts.length && $("#loaded").hidden;  // the chip leads the line (docs/UX.md L2)
 }
 function loadedChips() {  // what Traktor (and Lexicon, if you use it) has loaded right now, on every tab
@@ -67,6 +67,7 @@ async function getTracks(lib = S.lib) {
 
 // the Tracks tab's count, and a dot when the model proposes corrections to your cues
 function navCounts() {
+  trayDraw();  // the changes tray counts from the same list
   const list = S.tracks[S.lib], a = document.querySelector('#nav a[href="#tracks"]');
   if (!list || !a) return;
   const n = list.filter(t => t.type === "track").length, fixes = list.filter(t => t.corrections > 0).length;
@@ -81,7 +82,7 @@ async function route() {
   S.page = PAGES[page] && !(SNAP && (page === "files" || page === "setup")) ? page : "overview";  // a snapshot has neither
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + S.page));
   if (S.libs) libNote();
-  if (!SNAP) { jobBar(); refreshSetupNote(); }
+  if (!SNAP) { jobBar(); refreshSetupNote(); trayDraw(); }
   if (S.page !== "tracks") getTracks().then(navCounts, () => {});  // in the background (cached): the tab's count
   const main = $("#main"), me = S.routeId = (S.routeId || 0) + 1;
   main.innerHTML = skeleton(SKELS[S.page] || "cards");
@@ -116,7 +117,7 @@ async function pageOverview(main) {
       <div>
         <div class="card"><h3>BPM <span class="dim small">(${DJ()}'s where it has one, in 5-BPM bins)</span></h3>${hist.length ? columns(hist) : `<div class="dim">Nothing yet.</div>`}</div>
         <div class="card"><h3>Colours <span class="dim small">(yours, else predicted)</span></h3>${bars(cols, { colourLabels: true })}</div>
-        <div class="card"><h3>Keys <span class="dim small">(Camelot)</span></h3>${bars(keys, { fold: fold(keys, "key", "keys") })}</div>
+        <div class="card"><h3>Keys <span class="dim small">(${term("camelot")})</span></h3>${bars(keys, { fold: fold(keys, "key", "keys") })}</div>
       </div>
     </div>
     ${details("overview", ["Tempo views"], `<div class="card"><h3>Tempo views</h3>

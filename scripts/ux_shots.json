@@ -29,6 +29,10 @@
     { "tab": "colours", "hash": "colours", "maxH": 3000 },
     { "tab": "tempo", "hash": "tempo", "maxH": 2400 },
     { "tab": "mixes", "hash": "mixes", "maxH": 2400 },
+    { "tab": "tray", "hash": "overview", "maxH": 3000, "states": ["fresh", "small", "collection"], "js": "const L = await getTracks('native'); L.slice(0, 3).forEach(t => t.cues_approved = { add: 2, move: 1, remove: 0, renumber: 0  }); if (L[3]) L[3].grid_approved = 12; L.slice(4, 6).forEach(t => t.names_from_dj = ['artist', 'title']); S.redrawTracks?.(); trayDraw(); await new Promise(r => setTimeout(r, 300));" },
+    { "tab": "traytracks", "hash": "tracks", "maxH": 1200, "states": ["small", "collection"], "js": "const L = await getTracks('native'); L.slice(0, 3).forEach(t => t.cues_approved = { add: 2, move: 1, remove: 0, renumber: 0  }); if (L[3]) L[3].grid_approved = 12; L.slice(4, 6).forEach(t => t.names_from_dj = ['artist', 'title']); S.redrawTracks?.(); trayDraw(); await new Promise(r => setTimeout(r, 300));" },
+    { "tab": "toast", "hash": "overview", "maxH": 1400, "states": ["small"], "js": "const L = await getTracks('native'); L.slice(0, 3).forEach(t => t.cues_approved = { add: 2, move: 1, remove: 0, renumber: 0  }); if (L[3]) L[3].grid_approved = 12; L.slice(4, 6).forEach(t => t.names_from_dj = ['artist', 'title']); S.redrawTracks?.(); trayDraw(); await new Promise(r => setTimeout(r, 300)); toast('Written to Traktor.', [['Undo…', () => { }]]); await new Promise(r => setTimeout(r, 200));" },
+    { "tab": "mixsimple", "hash": "mixes", "maxH": 2400, "states": ["collection"], "js": "S.libs.mode = 'simple'; await route(); await new Promise(r => setTimeout(r, 800));" },
     { "tab": "files", "hash": "files", "maxH": 2000 },
     { "tab": "setup", "hash": "setup", "maxH": 3600 }
   ]

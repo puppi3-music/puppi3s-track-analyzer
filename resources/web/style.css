@@ -433,6 +433,39 @@ textarea { width: 100%; min-height: 220px; font-family: var(--mono); font-size: 
 .stack { display: flex; height: 12px; border-radius: 3px; overflow: hidden; gap: 1px; background: var(--surface); min-width: 120px; }
 .stack div { height: 100%; }
 
+/* B3: jargon with a definition in #tip; a score's sentence; method notes folded on Simple */
+.term { text-decoration: underline dotted; text-decoration-color: var(--text-3); text-underline-offset: 3px; cursor: help; }
+.sentence { margin: 0 0 10px; font-size: 15px; font-weight: 500; }
+.sentence b { font-weight: 650; }
+.howfold { margin-top: 8px; }
+.howfold > summary, .cellfold > summary { cursor: pointer; width: fit-content; }
+.howfold > .note:first-of-type { margin-top: 4px; }
+.cellfold { margin-top: 2px; }
+/* the changes tray (docs/UX.md B4): docked at the bottom of every tab while something waits for the DJ app */
+.tray { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: min(1100px, calc(100vw - 32px)); display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.16);
+  padding: 8px 10px 8px 12px; }
+.tray[hidden] { display: none; }
+.tray .count { flex: none; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 99px; background: var(--accent-strong); color: var(--on-accent);
+  font-weight: 700; display: grid; place-items: center; }
+.tray .what { flex: 1 1 220px; min-width: 0; }
+.tray .kinds { display: flex; gap: 4px 6px; flex-wrap: wrap; margin-top: 3px; }
+.tray .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+body.has-tray { padding-bottom: 84px; }
+.toast { position: fixed; z-index: 35; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 14px; border-radius: 10px;
+  background: var(--text); color: var(--surface); box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+.toast button { background: transparent; color: var(--surface); border-color: color-mix(in srgb, var(--surface) 60%, var(--text)); }
+.toast :focus-visible { outline-color: var(--surface); }  /* the accent ring is under 3:1 on the toast in dark */
+.toast button.x { border: 0; font-size: 16px; padding: 0 6px; }
+@media (max-width: 760px) {
+  .tray { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); padding: 8px; }
+  .tray .note-safe { display: none; }
+  .tray .acts { width: 100%; }
+  .tray .acts button { flex: 1 1 auto; }
+  body.has-tray { padding-bottom: 150px; }
+}
 #tip { position: fixed; z-index: 60; pointer-events: none; background: var(--text); color: var(--surface); padding: 5px 8px; border-radius: 6px;
   font-size: 12px; max-width: 320px; white-space: pre-line; display: none; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 

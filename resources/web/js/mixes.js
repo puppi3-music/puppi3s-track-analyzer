@@ -666,6 +666,7 @@ function renderMix(d) {
   if (MIX_SHOWN !== d) MIX_SEL = null;
   MIX_SHOWN = d;
   const sel = MIX_SEL, isOn = (kind, label) => !!sel && sel.kind === kind && sel.label === label;
+  const genreBars = (d.dj_genre || []).map(g => ({ label: g.genre, value: g.score, sel: { kind: "genre", label: g.genre }, on: isOn("genre", g.genre) }));
   const str = sel ? mixSelStrength(d, sel) : null, trackStr = sel && tlist ? trackSelStrength(d, sel) : null;
   const segMood = tl.some(s => s.mood);
   const selName = sel ? `${sel.label}${sel.kind === "mood" ? " (mood)" : ""}` : "";
@@ -681,18 +682,22 @@ function renderMix(d) {
       : `<div class="seg ${pl.guessed && !str ? "pred" : ""}" style="height:${pl.hype * 10}%;${colour}${fade(i)}" data-tip="${esc(tip)}"></div>`;
   };
   return `
-    <div class="page-head"><div><h2>${esc(mixTitle({ recording: baseName(d.file) }))}</h2><div class="muted">${recDate(d.file) ? `${esc(baseName(d.file))} · ` : ""}${esc(d.duration)} · ${fmt(d.loudness?.integrated_lufs, 1)} LUFS · range ${fmt(d.loudness?.loudness_range_lu, 1)} LU${d.analysed_at ? ` · analysed ${esc(new Date(d.analysed_at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))}` : ""}${d.analysis_seconds ? (d.analysed_at ? ` (took ${Math.round(d.analysis_seconds)} s)` : ` · analysed in ${Math.round(d.analysis_seconds)} s`) : ""}</div></div></div>
+    <div class="page-head"><div><h2>${esc(mixTitle({ recording: baseName(d.file) }))}</h2><div class="muted">${recDate(d.file) ? `${esc(baseName(d.file))} · ` : ""}${esc(d.duration)} · ${fmt(d.loudness?.integrated_lufs, 1)} ${term("lufs")}${SIMPLE() ? "" : ` · range ${fmt(d.loudness?.loudness_range_lu, 1)} ${term("lu")}`}${d.analysed_at ? ` · analysed ${esc(new Date(d.analysed_at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))}` : ""}${d.analysis_seconds ? (d.analysed_at ? ` (took ${Math.round(d.analysis_seconds)} s)` : ` · analysed in ${Math.round(d.analysis_seconds)} s`) : ""}</div></div></div>
     ${d.tracklist_skipped ? `<div class="note" style="margin-bottom:12px"><b>No tracklist check.</b> ${skippedNote(d)}</div>` : ""}
     <div class="grid">
-      <div class="card"><h3>Genre of the mix</h3>${bars((d.dj_genre || []).map(g => ({ label: g.genre, value: g.score, sel: { kind: "genre", label: g.genre }, on: isOn("genre", g.genre) })))}
+      <div class="card"><h3>Genre of the mix</h3>${SIMPLE() ? scoreSentence(genreBars) : ""}${bars(worded(genreBars))}
+        ${measured(`${SIMPLE() ? `<div class="note">Scores: ${(d.dj_genre || []).map(g => `${esc(g.genre)} ${fmt(g.score, 2)}`).join(", ")}</div>` : ""}
         ${d.genre_basis?.dj_genre ? `<div class="note">${esc(d.genre_basis.dj_genre)}</div>` : ""}
-        ${d.dj_genre_uncorrected ? `<div class="note">As heard, without the psy limit: ${d.dj_genre_uncorrected.map(g => `${esc(g.genre)} ${g.score}`).join(", ")} (sped up, the models hear psy in most music)</div>` : ""}</div>
+        ${d.dj_genre_uncorrected ? `<div class="note">As heard, without the psy limit: ${d.dj_genre_uncorrected.map(g => `${esc(g.genre)} ${g.score}`).join(", ")} (sped up, the models hear psy in most music)</div>` : ""}`)}</div>
       <div class="card"><h3>Mood</h3>${bars(Object.entries(d.mood || {}).map(([k, v]) => ({ label: k, value: v, ...(segMood ? { sel: { kind: "mood", label: k }, on: isOn("mood", k) } : {}) })), { max: 1, fmtVal: pct })}
         ${tl.length && !segMood ? `<div class="note">Analyse the mix again to see its moods along the timeline.</div>` : ""}
-        <div class="note">vocals ${pct(d.vocal_share)} of the mix · approachability ${fmt(d.approachability)}</div></div>
-      <div class="card"><h3>Styles</h3>${bars((d.discogs_styles_limited || d.discogs_styles || []).map(s => ({ label: s.style, value: s.score, sel: { kind: "style", label: s.style }, on: isOn("style", s.style) })))}
-        ${d.discogs_styles_limited ? `<div class="note">Psy limited, as in the genre. As heard: ${(d.discogs_styles || []).slice(0, 4).map(s => `${esc(s.style)} ${s.score}`).join(", ")}</div>` : ""}
-        ${d.mixing ? `<div class="note">What the mixing (effects, stems, overlap) added: ${[...(d.mixing.up || []), ...(d.mixing.down || [])].map(esc).join(", ") || "nothing notable"}</div>` : ""}</div>
+        <div class="note">vocals ${pct(d.vocal_share)} of the mix${SIMPLE() ? "" : ` · approachability ${fmt(d.approachability)}`}</div>
+        ${SIMPLE() ? measured(`<div class="note">approachability ${fmt(d.approachability)} · loudness range ${fmt(d.loudness?.loudness_range_lu, 1)} ${term("lu")}</div>`) : ""}</div>
+      <div class="card"><h3>Styles</h3>${bars(worded((d.discogs_styles_limited || d.discogs_styles || []).map(s => ({ label: s.style, value: s.score, sel: { kind: "style", label: s.style }, on: isOn("style", s.style) }))))}
+        ${d.mixing ? `<div class="note">What the mixing (effects, stems, overlap) added: ${[...(d.mixing.up || []), ...(d.mixing.down || [])].map(esc).join(", ") || "nothing notable"}</div>` : ""}
+        ${measured(`${SIMPLE() ? `<div class="note">Scores: ${(d.discogs_styles_limited || d.discogs_styles || []).map(s => `${esc(s.style)} ${fmt(s.score, 2)}`).join(", ")}</div>` : ""}
+        ${d.discogs_styles_limited ? `<div class="note">Psy limited, as in the genre. As heard: ${(d.discogs_styles || []).slice(0, 4).map(s => `${esc(s.style)} ${s.score}`).join(", ")}</div>` : ""}`)}
+</div>
     </div>
     ${tl.length ? `<div class="card" data-foldable><div class="filters" style="margin-bottom:2px"><h3 style="margin:0">Timeline</h3><div class="spacer"></div>
         ${sel ? `<button class="chip" data-mixsel="${esc(JSON.stringify(sel))}" data-tip="Stop showing it">${esc(selName)} ✕</button>` : ""}
@@ -704,26 +709,27 @@ function renderMix(d) {
       ${saTimelineRow(d, tl)}
       ${tlAxis(tl.flatMap((s, i) => i % everyX ? [] : [[i / tl.length, s.start]]), tl[tl.length - 1].end)}
       <div class="legend">${sel ? `<span><i style="background:var(--accent)"></i>${esc(selName)}: ${sel.kind === "genre" ? "the segment's genre" : sel.kind === "mood" ? "brighter = more of the segment sounds it, against the most" : "brighter = higher among the segment's top 3 styles, against the highest"}${str.every(v => !v) ? " (in no segment)" : ""}</span>` : ""}
-        ${view === "hype" || plays.some(x => x.colour) ? `<span>height = ${view === "hype" ? "hype 1-10" : "loudness"}${plays.some(x => x.colour) ? ` · colour = your ${DJ()} colour of the track playing longest${plays.some(x => x.guessed) ? " (faded: the model's guess)" : ""}` : ""}</span>` : ""}
+        ${view === "hype" || plays.some(x => x.colour) ? `<span>height = ${view === "hype" ? `${term("hype")} 1-10` : "loudness"}${plays.some(x => x.colour) ? ` · colour = your ${DJ()} colour of the track playing longest${plays.some(x => x.guessed) ? " (faded: the model's guess)" : ""}` : ""}</span>` : ""}
         ${view === "hype" && plays.some(x => x.hype == null) ? `<span><i style="background:var(--line-strong)"></i>track not in your library</span>` : ""}
         ${hl.length ? `<span><i style="background:var(--text)"></i>contains a video clip suggestion</span>` : ""}${d.standalone?.picks?.length ? `<span><i style="background:var(--good)"></i>standalone piece (click to go to it)</span>` : ""}${canHype || d.tracklist ? "" : `<span>${d.tracklist_skipped ? "No tracklist check (see above), so no hype or colours of what you played." : "Analyse it with the tracklist check to see the hype and colours of what you played."}</span>`}</div>
       <details style="margin-top:10px"><summary class="small muted">Table</summary>${table([{ h: "Time", f: s => `${esc(s.start)}–${esc(s.end)}` }, { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(s.camelot || "–") },
         { h: "LUFS", r: 1, f: s => fmt(s.lufs, 1) }, ...(canHype ? [{ h: "Hype", r: 1, f: s => { const pl = plays[tl.indexOf(s)]; return pl.hype == null ? "–" : `${sw(pl.colour, pl.guessed)} ${fmt(pl.hype, 1)}`; } }] : []), { h: "Genre", f: s => esc(s.dj_genre || "–") }, { h: "Styles", f: s => `<span class="small">${esc((s.styles || []).join(", "))}</span>` }, { h: "Tracks", f: s => `<span class="small">${esc((s.tracks || []).join(" · "))}</span>` }], tl)}</details></div>` : ""}
     ${tlist ? `<div class="card" data-foldable><h3>Tracklist check <span class="dim small">against ${DJ()}'s history</span></h3>
       <dl class="facts"><dt>History</dt><dd class="mono" style="word-break:break-all">${esc(tlist.history)}</dd><dt>Recording start</dt><dd>${esc(tlist.recording_start)}</dd>
-      ${kl ? `<dt>Key lock</dt><dd><b>${esc(kl.verdict)}</b> · ${esc(kl.summary)} <span class="dim small">(${esc(kl.basis)}; blend lag ${kl.blend_lag_seconds} s)</span></dd>` : ""}
-      ${kl?.matches_per_lag ? `<dt>Blend lag</dt><dd>${Object.entries(kl.matches_per_lag).map(([lag, n]) => `<span class="${+lag === kl.blend_lag_seconds ? "" : "dim"}">${lag} s: ${n}</span>`).join(" · ")} <span class="dim small">keys matching at each lag; a clear winner means the tracks' stretches are placed right</span></dd>` : ""}
-      ${tlist.transitions ? `<dt>Changes</dt><dd>${Object.entries(tlist.transitions).map(([k, n]) => `${n} ${esc(k)}`).join(", ")} <span class="dim small">key to key as heard, on the Camelot wheel</span></dd>` : ""}
+      ${kl ? `<dt>Key lock</dt><dd><b>${esc(kl.verdict)}</b> · ${esc(kl.summary)}${SIMPLE() ? "" : ` <span class="dim small">(${esc(kl.basis)}; blend lag ${kl.blend_lag_seconds} s)</span>`}</dd>` : ""}
+      ${kl?.matches_per_lag && !SIMPLE() ? `<dt>Blend lag</dt><dd>${Object.entries(kl.matches_per_lag).map(([lag, n]) => `<span class="${+lag === kl.blend_lag_seconds ? "" : "dim"}">${lag} s: ${n}</span>`).join(" · ")} <span class="dim small">keys matching at each lag; a clear winner means the tracks' stretches are placed right</span></dd>` : ""}
+      ${tlist.transitions ? `<dt>Changes</dt><dd>${Object.entries(tlist.transitions).map(([k, n]) => `${n} ${esc(k)}`).join(", ")} <span class="dim small">key to key as heard, on the ${term("camelot", "Camelot wheel")}</span></dd>` : ""}
       ${tlist.overlap_share != null ? `<dt>Overlap</dt><dd>${pct(tlist.overlap_share)} of the mix has two or more decks playing</dd>` : ""}</dl>
+      ${kl && SIMPLE() ? measured(`<div class="note">Key lock judged on ${esc(kl.basis)}. Blend lag ${kl.blend_lag_seconds} s${kl.matches_per_lag ? `: keys matching at each lag ${Object.entries(kl.matches_per_lag).map(([lag, n]) => `${lag} s: ${n}`).join(" · ")}; a clear winner means the tracks' stretches are placed right` : ""}.</div>`) : ""}
       ${table([{ h: "#", r: 1, f: t => t.n }, { h: "Start", f: t => esc(t.start) }, { h: "Deck", f: t => esc(t.deck || "") }, { h: "Track", f: trackName },
         ...(canHype ? [{ h: "Hype", r: 1, f: t => lib[t.n] ? `<span class="nowrap">${sw(lib[t.n].colour, lib[t.n].guessed)} ${lib[t.n].hype ?? "–"}</span>` : "–" }] : []),
-        { h: "BPM", f: t => `${fmt(t.bpm)}${t.played_bpm ? ` → ${t.played_bpm} <span class="dim small">${esc(t.speed || "")}</span>` : ""}` },
+        { h: "BPM", f: playedBpm },
         { h: "Key", f: t => `${esc(t.camelot || "–")}${t.heard_camelot && t.heard_camelot !== t.camelot ? ` <span class="dim small">heard ${esc(t.heard_camelot)}</span>` : ""} ${keyChip(t)}`
           + (t.library_camelot && t.library_camelot !== t.camelot ? `<div class="dim small" data-tip="Our key (the CNN's, of the track alone) differs from ${DJ()}'s">ours ${esc(t.library_camelot)}</div>` : "")
           + (t.transition ? `<div class="small"><span class="chip ${t.transition === "clash" ? "bad" : t.transition === "two steps" ? "warn" : "good"}" data-tip="From the track before, key to key as heard">${esc(t.transition)}</span></div>` : "") },
         ...(tlist.tracks?.some(t => t.heard_mood) ? [{ h: "Mood", f: moodCell }] : []),
-        { h: "Genre", f: t => `${esc(t.library_genre || "–")}${t.genre && t.genre !== t.library_genre ? ` → <b>${esc(t.genre)}</b>` : ""}${t.genre_uncorrected && t.genre_uncorrected !== t.genre ? `<div class="dim small">ungated ${esc(t.genre_uncorrected)}</div>` : ""}` },
-        { h: "Mixing", f: t => t.mixing ? `<span class="small">${[...(t.mixing.up || []), ...(t.mixing.down || [])].map(esc).join(", ")}</span>` : "" },
+        { h: "Genre", f: t => `${esc(t.library_genre || "–")}${t.genre && t.genre !== t.library_genre ? ` → <b>${esc(t.genre)}</b>` : ""}${t.genre_uncorrected && t.genre_uncorrected !== t.genre ? `<div class="dim small">ungated ${esc(t.genre_uncorrected)}</div>` : ""}${SIMPLE() && mixingOf(t) ? `<details class="cellfold"><summary class="small muted">Mixing</summary><span class="small">${mixingOf(t)}</span></details>` : ""}` },
+        ...(SIMPLE() ? [] : [{ h: "Mixing", f: t => t.mixing ? `<span class="small">${mixingOf(t)}</span>` : "" }]),
         { h: "Judged on", f: t => `<span class="small dim">${esc(t.judged_on || t.note || "")}</span>` }], tlist.tracks || [],
         { rowAttr: (t, i) => { const k = trackStr?.strength[i]; if (k == null) return ""; const v = trackStr.value[i];
           return k < 0.5 ? `style="opacity:.45"` : `style="background:color-mix(in srgb, var(--accent) ${Math.round(k ** 2 * 35)}%, transparent)" data-tip="${esc(`${selName}: ${sel.kind === "genre" ? "its genre as heard" : sel.kind === "mood" ? `${pct(v)} over its stretch of the mix` : `${fmt(v, 2)} over its stretch of the mix`}`)}"`; } })}</div>` : ""}
@@ -734,6 +740,11 @@ function renderMix(d) {
     ${standalonePanel(d)}
     <details class="card"><summary class="muted">Raw JSON</summary><div class="tree" style="margin-top:8px">${tree(d)}</div></details>`)}`;
 }
+
+// A tracklist row's BPM on one line (F12): "124 → 144", the speed change in the tip
+const playedBpm = t => !t.played_bpm ? fmt(t.bpm)
+  : `<span class="nowrap" data-tip="${esc(`Its own ${fmt(t.bpm)} BPM, played at ${t.played_bpm}${t.speed ? ` (${t.speed})` : ""}`)}">${fmt(t.bpm)}→${t.played_bpm}</span>`;
+const mixingOf = t => t.mixing ? [...(t.mixing.up || []), ...(t.mixing.down || [])].map(esc).join(", ") : "";
 
 // The big sections on a mix's page and the all-mixes page fold (cards marked data-foldable; small ones don't, nor the
 // cards side by side in a grid row, which stay as tall as their neighbours): click the heading. The choice is

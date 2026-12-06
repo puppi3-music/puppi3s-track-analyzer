@@ -98,6 +98,7 @@ async function acceptColours(paths) {  // guessed colours checked and right: you
 function colourMarked(paths, action) {  // a colour review mark changed: the cached track lists show it too
   const set = new Set(paths);
   for (const list of Object.values(S.tracks)) for (const t of list) if (set.has(t.path) && t.colour_review) { if (action) t.colour_review.marked = action; else delete t.colour_review.marked; }
+  trayDraw();
 }
 async function hold(paths, kind, on) {
   const d = await postJSON("/api/hold", { paths, kind, on });
@@ -210,6 +211,43 @@ function details(key, names, html, label = "Details") {
   if (!SIMPLE()) return html;
   return `<details class="more" data-more="${esc(key)}" ${FOLDS.has(key) ? "open" : ""}><summary>${esc(label)} <span class="hint">${names.length} more: ${names.map(esc).join(" · ")}</span></summary>${html}</details>`;
 }
+// B3 (docs/UX.md): words before numbers on Simple. A score reads as a word compared with the top one: the top
+// "mostly", or "mainly" when the next is within 60% of it; the others "nearly as much" (85%+), "a lot" (60%+), "some"
+// (30%+), "a little". (Shares of the top alone read "mostly" on nearly every genre of a real mix: the top three sit
+// close.) The number stays in the bar's tip and in the card's "How this was measured" fold.
+const wordsOf = v => v.map((x, i) => i === 0 ? (v.length < 2 || v[1] / x < 0.6 ? "mostly" : "mainly")
+  : x / v[0] >= 0.85 ? "nearly as much" : x / v[0] >= 0.6 ? "a lot" : x / v[0] >= 0.3 ? "some" : "a little");
+function scoreWords(values) {  // in any order: worked out highest first, given back in the values' order
+  const order = values.map((v, i) => i).sort((a, b) => values[b] - values[a]), sorted = order.map(i => values[i]);
+  if (!(sorted[0] > 0)) return values.map(() => "");
+  const w = wordsOf(sorted), out = [];
+  order.forEach((i, k) => { out[i] = w[k]; });
+  return out;
+}
+// bar items (sorted, highest first) with their word as the value on Simple; Full keeps the numbers
+const worded = items => { if (!SIMPLE()) return items; const w = scoreWords(items.map(i => i.value || 0)); return items.map((i, k) => ({ ...i, valText: w[k] })); };
+// "Mainly Trance, with nearly as much Tech Trance and some Hard Trance": the top three that aren't "a little"
+function scoreSentence(items) {
+  const w = scoreWords(items.map(i => i.value || 0)), of = x => x === "a lot" ? "a lot of" : x;
+  const parts = items.slice(0, 3).map((i, k) => [w[k], i.label]).filter(([x], k) => k === 0 || x !== "a little");
+  if (!parts.length) return "";
+  const [first, ...rest] = parts.map(([x, l]) => `${of(x)} <b>${esc(l)}</b>`);
+  const tail = rest.length > 1 ? `${rest.slice(0, -1).join(", ")} and ${rest.at(-1)}` : rest[0];
+  return `<p class="sentence">${first[0].toUpperCase() + first.slice(1)}${tail ? `, with ${tail}` : ""}</p>`;
+}
+// "How this was measured" (B3): method notes and decimals in a fold on Simple; on Full they show as they are
+const measured = html => !html.trim() ? "" : SIMPLE() ? `<details class="howfold"><summary class="small muted">How this was measured</summary>${html}</details>` : html;
+// Jargon with a short definition: a dotted underline, the definition in #tip on hover, keyboard focus or a tap
+const GLOSSARY = {
+  camelot: ["Camelot", "a key as a number and a letter (8A). Keys next to each other on the wheel (7A, 9A, 8B) mix without clashing."],
+  lufs: ["LUFS", "loudness as the ear hears it, over the whole recording. 0 is the loudest; −8 is louder than −14."],
+  lu: ["LU", "loudness units. The range says how far the loudness moves between the quiet and the loud parts: small is steady."],
+  hype: ["hype", "1 to 10 within your collection: how much rave sound and energy a track has, from the last scan."],
+  gap: ["gap", "how many colours apart your colour and what the track sounds like are, on your scale from Red to Magenta."],
+  confidence: ["confidence", "how sure the colour model is of what it hears, from 0 to 100%."],
+  tempo: ["tempo view", "every track as heard sped up or slowed to one tempo, the way you play them. Made on the Tempo view tab."],
+};
+const term = (key, text) => `<span class="term" tabindex="0" data-tip="${esc(`${GLOSSARY[key][0]}: ${GLOSSARY[key][1]}`)}">${esc(text ?? GLOSSARY[key][0])}</span>`;
 document.addEventListener("toggle", e => { const k = e.target.dataset?.more; if (k) { if (e.target.open) FOLDS.add(k); else FOLDS.delete(k); } }, true);
 function modeSwitch() {  // the mode beside View (Q1); Files has no tab on Simple
   $("#viewnow").textContent = S.libs?.mode ? ` · ${SIMPLE() ? "Simple" : "Full"}` : "";

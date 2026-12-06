@@ -145,3 +145,16 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   (`ta-rows` in localStorage, beside `ta-cols`), `COMPACT()`; `#ttable.compact` keeps one line per row (`trackName(t,
   true)` and the genre cell move the second line into `data-tip`). `colMenu(x, y, redraw, spec, opener)`: with an
   opener (Tracks' **Columns** button) the focus goes in, ↑↓/Home/End move, Escape gives it back.
+- Tray and words (docs/UX.md, 17-7): `#tray` (jobs-update.js) counts what waits for the DJ app from the normal
+  library's tracks list (`TRAY_KINDS`: `cues_approved`, `grid_approved`, `names_from_dj`, `colour_review.marked` =
+  approve); `trayDraw()` runs from `navCounts()`, `route()`, `colourMarked()`, a cue approval, a write's end and
+  wherever `S.tracks` is cleared (it fetches the list again when it's gone). Not in a snapshot or a tempo view; holds
+  aren't counted (a hold writes nothing). Cues and grids: Review & write… = `writeDialog("sync", { only })`, one
+  undo; names and recolours open their own job. `writeDialog(action, options, onDone, after)`: `after(j)` runs when
+  the dialog closes after `action` was written and not undone there (the tray's `toast()` with Undo). `toast(html,
+  [[label, fn]])` (one at a time, 10 s unless hovered or focused, Escape). Simple hides Tracks' Write buttons; Full
+  keeps them (Q3). `body.has-tray` pads the page so the tray covers nothing at the end. B3: `worded(items)` gives
+  bar items their word on Simple (`scoreWords`, `wordsOf`), `scoreSentence(items)` the line above them,
+  `measured(html)` folds method notes on Simple ("How this was measured"), `term(key)` a `GLOSSARY` word with its
+  definition in `#tip` (a tab stop: focus and tap show it). Mixes' tracklist BPM is `playedBpm` ("124→144", the
+  speed in the tip); on Simple the Mixing column is a fold in the Genre cell.

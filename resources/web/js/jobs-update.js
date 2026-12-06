@@ -53,6 +53,7 @@ async function jobEnded(j) {
   await refreshSetupNote();
   rerenderSetup();
   S.refreshRetrain?.();  // a write or a training changes what there is to learn
+  if (!j.dry_run) trayDraw();  // what's still waiting for the DJ app
 }
 // Draw the Setup page again in place (no "Loading…", so it doesn't jump).
 function rerenderSetup() { if (S.page === "setup") pageSetup($("#main")).catch(e => { $("#main").innerHTML = errBox(e); }); }
@@ -145,11 +146,13 @@ const MULTI = new Set(["sync", "copy"]);  // several steps: the preview ticks wh
 const ONE_UNDO = { sync_undo: "last sync (all of its steps at once)", copy_undo: "last copy from the other DJ app (all of its steps at once)" };
 const OPEN_WARN = `<div class="warnbox"><b>Your DJ app is open.</b> Quit it first: it saves its library when it quits and would undo these changes. Then press Check again.</div>`;
 
-// Preview → write → undo for one of the CLI's writers, in a dialog.
-async function writeDialog(action, options = {}, onDone) {
+// Preview → write → undo for one of the CLI's writers, in a dialog. `after(j)` runs when the dialog closes after
+// `action` was written (not taken back in it): the tray's toast offers its Undo then.
+async function writeDialog(action, options = {}, onDone, after) {
   const st = await getSetup().catch(() => null), label = a => st?.actions?.[a] || a;
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.appendChild(dlg);
-  dlg.addEventListener("close", () => { dlg.remove(); JOB.listeners.delete(live); });
+  let wrote = null;
+  dlg.addEventListener("close", () => { dlg.remove(); JOB.listeners.delete(live); if (wrote) after?.(wrote); });
   let title = label(action);
   const show = (html, buttons = "") => {
     dlg.innerHTML = `<h3>${esc(title)}</h3>${html}<div class="filters" style="margin-top:12px">${buttons}<button data-close>Close</button><span class="small muted" id="wd-msg"></span></div>`;
@@ -162,7 +165,7 @@ async function writeDialog(action, options = {}, onDone) {
     try { return await startJob(act, opts, dry); } catch (e) { return { error: e.message, command: "" }; }
   }
   async function preview(act, opts) {
-    title = label(act);
+    title = act === "sync" && opts.only ? `Write the changes waiting for ${DJ()}` : label(act);  // the tray's: just those steps
     if (NO_PREVIEW.has(act)) {
       const rb = st?.dj_app?.app === "rekordbox", app = rb ? "Rekordbox" : "Traktor";
       show(`<div>Puts ${rb ? "master.db" : "collection.nml"} back to how it was before the analyzer's ${ONE_UNDO[act] || "last change"}${!ONE_UNDO[act] && st?.traktor_backup ? ` (backup <span class="mono">${esc(st.traktor_backup)}</span>)` : ""}.
@@ -209,6 +212,7 @@ async function writeDialog(action, options = {}, onDone) {
       });
       return again(act, opts);
     }
+    wrote = act === action ? j : null;  // an undo written from here takes the write back: no toast for it
     const r = j.result || {}, undo = act === "colors_write_marked" && !r.undo ? null : j.undo;
     if (r.restart) return restartApp((html, buttons) => show(html, buttons), r);
     show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(r)}
@@ -359,3 +363,77 @@ function updateDot() {
   setupDot("update", u.newer ? (u.target?.dev ? `Dev build ${u.latest.replace("dev ", "")} is out` : `Version ${u.latest} is out`) : u.pending?.steps?.length ? "Steps left after the update" : "");
 }
 
+
+// ---------- the changes tray (docs/UX.md B4) ----------
+// What is approved or marked on this page but not in the DJ app yet, counted from the normal library's tracks list.
+// Cues and grid fixes are sync steps: Review & write… opens the sync preview with just those (one write, one undo).
+// Names and marked recolours keep their own preview and undo. Not in a snapshot or a tempo view.
+const TRAY_KINDS = [
+  { id: "cues", step: "cues", has: t => !!t.cues_approved, say: n => `cues on ${n} track${n === 1 ? "" : "s"}` },
+  { id: "grids", step: "grids", has: t => t.grid_approved != null, say: n => `${n} grid fix${n === 1 ? "" : "es"}` },
+  { id: "names", act: "names", has: t => !!t.names_from_dj, say: n => `${n} name${n === 1 ? "" : "s"} from ${DJ()}`,
+    tip: () => `Files with no artist or title tags: writes ${DJ()}'s names into them (shows what changes first)` },
+  { id: "recolours", act: "colors_write_marked", has: t => t.colour_review?.marked === "approve", say: n => `${n} recolour${n === 1 ? "" : "s"}`,
+    tip: () => `Tracks you marked Approve on the Colours tab: recolours them to what they sound like (shows what changes first)` },
+];
+function trayDraw() {
+  const box = $("#tray"); if (!box) return;
+  const list = S.tracks?.native;
+  if (SNAP || S.lib !== "native" || !list) {
+    if (!SNAP && S.lib === "native" && !list) getTracks("native").then(trayDraw, () => {});  // cleared by a write: count again
+    return trayShow(false);
+  }
+  const kinds = TRAY_KINDS.map(k => ({ ...k, n: list.filter(k.has).length })).filter(k => k.n);
+  const total = kinds.reduce((a, k) => a + k.n, 0);
+  if (!total) return trayShow(false);
+  const sync = kinds.filter(k => k.step), own = kinds.filter(k => k.act);
+  const key = JSON.stringify(kinds.map(k => [k.id, k.n]));
+  if (box.dataset.key !== key || box.hidden) {  // redrawn only when a count changed: the focus stays on its button
+    box.dataset.key = key;
+    box.innerHTML = `<span class="count" aria-hidden="true">${total}</span>
+      <div class="what"><b>${total} change${total === 1 ? "" : "s"} ready for ${esc(DJ())}</b>
+        <div class="kinds">${kinds.map(k => `<span class="chip">${esc(k.say(k.n))}</span>`).join("")}</div></div>
+      <span class="small muted note-safe">Backed up first · undo after</span>
+      <span class="acts">${sync.length ? `<button class="primary" data-tray="sync" data-tip="${esc(`Shows what changes in ${DJ()} first (quit ${DJ()} to write): ${sync.map(k => k.say(k.n)).join(", ")}. One undo for all of it`)}">Review &amp; write…</button>` : ""}${own.map((k, i) =>
+        `<button class="${!sync.length && !i ? "primary" : ""}" data-tray="${k.id}" data-tip="${esc(k.tip())}">${sync.length || own.length > 1 ? `Write ${esc(k.say(k.n))}…` : "Review &amp; write…"}</button>`).join("")}</span>`;
+  }
+  trayShow(true);
+}
+function trayShow(on) {
+  const box = $("#tray");
+  if (box.hidden === !on) return;
+  box.hidden = !on; document.body.classList.toggle("has-tray", on);
+}
+// after a write from the tray: count again (the tracks list and Setup's counts changed), and offer Undo for a while
+function trayAfter() { S.tracks = {}; SETUP = null; if (S.page === "tracks") S.reloadTracks?.(); else if (S.page === "colours") route(); trayDraw(); }
+function trayToast(j) {
+  toast(`Written to ${esc(DJ())}.`, j.undo ? [[`Undo…`, () => writeDialog(j.undo, {}, trayAfter)]] : []);
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-tray]"); if (!b) return;
+  const kind = b.dataset.tray, list = S.tracks?.native || [];
+  if (kind === "sync") {
+    const only = TRAY_KINDS.filter(k => k.step && list.some(k.has)).map(k => k.step);
+    if (only.length) writeDialog("sync", { only }, trayAfter, trayToast);
+  } else {
+    const k = TRAY_KINDS.find(x => x.id === kind);
+    if (k) writeDialog(k.act, {}, trayAfter, trayToast);
+  }
+});
+// A short message at the bottom with buttons, e.g. Undo after a write. It stays while the mouse or the focus is on it,
+// goes after 10 s (or Escape, or ×). One at a time.
+function toast(html, buttons = []) {
+  document.querySelector(".toast")?.remove();
+  const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status");
+  t.innerHTML = `<span>${html}</span>${buttons.map(([label], i) => `<button data-t="${i}">${esc(label)}</button>`).join("")}<button class="x" aria-label="Close" data-t="x">×</button>`;
+  document.body.appendChild(t);
+  const tray = $("#tray");  // above the tray, whatever its height (it wraps on a phone)
+  if (tray && !tray.hidden) t.style.bottom = `calc(${tray.offsetHeight + 20}px + env(safe-area-inset-bottom, 0px))`;
+  let timer = 0;
+  const go = () => { clearTimeout(timer); t.remove(); };
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => { if (!t.matches(":hover, :focus-within")) go(); else wait(); }, 10000); };
+  t.addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (!b) return; go(); if (b.dataset.t !== "x") buttons[+b.dataset.t][1](); });
+  t.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); go(); } });
+  wait();
+  return t;
+}

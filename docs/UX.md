@@ -28,8 +28,8 @@ speed measured first, accessibility and security rules added (see the Log).
     phone cards and the docked panel work.
 
 ### Still to settle (proposed values; decided from screenshots at the stage that builds them)
-(L7's small collection was settled in 17-4: under 100 tracks nothing folds.)
-- **B3's words** (17-7): share of the top score ≥ 0.6 "mostly", ≥ 0.3 "a lot", ≥ 0.15 "some", below "a little".
+(L7's small collection was settled in 17-4: under 100 tracks nothing folds. B3's words were settled in 17-7:
+compared with the top score, see the Log.)
 - **B2's "keys with few tracks"** (17-12): a Camelot key with under 3 tracks while both its neighbours on the wheel
   have 10 or more (a gap in what mixes together).
 - **`bpm:` in A3** (17-9): the BPM the page shows (the tempo view's when one is on, as the BPM column), with
@@ -319,7 +319,7 @@ says so.
 | 17-4 | ✅ 2026-12-05 |
 | 17-5 | ✅ 2026-12-05 |
 | 17-6 | ✅ 2026-12-05 |
-| 17-7 | to do |
+| 17-7 | ✅ 2026-12-06 |
 | 17-8 | to do |
 | 17-9 | to do |
 | 17-10 | to do |
@@ -503,4 +503,29 @@ says so.
     130 px and grows to 240); compact rows with a chip or a guessed colour measured 35–36 px. No new colours (the
     field's `/` hint is 4.7:1). No Rust change. Shots in `logs/ux/17-6-after`, the header's before set in
     `17-6-before`.
-
+- **2026-12-06, stage 17-7 done (B4 with Q3, B3).** The maintainer kept every choice as built
+  (`logs/ux/17-7-review.html`, gitignored).
+  - B4: `#tray` at the bottom of every tab counts what waits for the DJ app from the normal library's tracks list:
+    approved cues, approved grid fixes, the DJ app's names for files without tags, recolours marked on Colours.
+    Cues and grids are sync steps, so **Review & write…** opens the sync preview with only those ticked (one write,
+    one backup, one undo; the dialog is titled "Write the changes waiting for …"). Names and marked recolours are
+    separate jobs: each has its own button and opens its own preview and undo (the maintainer's pick over adding
+    two sync steps in Rust). After a write from the tray a toast offers Undo… for 10 s. Holds aren't counted: a
+    hold writes nothing by itself. Not in snapshots or a tempo view. No new write path; no Rust change.
+  - Q3: on Simple the tray replaces Tracks' three Write buttons; Full keeps them and shows the tray too.
+  - B3's words: the planned cut-offs (share of the top score) read "mostly" on 103 of 115 genre bars of the 45
+    analysed mixes, where the top three genres sit close. Kept instead: compared with the top one, the top "mostly",
+    or "mainly" when the next is within 60% of it; the others "nearly as much" (85%+), "a lot" (60%+), "some"
+    (30%+), "a little". On Simple: Mixes' genre and style bars and the track panel's, a sentence above a mix's
+    genres, decimals and method notes (genre basis, the psy limit, approachability, loudness range, blend lag) in
+    "How this was measured" folds. `term()` gives Camelot, LUFS, LU, hype, gap, confidence and tempo view a
+    definition (`held` left out: the lock's tip and the panel's Hold note say it). The tracklist's BPM is one line
+    on both modes ("124→144", the speed in the tip); on Simple its Mixing column is a fold in the Genre cell.
+  - Checks: every budget met (big: a keystroke 41 ms, Tracks' first rows 447; the collection: 42 and 288). A real
+    write on a scratch copy of small, by keyboard over CDP: a grid fix approved, Tab to the tray, Enter, the
+    preview with only Grid fixes, Write it, the toast, Undo: the collection and the approval came back. Simple
+    shows no Write buttons on Tracks, Full all of them; the snapshot opens offline with no tray; a term takes
+    focus and shows its tip, Escape hides it. Contrast: the toast's text 19 and 15:1, its button edges 7.2 and
+    4.4:1, and its focus ring takes the toast's text colour (the accent ring was under 3:1 on it in dark). Fixed
+    on the way: the toast covered the wrapped tray at 400 px (it now sits above the tray's measured height). No
+    Rust change. Shots in `logs/ux/17-7-after` (the shot list gains `tray`, `traytracks`, `toast`, `mixsimple`).
