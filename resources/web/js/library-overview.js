@@ -79,7 +79,9 @@ function navCounts() {
 const SKELS = { overview: "tiles", tracks: "table", hype: "table", colours: "table" };  // the shape each tab loads in (L6)
 const PAGES = { overview: pageOverview, tracks: pageTracks, hype: pageHype, colours: pageColours, tempo: pageTempo, mixes: pageMixes, files: pageFiles, setup: pageSetup };
 async function route() {
-  const [page, ...rest] = (location.hash.slice(1) || "overview").split("/");
+  const hash = location.hash.slice(1) || "overview", at = hash.startsWith("tracks") ? hash.indexOf("?") : -1;  // #tracks/<path>?q=… (A3)
+  const [page, ...rest] = (at < 0 ? hash : hash.slice(0, at)).split("/");
+  S.hashQuery = at < 0 ? null : new URLSearchParams(hash.slice(at + 1));
   S.page = PAGES[page] && !(SNAP && (page === "files" || page === "setup")) ? page : "overview";  // a snapshot has neither
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + S.page));
   document.querySelector("dialog.sheet[open]")?.close();  // the phone's More or Filters sheet (B6)

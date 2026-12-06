@@ -26,7 +26,7 @@ details go there, never in this file.
   and Traktor collection in a temp home, with a stand-in analysis behind the `stand-in` feature: scan, tag, Traktor
   and Rekordbox writes/undo, the page's API, update and Windows path rules are real). `sh scripts/app-build.sh suite`
   runs them all as CI does (`.github/workflows/tests.yml`: Ubuntu, macOS, Windows, and each launcher started until
-  the page answers). docs/RUST-tests.md maps 1.x's `tests/*.py` to the Rust tests that replaced them.
+  the page answers). `node --test web-tests/*.test.mjs`: the page's pure scripts (Linux in CI). docs/RUST-tests.md maps 1.x's `tests/*.py` to the Rust tests that replaced them.
 
 ## Files
 Code is the Cargo workspace (`Cargo.toml`): `crates/*` and `dsp/`. `sh scripts/app-build.sh` builds

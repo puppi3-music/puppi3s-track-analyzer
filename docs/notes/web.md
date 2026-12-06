@@ -158,6 +158,19 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   `measured(html)` folds method notes on Simple ("How this was measured"), `term(key)` a `GLOSSARY` word with its
   definition in `#tip` (a tab stop: focus and tap show it). Mixes' tracklist BPM is `playedBpm` ("124→144", the
   speed in the tip); on Simple the Mixing column is a fold in the Genre cell.
+- Typed filters and saved views (docs/UX.md, 17-9): `js/query.js` is pure (tests: `node --test web-tests/*.test.mjs`)
+  and holds `TF0`, `CHECKS`, `colourOf`, `camelotNeighbours` and `QUERY`. One state, `TF`: the menus' keys, `terms` (typed
+  filters no menu can show, as typed) and `q` (the field's text). `QUERY.commit` moves the field's finished filters into
+  it (`takeTerms()`, tracks.js: at a space; Enter, ↓ or leaving the field take the last one too), `tests(TF, env)` gives
+  the row tests, `chips()` every filter in use (the menus' too), `toText` / `fromText` the whole state as a line and
+  back. `env` = `queryEnv(list)`: the list's genre names, which `genre:` needs (a whole name is that genre, part of one any
+  with it), so nothing is committed before the list is in. A new field: one line in `FIELDS` (its `eg` is the hint and
+  is tested as an example). The address is `#tracks/<path>?q=…&sort=-bpm` (`hashTrack`, `hashSoon` from `draw()`);
+  `route()` leaves the query in `S.hashQuery` and `pageTracks` applies it unless the address is the one this page wrote
+  last (`ownHash`), so a re-route can't bring back older filters. Replace `TF.terms`, never change it in place (TF0's
+  array is shared). `#tquery` is drawn by `queryRow()` only when its html changed, and not while a view is being named.
+  Views: `"views"` in settings.json, sent with `/api/libraries` (so a snapshot has them, read-only); `POST /api/views`
+  takes one change at a time (save / rename / remove). `smallMenu(button, [[label, fn]])` is a keyboard menu for reuse.
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

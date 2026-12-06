@@ -416,6 +416,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/update", false, G(wj::update_route)),
         r("/api/update/settings", true, S(wj::update_settings)),
         r("/api/mode", true, S(wj::set_mode)),
+        r("/api/views", true, S(wj::set_views)),
         r("/api/restart", true, S(wj::restart)),
         r("/api/quit", true, S(wj::quit)),
         r("/api/jobs", false, G(wj::jobs_state)),

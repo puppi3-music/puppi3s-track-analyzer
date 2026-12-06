@@ -1,0 +1,206 @@
+// ---------- filters you can type (docs/UX.md A3) ----------
+// The Tracks tab's query: what `bpm:124-128 key:8A~ -genre:"tech house" acid` means. Pure (no DOM, nothing of the page's
+// state), so web-tests/query.test.mjs runs it on its own with node.
+//
+// The filter's state (TF in tracks.js) is TF0's keys: the menus', `terms` (typed filters no menu can show, as typed) and
+// `q` (what's in the search field). QUERY.toText(TF) is all of it as one line (the address, a saved view) and
+// QUERY.fromText(line) reads it back.
+const TF0 = { q: "", genre: "", colour: "", key: "", harmonic: false, bpmMin: "", bpmMax: "", type: "track", held: "", cues: "", errors: false, genreTop: false, terms: [] };
+function camelotNeighbours(code) {
+  const m = code.trim().toUpperCase().match(/^(\d{1,2})([AB])$/); if (!m) return [code.trim().toUpperCase()];
+  const n = +m[1], l = m[2], w = x => (x - 1 + 12) % 12 + 1;
+  return [`${n}${l}`, `${w(n - 1)}${l}`, `${w(n + 1)}${l}`, `${n}${l === "A" ? "B" : "A"}`];
+}
+const colourOf = t => t.traktor_color || t.color;
+// the Tracks tab's "All tracks" menu: value → which tracks it lists
+const CHECKS = {
+  some: t => t.own_cues > 0, none: t => !t.own_cues, fixes: t => t.corrections > 0, approved: t => t.cues_approved,
+  grid: t => t.grid_off != null || t.grid_drift, grid_ok: t => t.grid_approved != null,
+  key: t => t.traktor_camelot && t.camelot && !camelotNeighbours(t.traktor_camelot).includes(t.camelot), guess: t => t.colour_guess,
+};
+const QUERY = (() => {
+  const low = v => (v ?? "").toString().toLowerCase();
+  const num = /^-?\d+(?:\.\d+)?$/;
+  const plain = s => num.test(s) ? +s : null;
+  // a track's length: 5:30, or minutes
+  const minutes = s => { const m = s.match(/^(\d+):([0-5]\d)$/); return m ? +m[1] * 60 + +m[2] : num.test(s) ? +s * 60 : null; };
+  // one number test: 128, 124-128, 124..128, >=124, <3, 124+. null = not one
+  function numTest(s, read, exact) {
+    const op = s.match(/^(>=|<=|>|<|=)(.+)$/);
+    if (op) {
+      const n = read(op[2]); if (n === null) return null;
+      const f = { ">=": v => v >= n, "<=": v => v <= n, ">": v => v > n, "<": v => v < n, "=": exact(n, op[2]) }[op[1]];
+      return Object.assign(f, op[1] === ">=" ? { lo: n } : op[1] === "<=" ? { hi: n } : {});
+    }
+    const plus = s.match(/^(.+)\+$/), p = plus && read(plus[1]);
+    if (plus && p !== null) return Object.assign(v => v >= p, { lo: p });
+    const r = s.match(/^(-?[\d.:]*\d)(?:\.\.|[-–])(-?\d[\d.:]*)$/), a = r && read(r[1]), b = r && read(r[2]);
+    if (r && a !== null && b !== null) { const lo = Math.min(a, b), hi = Math.max(a, b); return Object.assign(v => v >= lo && v <= hi, { lo, hi }); }
+    const n = read(s);
+    return n === null ? null : exact(n, s);
+  }
+  const whole = (n, s) => /\.\d/.test(s) ? v => Math.abs(v - n) < 0.05 : v => Math.round(v) === n;  // as the page shows it
+  const inMinute = (n, s) => s.includes(":") ? v => Math.round(v) === n : v => Math.floor(v / 60) * 60 === n;  // 6 = 6:00 to 6:59
+  // a date test: 2026, 2026-11, 2026-11-05, >=2026-11, 2026-10..2026-11, or the last 30d / 4w / 6m / 1y (>30d: longer ago)
+  function dateTest(s, now) {
+    const rel = s.match(/^(>=|<=|>|<)?(\d{1,4})([dwmy])$/i);
+    if (rel) {
+      const d = new Date(now), n = +rel[2], u = rel[3].toLowerCase();
+      if (u === "d" || u === "w") d.setDate(d.getDate() - n * (u === "w" ? 7 : 1));
+      else if (u === "m") d.setMonth(d.getMonth() - n); else d.setFullYear(d.getFullYear() - n);
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return rel[1]?.startsWith(">") ? v => v < day : v => v >= day;
+    }
+    const date = "\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?";
+    const r = s.match(new RegExp(`^(${date})\\.\\.(${date})$`));
+    if (r) { const [a, b] = r[1] <= r[2] ? [r[1], r[2]] : [r[2], r[1]]; return v => v >= a && v.slice(0, b.length) <= b; }
+    const m = s.match(new RegExp(`^(>=|<=|>|<)?(${date})$`)); if (!m) return null;
+    const p = m[2];
+    return { ">=": v => v >= p, "<=": v => v.slice(0, p.length) <= p, ">": v => v.slice(0, p.length) > p, "<": v => v.slice(0, p.length) < p }[m[1]]
+      || (v => v.slice(0, p.length) === p);
+  }
+  // A field's read(value, env) gives { test(track), menu: the menu's keys that say the same } or null (not a value it
+  // takes). eg: how to write it, shown while it's typed and when a value isn't one
+  const number = (get, eg, { read = plain, exact = whole, menu = null } = {}) => ({ eg, read: s => {
+    const f = numTest(s.replace(/\s/g, ""), read, exact);
+    return f && { test: t => { const v = get(t); return v != null && f(v); }, menu: menu && menu(f) };
+  } });
+  const text = (get, eg) => ({ eg, read: s => { const v = low(s); return { test: t => low(get(t)).includes(v) }; } });
+  const words = (map, eg) => ({ eg, read: s => Object.hasOwn(map, low(s)) ? map[low(s)] : null });
+  const check = k => ({ test: t => !!CHECKS[k](t), menu: { cues: k } });
+  const genres = t => [t.genre, t.genre_2, t.my_genre];
+  // genre: a whole name = that genre (as the menu); part of one, or with a *, every genre with it in the name
+  const genre = (of, top, eg) => ({ eg, read: (s, env) => {
+    const v = low(s.replace(/\*/g, "").trim()), name = s.includes("*") ? null : env.genres.find(g => low(g) === v);
+    if (!v) return null;
+    return name ? { test: t => of(t).includes(name), menu: { genre: name, genreTop: top } } : { test: t => of(t).some(g => low(g).includes(v)) };
+  } });
+  const cueNumber = number(t => t.own_cues ?? 0, "");
+  const FIELDS = {
+    bpm: number(t => t.mix_bpm, "bpm:128, bpm:124-128 or bpm:>=130 (the BPM shown)", { menu: f => f.lo !== undefined || f.hi !== undefined ? { bpmMin: String(f.lo ?? ""), bpmMax: String(f.hi ?? "") } : null }),
+    ownbpm: number(t => t.source_bpm || t.mix_bpm, "ownbpm:124-128 (the track's own tempo in a tempo view)"),
+    key: { eg: "key:8A, key:8A~ (mixes with 8A), key:8A,9A or key:unsure", read: s => {
+      if (low(s) === "unsure") return check("key");
+      const m = s.replace(/\s/g, "").toUpperCase().match(/^0?([1-9]|1[0-2])([AB])(~?)$/); if (!m) return null;
+      const k = m[1] + m[2], keys = m[3] ? camelotNeighbours(k) : [k];
+      return { test: t => keys.includes(t.mix_camelot), menu: { key: k, harmonic: !!m[3] } };
+    } },
+    colour: { eg: "colour:red, colour:red,orange, colour:none or colour:guessed", read: (s, env) => {
+      if (low(s) === "guessed") return check("guess");
+      if (low(s) === "none") return { test: t => !colourOf(t) };
+      const c = env.colours.find(c => low(c) === low(s));
+      return c ? { test: t => colourOf(t) === c, menu: { colour: c } } : null;
+    } },
+    genre: genre(genres, false, "genre:techno (that genre), genre:*techno* (any with it in the name), genre:\"tech house\""),
+    topgenre: genre(t => [t.genre], true, "topgenre:techno (only tracks with it as their top genre)"),
+    hype: number(t => t.hype, "hype:10, hype:>=7 or hype:4-6 (1 to 10)"),
+    stars: number(t => t.dj?.rating ?? 0, "stars:5, stars:>=4 or stars:0 (none)"),
+    cues: { eg: "cues:<3, cues:none, cues:some, cues:fixes or cues:approved", read: (s, env) => ["some", "none", "fixes", "approved"].includes(low(s)) ? check(low(s)) : cueNumber.read(s, env) },
+    grid: words({ off: check("grid"), approved: check("grid_ok") }, "grid:off (off the kicks or drifting) or grid:approved"),
+    lufs: number(t => t.lufs, "lufs:>-8 or lufs:-9..-7"),
+    len: number(t => t.duration_sec, "len:>6 (minutes), len:<5:30 or len:3-5", { read: minutes, exact: inMinute }),
+    added: { eg: "added:30d (the last 30 days; w, m, y too), added:2026-11 or added:>=2026", read: (s, env) => {
+      const f = dateTest(s, env.now); return f && { test: t => !!t.dj?.added && f(t.dj.added) }; } },
+    plays: number(t => t.dj?.plays ?? 0, "plays:0, plays:<3 or plays:>=10"),
+    held: words({ any: { test: t => !!(t.held_genre || t.held_colour), menu: { held: "any" } }, genre: { test: t => !!t.held_genre, menu: { held: "genre" } },
+      colour: { test: t => !!t.held_colour, menu: { held: "colour" } }, none: { test: t => !t.held_genre && !t.held_colour, menu: { held: "none" } } }, "held:any, held:genre, held:colour or held:none"),
+    type: words({ track: { test: t => t.type === "track", menu: { type: "track" } }, mix: { test: t => t.type === "dj_mix", menu: { type: "dj_mix" } },
+      any: { test: () => true, menu: { type: "" } } }, "type:track, type:mix or type:any"),
+    is: words({ error: { test: t => !!t.error && !t.error.startsWith("tags:"), menu: { errors: true } } }, "is:error (files that couldn't be analysed)"),
+    artist: text(t => t.artist, "artist:name"), title: text(t => t.title, "title:words"), album: text(t => t.album, "album:words"),
+    label: text(t => t.dj?.label, "label:name"), comment: text(t => t.dj?.comment, "comment:hype"),
+    folder: text(t => t.folder, "folder:name"), file: text(t => t.filename, "file:wav"),
+  };
+  const ALIAS = { color: "colour", length: "len", rating: "stars", loudness: "lufs", filename: "file", camelot: "key" };
+  const fieldOf = name => { const n = low(name), f = Object.hasOwn(ALIAS, n) ? ALIAS[n] : n; return Object.hasOwn(FIELDS, f) ? f : null; };
+  const unquote = s => s.replace(/"/g, "");
+  // a value's comma-separated parts, commas inside quotes kept; `any of them` is what a list means
+  const parts = v => (v.match(/(?:"[^"]*(?:"|$)|[^,"])+/g) || []).map(p => unquote(p).trim()).filter(Boolean);
+  // the line cut at its spaces, quoted text kept whole: { raw, at, end, neg, name, value }; a name without a colon is null
+  function tokens(line) {
+    const out = [];
+    for (const m of line.matchAll(/-?[a-z]+:(?:"[^"]*(?:"|$)|[^\s"])*|-?"[^"]*(?:"|$)|\S+/gi)) {
+      const t = m[0].match(/^(-?)(?:([a-z]+):)?([\s\S]*)$/i);
+      out.push({ raw: m[0], at: m.index, end: m.index + m[0].length, neg: !!t[1], name: t[2] ?? null, value: t[3] });
+    }
+    return out;
+  }
+  // one `field:value`: { field, test, menu, raw } or, for a value the field doesn't take, { field, bad: how to write it }.
+  // null: not a filter (a word, or a name no filter has)
+  function term(tok, env) {
+    const field = tok.name && fieldOf(tok.name); if (!field) return null;
+    const F = FIELDS[field], ps = parts(tok.value);
+    const raw = `${tok.neg ? "-" : ""}${field}:${tok.value}`, rs = ps.map(p => F.read(p, env));
+    if (!rs.length || rs.some(r => !r)) return { field, raw, bad: F.eg };
+    const any = rs.length === 1 ? rs[0].test : t => rs.some(r => r.test(t));
+    return { field, raw, test: tok.neg ? t => !any(t) : any, menu: !tok.neg && rs.length === 1 && rs[0].menu || null };
+  }
+  // a word (or "quoted words"): in the artist, title, file, album or folder. Nothing for a lone dash ("artist - title")
+  const hay = new WeakMap();
+  const hayOf = t => { let h = hay.get(t); if (h === undefined) hay.set(t, h = [t.artist, t.title, t.filename, t.album, t.folder].map(low).join("\n")); return h; };
+  function word(tok) {
+    // only a quote at the start quotes: 12" is the word 12"
+    const s = tok.name || /^-?"/.test(tok.raw) ? unquote(tok.raw) : tok.raw, neg = tok.neg && s.length > 1, w = low(neg ? s.slice(1) : s).trim();
+    if (!w || /^[-–—]+$/.test(w)) return null;
+    return neg ? t => !hayOf(t).includes(w) : t => hayOf(t).includes(w);
+  }
+  const env_ = e => ({ genres: [], colours: [], now: Date.now(), ...e });
+  // the tests of a whole query: every one has to pass. The search field's (TF.q) unfinished last term ("bpm:12") already
+  // counts; one that isn't a value yet ("bpm:") doesn't
+  function tests(F, env) {
+    env = env_(env); const out = [];
+    for (const raw of F.terms || []) { const r = term(tokens(raw)[0], env); if (r?.test) out.push(r.test); }
+    for (const tok of tokens(F.q)) { const r = term(tok, env), f = r ? r.test : word(tok); if (f) out.push(f); }
+    return out;
+  }
+  // names in the search field that look like a filter but are none: searched as text, and said so (while it's typed: once
+  // a space follows)
+  const unknown = (q, typing = false) => tokens(q).filter(t => t.name && t.value && !fieldOf(t.name) && !(typing && t.end === q.length)).map(t => t.raw);
+  // F with one more filter: its menu set, or added to the terms (once; a second bpm:124-128 replaces the menu's)
+  function add(F, r) {
+    if (r.menu) return { ...F, ...r.menu };
+    return F.terms.includes(r.raw) ? F : { ...F, terms: [...F.terms, r.raw] };
+  }
+  // the search field's finished filters (followed by a space, or every one when `all`) moved out of it into F
+  function commit(F, env, all = false) {
+    env = env_(env); let out = F, q = "", at = 0;
+    for (const tok of tokens(F.q)) {
+      const r = term(tok, env); if (!r || !(all || /\s/.test(F.q[tok.end] || ""))) continue;
+      out = add(out, r); q += F.q.slice(at, tok.at); at = tok.end;
+    }
+    if (out === F && !at) return F;
+    return { ...out, q: (q + F.q.slice(at)).replace(/\s+/g, " ").replace(/^ /, "") };
+  }
+  const quote = s => /[\s,"]/.test(s) ? `"${unquote(s)}"` : s;
+  // the menus' filters in use, each as it would be typed, with the keys that take it off
+  function menuTerms(F) {
+    const out = [], put = (raw, ...keys) => out.push({ raw, off: Object.fromEntries(keys.map(k => [k, TF0[k]])) });
+    if (F.type !== TF0.type) put(F.type ? "type:mix" : "type:any", "type");
+    if (F.errors) put("is:error", "errors");
+    if (F.genre) put(`${F.genreTop ? "topgenre" : "genre"}:${quote(F.genre)}`, "genre", "genreTop");
+    if (F.colour) put(`colour:${quote(F.colour.toLowerCase())}`, "colour");
+    if (F.bpmMin !== "" || F.bpmMax !== "") put(F.bpmMax === "" ? `bpm:>=${F.bpmMin}` : F.bpmMin === "" ? `bpm:<=${F.bpmMax}` : `bpm:${F.bpmMin}-${F.bpmMax}`, "bpmMin", "bpmMax");
+    if (F.key.trim()) put(`key:${quote(F.key.trim().toUpperCase())}${F.harmonic ? "~" : ""}`, "key", "harmonic");
+    if (F.held) put(`held:${F.held}`, "held");
+    if (F.cues) put({ grid: "grid:off", grid_ok: "grid:approved", key: "key:unsure", guess: "colour:guessed" }[F.cues] || `cues:${F.cues}`, "cues");
+    return out;
+  }
+  // every filter in use as a chip: { raw, next: F without it, bad: the hint when its value isn't one }
+  function chips(F, env) {
+    env = env_(env);
+    return [...menuTerms(F).map(m => ({ raw: m.raw, next: { ...F, ...m.off } })),
+      ...F.terms.map(raw => ({ raw, next: { ...F, terms: F.terms.filter(x => x !== raw) }, bad: term(tokens(raw)[0], env)?.bad }))];
+  }
+  const toText = F => [...menuTerms(F).map(m => m.raw), ...F.terms, F.q.trim()].filter(Boolean).join(" ");
+  const fromText = (line, env) => {
+    const F = commit({ ...TF0, q: line }, env, true);
+    return { ...F, q: F.q.trim() };
+  };
+  // what to show under the field for the filter being typed (the line's last token)
+  function hint(q) {
+    const tok = tokens(q).at(-1); if (!tok?.name || /\s$/.test(q) && tok.end < q.length) return null;
+    const f = fieldOf(tok.name);
+    return f ? FIELDS[f].eg : null;
+  }
+  return { tests, chips, commit, toText, fromText, unknown, hint, tokens, fields: Object.keys(FIELDS), eg: f => FIELDS[f].eg };
+})();

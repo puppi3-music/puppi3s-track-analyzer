@@ -91,6 +91,11 @@ jobs:
       - name: Tests
         shell: bash
         run: sh scripts/app-build.sh suite
+      # the page's pure scripts (resources/web/js/query.js); the runner's own node
+      - name: The page's tests (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        run: node --test web-tests/*.test.mjs
       - name: Search index is current (Linux)
         if: runner.os == 'Linux' && !cancelled()
         shell: bash

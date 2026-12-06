@@ -471,7 +471,7 @@ document.addEventListener("keydown", e => {
 });
 function goTab(page) {
   if (SNAP && (page === "files" || page === "setup")) return;  // a snapshot has neither
-  if (location.hash.slice(1).split("/")[0] !== page) location.hash = "#" + page;
+  if (location.hash.slice(1).split(/[/?]/)[0] !== page) location.hash = "#" + page;
 }
 function focusSearch() { $("#q").focus(); $("#q").select(); }  // the header's field: typing in it opens Tracks
 // the next (1) or previous (-1) track in the list on screen: focused, and opened when the panel is open
@@ -496,11 +496,15 @@ const KEY_LIST = () => [
     [["Page Up", "Page Down", "Home", "End"], "A screen up or down, the first or last (Tracks)"], [["Enter"], "Open the track's panel"], ...(SNAP ? [] : [[["X"], "Tick the track (Tracks)"]])]],
   ["Track panel", [[["Space"], "Play / pause"], [["1", "…", "8"], "Jump to hot cue 1–8"], ...(SNAP ? [] : [[["C"], "Add a cue where it plays"]]),
     [["←", "→"], "Back / forward a bar (with Shift: 8 bars)"], [["Esc"], "Close the panel"]]],
+  ["Filters you can type in the search field", [[["bpm:124-128"], "The BPM shown (<code>ownbpm:</code> the track's own). Also <code>hype:&gt;=7</code> <code>stars:5</code> <code>cues:&lt;3</code> <code>lufs:</code> <code>len:</code> <code>plays:</code>"],
+    [["key:8A~"], "Mixes with 8A (without the ~: only 8A)"], [["colour:red,orange"], "Any of these"], [['genre:"tech house"'], "Quotes around words with a space"],
+    [["added:30d"], `Added to ${esc(DJ())} in the last 30 days, or <code>added:2026-11</code>`], [["-genre:techno"], "Leaves them out. Works on a word too"],
+    [["Space", "or", "Enter"], "Turns what you typed into a chip; click a chip to change it"]]],
 ];
 function keySheet() {
   let d = $("#keysheet");
   if (!d) { d = document.createElement("dialog"); d.id = "keysheet"; d.className = "write keysheet"; d.setAttribute("aria-labelledby", "keysheet-h"); document.body.append(d); }
-  const k = ks => ks.map(x => x === "then" || x === "…" ? `<span class="dim">${x}</span>` : `<kbd>${esc(x)}</kbd>`).join(" ");
+  const k = ks => ks.map(x => x === "then" || x === "or" || x === "…" ? `<span class="dim">${x}</span>` : `<kbd>${esc(x)}</kbd>`).join(" ");
   d.innerHTML = `<h3 id="keysheet-h">Keyboard keys</h3><dl>${KEY_LIST().map(([h, rows]) => `<dt class="sec"><h4>${h}</h4></dt>${rows.map(([ks, what]) => `<dt>${k(ks)}</dt><dd>${what}</dd>`).join("")}`).join("")}</dl>
     <label class="keys-on"><input type="checkbox" id="keys-on" ${keysOn ? "checked" : ""}> Single-key shortcuts anywhere on the page: <span><kbd>/</kbd> <kbd>G</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>?</kbd></span></label>
     <div class="small muted">Off: only the track list's and the panel's keys work, and this list opens from <b>Keyboard keys</b> at the foot of the page. None of them acts while you type in a field.</div>

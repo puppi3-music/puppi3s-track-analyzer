@@ -164,6 +164,41 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; font: i
 .fchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 99px; background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); font-size: 12px; white-space: nowrap; }
 .fchip button { padding: 0 6px; font-size: 11px; line-height: 16px; border-radius: 99px; }
+/* the row above the Tracks table: saved views, the filters in use (A3, A4) */
+.tquery { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 17px; margin-bottom: 12px; }
+.qgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.qviews + .qgroup { position: relative; }
+.qviews + .qgroup::before { content: ""; position: absolute; left: -9px; top: 5px; height: 18px; border-left: 1px solid var(--line-strong); }
+.tquery .qlab { font-size: 12px; color: var(--text-2); }
+.fchip, .vchip { max-width: 100%; box-sizing: border-box; }
+.fchip .ftext { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 12px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.fchip button.ftext { border: 0; background: none; padding: 0; border-radius: 4px; }
+.fchip button.ftext:hover { text-decoration: underline; }
+.fchip.odd { background: none; border: 1px dashed var(--text-3); padding-right: 10px; white-space: normal; }
+.fchip.odd:has(button[data-unchip]) { padding-right: 4px; }
+.fchip.odd { border-radius: 14px; }
+.fchip.odd .ftext { flex: none; max-width: 60%; }
+.fchip .why { color: var(--text-2); }
+.vchip { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.vchip button { border: 0; border-radius: 0; background: none; padding: 3px 4px 3px 12px; font-size: 12px; line-height: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vchip button:last-child { flex: none; padding: 3px 10px 3px 6px; }
+.vchip button:only-child { padding: 3px 12px; }
+.vchip button:hover { background: var(--accent-soft); }
+.vchip button:focus-visible { outline-offset: -3px; border-radius: 99px; }
+.vchip.on { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+.vchip.on button:hover { background: color-mix(in srgb, var(--on-accent) 18%, transparent); }
+.vchip.on button:focus-visible { outline-color: var(--on-accent); }
+.qgroup > button { font-size: 12px; padding: 3px 12px; border-radius: 99px; }
+.qgroup > button.linkish { padding: 0 4px; color: var(--text-2); }
+.vform { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vform input { width: 180px; }
+.vform button { font-size: 12px; padding: 3px 12px; }
+#qhint { position: fixed; z-index: 60; max-width: min(420px, calc(100vw - 16px)); padding: 6px 10px; font-size: 12px; color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2); box-sizing: border-box; pointer-events: none; }
+#qhint[hidden], .tquery[hidden] { display: none; }
+.smallmenu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 5px; font-size: 13px; }
+.smallmenu button:hover, .smallmenu button:focus-visible { background: var(--accent-soft); }
+.smallmenu button:focus-visible { outline-offset: -2px; }
 .note { font-size: 12px; color: var(--text-2); margin-top: 8px; }
 
 /* bar lists */
@@ -657,6 +692,11 @@ dialog.sheet #f-more, dialog.sheet #f-cols { display: none; }
   #selbar .selbar > * { flex: none; white-space: nowrap; }
   #selbar .selbar { scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }  /* the edge fades: more buttons that way */
   .phone-only { display: inline-flex; }
+  .qgroup { width: 100%; }  /* the views in one row that scrolls sideways, the filters under it */
+  .qgroup::before { display: none; }
+  .qviews { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -4px; padding: 4px; box-sizing: content-box; mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  .qviews > * { flex: none; max-width: 260px; }
+  .qviews::after { content: ""; flex: none; width: 20px; }
   #main #tfilters, #t-names, #t-grids, #t-write { display: none; }  /* the filters in their sheet; the Write buttons in the tray (B4) */
   .drawer, .drawer.wide { width: 100vw; border-left: 0; box-shadow: none; }
   .drawer-head .backbtn { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 36px; font-size: 18px; padding: 2px 8px; }

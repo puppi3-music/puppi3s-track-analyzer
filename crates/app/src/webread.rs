@@ -150,6 +150,7 @@ pub fn libraries(_: &Ctx, _: &Query) -> J {
         ("app", s(app.clone())),
         ("app_name", s(if app == "rekordbox" { "Rekordbox" } else { "Traktor" })),
         ("mode", s(super::webjobs::page_mode()?)),
+        ("views", Json::List(super::webjobs::views()?)),
     ]))
 }
 

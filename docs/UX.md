@@ -29,11 +29,9 @@ speed measured first, accessibility and security rules added (see the Log).
 
 ### Still to settle (proposed values; decided from screenshots at the stage that builds them)
 (L7's small collection was settled in 17-4: under 100 tracks nothing folds. B3's words were settled in 17-7:
-compared with the top score, see the Log.)
+compared with the top score, see the Log. A3's `bpm:` was settled in 17-9: the BPM shown, `ownbpm:` the track's own.)
 - **B2's "keys with few tracks"** (17-12): a Camelot key with under 3 tracks while both its neighbours on the wheel
   have 10 or more (a gap in what mixes together).
-- **`bpm:` in A3** (17-9): the BPM the page shows (the tempo view's when one is on, as the BPM column), with
-  `ownbpm:` for the track's own.
 
 ## Ground rules
 - **The seven colours belong to the user.** Red to Magenta is the user's own scale. Nothing else on the page gets a
@@ -321,7 +319,7 @@ says so.
 | 17-6 | ✅ 2026-12-05 |
 | 17-7 | ✅ 2026-12-06 |
 | 17-8 | ✅ 2026-12-06 |
-| 17-9 | to do |
+| 17-9 | ✅ 2026-12-06 |
 | 17-10 | to do |
 | 17-11 | to do |
 | 17-12 | to do |
@@ -553,3 +551,18 @@ says so.
     get their swatches' 5.3:1 outline. No Rust change. Shots in `logs/ux/17-8-after` (before: `17-8-before`; the
     shot list gains `phone-tracks`, `phone-hype`, `phone-overview`, `phone-filters`, `phone-more`, `phone-stack`,
     `phone-drawer`: a 400 × 900 screen).
+- **2026-12-06, stage 17-9 done (A3 with A4).** Kept as built (`logs/ux/17-9-review.html`, gitignored).
+  - The Tracks search takes typed filters. They filter while typed; a space, Enter or leaving the field turns one into
+    a chip above the table (click to edit, ✕ to remove). Every filter in use is a chip, the menus' picks too, and the
+    menus follow what's typed. `bpm:` is the BPM shown, `ownbpm:` the track's own. Plain words: every one has to match,
+    anywhere; quotes are a phrase. `held` is typed `held:any`, so the word can still be searched.
+  - A value a filter doesn't take filters nothing and says how to write it; a name no filter has is searched as text.
+    An example shows under the field while a filter is typed; the `?` list has a section.
+  - The address holds the filters and sort (`#tracks?q=…&sort=…`). An Overview genre's chip now takes the genre off
+    (before, its ✕ widened to 2nd genres).
+  - "☆ Save view" (while a filter is on; not for words alone, so the list doesn't jump while searching) names the
+    filters and sort. Views sit above the table (one sideways row on a phone); clicking the one that's on clears it; ⋯
+    changes, renames or removes it, with Undo. In settings.json through `POST /api/views`; read-only in a snapshot.
+  - Checks: 37 steps in Chrome with real keys and clicks; the snapshot offline; every budget met (big: Tracks' first
+    rows 448 ms, a keystroke 39; the collection: 294 and 38). The Rust suite passes; `node --test web-tests/*.test.mjs`
+    is new, in CI on Linux. Shots in `logs/ux/17-9-after` (the shot list gains `typed` and five more like it).

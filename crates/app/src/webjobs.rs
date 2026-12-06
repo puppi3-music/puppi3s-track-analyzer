@@ -775,6 +775,98 @@ pub fn set_mode(_: &Ctx, b: &Body) -> J {
     Ok(obj(vec![("mode", s(m))]))
 }
 
+/// docs/UX.md A4: the Tracks tab's saved views, `"views"` in settings.json: [{name, q, sort}], in the order they were
+/// saved. `q` is the typed filters (resources/web/js/query.js reads it), `sort` a column's id, "-" before it for
+/// downwards. An entry that isn't one (a hand-edited file) is left out.
+pub(crate) fn views() -> Result<Vec<Json>, Error> {
+    let Some(Json::List(l)) = setting("views")? else { return Ok(vec![]) };
+    Ok(l.iter()
+        .filter_map(|v| {
+            let Json::Object(o) = v else { return None };
+            let t = |k: &str| match get(o, k) {
+                Some(Json::Str(x)) => Some(x.clone()),
+                _ => None,
+            };
+            view(&t("name")?, &t("q")?, &t("sort").unwrap_or_default()).ok()
+        })
+        .collect())
+}
+
+/// How many saved views, and how long a name and a query may be.
+const VIEWS: (usize, usize, usize) = (50, 60, 1000);
+
+/// One saved view, checked.
+fn view(name: &str, q: &str, sort: &str) -> J {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return value_err("Give the view a name.");
+    }
+    if name.chars().count() > VIEWS.1 || name.chars().any(char::is_control) {
+        return value_err(format!("A view's name can be up to {} letters long.", VIEWS.1));
+    }
+    if q.chars().count() > VIEWS.2 || q.chars().any(char::is_control) {
+        return value_err(format!("A view's filters can be up to {} letters long.", VIEWS.2));
+    }
+    let col = sort.strip_prefix('-').unwrap_or(sort);
+    if col.len() > 40 || !col.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+        return value_err(format!("Unknown sort {}.", py_repr(sort)));
+    }
+    Ok(obj(vec![("name", s(name)), ("q", s(q)), ("sort", s(sort))]))
+}
+
+/// POST /api/views: one change to the saved views, so two open pages don't undo each other's. {do: "save", name, q, sort,
+/// at?} (a view of that name is replaced in its place; `at`: where a new one goes, for an undo), {do: "rename", name, to}
+/// or {do: "remove", name}. Names differ by more than case. The answer is the new list.
+pub fn set_views(_: &Ctx, b: &Body) -> J {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let t = |k: &str| get(b, k).map(pystr).unwrap_or_default();
+    let name_of = |v: &Json| match super::jkey(v, "name") {
+        Some(Json::Str(n)) => n.to_lowercase(),
+        _ => String::new(),
+    };
+    let mut l = views()?;
+    let find = |l: &[Json], n: &str| l.iter().position(|v| name_of(v) == n.to_lowercase());
+    let (what, name) = (t("do"), t("name"));
+    match what.as_str() {
+        "save" => {
+            let v = view(&name, &t("q"), &t("sort"))?;
+            match find(&l, &name_of(&v)) {
+                Some(i) => l[i] = v,
+                None if l.len() >= VIEWS.0 => return value_err(format!("That's {} saved views already: remove one first.", VIEWS.0)),
+                None => {
+                    let i = match get(b, "at") {
+                        Some(Json::Int(i)) => usize::try_from(*i).unwrap_or(0).min(l.len()),
+                        _ => l.len(),
+                    };
+                    l.insert(i, v);
+                }
+            }
+        }
+        "rename" | "remove" => {
+            let Some(i) = find(&l, &name) else {
+                return value_err(format!("There's no saved view called {} any more.", py_repr(&name)));
+            };
+            if what == "remove" {
+                l.remove(i);
+            } else {
+                let f = |k: &str| match super::jkey(&l[i], k) {
+                    Some(Json::Str(x)) => x.clone(),
+                    _ => String::new(),
+                };
+                let v = view(&t("to"), &f("q"), &f("sort"))?;
+                if find(&l, &name_of(&v)).is_some_and(|j| j != i) {
+                    return value_err(format!("There's a saved view called {} already.", py_repr(&t("to"))));
+                }
+                l[i] = v;
+            }
+        }
+        _ => return value_err(format!("Unknown change {}: save, rename or remove.", py_repr(&what))),
+    }
+    save_setting("views", if l.is_empty() { None } else { Some(Json::List(l.clone())) })?;
+    Ok(obj(vec![("views", Json::List(l))]))
+}
+
 /// update.channel(): 'stable' (the default) or 'dev'. An installed copy is always on stable: the dev build has no
 /// installers (stage 15b-4; IDEAS.md).
 pub(crate) fn channel() -> Result<String, Error> {

@@ -1,34 +1,87 @@
 // ---------- tracks ----------
-const TF0 = { q: "", genre: "", colour: "", key: "", harmonic: false, bpmMin: "", bpmMax: "", type: "track", held: "", cues: "", errors: false, genreTop: false };
+// TF0 (no filter), the query's grammar and what each filter means: query.js
 const TF = { ...TF0 };
-try { const { _sort, ...tf } = JSON.parse(sessionStorage.getItem("ta-tf") || "{}"); Object.assign(TF, tf); if (_sort) S.trackSort = _sort; } catch (e) {}  // a refresh keeps the Tracks filters
+try { const { _sort, ...tf } = JSON.parse(sessionStorage.getItem("ta-tf") || "{}"); Object.assign(TF, tf); if (!Array.isArray(TF.terms)) TF.terms = []; if (_sort) S.trackSort = _sort; } catch (e) {}  // a refresh keeps the Tracks filters
+// the genre names a list has (a typed genre: with a whole name is that genre), kept per list
+const GENRES = new WeakMap();
+const queryEnv = list => { let g = GENRES.get(list); if (!g) GENRES.set(list, g = [...new Set(list.flatMap(t => [t.genre, t.genre_2, t.my_genre]).filter(Boolean))].sort()); return { genres: g, colours: COLOURS }; };
+// A3: the finished filters in the search field (a space after them; every one when `all`) leave it and become chips or
+// set their menu. Not before the list is in (its genres say what genre: means); true when one did
+function takeTerms(all = false) {
+  const list = S.tracks[S.lib]; if (!list) return false;
+  const next = QUERY.commit(TF, queryEnv(list), all); if (next === TF) return false;
+  const q = $("#q"), tail = q.value.length - (q.selectionEnd ?? q.value.length);
+  Object.assign(TF, next);
+  q.value = TF.q; if (document.activeElement === q) { const at = Math.max(0, TF.q.length - tail); q.setSelectionRange(at, at); }
+  return true;
+}
+// how to write the filter being typed, under the field
+function qHint() {
+  const q = $("#q"), eg = document.activeElement === q ? QUERY.hint(q.value) : null; let box = $("#qhint");
+  if (!eg) { if (box) box.hidden = true; return; }
+  if (!box) { box = document.createElement("div"); box.id = "qhint"; box.setAttribute("role", "status"); document.body.append(box); }
+  if (box.hidden || box.textContent !== eg) { box.hidden = false; box.textContent = eg; }
+  const r = q.getBoundingClientRect();
+  box.style.top = `${r.bottom + 4}px`; box.style.left = `${Math.max(8, Math.min(r.left, document.documentElement.clientWidth - box.offsetWidth - 8))}px`;
+}
 // the header's search field (docs/UX.md L2; the palette from A1 on): it filters Tracks, and typing on another tab opens it
 $("#q").value = TF.q;
-$("#q").addEventListener("input", e => { TF.q = e.target.value; if (S.page === "tracks" && $("#ttable")) S.searchTracks?.(); else goTab("tracks"); });
+const qDraw = () => { if (S.page === "tracks" && $("#ttable")) S.searchTracks?.(); else goTab("tracks"); };
+$("#q").addEventListener("input", e => { TF.q = e.target.value; if (!e.isComposing) takeTerms(); qHint(); qDraw(); });
 $("#q").addEventListener("keydown", e => {
   if (e.key === "Escape") { e.preventDefault(); if (e.target.value) { e.target.value = ""; e.target.dispatchEvent(new Event("input")); } else e.target.blur(); }
-  else if ((e.key === "Enter" || e.key === "ArrowDown") && !e.isComposing) { e.preventDefault(); if (S.page !== "tracks") goTab("tracks"); else S.firstRow?.(); }
+  else if ((e.key === "Enter" || e.key === "ArrowDown") && !e.isComposing) {
+    e.preventDefault();
+    if (takeTerms(true)) { qHint(); qDraw(); if (e.key === "Enter") return; }  // Enter: the filter becomes a chip; again: the first row
+    if (S.page !== "tracks") goTab("tracks"); else S.firstRow?.();
+  }
 });
-addEventListener("pagehide", () => { try { sessionStorage.setItem("ta-tf", JSON.stringify({ ...TF, _sort: S.trackSort })); sessionStorage.setItem("ta-scroll", JSON.stringify({ hash: location.hash, y: scrollY })); } catch (e) {} });
-// the open track lives in the address (#tracks/<path>), so a refresh opens it again; replaceState doesn't fire hashchange or add history
-const hashTrack = path => { if (S.page === "tracks") try { history.replaceState(null, "", "#tracks" + (path ? "/" + encodeURIComponent(path) : "")); } catch (e) {} };
+// leaving the field finishes its last filter too (a moment later: a click on a chip has landed by then)
+$("#q").addEventListener("blur", () => { qHint(); setTimeout(() => { if (S.page === "tracks" && document.activeElement !== $("#q") && takeTerms(true)) qDraw(); }, 300); });
+addEventListener("resize", qHint);
+// the open track, the filters and the sort live in the address (#tracks/<path>?q=…&sort=…), so a refresh or a bookmark
+// opens them again; replaceState doesn't fire hashchange or add history. A `q` in an address this page didn't write
+// itself wins over the filters kept (pageTracks). The sort: a column's id, "-" before it = downwards
+const sortText = () => (S.trackSort.dir < 0 ? "-" : "") + S.trackSort.key;
+function setSort(text) { const key = (text || "track").replace(/^-/, ""); if (Object.hasOwn(SORTS, key)) S.trackSort = { key, dir: text?.startsWith("-") ? -1 : 1 }; }
+let ownHash = null, hashTimer = 0;
+const hashTrack = path => {
+  clearTimeout(hashTimer); hashTimer = 0;
+  if (S.page !== "tracks" || !/^#tracks(?:[/?]|$)/.test(location.hash)) return;
+  const q = QUERY.toText(TF), sort = sortText();
+  try { history.replaceState(null, "", "#tracks" + (path ? "/" + encodeURIComponent(path) : "") + (q ? `?q=${encodeURIComponent(q)}${sort === "track" ? "" : `&sort=${sort}`}` : "")); ownHash = location.hash; } catch (e) {}
+};
+const hashNow = () => hashTrack(panelOpen() ? $("#drawer").dataset.path : null);
+const hashSoon = () => { clearTimeout(hashTimer); hashTimer = setTimeout(hashNow, 300); };  // once typing pauses (browsers limit replaceState)
+addEventListener("pagehide", () => { if (hashTimer) hashNow(); try { sessionStorage.setItem("ta-tf", JSON.stringify({ ...TF, _sort: S.trackSort })); sessionStorage.setItem("ta-scroll", JSON.stringify({ hash: location.hash, y: scrollY })); } catch (e) {} });
 // the Tracks tab with only this filter set (Everything, so the counts match the Overview's)
 function showTracks(filter) { Object.assign(TF, TF0, { type: "" }, filter); location.hash = "tracks"; }
 document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) showTracks(JSON.parse(g.dataset.go)); });
-const SEL = new Set();
-function camelotNeighbours(code) {
-  const m = code.trim().toUpperCase().match(/^(\d{1,2})([AB])$/); if (!m) return [code.trim().toUpperCase()];
-  const n = +m[1], l = m[2], w = x => (x - 1 + 12) % 12 + 1;
-  return [`${n}${l}`, `${w(n - 1)}${l}`, `${w(n + 1)}${l}`, `${n}${l === "A" ? "B" : "A"}`];
+// a small menu under a button: [label, what it does] rows. ↑ ↓ Home End move, Escape or Tab closes and gives the focus back
+function smallMenu(opener, items) {
+  document.querySelectorAll(".usemenu").forEach(m => m.remove());
+  const menu = document.createElement("div"); menu.className = "usemenu smallmenu"; menu.setAttribute("role", "menu");
+  menu.innerHTML = items.map(([label], i) => `<button role="menuitem" data-i="${i}">${esc(label)}</button>`).join("");
+  const close = back => { menu.remove(); opener.setAttribute("aria-expanded", "false"); if (back) opener.focus(); removeEventListener("keydown", key, true); document.removeEventListener("mousedown", out); removeEventListener("scroll", scr, true); };
+  const key = e => {
+    if (!menu.isConnected) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
+    if (!menu.contains(e.target)) return;
+    const its = [...menu.children], at = its.indexOf(e.target), to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: its.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); e.stopPropagation(); its[Math.max(0, Math.min(its.length - 1, to))].focus(); }
+    else if (e.key === "Tab") { e.preventDefault(); close(true); }
+  };
+  const out = e => { if (!menu.contains(e.target)) close(); }, scr = e => { if (!menu.contains(e.target)) close(); };
+  menu.addEventListener("click", e => { const b = e.target.closest("[data-i]"); if (b) { close(true); items[+b.dataset.i][1](); } });
+  document.body.append(menu); hideTip();
+  const r = opener.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${r.bottom + 4 + menu.offsetHeight > innerHeight ? r.top - menu.offsetHeight - 4 : r.bottom + 4}px`;
+  opener.setAttribute("aria-expanded", "true"); menu.firstChild.focus();
+  addEventListener("keydown", key, true); document.addEventListener("mousedown", out); addEventListener("scroll", scr, true);
 }
-const colourOf = t => t.traktor_color || t.color;
+const SEL = new Set();
 const UNBIASED_TIP = "Judged without knowing your colour (from training's cross-validation), so a colour you set by mistake doesn't pull it your way";
-// the Tracks tab's "All tracks" menu: value → which tracks it lists
-const CHECKS = {
-  some: t => t.own_cues > 0, none: t => !t.own_cues, fixes: t => t.corrections > 0, approved: t => t.cues_approved,
-  grid: t => t.grid_off != null || t.grid_drift, grid_ok: t => t.grid_approved != null,
-  key: t => t.traktor_camelot && t.camelot && !camelotNeighbours(t.traktor_camelot).includes(t.camelot), guess: t => t.colour_guess,
-};
 const colourPos = t => t.traktor_color ? COLOURS.indexOf(t.traktor_color) + 1 : t.color_position ?? 99;
 const SORTS = {
   track: t => `${t.artist || ""} ${t.title || t.filename}`.toLowerCase(), bpm: t => t.mix_bpm ?? 1e9, key: t => {
@@ -206,8 +259,12 @@ async function pageTracks(main, open) {
   const me = S.routeId;
   let all = await getTracks();
   if (me !== S.routeId) return;  // a newer page or library was picked meanwhile
+  // an address with a query in it (a bookmark, Back, a reload) wins over the filters kept; the one this page wrote is TF's
+  const hq = location.hash === ownHash ? null : S.hashQuery;
+  if (hq?.has("q")) { Object.assign(TF, QUERY.fromText(hq.get("q"), queryEnv(all))); setSort(hq.get("sort")); }
+  S.hashQuery = null; takeTerms();
   // a filter kept from before (a refresh, the Overview, another library) stays in its menu even when no track has it now
-  const genres = [...new Set([TF.genre, ...all.flatMap(t => [t.genre, t.genre_2, t.my_genre])].filter(Boolean))].sort();
+  const genres = [...new Set([TF.genre, ...queryEnv(all).genres].filter(Boolean))].sort();
   const nNames = all.filter(t => t.names_from_dj).length;  // names shown from the DJ app: the files' tags have none
   // Simple: mixes-with-it, type, held and cues fold behind "More filters", which counts the ones in use; Full: all in the row
   const simple = SIMPLE();
@@ -225,9 +282,9 @@ async function pageTracks(main, open) {
       <select id="f-held"><option value="">Held or not</option><option value="genre">Genre held</option><option value="colour">Colour held</option><option value="any">Anything held</option><option value="none">Nothing held</option></select>
       <select id="f-cues"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="guess">Colour guessed by the app, not checked yet</option></optgroup></select>
       </span>${simple ? `<button id="f-more"></button>` : ""}
-      <span id="f-chips" style="display:contents"></span>
       <button id="f-cols" aria-haspopup="true" aria-expanded="false" style="margin-left:auto" data-tip="Pick the table's columns (or right-click its head). Comfortable or compact rows: View at the top">Columns</button>
     </div>
+    <div class="tquery" id="tquery" hidden></div>
     ${viewBehind()}
     <div id="t-learn"></div>
     <div id="selbar"></div>
@@ -256,11 +313,16 @@ async function pageTracks(main, open) {
   });
   $("#f-more-box").addEventListener("change", moreLabel);
   moreLabel();
+  // the menus show the filter's state, whatever set it (typed, a saved view, the address, Clear filters)
+  const syncMenus = () => {
+    const g = $("#f-genre"); if (TF.genre && ![...g.options].some(o => o.value === TF.genre)) g.add(new Option(TF.genre));
+    for (const [id, k] of [["#f-genre", "genre"], ["#f-colour", "colour"], ["#f-bmin", "bpmMin"], ["#f-bmax", "bpmMax"], ["#f-key", "key"], ["#f-type", "type"], ["#f-held", "held"], ["#f-cues", "cues"]]) if ($(id).value !== TF[k]) $(id).value = TF[k];
+    $("#f-harm").checked = TF.harmonic; moreLabel();
+  };
   // the phone's filters (B6): the same .filters element moves into a sheet while it's open (its controls keep their
   // handlers and values) and back when it closes. Filters (n) counts the ones in use, chips included
-  const filtersOn = () => [TF.genre, TF.colour, TF.bpmMin !== "" || TF.bpmMax !== "", TF.key, TF.harmonic, TF.type !== TF0.type, TF.held, TF.cues, TF.errors, TF.genre && TF.genreTop].filter(Boolean).length;
   const filterCount = () => {
-    const n = filtersOn(), b = $("#f-open"); if (b) b.textContent = `Filters${n ? ` (${n})` : ""}`;
+    const n = QUERY.chips(TF).length, b = $("#f-open"); if (b) b.textContent = `Filters${n ? ` (${n})` : ""}`;
     const go = $("#fsheet-n"); if (go) go.textContent = `Show ${plural(shown.length, "track")}`;
   };
   $("#f-open").addEventListener("click", () => {
@@ -269,9 +331,7 @@ async function pageTracks(main, open) {
     d.id = "fsheet"; filterCount();
     d.addEventListener("close", () => home.replaceWith(f));
     d.querySelector("[data-clear-f]").onclick = () => {  // as Clear filters, in place: the sheet stays open (the search too)
-      Object.assign(TF, TF0);
-      for (const [id, k] of [["#f-genre", "genre"], ["#f-colour", "colour"], ["#f-bmin", "bpmMin"], ["#f-bmax", "bpmMax"], ["#f-key", "key"], ["#f-type", "type"], ["#f-held", "held"], ["#f-cues", "cues"]]) $(id).value = TF[k];
-      $("#f-harm").checked = false; moreLabel(); draw();
+      Object.assign(TF, TF0); draw();
     };
   });
   // The table draws BATCH rows, and BATCH more whenever its end comes near (or a key, the open track or a kept scroll
@@ -348,10 +408,76 @@ async function pageTracks(main, open) {
       catch (e) { $("#selmsg").textContent = e.message; }
     });
   }
+  // The row above the table: the saved views (A4), then every filter in use as a chip (A3: click it to edit it, ✕ takes
+  // it off), "Save view" and "Clear filters". Nothing in use and nothing saved: no row. The form that names a view
+  // (viewForm) stays as it is while the table redraws
+  let viewForm = null, rowText = null;
+  const savedViews = () => S.libs?.views || [];
+  const viewNow = () => { const q = QUERY.toText(TF), so = sortText(), e = queryEnv(all); return savedViews().findIndex(v => QUERY.toText(QUERY.fromText(v.q, e)) === q && (v.sort || "track") === so); };
+  function queryRow() {
+    const box = $("#tquery"); if (!box || (viewForm && box.querySelector("form"))) return;
+    const env = queryEnv(all), chips = QUERY.chips(TF, env), odd = QUERY.unknown(TF.q, document.activeElement === $("#q")), views = savedViews(), now = viewNow();
+    const form = f => `<form class="vform"><input type="text" maxlength="60" aria-label="The view's name" placeholder="Name this view" autocomplete="off" value="${esc(f.name || "")}"><button class="primary">${f.name ? "Rename" : "Save"}</button><button type="button" data-cancel>Cancel</button><span class="small muted" role="status"></span></form>`;
+    const viewHtml = (v, i) => `<span class="vchip${i === now ? " on" : ""}"><button data-view="${i}" aria-pressed="${i === now}" data-tip="${esc(v.q)}${i === now ? "\nClick to clear it" : ""}">${i === now ? "★ " : ""}${esc(v.name)}</button>${SNAP ? "" : `<button data-vmenu="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Change the view ${esc(v.name)}">⋯</button>`}</span>`;
+    const terms = chips.map((c, i) => `<span class="fchip${c.bad ? " odd" : ""}"><button class="ftext" data-chip="${i}" data-tip="Click to edit">${esc(c.raw)}</button>${c.bad ? `<span class="why">try ${esc(c.bad)}</span>` : ""}<button data-unchip="${i}" aria-label="Remove ${esc(c.raw)}">✕</button></span>`).join("")
+      + odd.map(raw => `<span class="fchip odd"><span class="ftext">${esc(raw)}</span><span class="why">no such filter: searched as text</span></span>`).join("")
+      + (viewForm && !viewForm.name ? form(viewForm) : chips.length && now < 0 && !SNAP ? `<button data-save>☆ Save view</button>` : "")  // not for words alone: the row would come and go as you search
+      + (chips.length ? `<button class="linkish" data-qclear>Clear filters</button>` : "");
+    const html = (views.length ? `<div class="qgroup qviews" role="group" aria-label="Saved views"><span class="qlab">Views</span>${views.map((v, i) => viewForm?.name === v.name ? form(viewForm) : viewHtml(v, i)).join("")}</div>` : "")
+      + (terms ? `<div class="qgroup" role="group" aria-label="Filters in use">${terms}</div>` : "");
+    if (html === rowText) return;
+    rowText = html; box.innerHTML = html; box.hidden = !html;
+    $("#ttable").style.setProperty("--tq-h", html ? `${box.offsetHeight + 12}px` : "0px");  // the table gives up that much height
+  }
+  const useState = (F, sort) => { Object.assign(TF, F); if (sort !== undefined) setSort(sort); const w = $("#ttable .tablewrap"); if (w) w.scrollTop = 0; draw(); };
+  const rowFocus = sel => (document.querySelector(`#tquery ${sel}`) || $("#q")).focus();
+  function openForm(f) { viewForm = f; rowText = null; $("#tquery form")?.remove(); queryRow(); const i = $("#tquery form input"); i.focus(); i.select(); }
+  function closeForm(sel) { viewForm = null; rowText = null; $("#tquery form")?.remove(); queryRow(); rowFocus(sel); }
+  // one change to the saved views, on the server; after: the toast, when there's something to say
+  async function changeViews(body, focus) {
+    const r = await postJSON("/api/views", body);
+    S.libs.views = r.views; viewForm = null; rowText = null; if (!$("#ttable")) return;
+    $("#tquery form")?.remove(); queryRow(); rowFocus(focus);
+  }
+  const viewAt = name => savedViews().findIndex(v => v.name.toLowerCase() === name.trim().replace(/\s+/g, " ").toLowerCase());
+  const viewFail = e => toast(`Couldn't change the saved views: ${esc(e.message)}`);
+  $("#tquery").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if (d.unchip !== undefined) { const i = +d.unchip; useState(QUERY.chips(TF, queryEnv(all))[i].next); const xs = document.querySelectorAll("#tquery [data-unchip]"); (xs[Math.min(i, xs.length - 1)] || $("#q")).focus(); }
+    else if (d.chip !== undefined) {  // back into the field, to edit
+      const c = QUERY.chips(TF, queryEnv(all))[+d.chip], q = $("#q");
+      useState({ ...c.next, q: `${TF.q.trim()} ${c.raw}`.trim() }); hideTip(); q.focus(); q.setSelectionRange(q.value.length, q.value.length); qHint();
+    }
+    else if (d.qclear !== undefined) { useState(TF0); $("#q").focus(); }
+    else if (d.save !== undefined) openForm({});
+    else if (d.cancel !== undefined) closeForm("[data-save]");
+    else if (d.view !== undefined) { const v = savedViews()[+d.view]; if (+d.view === viewNow()) useState(TF0); else useState(QUERY.fromText(v.q, queryEnv(all)), v.sort); rowFocus(`[data-view="${d.view}"]`); }
+    else if (d.vmenu !== undefined) {
+      const i = +d.vmenu, v = savedViews()[i], shownNow = QUERY.toText(TF);
+      smallMenu(b, [...(shownNow && viewNow() !== i ? [["Change it to the filters in use now", () => changeViews({ do: "save", name: v.name, q: shownNow, sort: sortText() }, `[data-view="${i}"]`).then(() =>
+          toast(`“${esc(v.name)}” now has the filters in use`, [["Undo", () => changeViews({ do: "save", ...v }, `[data-view="${i}"]`).catch(viewFail)]]), viewFail)]] : []),
+        ["Rename…", () => openForm({ name: v.name })],
+        ["Remove", () => changeViews({ do: "remove", name: v.name }, "[data-view]").then(() =>
+          toast(`“${esc(v.name)}” removed`, [["Undo", () => changeViews({ do: "save", ...v, at: i }, `[data-view="${i}"]`).catch(viewFail)]]), viewFail)]]);
+    }
+  });
+  $("#tquery").addEventListener("input", e => {  // a new view's name that's taken replaces that view: said before it does
+    const f = e.target.closest("form"); if (!f || viewForm?.name) return; const at = viewAt(e.target.value);
+    f.querySelector(".primary").textContent = at >= 0 ? "Replace" : "Save"; f.querySelector("[role=status]").textContent = at >= 0 ? `Replaces “${savedViews()[at].name}”` : "";
+  });
+  $("#tquery").addEventListener("keydown", e => { if (e.key === "Escape" && e.target.closest("form")) { e.preventDefault(); e.stopPropagation(); closeForm("[data-save]"); } });
+  $("#tquery").addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = e.target, name = f.querySelector("input").value, was = viewForm?.name;
+    try {
+      if (was) await changeViews({ do: "rename", name: was, to: name }, `[data-view="${viewAt(was)}"]`);
+      else { await changeViews({ do: "save", name, q: QUERY.toText(TF), sort: sortText() }, "[data-view]"); if ($("#ttable")) rowFocus(`[data-view="${viewAt(name)}"]`); }
+    } catch (err) { f.querySelector("[role=status]").textContent = err.message; f.querySelector("input").focus(); }
+  });
   function draw() {
-    const q = TF.q.toLowerCase(), keys = TF.key ? (TF.harmonic ? camelotNeighbours(TF.key) : [TF.key.trim().toUpperCase()]) : null;
+    const env = queryEnv(all), tests = QUERY.tests(TF, env), keys = TF.key ? (TF.harmonic ? camelotNeighbours(TF.key) : [TF.key.trim().toUpperCase()]) : null;
     let rows = all.filter(t => (!TF.type || t.type === TF.type)
-      && (!q || [t.artist, t.title, t.filename, t.album, t.folder].some(v => (v || "").toLowerCase().includes(q)))
+      && tests.every(f => f(t))
       && (!TF.genre || [t.genre, t.genre_2, t.my_genre].includes(TF.genre))
       && (!TF.colour || colourOf(t) === TF.colour)
       && (TF.bpmMin === "" || (t.mix_bpm ?? -1) >= +TF.bpmMin) && (TF.bpmMax === "" || (t.mix_bpm ?? 1e9) <= +TF.bpmMax)
@@ -363,11 +489,6 @@ async function pageTracks(main, open) {
     $("#f-cues").querySelectorAll("option[value]:not([value=''])").forEach(o => {
       o.dataset.label ??= o.textContent; o.textContent = `${o.dataset.label} (${rows.filter(CHECKS[o.value]).length})`; });
     if (TF.cues) rows = rows.filter(CHECKS[TF.cues]);
-    // filters the Overview's links set that have no control of their own, as chips: ✕ takes one off
-    const chip = (k, text, tipText) => `<span class="fchip" data-tip="${tipText}">${text} <button data-unchip="${k}" aria-label="Remove this filter">✕</button></span>`;
-    $("#f-chips").innerHTML = (TF.errors ? chip("errors", "Only analysis errors", "Files that couldn't be analysed") : "")
-      + (TF.genre && TF.genreTop ? chip("genreTop", "Top genre only", `Only tracks whose top genre is ${esc(TF.genre)}; ✕ also lists tracks with it as their 2nd genre`) : "");
-    $("#f-chips").querySelectorAll("[data-unchip]").forEach(b => b.addEventListener("click", () => { TF[b.dataset.unchip] = false; draw(); }));
     // each row's sort key once (not once per comparison); a stable sort, so the same order as before
     const { key, dir } = S.trackSort, f = SORTS[key] || SORTS.track;  // a sort kept from an older page may be gone
     rows = rows.map(t => [f(t), t]).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0) * dir).map(r => r[1]);
@@ -376,7 +497,7 @@ async function pageTracks(main, open) {
     const card = cardMode();  // a phone: rows as cards, the page scrolls (not the table), the heads a row of sort buttons
     $("#ttable").classList.toggle("compact", COMPACT() && !card); $("#ttable").classList.toggle("tcards", card);
     $("#tcount").innerHTML = `${rows.length} of ${all.length} files${S.fixesPending ? ` · <span class="counting">counting proposed corrections (about 30 s)…</span>` : ""}`;
-    const cols = cols_(); filterCount();
+    const cols = cols_(); filterCount(); syncMenus(); queryRow(); hashSoon();
     const wrap0 = $("#ttable .tablewrap"), scroll = wrap0?.scrollTop || 0, hadFocus = !!document.activeElement?.closest?.("#ttable tbody");
     moreWatch?.disconnect(); moreWatch = null;
     if (!rows.length) {
@@ -389,7 +510,7 @@ async function pageTracks(main, open) {
     if (!rows.some(t => t.path === focusPath)) focusPath = rows[0].path;
     drawn = Math.min(rows.length, BATCH);
     const heads = card ? cardHeads(TSPEC, cols) : colHeads(TSPEC, cols);
-    $("#ttable").innerHTML = `<div class="tablewrap" ${card ? "" : `style="max-height:calc(100vh - 230px);overflow:auto"`}><table>
+    $("#ttable").innerHTML = `<div class="tablewrap" ${card ? "" : `style="max-height:calc(100vh - 230px - var(--tq-h, 0px));overflow:auto"`}><table>
       <thead><tr>${SNAP ? "" : `<th class="cb"><input type="checkbox" id="selall" aria-label="Select every track shown" data-tip="Select every track shown" ${rows.every(t => SEL.has(t.path)) ? "checked" : ""}></th>`}${heads}</tr></thead>
       <tbody>${rows.slice(0, drawn).map(t => rowHtml(t, cols)).join("")}</tbody></table>
       <div id="tmore" class="tmore small muted"><span></span> <button data-all>Show all</button></div></div>`;

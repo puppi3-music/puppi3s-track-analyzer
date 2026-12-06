@@ -100,7 +100,7 @@ async function shots() {
   const t0 = Date.now();
   for (const [i, s] of todo.entries()) {
     const t = Date.now(), name = `${state || "page"}-${s.tab}-${s.width}-${s.theme}`;
-    await prepare(s.theme, s.css);
+    await prepare(s.theme, `#main > * { animation: none !important; } ${s.css || ""}`);  // a shot could catch the fade-in half way
     await viewport(s.width);
     await open(s.hash);
     await sleep(s.wait ?? 1200);
