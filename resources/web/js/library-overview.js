@@ -82,8 +82,10 @@ async function route() {
   const hash = location.hash.slice(1) || "overview", at = hash.startsWith("tracks") ? hash.indexOf("?") : -1;  // #tracks/<path>?q=… (A3)
   const [page, ...rest] = (at < 0 ? hash : hash.slice(0, at)).split("/");
   S.hashQuery = at < 0 ? null : new URLSearchParams(hash.slice(at + 1));
+  const was = S.page;
   S.page = PAGES[page] && !(SNAP && (page === "files" || page === "setup")) ? page : "overview";  // a snapshot has neither
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + S.page));
+  if (was && was !== S.page && docked() && panelOpen()) closeDrawer();  // another tab: as a click outside a floating panel (A6)
   document.querySelector("dialog.sheet[open]")?.close();  // the phone's More or Filters sheet (B6)
   tabbarSync(); headerField();
   if (S.libs) libNote();

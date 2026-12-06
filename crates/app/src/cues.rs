@@ -246,6 +246,7 @@ fn measure(jobs: &[(String, f64, f64)], workers: Option<i64>) -> Result<Vec<(Str
             errors.push(format!("{}: {e}", name(&crate::py_path(&p))));
         }
         let rate = done as f64 / t0.elapsed().as_secs_f64().max(1e-6);
+        host::progress(done, n, (n - done) as f64 / rate);
         host::log(&format!("  [{done}/{n}  ~{} left] listening: {}", analysis::fmt_time((n - done) as f64 / rate), name(&crate::py_path(&p))));
         Ok(())
     })?;

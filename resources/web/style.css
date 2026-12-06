@@ -419,6 +419,30 @@ button.mini.on { background: var(--accent-strong); border-color: var(--accent-st
 .drawer-head > div:first-of-type { flex: 1; min-width: 0; }  /* the title (a phone's ← comes before it) */
 .backbtn, .phone-only, .tabbar { display: none; }
 .drawer-head .acts { display: flex; gap: 6px; flex: none; }
+.drawer-head .seg { display: inline-flex; gap: 2px; } .drawer-head .seg button { min-width: 30px; padding-inline: 6px; font-size: 16px; line-height: 1; }
+button[aria-disabled="true"] { opacity: .5; cursor: default; }
+/* the panel docked beside the page (docs/UX.md A6): its Dock button, from 1440 px */
+.dock-btn, #dock-handle { display: none; }
+@media (min-width: 1440px) {
+  .dock-btn { display: inline-block; }
+  .drawer.docked, .drawer.docked.wide { top: var(--head-h, 0px); width: var(--dock-w); z-index: 15; box-shadow: none; transition: none; }
+  .drawer.docked .wide-btn { display: none; }
+  body.docked main, body.docked footer.legal { margin-right: var(--dock-w); }
+  body.docked .tray, body.docked .toast { left: calc((100vw - var(--dock-w)) / 2); }
+  body.docked .tray { width: min(1100px, calc(100vw - var(--dock-w) - 32px)); } body.docked .toast { max-width: calc(100vw - var(--dock-w) - 32px); }
+  body.docked #dock-handle { display: block; position: fixed; z-index: 16; top: var(--head-h, 0px); bottom: 0; right: calc(var(--dock-w) - 6px); width: 12px;
+    cursor: col-resize; touch-action: none; }
+  #dock-handle::after { content: ""; position: absolute; left: 4px; top: calc(50% - 22px); width: 4px; height: 44px; border-radius: 4px; background: var(--text-3); }
+  #dock-handle:hover::after, #dock-handle:focus-visible::after, .dock-drag #dock-handle::after { background: var(--accent); }
+  #dock-handle:focus-visible { outline-offset: -2px; }
+  .dock-drag { cursor: col-resize; user-select: none; }
+}
+/* Setup's Recent changes (docs/UX.md B7) */
+.changes { list-style: none; margin: 0; padding: 0; }
+.changes li { display: flex; gap: 4px 14px; align-items: baseline; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid var(--line); }
+.changes li:first-child { border-top: 0; }
+.changes .when { flex: 0 0 120px; color: var(--text-2); } .changes .what { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.changes .undone .what { color: var(--text-2); }
 details.help { margin-top: 6px; }
 details.help > summary { cursor: pointer; font-size: 12px; color: var(--text-2); width: max-content; }
 details.help[open] > summary { margin-bottom: 4px; }
@@ -551,7 +575,7 @@ textarea { width: 100%; min-height: 220px; font-family: var(--mono); font-size: 
 .tray .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 body.has-tray { padding-bottom: 84px; }
 .toast { position: fixed; z-index: 35; left: 50%; transform: translateX(-50%); bottom: calc(var(--tray-h, 0px) + 12px + env(safe-area-inset-bottom, 0px));  /* above the tray (stack() measures it) */
-  max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 14px; border-radius: 10px;
+  width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 14px; border-radius: 10px;
   background: var(--text); color: var(--surface); box-shadow: 0 8px 28px rgba(0,0,0,.25); }
 .toast button { background: transparent; color: var(--surface); border-color: color-mix(in srgb, var(--surface) 60%, var(--text)); }
 .toast :focus-visible { outline-color: var(--surface); }  /* the accent ring is under 3:1 on the toast in dark */
@@ -637,6 +661,7 @@ dialog.write .warnbox, #gridbox .warnbox, #updatecard .warnbox { background: col
   .step .act { grid-column: 2; justify-content: flex-start; max-width: none; }
   .step .act input[type=text] { width: 100%; }
   .banner, .jobbar { padding: 6px 16px; }
+  .jobbar .progress { flex: 1 1 40px; width: auto; min-width: 40px; } .jobbar .jobnow { order: 1; flex-basis: 100%; }  /* how far and how long on a line of its own */
   /* the next step on a phone: the steps' numbers, only the one to take named */
   #setupnote li:not(.now) .lb { display: none; } #setupnote li + li::before { width: 10px; margin: 0 6px; }
   #setupnote ol { flex-basis: 100%; flex-wrap: nowrap; } #setupnote .say { flex: 1 1 160px; text-align: left; } #setupnote .banner-x { top: 4px; transform: none; }
@@ -652,7 +677,7 @@ dialog.write .warnbox, #gridbox .warnbox, #updatecard .warnbox { background: col
   .libnote { padding: 6px 16px; }
   .drawer { padding: 16px; }
   .drawer-head { top: -16px; margin: -16px -16px 0; padding: 12px 16px 10px; }
-  .drawer-head .wide-btn { display: none; }
+  .drawer-head .wide-btn, .drawer-head [data-keys] { display: none; }
   main { padding: 16px; }
   footer.legal { padding: 8px 16px 20px; }
   dialog.keysheet dl { grid-template-columns: 1fr; gap: 2px; } dialog.keysheet dt { white-space: normal; } dialog.keysheet dd { margin-bottom: 8px; }

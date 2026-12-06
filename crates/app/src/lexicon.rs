@@ -258,6 +258,7 @@ impl Each {
         if (now - self.last).as_secs_f64() >= 0.5 || i == self.n {
             self.last = now;
             let left = (self.n - i) as f64 * (now - self.t0).as_secs_f64() / i as f64;
+            host::progress(i, self.n, left);
             host::log(&format!("[{i}/{}  ~{} left] {label}", self.n, analysis::fmt_time(left)));
         }
     }

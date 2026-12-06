@@ -247,6 +247,7 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
             };
             let b = row.get("bpm");
             let name = Path::new(&path).file_name().map_or(String::new(), |x| x.to_string_lossy().into_owned());
+            host::progress(done as usize, n as usize, eta);
             host::log(&format!("[{done}/{n}  ~{} left] {:40} {:>6} → {:>5}  {:24} → {}", analysis::fmt_time(eta), cut(&name, 40),
                                shown(&source_bpm), if truthy_v(&b) { shown(&b) } else { "-".into() }, cut(&was, 24), cut(&now, 40)));
             Ok(())

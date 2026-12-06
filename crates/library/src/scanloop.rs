@@ -109,6 +109,8 @@ pub enum Next {
 /// The Python parts of a scan.
 pub trait ScanHooks {
     fn log(&mut self, m: &str) -> Result<()>;
+    /// How far the scan is, as numbers: tracks done, how many in all, the seconds left (docs/UX.md B7).
+    fn progress(&mut self, _done: usize, _total: usize, _left: f64) {}
     /// library.dj_app_tracks: (apps, files on disk as str, listed but missing, the apps that are here but couldn't be
     /// read: while one is, which tracks it holds isn't known).
     fn dj_tracks(&mut self) -> Result<(Vec<String>, Vec<String>, i64, Vec<String>)>;
@@ -407,6 +409,7 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             let tail = if truthy(&genres) { pystr(&genres) } else if truthy(&err) { pystr(&err) } else { String::new() };
             let info = format!("{} {}  {} {}", pad(&if truthy(&bpm) { pystr(&bpm) } else { "-".into() }, 6, true),
                                pad(&cam.map_or("-".into(), |v| pystr(&v)), 3, true), pad(&colour, 14, false), tail);
+            h.progress(done as usize, todo.len(), eta);
             h.log(&format!("[{done}/{}  ~{} left] {} {}", todo.len(), fmt_time(eta).map_err(|e| Error::Py(format!("OverflowError: {e}")))?,
                            pad(&chars(&name, 44), 44, false), chars(&info, 80)))?;
         }

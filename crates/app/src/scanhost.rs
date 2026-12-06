@@ -78,6 +78,10 @@ impl ScanHooks for Hooks {
         Ok(())
     }
 
+    fn progress(&mut self, done: usize, total: usize, left: f64) {
+        host::progress(done, total, left);
+    }
+
     fn dj_tracks(&mut self) -> Result<DjTracks, Error> {
         let dj = self.dj.take().unwrap_or_else(|| not_here("the DJ apps read twice"));
         if let Some(m) = self.left_out.take() {

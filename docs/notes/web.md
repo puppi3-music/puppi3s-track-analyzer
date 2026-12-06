@@ -193,6 +193,15 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   mark: `colour_set` on a track (native list only) and `cues_approved` feed the tray. `colourMarked(paths, action)` keeps the cached
   lists right for a colour's name too. `smallMenu` items take a third entry, a colour (its swatch). A dialog's `[data-go]` button has
   no value: the Overview's `[data-go]` listener skips those.
+- The docked panel, jobs' time left and Recent changes (docs/UX.md, 17-13). Dock (tracks.js): `docked()` = the Dock button's
+  choice (`ta-dock`, `ta-dock-w` in localStorage) and 1440 px; `dockSync()` sets `body.docked` while the panel is open there, and
+  `--dock-w`; `stack()` also sets `--head-h`. Docked, a click outside doesn't close the panel, another tab does. ‹ › call
+  `stepRow(dir, start)`; `S.rowAt(path)` = [its place, how many]. Progress: a counter calls `host::progress(done, total, seconds
+  left)` before its `[n/total  ~eta left]` line (a new counter must too): in a job a marked line, `done` / `total` / `eta_s` in
+  the job's JSON. `toast(html, buttons, patient)`: patient waits for someone to use the page; `endToast(j)` is one, for a job
+  that ended well with no dialog open (a failure keeps the job bar). `/api/history` (`webhistory.rs`): `history.json` has the page's
+  writes (a new write endpoint calls `webhistory::note`), a backup in none of their spans is a row of its own, `.restored` = undone.
+  `js/history.js` is pure (`HISTORY.left/when/see`).
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

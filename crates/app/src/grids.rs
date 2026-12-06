@@ -808,6 +808,7 @@ fn check(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, 
             }
             if done.is_multiple_of(every) || done == n {
                 let rate = done as f64 / t0.elapsed().as_secs_f64().max(1e-6);
+                host::progress(done, n, (n - done) as f64 / rate);
                 host::log(&format!("  [{done}/{n}  ~{} left]", analysis::fmt_time((n - done) as f64 / rate)));
             }
             Ok(())

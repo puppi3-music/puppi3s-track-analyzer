@@ -413,10 +413,11 @@ const TABBAR = ["overview", "tracks", "hype", "mixes"];
 function stack() {
   const h = el => el ? el.getBoundingClientRect().height : 0, r = document.documentElement.style;
   const tray = h($("#tray")), sel = PHONE.matches ? h($("#selbar .selbar")) : 0;
+  r.setProperty("--head-h", h($("header")) + "px");  // the docked panel starts under it
   r.setProperty("--tab-h", (PHONE.matches ? h($("#tabbar")) : 0) + "px");
   r.setProperty("--tray-h", (tray ? tray + 8 : 0) + "px"); r.setProperty("--sel-h", (sel ? sel + 8 : 0) + "px");
 }
-new ResizeObserver(stack).observe($("#tray")); new ResizeObserver(stack).observe($("#tabbar"));
+new ResizeObserver(stack).observe($("header")); new ResizeObserver(stack).observe($("#tray")); new ResizeObserver(stack).observe($("#tabbar"));
 PHONE.addEventListener("change", () => { document.querySelector("dialog.sheet[open]")?.close(); if (S.page === "tracks" && $("#ttable")) S.redrawTracks?.(); else if (S.page === "hype") route(); stack(); });
 // the bar's tab for this page, and the dots of the tabs it carries (More's: any tab in its sheet)
 function tabbarSync() {
@@ -476,13 +477,13 @@ function goTab(page) {
 }
 function focusSearch() { if (S.page !== "tracks") return openPalette(); $("#q").focus(); $("#q").select(); }  // the header's field: Tracks' filter there, the palette elsewhere
 // the next (1) or previous (-1) track in the list on screen: focused, and opened when the panel is open
-function stepRow(dir) {
-  const r = S.stepRow?.(dir);  // the Tracks table: through every row the filters pass, drawn or not
+function stepRow(dir, start) {  // from this track (the panel's ‹ ›), else the focused row
+  const r = S.stepRow?.(dir, start);  // the Tracks table: through every row the filters pass, drawn or not
   if (r != null) return r;
   const rows = [...document.querySelectorAll("#main tr[data-path]")];
   if (!rows.length) return false;
   const open = panelOpen() ? $("#drawer").dataset.path : null;
-  let at = rows.indexOf(document.activeElement?.closest?.("tr[data-path]"));
+  let at = start ? rows.findIndex(r => r.dataset.path === start) : rows.indexOf(document.activeElement?.closest?.("tr[data-path]"));
   if (at < 0 && open) at = rows.findIndex(r => r.dataset.path === open);
   const tr = rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + dir))];
   if (!tr.hasAttribute("tabindex")) tr.tabIndex = -1;
@@ -493,7 +494,7 @@ function stepRow(dir) {
 const KEY_LIST = () => [
   ["Anywhere", [[[MAC ? "⌘" : "Ctrl", "K"], SNAP ? "Find a track or a tab" : "Find anything: tracks, tabs, saved views, things to do"], [["/"], "The search at the top: Tracks' filter there, the same as above elsewhere"], [["G", "then", "O", "T", "H", "C", "V", "M", ...(SNAP ? [] : SIMPLE() ? ["S"] : ["F", "S"])],
     `Go to a tab by its letter: Overview, Tracks, Hype, Colours, Tempo view (V), Mixes${SNAP ? "" : SIMPLE() ? ", Setup" : ", Files, Setup"}`], [["?"], "This list"]]],
-  ["A list of tracks", [[["J", "K"], "Next / previous track (with the panel open, it follows)"], [["↓", "↑"], "The same, on the Tracks tab"],
+  ["A list of tracks", [[["J", "K"], "Next / previous track (with the panel open, it follows; its ‹ › do the same)"], [["↓", "↑"], "The same, on the Tracks tab"],
     [["Page Up", "Page Down", "Home", "End"], "A screen up or down, the first or last (Tracks)"], [["Enter"], "Open the track's panel"], ...(SNAP ? [] : [[["X"], "Tick the track (Tracks)"]])]],
   ["Track panel", [[["Space"], "Play / pause"], [["1", "…", "8"], "Jump to hot cue 1–8"], ...(SNAP ? [] : [[["C"], "Add a cue where it plays"]]),
     [["←", "→"], "Back / forward a bar (with Shift: 8 bars)"], [["Esc"], "Close the panel"]]],

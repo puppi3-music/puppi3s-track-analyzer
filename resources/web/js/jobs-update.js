@@ -51,11 +51,17 @@ const runJob = (action, opts) => startJob(action, opts).catch(e => { const p = $
 async function jobEnded(j) {
   S.tracks = {}; SETUP = null; LOGS = null; G_TRAKTOR = null;  // a sync or write changes the playlists and genres to learn from
   if (!j.dry_run) JOB.flash = j;
+  if (!j.dry_run && !j.error && !j.queued?.length && !document.querySelector("dialog[open]")) endToast(j);  // a dialog says it itself; a failure keeps its bar
   try { await loadLibs(); } catch (e) {}
   await refreshSetupNote();
   rerenderSetup();
   S.refreshRetrain?.();  // a write or a training changes what there is to learn
   if (!j.dry_run) trayDraw();  // what's still waiting for the DJ app
+}
+// A job that ended well: what it did, and where to see it. It waits for someone to be there
+function endToast(j) {
+  const n = j.result?.this_run?.analyzed, see = HISTORY.see(j.action, j.writes), there = see && location.hash.startsWith(see[1]);
+  toast(`✓ <b>${esc(j.label)}</b> finished${n ? `: ${plural(n, "track")} analysed` : ""}.`, see && !there ? [[see[0], () => { location.hash = see[1]; }]] : [], true);
 }
 // Draw the Setup page again in place (no "Loading…", so it doesn't jump).
 function rerenderSetup() { if (S.page === "setup") pageSetup($("#main")).catch(e => { $("#main").innerHTML = errBox(e); }); }
@@ -65,11 +71,13 @@ function progressBar(j, width) {
     // the bar is redrawn on every poll: start the sweep where the clock says it is, so it doesn't restart
     : `<div class="progress indet" style="${width ? `width:${width}` : ""}"><div style="animation-delay:-${Math.round(performance.now() % 1400)}ms"></div></div>`;
 }
-const progressText = j => {
+// `browse`: the job bar's "you can keep browsing", before what can be cut off
+const progressText = (j, browse = "") => {
   const p = j.progress;
-  if (p && p.total && !p.steps) return `${p.done} of ${p.total}${p.eta ? ` · about ${esc(p.eta)} left` : ""}${p.what ? ` · ${esc(p.what)}` : ""}`;
+  const eta = j.eta_s != null && p?.done === j.done && p?.total === j.total ? ` · ${HISTORY.left(j.eta_s)}` : "";  // the counter's own numbers (B7)
+  if (p && p.total && !p.steps) return `${p.done} of ${p.total}${eta}${browse}${p.what ? ` · ${esc(p.what)}` : ""}`;
   const stage = j.stage ? j.stage[0].toUpperCase() + j.stage.slice(1) : "";
-  return `${p && p.total ? `Step ${p.done + 1} of ${p.total}: ` : ""}${esc(stage)}${stage ? " · " : ""}${mmss(j.elapsed)} so far`;
+  return `${p && p.total ? `Step ${p.done + 1} of ${p.total}: ` : ""}${esc(stage)}${stage ? " · " : ""}${mmss(j.elapsed)} so far${browse}`;
 };
 // Queued mixes that failed before this one (their own bar was never shown): how many, and why on hover
 const failedNote = () => JOB.failed.length ? `<span class="err" data-tip="${esc(JOB.failed.map(e => `${e.label}: ${e.error}`).join("\n"))}">${JOB.failed.length} before this failed</span>` : "";
@@ -86,10 +94,10 @@ function jobBar() {
   if (SNAP || !j) { bar.hidden = true; return; }
   if (j.running) {
     bar.className = "jobbar"; bar.hidden = false;
-    bar.innerHTML = `<b>${esc(j.label)}${j.dry_run ? " (preview)" : ""}</b>${j.queued?.length ? `<span class="muted" data-tip="${esc(["Then:", ...j.queued].join("\n"))}">${j.queued.length} more to go</span>` : ""}${failedNote()}${progressBar(j)}<span class="muted jobnow" data-tip="${esc(j.live?.trim() || jobLast(j) || "")}">${progressText(j)}${j.live ? ` · ${esc(j.live.trim())}` : jobLast(j) ? ` · ${esc(jobLast(j))}` : ""}</span>
+    bar.innerHTML = `<b>${esc(j.label)}${j.dry_run ? " (preview)" : ""}</b>${j.queued?.length ? `<span class="muted" data-tip="${esc(["Then:", ...j.queued].join("\n"))}">${j.queued.length} more to go</span>` : ""}${failedNote()}${progressBar(j)}<span class="muted jobnow" data-tip="${esc(j.live?.trim() || jobLast(j) || "")}">${progressText(j, j.dry_run || /^update/.test(j.action) ? "" : " · you can keep browsing")}${j.live ? ` · ${esc(j.live.trim())}` : jobLast(j) ? ` · ${esc(jobLast(j))}` : ""}</span>
       ${S.page !== "setup" ? `<a href="#setup">Show</a>` : ""}<button id="jb-stop" ${j.stopping ? "disabled" : ""}>${j.stopping ? "Stopping…" : j.queued?.length ? "Stop all" : "Stop"}</button>`;
     $("#jb-stop").onclick = () => postJSON("/api/jobs/stop", {}).then(jobPoll, jobPoll);  // ended meanwhile: the bar catches up
-  } else if (JOB.flash && JOB.flash.id === j.id) {
+  } else if (JOB.flash && JOB.flash.id === j.id && (j.error || JOB.failed.length)) {  // one that ended well has a toast
     bar.className = `jobbar ${j.error ? "bad" : "good"}`; bar.hidden = false;
     bar.innerHTML = `<span>${j.error === "Stopped." ? `<b>${esc(j.label)}</b> stopped. It carries on where it stopped next time.` : j.error ? `<b>${esc(j.label)}</b> stopped: ${esc(j.error)}` : `<b>✓ ${esc(j.label)}</b> finished`}</span>${failedNote()}
       ${S.page !== "setup" ? `<a href="#setup">Details</a>` : ""}<button id="jb-x">OK</button>`;
@@ -427,8 +435,8 @@ document.addEventListener("click", e => {
   }
 });
 // A short message at the bottom with buttons, e.g. Undo after a write. It stays while the mouse or the focus is on it,
-// goes after 10 s (or Escape, or ×). One at a time.
-function toast(html, buttons = []) {
+// goes after 10 s (or Escape, or ×). One at a time. `patient`: the 10 s start when someone uses the page.
+function toast(html, buttons = [], patient = false) {
   document.querySelector(".toast")?.remove();
   const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status");
   t.innerHTML = `<span>${html}</span>${buttons.map(([label], i) => `<button data-t="${i}">${esc(label)}</button>`).join("")}<button class="x" aria-label="Close" data-t="x">×</button>`;
@@ -438,6 +446,44 @@ function toast(html, buttons = []) {
   const wait = () => { clearTimeout(timer); timer = setTimeout(() => { if (!t.matches(":hover, :focus-within")) go(); else wait(); }, 10000); };
   t.addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (!b) return; go(); if (b.dataset.t !== "x") buttons[+b.dataset.t][1](); });
   t.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); go(); } });
-  wait();
+  if (patient) {
+    const there = new AbortController();
+    for (const k of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(k, () => { there.abort(); wait(); }, { signal: there.signal, passive: true });
+  } else wait();
   return t;
+}
+// Setup's Recent changes: the last ten writes, the newest with its Undo (webhistory.rs)
+let CHANGES = null;  // the last answer, shown at once when Setup draws again
+async function recentChanges() {
+  changesCard();
+  try { CHANGES = (await api("history")).changes; } catch (e) { return; }
+  changesCard();
+}
+function changesCard() {
+  const box = $("#changes"); if (!box) return;
+  box.hidden = !CHANGES?.length; if (box.hidden) return;
+  const undo = CHANGES.find(c => c.undo);
+  const row = c => `<li class="${c.undone ? "undone" : ""}"><span class="when num">${esc(HISTORY.when(c.at))}</span><span class="what">${esc(c.label)}${c.size ? ` <span class="muted">· ${esc(c.size)}</span>` : ""}${c.undone ? ` <span class="chip">undone</span>` : ""}</span>${c.undo ? `<button id="ch-undo" ${jobRunning() ? "disabled" : ""}>Undo…</button>` : ""}</li>`;
+  box.innerHTML = `<h3>Recent changes</h3><div class="note" style="margin:0 0 6px">What the analyzer wrote into ${esc(DJ())} and your files. ${undo ? "Only the newest one can be undone." : "None of these can be undone here any more."}</div>
+    <ul class="changes">${CHANGES.slice(0, 4).map(row).join("")}</ul>
+    ${CHANGES.length > 4 ? `<details class="fold" data-more="changes" ${FOLDS.has("changes") ? "open" : ""}><summary>${CHANGES.length - 4} before that</summary><ul class="changes">${CHANGES.slice(4).map(row).join("")}</ul></details>` : ""}`;
+  const b = $("#ch-undo"); if (b) b.onclick = () => undoChange(undo);
+}
+// Every way back is one the page has already: a job's own dialog, or what the cue, grid or edit undo sends
+function undoChange(c) {
+  const after = () => { S.tracks = {}; SETUP = null; trayDraw(); rerenderSetup(); };
+  const way = { cues: ["/api/cues/undo", {}], grids: ["/api/grid/undo", {}], edit: ["/api/track/edit", { ...c.edit, undo: true }] }[c.undo];
+  if (!way) return writeDialog(c.undo, {}, after);
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.appendChild(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.innerHTML = `<h3>Undo</h3><div>${esc(c.label)}${c.size ? ` (${esc(c.size)})` : ""}, ${esc(HISTORY.when(c.at))}: put back as it was before.${c.undo === "edit" ? "" : ` What you approved waits to be written again.`} ${esc(DJ())} must be closed.</div>
+    <div class="err" hidden style="margin-top:8px"></div><div class="filters" style="margin-top:12px"><button class="primary" data-go>Undo it</button><button data-close>Close</button></div>`;
+  dlg.querySelector("[data-close]").onclick = () => dlg.close();
+  const go = dlg.querySelector("[data-go]"), err = dlg.querySelector(".err");
+  go.onclick = async () => {
+    go.disabled = true; err.hidden = true;
+    try { await postJSON(way[0], way[1]); dlg.close(); after(); toast("Undone."); }
+    catch (e) { go.disabled = false; err.textContent = forPage(e.message); err.hidden = false; }
+  };
+  dlg.showModal();
 }

@@ -224,8 +224,8 @@ async function openTrack(path) {
   const yourG = t.trained_genre || t.nearest_genre;  // your genre where one fits, else the closest of yours ("Mine only" uses it)
   body.innerHTML = `
     <div class="drawer-head"><button id="dr-back" class="backbtn" aria-label="Back to the list">←</button><div><h2>${esc(t.title || t.filename)}</h2><div class="muted">${esc(t.artist || "")}</div></div>
-      <div class="acts"><button data-keys aria-label="Keyboard keys" data-tip="The keyboard keys (?): Space plays, 1–8 jump to the cues, J / K the next or previous track">?</button>${canEdit(t) ? `<button id="dr-edit" class="${editing(t) ? "on" : ""}" aria-pressed="${editing(t)}" data-tip="${editing(t) ? "Stop editing without saving" : "Change this track's BPM, key, colour, genre or hype by hand"}">✎ Edit</button>` : ""}<button class="wide-btn" id="dr-wide" aria-pressed="${drawerWide()}" data-tip="${drawerWide() ? "Narrow the panel again" : "Widen the panel: more room for the waveform and cues"}">${drawerWide() ? "⇥ Narrow" : "⇤ Wide"}</button>
-      <button id="dr-close" aria-label="Close" data-tip="Close (Esc)">✕</button></div></div>
+      <div class="acts"><span class="seg"><button id="dr-prev" aria-label="Previous track" data-tip="The track before it in the list (K)">‹</button><button id="dr-next" aria-label="Next track" data-tip="The next track in the list (J)">›</button></span><button data-keys aria-label="Keyboard keys" data-tip="The keyboard keys (?): Space plays, 1–8 jump to the cues, J / K the next or previous track">?</button>${canEdit(t) ? `<button id="dr-edit" class="${editing(t) ? "on" : ""}" aria-pressed="${editing(t)}" data-tip="${editing(t) ? "Stop editing without saving" : "Change this track's BPM, key, colour, genre or hype by hand"}">✎ Edit</button>` : ""}<button class="wide-btn" id="dr-wide" aria-pressed="${drawerWide()}" data-tip="${drawerWide() ? "Narrow the panel again" : "Widen the panel: more room for the waveform and cues"}">${drawerWide() ? "⇥ Narrow" : "⇤ Wide"}</button>
+      <button class="dock-btn" id="dr-dock"></button><button id="dr-close" aria-label="Close" data-tip="Close (Esc)">✕</button></div></div>
     <div class="factsbox"><dl class="facts">
       <dt>BPM</dt><dd>${ed(t, "bpm", fmt(t.mix_bpm))}${t.traktor_bpm != null ? ` <span class="dim small">${bpmAgree(t) ? `${DJ()} and ours agree` : `${DJ()} ${fmt(Math.round(t.traktor_bpm))} · ours ${fmt(t.bpm != null ? Math.round(t.bpm) : null)}`}</span>` : ""}${t.source_bpm ? ` <span class="dim small">· own tempo ${Math.round(t.source_bpm)}</span>` : ""}</dd>
       <dt>Key</dt><dd>${ed(t, "key", esc(t.mix_camelot || "–"))} <span class="dim small">${t.traktor_camelot && t.traktor_camelot === t.camelot && t.camelot === t.mix_camelot
@@ -270,6 +270,9 @@ async function openTrack(path) {
     b.dataset.tip = wide ? "Narrow the panel again" : "Widen the panel: more room for the waveform and cues"; tip.style.display = "none";
   };
   d.classList.toggle("wide", drawerWide());
+  $("#dr-dock").onclick = dockToggle;
+  [["#dr-prev", -1], ["#dr-next", 1]].forEach(([q, dir]) => { $(q).onclick = e => panelStep(dir, !e.detail); });
+  if (S.panelFocus) { $(S.panelFocus).focus({ preventScroll: true }); S.panelFocus = null; }
   body.querySelectorAll("[data-cguess]").forEach(acc => acc.onclick = async () => {
     try { await acceptColours([t.path]); const top = d.scrollTop; await openTrack(t.path); d.scrollTop = top; S.page === "tracks" && S.redrawTracks?.(); }
     catch (e) { acc.insertAdjacentHTML("afterend", ` <span class="small" style="color:var(--bad)">${esc(e.message)}</span>`); }
@@ -303,6 +306,7 @@ async function openTrack(path) {
   const keepScroll = d.classList.contains("open") && d.dataset.path === t.path;
   d.dataset.path = t.path;
   d.classList.add("open"); d.setAttribute("aria-hidden", "false"); if (!keepScroll) d.scrollTop = 0;
+  dockSync(); panelSteps();
   if (t.type !== "track") return;
   if (!SNAP) loadGrid(t);
   api("cues", { path: t.path }).then(c => { const b = $("#cuebox"); if (b && seq === openSeq) { b.className = ""; b.innerHTML = renderCues(c); drawWave(c, b); if (!SNAP) { bindApprove(c, b, t); deckAttach(c, b); deckPrefetch(); loadParts(c, b, t.path); } } })

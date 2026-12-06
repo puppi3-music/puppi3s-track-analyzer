@@ -79,6 +79,10 @@ struct Job {
     stopping: bool,
     stage: Option<String>,
     steps: Vec<String>,
+    /// the counter's last word: done, total, the seconds left then, and when that was
+    counted: Option<(i64, i64, f64, f64)>,
+    /// when it started, as the backups' names say it (webhistory)
+    from: String,
     /// set when it ends (a key added then, so last in the job's fields)
     traktor_running: Option<bool>,
 }
@@ -90,6 +94,14 @@ impl Job {
             self.lines.pop_front();
             self.dropped += 1;
         }
+    }
+
+    /// `done`, `total` and `eta_s` (docs/UX.md B7), null without a counter; the seconds left run down between its words.
+    fn count_fields(&self, at: f64) -> Vec<(String, Json)> {
+        let c = self.counted;
+        let eta = c.filter(|_| self.running).map(|(.., left, then)| Json::Int((left - (at - then)).max(0.0).round() as i64));
+        vec![("done".into(), c.map_or(Json::Null, |c| Json::Int(c.0))), ("total".into(), c.map_or(Json::Null, |c| Json::Int(c.1))),
+             ("eta_s".into(), eta.unwrap_or(Json::Null))]
     }
 
     /// The job's fields in jobs.py's order, without its lines; `ended` as given (state() puts the ended jobs there).
@@ -189,6 +201,7 @@ fn state(since: i64) -> Json {
     o.push(("line_to".into(), Json::Int(first + j.lines.len() as i64)));
     o.push(("lines".into(), Json::List(j.lines.iter().skip(from).map(s).collect())));
     o.push(("elapsed".into(), Json::Float(j.ended.unwrap_or_else(now) - j.started)));
+    o.extend(j.count_fields(now()));
     o.push(("last".into(), j.lines.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()).map_or(Json::Null, s)));
     obj(vec![("job", Json::Object(o))])
 }
@@ -369,7 +382,7 @@ fn launch(r: &mut Runner, action: &str, label: String, args: Vec<String>, dry_ru
         steps: if action == "analyze_mix" {
             MIX_STEPS.iter().filter(|x| args.iter().any(|a| a == "--tracklist") || !x.contains("tracklist")).map(|x| x.to_string()).collect()
         } else { vec![] },
-        traktor_running: None,
+        counted: None, from: super::webhistory::stamp(), traktor_running: None,
     }));
     let exited = Arc::new(AtomicBool::new(false));
     r.job = Some(job.clone());
@@ -442,6 +455,19 @@ fn take_line(j: &mut Job, line: String, cr: bool, after_cr: bool) {
     }
     if after_cr && line.is_empty() {
         return; // the newline after a meter's last update
+    }
+    if let Some(i) = line.find(host::PROGRESS_MARK) {
+        let w: Vec<&str> = line[i + host::PROGRESS_MARK.len()..].split_whitespace().collect();
+        if let [done, total, left] = w[..]
+            && let (Ok(done), Ok(total), Ok(left)) = (done.parse(), total.parse(), left.parse::<f64>())
+            && left.is_finite()
+        {
+            j.counted = Some((done, total, left, now()));
+        }
+        if i > 0 {
+            j.add(line[..i].to_string()); // a meter that ended without a newline
+        }
+        return;
     }
     j.live = None;
     // the mark can follow a meter that ended without a newline
@@ -541,6 +567,10 @@ fn wait(job: Arc<Mutex<Job>>, mut child: std::process::Child, out: Arc<Mutex<Str
         if !j.dry_run {
             let n = j.lines.iter().rev().find_map(|l| SCANNED.captures(l)?[1].parse().ok());
             note_step(&j.action, rc == 0, n, j.ended.unwrap() - j.started);
+        }
+        if j.writes && !j.dry_run && rc == 0 {
+            super::webhistory::note(&super::webhistory::Write { from: &j.from, action: &j.action, label: &j.label, result: &j.result,
+                                                                undo: j.undo, edit: None });
         }
         (Json::Object(row), (j.action.clone(), j.dry_run, j.command.clone()))
     };
@@ -1596,7 +1626,7 @@ mod tests {
         Job { id: 1, action: "scan".into(), label: "x".into(), command: "c".into(), dry_run: false, writes: false, undo: None,
               started: 0.0, ended: None, running: true, returncode: None, lines: VecDeque::new(), dropped: 0, progress: Json::Null,
               live: None, result: Json::Null, error: Json::Null, stopping: false, stage: None,
-              steps: MIX_STEPS.iter().map(|x| x.to_string()).collect(), traktor_running: None }
+              steps: MIX_STEPS.iter().map(|x| x.to_string()).collect(), counted: None, from: String::new(), traktor_running: None }
     }
 
     fn read(chunks: &[&[u8]]) -> Job {
@@ -1618,6 +1648,20 @@ mod tests {
         assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 1, "total": 6, "eta": null, "steps": true}"#);
         let j = read(&[b"[3/17] what\n"]);
         assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 3, "total": 17, "eta": null, "what": "what"}"#);
+    }
+
+    /// docs/UX.md B7: the counter's marks become numbers and stay out of the log; a malformed one is ignored.
+    #[test]
+    fn the_counters_marks_are_numbers() {
+        let mut j = read(&[b"\x1eTRACK-ANALYZER-PROGRESS 3 17 120.0\n[3/17  ~2m left] a\n\x1eTRACK-ANALYZER-PROGRESS 4 x inf\n",
+                           b"half\x1eTRACK-ANALYZER-PROGRESS 5 17 inf\n"]);
+        assert_eq!(j.lines, ["[3/17  ~2m left] a", "half"]);
+        let (done, total, left, then) = j.counted.unwrap();
+        assert_eq!((done, total, left), (3, 17, 120.0));
+        let eta = |j: &Job, at| j.count_fields(at)[2].1.clone();
+        assert_eq!([eta(&j, then + 30.0), eta(&j, then + 500.0)], [Json::Int(90), Json::Int(0)]);
+        j.running = false;
+        assert_eq!(eta(&j, then), Json::Null);
     }
 
     fn read_as(chunks: &[&[u8]], windows: bool) -> Job {

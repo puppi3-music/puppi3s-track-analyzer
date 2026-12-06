@@ -4,6 +4,7 @@
 //! page job runs (`jobs.busy()`), so does each here (webjobs.rs).
 
 use super::webread::{self as wr, body, obj, py_int_of, py_str, s};
+use super::webhistory as wh;
 use super::*;
 use crate::web::{Ctx, py_float, py_repr};
 
@@ -293,8 +294,23 @@ pub fn edit_track(_: &Ctx, b: &Body) -> J {
     let changes: Vec<(String, String)> = dict(changes).into_iter()
         .filter(|(_, v)| !matches!(v, Json::Null) && *v != s(""))
         .map(|(f, v)| (f, pystr(&v))).collect();
-    let _l = wr::lib_lock();
-    edit_json(&path, &changes, &clear, false, true, traktor_genre)?.map_err(exit_as_value)
+    let from = wh::stamp();
+    let out = {
+        let _l = wr::lib_lock();
+        edit_json(&path, &changes, &clear, false, true, traktor_genre)?.map_err(exit_as_value)?
+    };
+    // Recent changes: an edit that wrote into the DJ app, and one taken back (the page says which)
+    if get(b, "undo").is_some_and(Json::truthy) {
+        wh::edit_undone(&path, &from);
+    } else if let Some(Json::Object(undo)) = field(&out, "undo")
+        && field(&out, "traktor").is_some_and(|t| field(t, "changed").is_some_and(Json::truthy))
+    {
+        let name = Path::new(&path).file_stem().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
+        let edit = [vec![("path".to_string(), s(&path))], undo.clone()].concat();
+        wh::note(&wh::Write { from: &from, action: "edited", label: &format!("{name}, edited by hand"), result: &out, undo: Some("edit"),
+                              edit: Some(Json::Object(edit)) });
+    }
+    Ok(out)
 }
 
 /// POST /api/colours/accept: web.accept_colours(paths).
@@ -525,6 +541,12 @@ fn cue_plans_json() -> J {
 
 const WRITTEN_PLANS: &str = "cues-last-written.json";
 
+/// A write of the approved cues or grid fixes, for Recent changes (webhistory).
+fn note_write(from: &str, action: &str, what: &str, o: &[(String, Json)]) {
+    let app = wr::dj_name().unwrap_or("the DJ app");
+    wh::note(&wh::Write { from, action, label: &format!("{what} into {app}"), result: &Json::Object(o.to_vec()), undo: Some(action), edit: None });
+}
+
 /// POST /api/cues/write: web.write_cues(dry_run): `cues apply` from the page.
 pub fn write_cues(_: &Ctx, b: &Body) -> J {
     super::webjobs::refuse_busy("Wait for it to finish first.")?;
@@ -536,12 +558,16 @@ pub fn write_cues(_: &Ctx, b: &Body) -> J {
         return Ok(obj(vec![("changed", Json::Bool(false)), ("nothing_approved", Json::Bool(true)), ("traktor_running", Json::Bool(running_now()?))]));
     }
     let n = bp.len();
+    let from = wh::stamp();
     let out = cues::apply(None, dry).map_err(exit_as_value)?;
     drop(_l);
     let Json::Object(mut o) = out else { return bad_value() };
     tk::put(&mut o, "traktor_running", Json::Bool(running_now()?));
     tk::put(&mut o, "approved_tracks", Json::Int(n as i64));
     let changed = o.iter().any(|(k, v)| k == "changed" && v.truthy());
+    if !dry {
+        note_write(&from, "cues", "Cues", &o);
+    }
     if !dry && changed {
         let backup = o.iter().find(|x| x.0 == "backup").map(|x| x.1.clone()).ok_or_else(|| Error::Py("KeyError: 'backup'".into()))?;
         std::fs::write(host::home().join(WRITTEN_PLANS), pyjson::dumps(&obj(vec![("backup", backup), ("plans", before)])))?;
@@ -674,8 +700,12 @@ pub fn write_grids(_: &Ctx, b: &Body) -> J {
     if n == 0 {
         return Ok(obj(vec![("changed", Json::Bool(false)), ("nothing_approved", Json::Bool(true)), ("traktor_running", Json::Bool(running_now()?))]));
     }
+    let from = wh::stamp();
     let out = grids::apply(None, dry).map_err(exit_as_value)?;
     let Json::Object(mut o) = out else { return bad_value() };
+    if !dry {
+        note_write(&from, "grids", "Grid fixes", &o);
+    }
     tk::put(&mut o, "traktor_running", Json::Bool(running_now()?));
     Ok(Json::Object(o))
 }

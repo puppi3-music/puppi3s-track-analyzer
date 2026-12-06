@@ -115,6 +115,10 @@ name = "page_doing"
 required-features = ["stand-in"]
 
 [[test]]
+name = "page_history"
+required-features = ["stand-in"]
+
+[[test]]
 name = "page_jobs"
 required-features = ["stand-in"]
 

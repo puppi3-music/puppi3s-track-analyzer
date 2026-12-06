@@ -313,14 +313,16 @@ async function pageSetup(main, at) {
     <div class="card"><h3>Extra tools <span class="dim small">(optional)</span></h3><div class="steps">
       ${tool(8, "ffmpeg", "Plays loops and saves samples in a track's panel, keeps MP3 timing exact, and cuts mix clips.")}
       ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}</div></div>`;
+  const changes = `<div class="card" id="changes" hidden></div>`;
   main.innerHTML = `<div class="page-head"><div><h2>Setup</h2><div class="muted">From a fresh install to everything in ${APP}. Each button runs the same command as in a terminal (shown as it runs), in the background: you can use the other tabs meanwhile.</div></div></div>
     <div id="jobpanel"></div>
     <div id="updatecard"></div>
     <div class="card"><h3>Get started</h3><div class="steps">${models}${libStep}${scanStep}${hypeStep}</div>${st.next_step?.hidden && NEXT.plan(st, true) ? `<div class="note"><button class="linkish" id="su-strip">Show the next step at the top of the other tabs</button> (you hid it)</div>` : ""}</div>
-    ${simple ? intoApp + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + intoApp}
+    ${simple ? intoApp + changes + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + intoApp + changes}
     <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("su-quit", quitApp);
+  const changesShown = recentChanges();
   const go = runJob;
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };
   bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");
@@ -489,11 +491,12 @@ async function pageSetup(main, at) {
   on("wr-copy-undo", () => writeDialog("copy_undo", {}, () => getSetup(true).then(route)));
   // another tab's link to a row (#setup/tempo): open the folds around it and show it, once (the address drops the row)
   const row = SETUP_AT[at] && $("#" + SETUP_AT[at])?.closest(".step");
+  if (at === "changes") history.replaceState(null, "", "#setup");  // the end toast's "See what changed"
   if (row) {
     for (let d = row.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     history.replaceState(null, "", "#setup");
   }
-  updateCard().then(() => { if (row?.isConnected) row.scrollIntoView({ block: "center" }); });  // once the card above it has its height
+  Promise.all([updateCard(), changesShown]).then(() => { if (at === "changes") $("#changes")?.scrollIntoView({ block: "start" }); if (row?.isConnected) row.scrollIntoView({ block: "center" }); });  // once the card above it has its height
   jobPanel();
 }
 // The running (or last) job on the Setup page: progress, live log, result.

@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-const BACKUPS: &str = "rekordbox-backups";
+pub(super) const BACKUPS: &str = "rekordbox-backups";
 const KEEP_BACKUPS: usize = 10;
 const PLAYLIST: i64 = 0;
 const FOLDER: i64 = 1;

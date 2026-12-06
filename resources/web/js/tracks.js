@@ -433,12 +433,13 @@ async function pageTracks(main, open) {
     drawMore(at); return $("#ttable tbody").querySelector(`tr[data-path="${CSS.escape(path)}"]`);
   };
   S.trackRow = path => $("#ttable") ? rowFor(path) : null;
+  S.rowAt = path => $("#ttable") ? [shown.findIndex(t => t.path === path), shown.length] : null;
   // a key moved the focus to this track's row: an open panel follows it (docs/UX.md A2: J and Space audition a list)
   const moveTo = path => { focusRow(rowFor(path)); if (panelOpen() && $("#drawer").dataset.path !== path) openTrack(path); };
   // J / K from anywhere on the tab (core.js' router): from the focused row, else the open track's, else the first
-  S.stepRow = dir => {
+  S.stepRow = (dir, start) => {
     if (!$("#ttable") || !shown.length) return null;
-    const from = document.activeElement?.closest?.("#ttable tr[data-path]")?.dataset.path ?? (panelOpen() ? $("#drawer").dataset.path : focusPath);
+    const from = start ?? document.activeElement?.closest?.("#ttable tr[data-path]")?.dataset.path ?? (panelOpen() ? $("#drawer").dataset.path : focusPath);
     const at = shown.findIndex(t => t.path === from);
     moveTo(shown[at < 0 ? 0 : Math.max(0, Math.min(shown.length - 1, at + dir))].path);
     return true;
@@ -607,7 +608,7 @@ async function pageTracks(main, open) {
       <tbody>${rows.slice(0, drawn).map(t => rowHtml(t, cols)).join("")}</tbody></table>
       <div id="tmore" class="tmore small muted"><span></span> <button data-all>Show all</button></div></div>`;
     const wrap = $("#ttable .tablewrap");
-    moreLine();
+    moreLine(); panelSteps();
     // a kept scroll (a redraw after a tick, a hold, a sort) and the row Tab stops on: their rows drawn first
     while (drawn < rows.length && wrap.scrollHeight < scroll + wrap.clientHeight) drawMore();
     wrap.scrollTop = scroll;
@@ -653,6 +654,58 @@ function drawerWide() {  // the panel's wide mode, remembered between visits
   if (S.drawerWide === undefined) { try { S.drawerWide = localStorage.getItem("ta-drawer-wide") === "1"; } catch (e) { S.drawerWide = false; } }
   return S.drawerWide;
 }
+// ---------- the docked panel (docs/UX.md A6) ----------
+// From 1440 px the panel can sit beside the page instead of over it (its Dock button, remembered): body.docked while
+// it's open there, --dock-w its width. Elsewhere, and on a narrower window, it floats as ever.
+const DOCK = matchMedia("(min-width: 1440px)"), DOCK_W = { first: 600, min: 440, page: 700 };  // page: what the page keeps
+const stored = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+let dockOn = stored("ta-dock") === "1", dockW = +stored("ta-dock-w") || DOCK_W.first;
+const docked = () => dockOn && DOCK.matches;
+function dockSync() {
+  const d = $("#drawer"), on = docked() && panelOpen(), max = Math.max(DOCK_W.min, innerWidth - DOCK_W.page), w = Math.min(max, Math.max(DOCK_W.min, dockW));
+  d.classList.toggle("docked", docked());
+  document.documentElement.style.setProperty("--dock-w", w + "px");
+  const was = document.body.classList.contains("docked"); document.body.classList.toggle("docked", on);
+  const h = $("#dock-handle"); Object.entries({ now: w, min: DOCK_W.min, max }).forEach(([k, v]) => h.setAttribute("aria-value" + k, Math.round(v)));
+  if (on !== was && d.dataset.path) document.querySelector(`#main tr[data-path="${CSS.escape(d.dataset.path)}"]`)?.scrollIntoView({ block: "nearest" });  // the rows wrap anew
+  const b = $("#dr-dock"); if (!b) return;
+  b.textContent = docked() ? "Float" : "Dock"; b.setAttribute("aria-pressed", docked());
+  b.dataset.tip = docked() ? "Put the panel back over the page" : "Keep the panel beside the list, so you can go through your tracks with it open";
+}
+function dockWidth(w, save = true) { dockW = w; dockSync(); if (save) try { localStorage.setItem("ta-dock-w", String(Math.round(dockW))); } catch (e) {} }
+function dockToggle() {
+  dockOn = !dockOn; try { localStorage.setItem("ta-dock", dockOn ? "1" : "0"); } catch (e) {}
+  dockSync(); tip.style.display = "none";
+}
+DOCK.addEventListener("change", dockSync); addEventListener("resize", () => { if (docked()) dockSync(); });
+{
+  const h = $("#dock-handle"), width = () => +h.getAttribute("aria-valuenow");
+  h.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    e.preventDefault(); h.setPointerCapture(e.pointerId); h.focus({ preventScroll: true }); document.body.classList.add("dock-drag"); tip.style.display = "none";
+    const off = e.clientX - (innerWidth - width()), move = ev => dockWidth(innerWidth - ev.clientX + off, false);
+    const end = () => { h.removeEventListener("pointermove", move); document.body.classList.remove("dock-drag"); dockWidth(width()); };
+    h.addEventListener("pointermove", move); h.addEventListener("lostpointercapture", end, { once: true });
+  });
+  h.addEventListener("dblclick", () => dockWidth(DOCK_W.first));
+  h.addEventListener("keydown", e => {  // the panel's own ← → (a bar back or forward) wait while the handle has the focus
+    const to = { ArrowLeft: width() + 24, ArrowRight: width() - 24, Home: DOCK_W.min, End: 1e4 }[e.key];
+    if (to == null || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault(); dockWidth(to); dockWidth(width());
+  });
+}
+// ‹ › in the panel's head: the list's previous and next track, as K and J. Pressed with the keyboard, the focus stays on it
+function panelStep(dir, byKey) {
+  if ($(dir > 0 ? "#dr-next" : "#dr-prev").getAttribute("aria-disabled") === "true") return;
+  S.panelFocus = byKey ? (dir > 0 ? "#dr-next" : "#dr-prev") : null;
+  stepRow(dir, $("#drawer").dataset.path);
+}
+// whether there is one, as the list is now
+function panelSteps() {
+  const [p, n] = ["#dr-prev", "#dr-next"].map(q => $(q)), path = $("#drawer").dataset.path; if (!p) return;
+  const [at, of] = S.page === "tracks" && S.rowAt?.(path) || (rows => [rows.findIndex(r => r.dataset.path === path), rows.length])([...document.querySelectorAll("#main tr[data-path]")]);
+  p.setAttribute("aria-disabled", !of || at === 0); n.setAttribute("aria-disabled", !of || at === of - 1);
+}
 // the waveform measures its width only when it draws: draw it again once the panel has its new width
 $("#drawer").addEventListener("transitionend", e => { if (e.target === $("#drawer") && e.propertyName === "width") $("#cuebox")?._wave?.redraw(); });
 // The open track's slow preparations (Rubber Band for the tempo view, Demucs for the loop ideas) run with this signal:
@@ -665,7 +718,7 @@ function prepFor(path) {
 const aborted = e => e?.name === "AbortError";
 function closeDrawer() {
   const d = $("#drawer"), path = d.dataset.path, inside = d.contains(document.activeElement);
-  prepFor(null); gridStop(); deckStopLoop(); DECK.audio.pause(); d.classList.remove("open"); d.setAttribute("aria-hidden", "true"); markOpen(null); hashTrack(null);
+  prepFor(null); gridStop(); deckStopLoop(); DECK.audio.pause(); d.classList.remove("open"); d.setAttribute("aria-hidden", "true"); dockSync(); markOpen(null); hashTrack(null);
   // closed from inside (✕, a phone's ←, Escape on a field): the focus goes back to the track's row, not a hidden button
   const tr = inside && path ? (S.page === "tracks" && S.trackRow?.(path)) || document.querySelector(`#main tr[data-path="${CSS.escape(path)}"]`) : null;
   if (tr) { if (!tr.hasAttribute("tabindex")) tr.tabIndex = -1; tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "nearest" }); }
@@ -689,7 +742,7 @@ addEventListener("keydown", e => {
 });
 addEventListener("pointerdown", e => {  // a click outside the panel closes it; a track row opens that track instead
   if (!$("#drawer").classList.contains("open") || !e.target.isConnected) return;
-  if (e.target.closest("#drawer, tr[data-path], dialog, .usemenu")) return;
+  if (docked() || e.target.closest("#drawer, tr[data-path], dialog, .usemenu")) return;  // docked, it covers nothing: ✕ or Esc
   closeDrawer();
 });
 function scaleView(t) {

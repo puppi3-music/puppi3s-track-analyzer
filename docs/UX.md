@@ -241,7 +241,7 @@ split it at an item and hand off.
 | 17-12 | F | B2, A5 | `findings` in the stats answer |
 | 17-13 | F | A6, B7 | job JSON gains `done`/`total`/`eta_s`; `/api/history` |
 | 17-14 | F | L4 cover art (+ Q4) | `/api/art` |
-| 17-15 | G | S2's rest, S3; GUIDE text for keys, palette, tray, typed filters, View, the next step, mixes side by side, the Overview's sentences and the selection bar; `docs/img` re-shot with `scripts/readme_shots.py`; docs/commands for any new setting | then the version bump PR |
+| 17-15 | G | S2's rest, S3; GUIDE text for keys, palette, tray, typed filters, View, the next step, mixes side by side, the Overview's sentences, the selection bar, the docked panel and Recent changes; `docs/img` re-shot with `scripts/readme_shots.py`; docs/commands for any new setting | then the version bump PR |
 
 **Stage 17-1 in detail.**
 0. Leave the port's files on `rust-rewrite`: `scripts/gate_1x_update.py` (15-10's gate, modified),
@@ -323,7 +323,7 @@ says so.
 | 17-10 | ✅ 2026-12-06 |
 | 17-11 | ✅ 2026-12-06 |
 | 17-12 | ✅ 2026-12-06 |
-| 17-13 | to do |
+| 17-13 | ✅ 2026-12-06 |
 | 17-14 | to do |
 | 17-15 | to do |
 
@@ -614,3 +614,17 @@ says so.
     its undo included, 400 to 1280 px, the snapshot; no script errors; the suite (491 tests); every budget met
     (`/api/stats` 9 → 36 ms on the test collection). `node --test` gains `selection.test.mjs`. Shots in
     `logs/ux/17-12-after` (the shot list gains `findings`, `findings-all` and `selection`).
+- **2026-12-06, stage 17-13 done (A6, B7).**
+  - The dock (A6): floats until Dock is pressed (decided), from 1440 px, on every tab with a track list. It starts 600 px wide,
+    at least 440, and leaves the page 700; drag the handle, or ← → Home End on it, double-click for 600. A click on the
+    page keeps it open; another tab, ✕ or Esc closes it. ‹ › are in the floating panel and on phones too (where "?" gave its place).
+  - Jobs (B7): the counters hand the server numbers (a marked line, as errors already did); the time left runs down between
+    them. A job that ended well has a toast instead of the green bar; it stays until someone uses the page, then 10 s.
+  - Recent changes: the page's own writes with their size, and any other write by the backup it left (terminal, or from before
+    this stage: "A change to Traktor"). Undone by whatever way, a row says so, and the one before it gets the Undo when its own is still possible.
+    App updates aren't listed (their card has its own way back). Four rows show, the rest fold.
+  - Fixed on the way: a toast on a phone was half as wide as it could be; the phone's job bar cut off the time left.
+  - Checks: in Chrome with real keys and clicks, the dock (27 steps, also on 5,000 tracks and in a snapshot), the canvases' redraw while
+    dragging, the toast, a phone, and on a throwaway copy a real sync and an edit, each undone from Recent changes; no script errors; the suite
+    (503 tests, 12 of them new, most in `page_history.rs` and `webhistory.rs`); `node --test` gains `history.test.mjs`; every budget met. Shots in `logs/ux/17-13-after`
+    (the shot list gains `docked`, `docked-tray`, `jobleft`, `jobend` and `changes`).

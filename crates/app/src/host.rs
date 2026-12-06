@@ -317,6 +317,17 @@ pub const JOB_ENV: &str = "DJTA_JOB";
 /// jobs.ERROR_MARK: a job's last line when it stops with a message.
 pub const ERROR_MARK: &str = "\x1eTRACK-ANALYZER-ERROR ";
 
+/// A job's counter as numbers, for the page (docs/UX.md B7): "done total seconds-left" after it. It goes before the
+/// `[n/total  ~eta left]` line people read.
+pub const PROGRESS_MARK: &str = "\x1eTRACK-ANALYZER-PROGRESS ";
+
+/// How far a job is. Nothing when it isn't the page's: the terminal has the line.
+pub fn progress(done: usize, total: usize, left: f64) {
+    if job_mode() {
+        eprintln!("{PROGRESS_MARK}{done} {total} {left:.1}");
+    }
+}
+
 /// This run is a job of the web page.
 pub fn job_mode() -> bool {
     std::env::var(JOB_ENV).as_deref() == Ok("1")

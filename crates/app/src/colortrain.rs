@@ -459,6 +459,7 @@ fn train(ns: &Namespace, bs: &Bundles, heads: &Heads, pairs: &mut [Pair], (all, 
         let k = p.at;
         if k % 25 == 0 || k == np_ {
             let left = t0.elapsed().as_secs_f64() / k as f64 * (np_ - k) as f64;
+            host::progress(k, np_, left);
             host::log(&format!("  [{k}/{np_}  ~{} left] loading your coloured tracks", fmt_time(left)));
         }
     }

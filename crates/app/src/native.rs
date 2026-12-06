@@ -1494,6 +1494,7 @@ fn keys_backfill(con: &mut Con, rescan: bool, workers: Option<i64>) -> Result<Js
         let rate = done as f64 / t0.elapsed().as_secs_f64().max(1e-6);
         let name: String = Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
             .chars().take(50).collect();
+        host::progress(done, n, (n - done) as f64 / rate);
         host::log(&format!("[{done}/{n}  ~{} left] {name:<50} {info}", analysis::fmt_time((n - done) as f64 / rate)));
         Ok(())
     })?;
@@ -2143,6 +2144,8 @@ pub(crate) mod webwrite;
 pub(crate) mod webmedia;
 #[path = "webjobs.rs"]
 pub(crate) mod webjobs;
+#[path = "webhistory.rs"]
+pub(crate) mod webhistory;
 #[path = "appcmds.rs"]
 pub(crate) mod appcmds;
 #[path = "zipread.rs"]

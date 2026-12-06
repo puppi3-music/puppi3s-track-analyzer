@@ -40,6 +40,7 @@ fn pass(todo: &[String], workers: Option<i64>) -> Result<(), Error> {
         done += 1;
         if done.is_multiple_of(10) || done == n {
             let rate = done as f64 / t0.elapsed().as_secs_f64().max(1e-6);
+            host::progress(done, n, (n - done) as f64 / rate);
             host::log(&format!("  [{done}/{n}  ~{} left]", super::colortrain::fmt_time((n - done) as f64 / rate)));
         }
         Ok(())

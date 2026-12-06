@@ -352,7 +352,7 @@ pub fn io_type(e: &std::io::Error) -> &'static str {
 /// build_app's routes, in its order, with their bodies.
 pub fn routes() -> Vec<Route> {
     use crate::native::webread as w;
-    use crate::native::webjobs as wj;
+    use crate::native::{webhistory as wh, webjobs as wj};
     use crate::native::webmedia as wm;
     use crate::native::webwrite as ww;
     use Kind::{Doing as D, Export as X, Get as G, Page as P, Post as S};
@@ -421,6 +421,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/restart", true, S(wj::restart)),
         r("/api/quit", true, S(wj::quit)),
         r("/api/jobs", false, G(wj::jobs_state)),
+        r("/api/history", false, G(wh::history)),
         r("/api/jobs/start", true, S(wj::start_job)),
         r("/api/jobs/stop", true, S(wj::stop_job)),
         r("/api/samples/folders", false, G(w::sample_folders)),

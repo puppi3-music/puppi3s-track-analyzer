@@ -498,6 +498,7 @@ pub(super) fn train(nml: Option<&str>, workers: Option<i64>, use_: Option<&str>)
     let mut step = |what: &str| {
         done += 1;
         let rate = done as f64 / t_learn.elapsed().as_secs_f64().max(1e-6);
+        host::progress(done, steps, (steps - done) as f64 / rate);
         host::log(&format!("  [{done}/{steps}  ~{} left] {what}", analysis::fmt_time((steps - done) as f64 / rate)));
     };
 
