@@ -87,6 +87,8 @@ const TCOLS = {
 const ext = t => (t.filename || t.path || "").match(/\.([^./\\]+)$/)?.[1]?.toUpperCase() || "";
 const colHead = c => typeof c.h === "function" ? c.h() : c.h;
 const TCOLS_DEFAULT = ["colour", "track", "bpm", "key", "genre", "hype", "cues", "lufs", "length"];
+// a phone's cards (docs/UX.md B6) show these, whatever columns are picked: colour edge and name, title, artist, BPM · key · hype
+const CARD_COLS = ["colour", "track", "bpm", "key", "hype"];
 for (const [id, c] of Object.entries(TCOLS)) SORTS[id] ??= c.sort;
 // a table whose columns you pick (right-click the headers), move (drag a header) and sort (click one).
 // spec: cols (id → column as in TCOLS), def: the usual columns, store: localStorage key, sortKey: where in S the sort lives,
@@ -104,6 +106,9 @@ function shownCols(spec = TSPEC) {  // the columns you picked, in your order (re
 }
 function saveCols(spec, ids) { try { localStorage.setItem(spec.store, JSON.stringify(ids)); } catch (e) {} }
 // the header cells of the columns shown, marked with the sort
+// a phone's card table: its heads are a row of sort buttons (no drag, no column menu); the card's colour edge
+const cardHeads = (spec, cols) => { const s = S[spec.sortKey] || {}; return `<th class="lab" aria-hidden="true">Sort</th>${cols.map(id => `<th><button data-k="${id}" class="${s.key === id ? "on" : ""}" aria-pressed="${s.key === id}">${esc(colHead(spec.cols[id]))}${s.key === id ? (s.dir > 0 ? " ▲" : " ▼") : ""}</button></th>`).join("")}`; };
+const cardEdge = c => COLOURS.includes(c) ? ` style="--edge:var(--c-${c.toLowerCase()})"` : "";
 const colHeads = (spec, cols) => { const s = S[spec.sortKey] || {}; return cols.map(id => { const c = spec.cols[id];
   return `<th class="sort ${c.r ? "r" : ""} ${s.key === id ? (s.dir > 0 ? "asc" : "desc") : ""}" data-k="${id}" draggable="true" data-tip="Click to sort · right-click to pick columns · drag to move">${esc(colHead(c))}</th>`; }).join(""); };
 // rows sorted by the spec's sort (none set: as they came)
@@ -113,7 +118,8 @@ function colSort(spec, rows) {
 }
 // a header row: click sorts, right-click picks columns, drag moves one
 function wireColHead(th, spec, redraw) {
-  th.onclick = e => { const k = e.target.dataset?.k; if (!k) return; const s = S[spec.sortKey] || {}; S[spec.sortKey] = { key: k, dir: s.key === k ? -s.dir : 1 }; redraw(); };
+  th.onclick = e => { const k = e.target.dataset?.k; if (!k) return; const s = S[spec.sortKey] || {}; S[spec.sortKey] = { key: k, dir: s.key === k ? -s.dir : 1 }; redraw();
+    if (e.target.tagName === "BUTTON") document.querySelector(`thead button[data-k="${k}"]`)?.focus(); };  // a card table's sort button keeps the focus
   th.oncontextmenu = e => { e.preventDefault(); colMenu(e.clientX, e.clientY, redraw, spec); };
   th.ondragstart = e => { const k = e.target.dataset?.k; if (!k) return; e.dataTransfer.setData("text/plain", k); e.dataTransfer.effectAllowed = "move"; };
   th.ondragover = e => { if (e.target.closest("th[data-k]")) { e.preventDefault(); th.querySelectorAll(".dropat").forEach(x => x.classList.remove("dropat")); e.target.closest("th").classList.add("dropat"); } };
@@ -179,12 +185,13 @@ function joinTracks(rows, then) {
   if (S.tracks[S.lib]) { put(S.tracks[S.lib]); return; }
   getTracks().then(list => { put(list); then(); }, () => {});
 }
-// a table with picked columns: lead / tail are fixed columns as in table() (a tick box, buttons)
-function colTable(spec, rows, { rowAttr, lead = [], tail = [] } = {}) {
-  const cols = shownCols(spec), C = spec.cols, fx = c => `<th class="${c.r ? "r" : ""}">${c.raw ? c.h : esc(c.h)}</th>`;
-  return `<div class="tablewrap"><table><thead><tr>${lead.map(fx).join("")}${colHeads(spec, cols)}${tail.map(fx).join("")}</tr></thead>
-    <tbody>${rows.map((r, i) => `<tr ${rowAttr ? rowAttr(r, i) : ""}>${lead.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}${cols.map(id => {
-      const c = C[id]; return `<td class="${c.r ? "r num" : ""}" ${c.td ? c.td(r) : ""}>${c.cell(r)}</td>`; }).join("")}${tail.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+// a table with picked columns: lead / tail are fixed columns as in table() (a tick box, buttons). cards: on a phone,
+// cards of these columns instead (CARD_COLS' layout: colour, track, bpm, key, hype; edge(row) = its colour's name)
+function colTable(spec, rows, { rowAttr, lead = [], tail = [], cards = null, edge = null } = {}) {
+  const card = !!cards && PHONE.matches, cols = card ? cards : shownCols(spec), C = spec.cols, fx = c => `<th class="${c.r ? "r" : ""}">${c.raw ? c.h : esc(c.h)}</th>`;
+  return `<div class="tablewrap${card ? " tcards" : ""}"><table><thead><tr>${lead.map(fx).join("")}${card ? cardHeads(spec, cols) : colHeads(spec, cols)}${tail.map(fx).join("")}</tr></thead>
+    <tbody>${rows.map((r, i) => `<tr ${rowAttr ? rowAttr(r, i) : ""}${card && edge ? cardEdge(edge(r)) : ""}>${lead.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}${cols.map(id => {
+      const c = C[id]; return `<td class="${c.r ? "r num" : ""}" data-c="${id}" ${c.td ? c.td(r) : ""}>${c.cell(r)}</td>`; }).join("")}${tail.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 // a tempo view shown that was scanned before tracks were added to the normal library: they're not in this list
 function viewBehind() {
@@ -206,8 +213,8 @@ async function pageTracks(main, open) {
   const simple = SIMPLE();
   main.innerHTML = `
     <div class="page-head"><div><h2>Tracks</h2><div class="muted" id="tcount"></div></div><div class="spacer"></div>
-      ${!SNAP && !simple && nNames ? `<button id="t-names" data-tip="${nNames} files have no artist or title tags, so this table shows ${DJ()}'s names for them. Writes those names into the files' empty tags (shows what changes first)">Write ${DJ()}'s names into ${nNames} files…</button>` : ""}${!SNAP && !simple ? `<button id="t-grids" data-tip="Move every approved beat grid (and its cues) in ${DJ()} (shows what changes first)">Write grid fixes to ${DJ()}…</button><button id="t-write" data-tip="Write every approved track's cues into ${DJ()} (shows what changes first)">Write approved cues to ${DJ()}…</button>` : ""}</div>
-    <div class="filters">
+      ${!SNAP && !simple && nNames ? `<button id="t-names" data-tip="${nNames} files have no artist or title tags, so this table shows ${DJ()}'s names for them. Writes those names into the files' empty tags (shows what changes first)">Write ${DJ()}'s names into ${nNames} files…</button>` : ""}${!SNAP && !simple ? `<button id="t-grids" data-tip="Move every approved beat grid (and its cues) in ${DJ()} (shows what changes first)">Write grid fixes to ${DJ()}…</button><button id="t-write" data-tip="Write every approved track's cues into ${DJ()} (shows what changes first)">Write approved cues to ${DJ()}…</button>` : ""}<button id="f-open" class="phone-only" aria-haspopup="dialog">Filters</button></div>
+    <div class="filters" id="tfilters">
       <select id="f-genre"><option value="">All genres</option>${genres.map(g => `<option ${g === TF.genre ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
       <select id="f-colour"><option value="">All colours</option>${[...COLOURS, ...(TF.colour && !COLOURS.includes(TF.colour) ? [TF.colour] : [])].map(c => `<option ${c === TF.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
       <label class="inline">BPM <input type="number" id="f-bmin" placeholder="min" value="${esc(TF.bpmMin)}"> – <input type="number" id="f-bmax" placeholder="max" value="${esc(TF.bpmMax)}"></label>
@@ -249,14 +256,34 @@ async function pageTracks(main, open) {
   });
   $("#f-more-box").addEventListener("change", moreLabel);
   moreLabel();
+  // the phone's filters (B6): the same .filters element moves into a sheet while it's open (its controls keep their
+  // handlers and values) and back when it closes. Filters (n) counts the ones in use, chips included
+  const filtersOn = () => [TF.genre, TF.colour, TF.bpmMin !== "" || TF.bpmMax !== "", TF.key, TF.harmonic, TF.type !== TF0.type, TF.held, TF.cues, TF.errors, TF.genre && TF.genreTop].filter(Boolean).length;
+  const filterCount = () => {
+    const n = filtersOn(), b = $("#f-open"); if (b) b.textContent = `Filters${n ? ` (${n})` : ""}`;
+    const go = $("#fsheet-n"); if (go) go.textContent = `Show ${plural(shown.length, "track")}`;
+  };
+  $("#f-open").addEventListener("click", () => {
+    const f = $("#tfilters"), home = document.createComment("filters"); f.before(home);
+    const d = sheet("Filters", f, `<button data-clear-f>Clear filters</button><button class="primary" data-close id="fsheet-n"></button>`);
+    d.id = "fsheet"; filterCount();
+    d.addEventListener("close", () => home.replaceWith(f));
+    d.querySelector("[data-clear-f]").onclick = () => {  // as Clear filters, in place: the sheet stays open (the search too)
+      Object.assign(TF, TF0);
+      for (const [id, k] of [["#f-genre", "genre"], ["#f-colour", "colour"], ["#f-bmin", "bpmMin"], ["#f-bmax", "bpmMax"], ["#f-key", "key"], ["#f-type", "type"], ["#f-held", "held"], ["#f-cues", "cues"]]) $(id).value = TF[k];
+      $("#f-harm").checked = false; moreLabel(); draw();
+    };
+  });
   // The table draws BATCH rows, and BATCH more whenever its end comes near (or a key, the open track or a kept scroll
   // needs a row further down): 5,000 rows at once took 360 ms (docs/UX.md, 17-3). `shown` is every row that passes the
   // filters, in order; ticks, Select all and the counts use it, drawn or not.
   const BATCH = 200;
   let shown = [], drawn = 0, focusPath = null, moreWatch = null;
-  const rowHtml = (t, cols) => `<tr class="click ${SEL.has(t.path) ? "sel" : ""}" data-path="${esc(t.path)}" tabindex="${t.path === focusPath ? 0 : -1}">
+  const cardMode = () => PHONE.matches, cols_ = () => cardMode() ? CARD_COLS : shownCols();
+  const edge = t => cardMode() ? cardEdge(colourOf(t)) : "";
+  const rowHtml = (t, cols) => `<tr class="click ${SEL.has(t.path) ? "sel" : ""}" data-path="${esc(t.path)}" tabindex="${t.path === focusPath ? 0 : -1}"${edge(t)}>
         ${SNAP ? "" : `<td class="cb"><input type="checkbox" data-sel tabindex="-1" aria-label="Tick" ${SEL.has(t.path) ? "checked" : ""}></td>`}
-        ${cols.map(id => { const c = TCOLS[id]; return `<td class="${c.r ? "r num" : ""}" ${c.td ? c.td(t) : ""}>${c.cell(t)}</td>`; }).join("")}</tr>`;
+        ${cols.map(id => { const c = TCOLS[id]; return `<td class="${c.r ? "r num" : ""}" data-c="${id}" ${c.td ? c.td(t) : ""}>${c.cell(t)}</td>`; }).join("")}</tr>`;
   function moreLine() {
     const box = $("#tmore"); if (!box) return;
     box.hidden = drawn >= shown.length;
@@ -265,7 +292,7 @@ async function pageTracks(main, open) {
   // draws rows until `upTo` (an index in shown) is drawn, or one batch when not given
   function drawMore(upTo = drawn) {
     if (drawn >= shown.length || upTo < drawn) return;
-    const end = Math.min(shown.length, Math.max(drawn + BATCH, upTo + 1)), cols = shownCols();
+    const end = Math.min(shown.length, Math.max(drawn + BATCH, upTo + 1)), cols = cols_();
     $("#ttable tbody").insertAdjacentHTML("beforeend", shown.slice(drawn, end).map(t => rowHtml(t, cols)).join(""));
     drawn = end; moreLine();
   }
@@ -302,13 +329,14 @@ async function pageTracks(main, open) {
   }
   function selbar() {
     const n = SEL.size, box = $("#selbar");
-    if (SNAP || !n) { box.innerHTML = ""; return; }
+    if (SNAP || !n) { box.innerHTML = ""; stack(); return; }
     const guessed = all.filter(t => t.colour_guess && SEL.has(t.path)).map(t => t.path);
     box.innerHTML = `<div class="selbar"><b>${n} selected</b>
       ${guessed.length ? `<button data-accept data-tip="${plural(guessed.length, "selected colour")} guessed by the app: they're right, learn from them">Guessed colours are right (${guessed.length})</button>` : ""}
       <button data-h="genre" data-on="1">Hold genre</button><button data-h="colour" data-on="1">Hold colour</button>
       <button data-h="genre" data-on="0">Release genre</button><button data-h="colour" data-on="0">Release colour</button>
       <button data-clear>Clear selection</button><span class="small muted" id="selmsg"></span></div>`;
+    stack();  // a phone: it sits above the tray and the tab bar
     box.querySelector("[data-clear]").onclick = () => { SEL.clear(); draw(); };
     const acc = box.querySelector("[data-accept]");
     if (acc) acc.onclick = async () => {
@@ -345,9 +373,10 @@ async function pageTracks(main, open) {
     rows = rows.map(t => [f(t), t]).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0) * dir).map(r => r[1]);
     shown = rows;
     if ($("#q").value !== TF.q) $("#q").value = TF.q;  // Clear filters, or an Overview link, set it
-    $("#ttable").classList.toggle("compact", COMPACT());
+    const card = cardMode();  // a phone: rows as cards, the page scrolls (not the table), the heads a row of sort buttons
+    $("#ttable").classList.toggle("compact", COMPACT() && !card); $("#ttable").classList.toggle("tcards", card);
     $("#tcount").innerHTML = `${rows.length} of ${all.length} files${S.fixesPending ? ` · <span class="counting">counting proposed corrections (about 30 s)…</span>` : ""}`;
-    const cols = shownCols();
+    const cols = cols_(); filterCount();
     const wrap0 = $("#ttable .tablewrap"), scroll = wrap0?.scrollTop || 0, hadFocus = !!document.activeElement?.closest?.("#ttable tbody");
     moreWatch?.disconnect(); moreWatch = null;
     if (!rows.length) {
@@ -359,8 +388,9 @@ async function pageTracks(main, open) {
     }
     if (!rows.some(t => t.path === focusPath)) focusPath = rows[0].path;
     drawn = Math.min(rows.length, BATCH);
-    $("#ttable").innerHTML = `<div class="tablewrap" style="max-height:calc(100vh - 230px);overflow:auto"><table>
-      <thead><tr>${SNAP ? "" : `<th class="cb"><input type="checkbox" id="selall" data-tip="Select every track shown" ${rows.every(t => SEL.has(t.path)) ? "checked" : ""}></th>`}${colHeads(TSPEC, cols)}</tr></thead>
+    const heads = card ? cardHeads(TSPEC, cols) : colHeads(TSPEC, cols);
+    $("#ttable").innerHTML = `<div class="tablewrap" ${card ? "" : `style="max-height:calc(100vh - 230px);overflow:auto"`}><table>
+      <thead><tr>${SNAP ? "" : `<th class="cb"><input type="checkbox" id="selall" aria-label="Select every track shown" data-tip="Select every track shown" ${rows.every(t => SEL.has(t.path)) ? "checked" : ""}></th>`}${heads}</tr></thead>
       <tbody>${rows.slice(0, drawn).map(t => rowHtml(t, cols)).join("")}</tbody></table>
       <div id="tmore" class="tmore small muted"><span></span> <button data-all>Show all</button></div></div>`;
     const wrap = $("#ttable .tablewrap");
@@ -373,7 +403,7 @@ async function pageTracks(main, open) {
     // the next batch when the end of the drawn rows comes within a screen of the bottom (observed again after each, so
     // a tall window keeps drawing until the end is out of reach)
     moreWatch = new IntersectionObserver((es, ob) => { if (es.some(e => e.isIntersecting)) { drawMore(); ob.unobserve(es[0].target); if (drawn < shown.length) ob.observe(es[0].target); } },
-      { root: wrap, rootMargin: "0px 0px 100% 0px" });
+      { root: card ? null : wrap, rootMargin: "0px 0px 100% 0px" });
     moreWatch.observe($("#tmore"));
     $("#tmore [data-all]").onclick = () => drawMore(shown.length - 1);
     wireColHead($("#ttable thead"), TSPEC, draw);
@@ -387,7 +417,7 @@ async function pageTracks(main, open) {
     // the rows' keys: ↑ ↓ (or K J) move, Page Up / Down a screen, Home / End the ends, Enter opens the track, X ticks it
     tb.onkeydown = e => {
       const tr = e.target.closest?.("tr[data-path]"); if (!tr || e.target !== tr || e.metaKey || e.ctrlKey || e.altKey) return;
-      const at = shown.findIndex(t => t.path === tr.dataset.path), page = Math.max(1, Math.floor(wrap.clientHeight / tr.offsetHeight) - 1);
+      const at = shown.findIndex(t => t.path === tr.dataset.path), page = Math.max(1, Math.floor((card ? innerHeight : wrap.clientHeight) / tr.offsetHeight) - 1);
       const to = { ArrowDown: at + 1, KeyJ: at + 1, ArrowUp: at - 1, KeyK: at - 1, PageDown: at + page, PageUp: at - page, Home: 0, End: shown.length - 1 }[e.code];
       if (to !== undefined) { e.preventDefault(); moveTo(shown[Math.max(0, Math.min(shown.length - 1, to))].path); }
       else if (e.key === "Enter") { e.preventDefault(); openTrack(tr.dataset.path); }
@@ -420,7 +450,13 @@ function prepFor(path) {
   return PREP.ctl.signal;
 }
 const aborted = e => e?.name === "AbortError";
-function closeDrawer() { prepFor(null); gridStop(); deckStopLoop(); DECK.audio.pause(); $("#drawer").classList.remove("open"); $("#drawer").setAttribute("aria-hidden", "true"); markOpen(null); hashTrack(null); }
+function closeDrawer() {
+  const d = $("#drawer"), path = d.dataset.path, inside = d.contains(document.activeElement);
+  prepFor(null); gridStop(); deckStopLoop(); DECK.audio.pause(); d.classList.remove("open"); d.setAttribute("aria-hidden", "true"); markOpen(null); hashTrack(null);
+  // closed from inside (✕, a phone's ←, Escape on a field): the focus goes back to the track's row, not a hidden button
+  const tr = inside && path ? (S.page === "tracks" && S.trackRow?.(path)) || document.querySelector(`#main tr[data-path="${CSS.escape(path)}"]`) : null;
+  if (tr) { if (!tr.hasAttribute("tabindex")) tr.tabIndex = -1; tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "nearest" }); }
+}
 // the track open in the panel, highlighted in every track list: one style rule, so it holds through any redraw
 function markOpen(path) {
   let st = document.getElementById("open-row");

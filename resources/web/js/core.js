@@ -402,6 +402,49 @@ function fitHeader() {
 new ResizeObserver(fitHeader).observe($("#nav"));
 addEventListener("resize", fitHeader);
 
+// ---------- phone (docs/UX.md B6) ----------
+// Under 760 px (the stylesheet's one phone width) the tabs move to a bar at the bottom: four tabs and More, whose
+// sheet lists the rest from #nav (so Simple's, a snapshot's and the Setup dot carry over). From the bottom up: the
+// tab bar, the tray, the selection bar while rows are ticked. stack() measures each into --tab-h, --tray-h and
+// --sel-h; each sits on the ones under it, and the page is padded for all three, so none covers content.
+const PHONE = matchMedia("(max-width: 760px)");
+const TABBAR = ["overview", "tracks", "hype", "mixes"];
+function stack() {
+  const h = el => el ? el.getBoundingClientRect().height : 0, r = document.documentElement.style;
+  const tray = h($("#tray")), sel = PHONE.matches ? h($("#selbar .selbar")) : 0;
+  r.setProperty("--tab-h", (PHONE.matches ? h($("#tabbar")) : 0) + "px");
+  r.setProperty("--tray-h", (tray ? tray + 8 : 0) + "px"); r.setProperty("--sel-h", (sel ? sel + 8 : 0) + "px");
+}
+new ResizeObserver(stack).observe($("#tray")); new ResizeObserver(stack).observe($("#tabbar"));
+PHONE.addEventListener("change", () => { document.querySelector("dialog.sheet[open]")?.close(); if (S.page === "tracks" && $("#ttable")) S.redrawTracks?.(); else if (S.page === "hype") route(); stack(); });
+// the bar's tab for this page, and the dots of the tabs it carries (More's: any tab in its sheet)
+function tabbarSync() {
+  const nav = h => document.querySelector(`#nav a[href="${h}"]:not([hidden])`), dot = `<span class="dot" aria-hidden="true"></span>`;
+  $("#tabbar").querySelectorAll("a").forEach(a => {
+    const h = a.getAttribute("href"), on = h === "#" + S.page;
+    a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    a.querySelector(".dot")?.remove(); if (nav(h)?.querySelector(".dot")) a.querySelector("svg").insertAdjacentHTML("afterend", dot);
+  });
+  const more = $("#tabmore"), rest = [...document.querySelectorAll("#nav a:not([hidden])")].filter(a => !TABBAR.includes(a.getAttribute("href").slice(1)));
+  more.classList.toggle("on", !TABBAR.includes(S.page)); more.querySelector(".dot")?.remove();
+  if (rest.some(a => a.querySelector(".dot"))) more.querySelector("svg").insertAdjacentHTML("afterend", dot);
+}
+// a sheet that rises from the bottom (a <dialog>): Escape, ✕, a tap outside it or a link in it closes it
+function sheet(title, body, foot = "") {
+  const d = document.createElement("dialog"); d.className = "sheet"; d.setAttribute("aria-label", title);
+  d.innerHTML = `<div class="sheet-head"><h3>${esc(title)}</h3><button class="x" data-close aria-label="Close">✕</button></div><div class="sheet-body"></div>${foot ? `<div class="sheet-foot">${foot}</div>` : ""}`;
+  typeof body === "string" ? d.querySelector(".sheet-body").innerHTML = body : d.querySelector(".sheet-body").append(body);
+  d.addEventListener("click", e => { if (e.target === d || e.target.closest("[data-close], a[href^='#']")) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d); d.showModal();
+  return d;
+}
+$("#tabmore").addEventListener("click", e => {
+  const btn = e.currentTarget, links = [...document.querySelectorAll("#nav a:not([hidden])")].filter(a => !TABBAR.includes(a.getAttribute("href").slice(1)));
+  const d = sheet("More", `<div class="sheet-links">${links.map(a => `<a href="${a.getAttribute("href")}" class="${a.classList.contains("on") ? "on" : ""}"${a.classList.contains("on") ? ` aria-current="page"` : ""}>${a.innerHTML}</a>`).join("")}</div>`);
+  btn.setAttribute("aria-expanded", "true"); d.addEventListener("close", () => btn.setAttribute("aria-expanded", "false"));
+});
+
 // ---------- keys (docs/UX.md A2) ----------
 // One router for the page-wide keys: / searches, G then a letter switches tab, J / K walk a track list (the open
 // panel follows), ? shows the list of keys. The rows' own keys are on the Tracks table (tracks.js), the panel's in

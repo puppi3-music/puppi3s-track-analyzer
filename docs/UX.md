@@ -320,7 +320,7 @@ says so.
 | 17-5 | ✅ 2026-12-05 |
 | 17-6 | ✅ 2026-12-05 |
 | 17-7 | ✅ 2026-12-06 |
-| 17-8 | to do |
+| 17-8 | ✅ 2026-12-06 |
 | 17-9 | to do |
 | 17-10 | to do |
 | 17-11 | to do |
@@ -529,3 +529,27 @@ says so.
     4.4:1, and its focus ring takes the toast's text colour (the accent ring was under 3:1 on it in dark). Fixed
     on the way: the toast covered the wrapped tray at 400 px (it now sits above the tray's measured height). No
     Rust change. Shots in `logs/ux/17-7-after` (the shot list gains `tray`, `traytracks`, `toast`, `mixsimple`).
+- **2026-12-06, stage 17-8 done (B6 with Q5).** The maintainer kept every choice as built
+  (`logs/ux/17-8-review.html`, gitignored).
+  - Under 760 px a bottom tab bar (`#tabbar`: Overview, Tracks, Hype, Mixes, More) replaces the header's scrolling
+    tabs; the header keeps the logo, the search field and View on one line. More opens a bottom sheet with the other
+    tabs, built from `#nav`, so Simple's (no Files), a snapshot's (Colours, Tempo view) and the Setup dot carry over.
+  - From the bottom up: the tab bar, the tray, the selection bar while rows are ticked (one row that scrolls
+    sideways, its right edge fading); the toast above them all. `stack()` measures each, and `main`'s page is padded
+    for all three.
+  - Tracks rows are cards on the same `<tr>` (CSS grid): colour edge and the colour's name, title, artist,
+    BPM · key, the hype badge, whatever columns are picked; the heads become a row of sort buttons and the page
+    scrolls instead of the table (5,000 tracks: 200 drawn, more as you scroll). Hype, one of the bar's four tabs,
+    gets the same cards: at 400 px its Stars and Plays pushed the track names off the screen (they stay on a
+    computer). Filters in one "Filters (n)" sheet (Simple's folded ones included); Full's Write buttons are hidden
+    there (the tray holds them).
+  - The track panel fills the screen with a ← back button; closing it (←, ✕) returns the focus to the track's row
+    (it stayed on a button in the hidden panel before, on every width).
+  - Checks: no tab wider than the screen at 400 px, light and dark, Simple and Full. Keyboard only over CDP with
+    real keys: Filters and More open, Tab goes in, Escape closes and returns the focus, ← back to the row, a More
+    link changes tab. Every budget met (big: Tracks' first rows 454 ms, a keystroke 47; the collection: 293 and 43).
+    The snapshot opens offline with the bar and cards. Contrast: the selection bar's text 16.5 and 12.6:1, the bar's
+    labels 7.7 and 9.7:1, the current tab 5.6:1 (4.7 on its pill); yellow, orange and green card edges in light
+    get their swatches' 5.3:1 outline. No Rust change. Shots in `logs/ux/17-8-after` (before: `17-8-before`; the
+    shot list gains `phone-tracks`, `phone-hype`, `phone-overview`, `phone-filters`, `phone-more`, `phone-stack`,
+    `phone-drawer`: a 400 × 900 screen).

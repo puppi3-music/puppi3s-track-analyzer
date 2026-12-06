@@ -72,6 +72,7 @@ function navCounts() {
   if (!list || !a) return;
   const n = list.filter(t => t.type === "track").length, fixes = list.filter(t => t.corrections > 0).length;
   a.innerHTML = `Tracks<span class="count">${n}</span>${fixes ? `<span class="dot" data-tip="${plural(fixes, "track")} with proposed corrections to your cues (Tracks: All tracks → Corrections proposed for its cues)"></span>` : ""}`;
+  tabbarSync();
 }
 
 // ---------- router ----------
@@ -81,11 +82,13 @@ async function route() {
   const [page, ...rest] = (location.hash.slice(1) || "overview").split("/");
   S.page = PAGES[page] && !(SNAP && (page === "files" || page === "setup")) ? page : "overview";  // a snapshot has neither
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + S.page));
+  document.querySelector("dialog.sheet[open]")?.close();  // the phone's More or Filters sheet (B6)
+  tabbarSync();
   if (S.libs) libNote();
   if (!SNAP) { jobBar(); refreshSetupNote(); trayDraw(); }
   if (S.page !== "tracks") getTracks().then(navCounts, () => {});  // in the background (cached): the tab's count
   const main = $("#main"), me = S.routeId = (S.routeId || 0) + 1;
-  main.innerHTML = skeleton(SKELS[S.page] || "cards");
+  main.innerHTML = skeleton(SKELS[S.page] || "cards"); stack();  // the selection bar went with the page
   try { await PAGES[S.page](main, decodeURIComponent(rest.join("/"))); }
   catch (e) { if (me === S.routeId) main.innerHTML = errBox(e); }
 }

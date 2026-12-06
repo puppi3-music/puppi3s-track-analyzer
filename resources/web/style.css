@@ -328,7 +328,8 @@ button.mini.on { background: var(--accent-strong); border-color: var(--accent-st
 .drawer.wide { width: min(1100px, 100vw); }
 .drawer-head { position: sticky; top: -20px; z-index: 5; display: flex; align-items: flex-start; gap: 10px; background: var(--surface);
   margin: -20px -20px 0; padding: 16px 20px 10px; border-bottom: 1px solid var(--line); }
-.drawer-head > div:first-child { flex: 1; min-width: 0; }
+.drawer-head > div:first-of-type { flex: 1; min-width: 0; }  /* the title (a phone's ← comes before it) */
+.backbtn, .phone-only, .tabbar { display: none; }
 .drawer-head .acts { display: flex; gap: 6px; flex: none; }
 details.help { margin-top: 6px; }
 details.help > summary { cursor: pointer; font-size: 12px; color: var(--text-2); width: max-content; }
@@ -453,18 +454,17 @@ textarea { width: 100%; min-height: 220px; font-family: var(--mono); font-size: 
 .tray .kinds { display: flex; gap: 4px 6px; flex-wrap: wrap; margin-top: 3px; }
 .tray .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 body.has-tray { padding-bottom: 84px; }
-.toast { position: fixed; z-index: 35; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+.toast { position: fixed; z-index: 35; left: 50%; transform: translateX(-50%); bottom: calc(var(--tray-h, 0px) + 12px + env(safe-area-inset-bottom, 0px));  /* above the tray (stack() measures it) */
   max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 14px; border-radius: 10px;
   background: var(--text); color: var(--surface); box-shadow: 0 8px 28px rgba(0,0,0,.25); }
 .toast button { background: transparent; color: var(--surface); border-color: color-mix(in srgb, var(--surface) 60%, var(--text)); }
 .toast :focus-visible { outline-color: var(--surface); }  /* the accent ring is under 3:1 on the toast in dark */
 .toast button.x { border: 0; font-size: 16px; padding: 0 6px; }
 @media (max-width: 760px) {
-  .tray { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); padding: 8px; }
+  .tray { bottom: calc(var(--tab-h, 0px) + 8px); width: calc(100vw - 16px); padding: 8px; }
   .tray .note-safe { display: none; }
   .tray .acts { width: 100%; }
   .tray .acts button { flex: 1 1 auto; }
-  body.has-tray { padding-bottom: 150px; }
 }
 #tip { position: fixed; z-index: 60; pointer-events: none; background: var(--text); color: var(--surface); padding: 5px 8px; border-radius: 6px;
   font-size: 12px; max-width: 320px; white-space: pre-line; display: none; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
@@ -586,3 +586,79 @@ details.more.rest > summary .hint { white-space: normal; }  /* says the filters 
 .copybox { position: relative; }
 .copybox > textarea { width: 100%; box-sizing: border-box; padding-right: 70px; }
 .copybox > [data-sa-copy] { position: absolute; top: 6px; right: 6px; }
+
+/* A phone (docs/UX.md B6), under the stylesheet's one phone width. From the bottom up: the tab bar, the tray, the
+   selection bar; each sits on the measured height of the ones under it (core.js stack()), and the page is padded for
+   all three. */
+dialog.sheet { margin: auto 0 0; width: 100%; max-width: 100%; max-height: 85vh; padding: 0; border: 0; border-top: 1px solid var(--line-strong);
+  border-radius: 14px 14px 0 0; background: var(--surface); color: var(--text); box-shadow: 0 -12px 40px rgba(0,0,0,.25); }
+dialog.sheet[open] { display: flex; flex-direction: column; }
+dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
+.sheet-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+.sheet-head h3 { margin: 0; flex: 1; }
+.sheet-head .x { border: 0; background: none; font-size: 16px; padding: 4px 8px; color: var(--text-2); }
+.sheet-body { overflow-y: auto; padding: 4px 16px 12px; }
+.sheet-foot { display: flex; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+.sheet-foot button { flex: 1 1 0; }
+.sheet-links { display: grid; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.sheet-links a { display: flex; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); color: var(--text); font-weight: 500; }
+.sheet-links a:last-child { border-bottom: 0; }
+.sheet-links a.on { color: var(--accent-strong); }
+.sheet-links a .count { margin-left: auto; }
+/* the Tracks filters in their sheet: one control per line */
+dialog.sheet .filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; }
+dialog.sheet .filters select, dialog.sheet .filters label.inline { width: 100%; }
+dialog.sheet .filters label.inline { display: flex; align-items: center; gap: 8px; }
+dialog.sheet .filters label.inline input[type=number], dialog.sheet .filters label.inline input[type=text] { flex: 1 1 0; width: auto !important; min-width: 0; }
+dialog.sheet .filters label.inline input[type=checkbox] { flex: none; }
+dialog.sheet #f-more-box { display: contents !important; }  /* Simple's More filters fold: all of them in the sheet */
+dialog.sheet #f-more, dialog.sheet #f-cols { display: none; }
+/* Tracks and Hype as cards: the same rows, laid out by a grid (CARD_COLS' cells, colTable's cards) */
+.tcards .tablewrap, .tablewrap.tcards { overflow: visible; }
+.tcards table, .tcards thead, .tcards tbody { display: block; }
+.tcards thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line); }
+.tcards th { position: static; padding: 0; border: 0; background: none; width: auto; }
+.tcards th.lab { margin: 0 2px 0 6px; }
+.tcards th button { padding: 3px 8px; font-size: 12px; font-weight: 500; border-radius: 99px; }
+.tcards th button.on { background: var(--accent-soft); color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.tcards tbody tr { display: grid; grid-template-columns: 28px auto auto auto minmax(0, 1fr) auto; align-items: center; row-gap: 3px;
+  padding: 10px 12px 10px 8px; border-left: 4px solid var(--edge, transparent); border-bottom: 1px solid var(--line); }
+.tcards td { padding: 0; border: 0; background: none; text-align: left; }
+.tcards tbody tr:not(:has(> td.cb)) { grid-template-columns: 0 auto auto auto minmax(0, 1fr) auto; padding-left: 12px; }  /* no tick box (Hype) */
+.tcards tr.sel { background: var(--accent-soft); }
+.tcards tbody tr:is([style*="yellow"], [style*="orange"], [style*="green"]) { box-shadow: inset 1px 0 0 var(--sw-edge); }  /* as their swatches: 3:1 on a light card */
+.tcards tr.click:hover { background: var(--surface-2); }
+.tcards tr.sel.click:hover { background: var(--accent-soft); }
+.tcards td.cb { grid-row: 1 / 3; align-self: start; padding-top: 1px; }
+.tcards td[data-c=track] { grid-column: 2 / 6; grid-row: 1; min-width: 0; }
+.tcards td[data-c=track] .trk { min-width: 0; }
+.tcards td[data-c=hype] { grid-column: 6; grid-row: 1 / 3; padding-left: 10px; }
+.tcards td[data-c=colour], .tcards td[data-c=bpm], .tcards td[data-c=key] { grid-row: 2; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.tcards td[data-c=colour] { grid-column: 2; }
+.tcards td[data-c=colour] .sw { display: none; }  /* the card's edge is the swatch; the name stays beside it */
+.tcards td[data-c=bpm] { grid-column: 3; }
+.tcards td[data-c=key] { grid-column: 4; }
+.tcards td[data-c=bpm]::before, .tcards td[data-c=key]::before { content: "·"; margin: 0 6px; color: var(--text-3); }
+.tcards td[data-c=bpm]::after { content: " BPM"; }
+@media (max-width: 760px) {
+  #nav, .hsearch kbd { display: none; }
+  .tabbar { display: flex; position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); }
+  .tabbar > a, .tabbar > button { flex: 1 1 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px;
+    padding: 5px 2px 4px; border: 0; border-radius: 10px; background: none; color: var(--text-2); font: inherit; font-size: 11px; font-weight: 500; text-decoration: none; }
+  .tabbar svg { width: 34px; height: 24px; padding: 2px 6px; border-radius: 99px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; box-sizing: border-box; }
+  .tabbar > .on { color: var(--accent-strong); }
+  .tabbar > .on svg { background: var(--accent-soft); }
+  .tabbar .dot { position: absolute; top: 5px; left: calc(50% + 10px); margin: 0; }
+  body, body.has-tray { padding-bottom: calc(var(--tab-h, 0px) + var(--tray-h, 0px) + var(--sel-h, 0px)); }
+  .toast { bottom: calc(var(--tab-h, 0px) + var(--tray-h, 0px) + var(--sel-h, 0px) + 8px); }
+  #selbar .selbar { position: fixed; z-index: 29; left: 8px; right: 8px; margin: 0; bottom: calc(var(--tab-h, 0px) + var(--tray-h, 0px) + 8px);
+    flex-wrap: nowrap; overflow-x: auto; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+  #selbar .selbar > * { flex: none; white-space: nowrap; }
+  #selbar .selbar { scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }  /* the edge fades: more buttons that way */
+  .phone-only { display: inline-flex; }
+  #main #tfilters, #t-names, #t-grids, #t-write { display: none; }  /* the filters in their sheet; the Write buttons in the tray (B4) */
+  .drawer, .drawer.wide { width: 100vw; border-left: 0; box-shadow: none; }
+  .drawer-head .backbtn { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 36px; font-size: 18px; padding: 2px 8px; }
+  #dr-close { display: none; }
+}

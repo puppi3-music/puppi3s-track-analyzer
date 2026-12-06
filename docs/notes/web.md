@@ -158,3 +158,13 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   `measured(html)` folds method notes on Simple ("How this was measured"), `term(key)` a `GLOSSARY` word with its
   definition in `#tip` (a tab stop: focus and tap show it). Mixes' tracklist BPM is `playedBpm` ("124→144", the
   speed in the tip); on Simple the Mixing column is a fold in the Genre cell.
+- Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
+  tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
+  `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists
+  `#nav`'s other links, Tracks' Filters (n) moves the real `#tfilters` into one and back on close. `stack()` sets
+  `--tab-h`, `--tray-h`, `--sel-h` from the tab bar, the tray and `#selbar .selbar` (ResizeObservers on the first
+  two; `selbar()` and `route()` call it); the tray, the selection bar, the toast and the body's bottom padding use
+  them (desktop: only `--tray-h`, for the toast). Cards: `colTable(spec, rows, { cards, edge })` and Tracks' `draw()`
+  use `CARD_COLS` with `cardHeads()` (sort buttons, through `wireColHead`) and `cardEdge(colour)`; every cell carries
+  `data-c`, and `.tcards` lays the row out. Card mode: the page scrolls, so Tracks' IntersectionObserver uses the
+  viewport. A change of width redraws Tracks or re-routes Hype. `closeDrawer()` returns the focus to the row.

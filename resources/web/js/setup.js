@@ -27,6 +27,7 @@ function setupDot(part, why) {
   link.querySelector(".dot")?.remove();
   const all = Object.values(DOT_WHY).filter(Boolean);
   if (all.length) link.insertAdjacentHTML("beforeend", `<span class="dot" data-tip="${esc(all.join("\n"))}"></span>`);
+  tabbarSync();  // the phone's More carries it
 }
 const LEARN_BOX_AT = 20;
 let G_TRAKTOR = null;  // the Setup tab's Traktor choices for learning genres (/api/genres/traktor), read once per visit

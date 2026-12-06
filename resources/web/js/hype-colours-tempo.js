@@ -43,7 +43,7 @@ async function pageHype(main) {
         // Simple: the first 25 rows (in the order picked), a fold below the table shows the rest in the same table
         const cut = SIMPLE() && rows.length > HYPE_TOP ? HYPE_TOP : 0;
         box.innerHTML = `<div class="muted small" style="margin-bottom:8px">${d.matches} of ${d.scored} tracks match (${esc(d.filters.join(", "))}); ${esc(d.order)}</div>
-          <div class="card" style="padding:0">${colTable(HSPEC, colSort(HSPEC, [...rows]), { rowAttr: (t, i) => `class="click${cut && i >= cut ? " past" : ""}" data-path="${esc(t.path)}"` })}</div>
+          <div class="card" style="padding:0">${colTable(HSPEC, colSort(HSPEC, [...rows]), { rowAttr: (t, i) => `class="click${cut && i >= cut ? " past" : ""}" data-path="${esc(t.path)}"`, cards: CARD_COLS, edge: t => t.colour })}</div>
           ${cut ? `<details class="more rest" data-more="hype" ${FOLDS.has("hype") ? "open" : ""}><summary><span class="nowrap">${rows.length < d.matches ? `The first ${rows.length}` : `All ${rows.length}`} tracks</span>
             <span class="hint">the first ${cut} are shown; the filters above still search all of them</span></summary></details>` : ""}`;
         wireColHead(box.querySelector("thead"), HSPEC, draw);

@@ -275,7 +275,8 @@ async function quitApp() {
   catch (e) { if (btn) btn.disabled = false; $("#jobpanel").innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; return; }
   document.querySelector("main").innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><h3>The analyzer has stopped</h3>
     <div class="muted">Your data is saved. To start it again, ${esc(START_HOW)}: the page opens by itself.</div></div>`;
-  const nav = $("#nav"); if (nav) nav.style.display = "none";  // the tabs lead nowhere now (CSS display beats [hidden])
+  for (const n of [$("#nav"), $("#tabbar")]) if (n) n.style.display = "none";  // the tabs lead nowhere now (CSS display beats [hidden])
+  stack();
 }
 // What each step after an update runs (update.STEPS' keys)
 const AFTER_JOBS = { models: ["setup", {}], regenre: ["regenre", {}], rescan: ["scan", { traktor: true, rescan: true }], train: ["colors_train", { views: true }] };
@@ -426,9 +427,7 @@ function toast(html, buttons = []) {
   document.querySelector(".toast")?.remove();
   const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status");
   t.innerHTML = `<span>${html}</span>${buttons.map(([label], i) => `<button data-t="${i}">${esc(label)}</button>`).join("")}<button class="x" aria-label="Close" data-t="x">×</button>`;
-  document.body.appendChild(t);
-  const tray = $("#tray");  // above the tray, whatever its height (it wraps on a phone)
-  if (tray && !tray.hidden) t.style.bottom = `calc(${tray.offsetHeight + 20}px + env(safe-area-inset-bottom, 0px))`;
+  document.body.appendChild(t);  // above the tray (and on a phone the tab bar and selection bar): style.css, from stack()
   let timer = 0;
   const go = () => { clearTimeout(timer); t.remove(); };
   const wait = () => { clearTimeout(timer); timer = setTimeout(() => { if (!t.matches(":hover, :focus-within")) go(); else wait(); }, 10000); };

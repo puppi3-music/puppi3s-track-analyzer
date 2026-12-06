@@ -221,7 +221,7 @@ async function openTrack(path) {
   const genreScores = [[t.genre, t.genre_score], [t.genre_2, t.genre_2_score], [t.genre_3, t.genre_3_score]].filter(g => g[0]).map(([g, s]) => ({ label: g, value: s }));
   const yourG = t.trained_genre || t.nearest_genre;  // your genre where one fits, else the closest of yours ("Mine only" uses it)
   body.innerHTML = `
-    <div class="drawer-head"><div><h2>${esc(t.title || t.filename)}</h2><div class="muted">${esc(t.artist || "")}</div></div>
+    <div class="drawer-head"><button id="dr-back" class="backbtn" aria-label="Back to the list">←</button><div><h2>${esc(t.title || t.filename)}</h2><div class="muted">${esc(t.artist || "")}</div></div>
       <div class="acts"><button data-keys aria-label="Keyboard keys" data-tip="The keyboard keys (?): Space plays, 1–8 jump to the cues, J / K the next or previous track">?</button>${canEdit(t) ? `<button id="dr-edit" class="${editing(t) ? "on" : ""}" aria-pressed="${editing(t)}" data-tip="${editing(t) ? "Stop editing without saving" : "Change this track's BPM, key, colour, genre or hype by hand"}">✎ Edit</button>` : ""}<button class="wide-btn" id="dr-wide" aria-pressed="${drawerWide()}" data-tip="${drawerWide() ? "Narrow the panel again" : "Widen the panel: more room for the waveform and cues"}">${drawerWide() ? "⇥ Narrow" : "⇤ Wide"}</button>
       <button id="dr-close" aria-label="Close" data-tip="Close (Esc)">✕</button></div></div>
     <dl class="facts">
@@ -259,7 +259,7 @@ async function openTrack(path) {
       hint([t.held_genre && "genre held", t.held_colour && "colour held"].filter(Boolean).join(" · "))) : ""}
     ${fold("file", "File", `<dl class="facts" style="margin:0">${t.album ? `<dt>Album</dt><dd>${esc(t.album)}</dd>` : ""}<dt>Path</dt><dd class="mono" style="word-break:break-all">${esc(t.path)}</dd></dl>`,
       hint(t.path.split(/[\\/]/).pop()))}`;
-  $("#dr-close").onclick = closeDrawer;
+  $("#dr-close").onclick = $("#dr-back").onclick = closeDrawer;  // ← is a phone's close (the panel fills the screen there)
   $("#dr-wide").onclick = () => {
     const wide = !drawerWide();
     try { localStorage.setItem("ta-drawer-wide", wide ? "1" : "0"); } catch (e) {}

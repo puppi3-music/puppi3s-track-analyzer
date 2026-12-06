@@ -34,6 +34,13 @@
     { "tab": "toast", "hash": "overview", "maxH": 1400, "states": ["small"], "js": "const L = await getTracks('native'); L.slice(0, 3).forEach(t => t.cues_approved = { add: 2, move: 1, remove: 0, renumber: 0  }); if (L[3]) L[3].grid_approved = 12; L.slice(4, 6).forEach(t => t.names_from_dj = ['artist', 'title']); S.redrawTracks?.(); trayDraw(); await new Promise(r => setTimeout(r, 300)); toast('Written to Traktor.', [['Undo…', () => { }]]); await new Promise(r => setTimeout(r, 200));" },
     { "tab": "mixsimple", "hash": "mixes", "maxH": 2400, "states": ["collection"], "js": "S.libs.mode = 'simple'; await route(); await new Promise(r => setTimeout(r, 800));" },
     { "tab": "files", "hash": "files", "maxH": 2000 },
-    { "tab": "setup", "hash": "setup", "maxH": 3600 }
+    { "tab": "setup", "hash": "setup", "maxH": 3600 },
+    { "tab": "phone-tracks", "hash": "tracks", "widths": [400], "maxH": 900, "states": ["small", "collection"] },
+    { "tab": "phone-hype", "hash": "hype", "widths": [400], "maxH": 900, "states": ["small", "collection"] },
+    { "tab": "phone-overview", "hash": "overview", "widths": [400], "maxH": 900, "states": ["small", "collection"] },
+    { "tab": "phone-filters", "hash": "tracks", "js": "TF.colour = 'Blue'; S.redrawTracks(); document.getElementById('f-open').click(); await new Promise(r => setTimeout(r, 400));", "widths": [400], "maxH": 900, "states": ["small", "collection"] },
+    { "tab": "phone-more", "hash": "tracks", "js": "document.getElementById('tabmore').click(); await new Promise(r => setTimeout(r, 400));", "widths": [400], "maxH": 900, "states": ["small", "collection"] },
+    { "tab": "phone-stack", "hash": "tracks", "js": "const L = await getTracks('native'); L.slice(0, 3).forEach(t => t.cues_approved = { add: 2, move: 1, remove: 0, renumber: 0  }); if (L[3]) L[3].grid_approved = 12; S.redrawTracks?.(); trayDraw(); await new Promise(r => setTimeout(r, 300)); document.querySelectorAll('#ttable tbody td.cb').forEach((td, i) => { if (i < 2) td.click(); }); await new Promise(r => setTimeout(r, 300)); toast('Written to Traktor.', [['Undo…', () => { }]]); await new Promise(r => setTimeout(r, 300));", "widths": [400], "maxH": 900, "states": ["small", "collection"] },
+    { "tab": "phone-drawer", "hash": "tracks", "js": "document.querySelector('#ttable tbody tr[data-path]')?.click(); await new Promise(r => setTimeout(r, 2500));", "widths": [400], "maxH": 900, "states": ["small", "collection"] }
   ]
 }
