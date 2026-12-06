@@ -242,7 +242,7 @@ split it at an item and hand off.
 | 17-12 | F | B2, A5 | `findings` in the stats answer |
 | 17-13 | F | A6, B7 | job JSON gains `done`/`total`/`eta_s`; `/api/history` |
 | 17-14 | F | L4 cover art (+ Q4) | `/api/art` |
-| 17-15 | G | S2's rest, S3; GUIDE text for keys, palette, tray, typed filters and View; `docs/img` re-shot with `scripts/readme_shots.py`; docs/commands for any new setting | then the version bump PR |
+| 17-15 | G | S2's rest, S3; GUIDE text for keys, palette, tray, typed filters, View, the next step and mixes side by side; `docs/img` re-shot with `scripts/readme_shots.py`; docs/commands for any new setting | then the version bump PR |
 
 **Stage 17-1 in detail.**
 0. Leave the port's files on `rust-rewrite`: `scripts/gate_1x_update.py` (15-10's gate, modified),
@@ -322,7 +322,7 @@ says so.
 | 17-8 | ✅ 2026-12-06 |
 | 17-9 | ✅ 2026-12-06 |
 | 17-10 | ✅ 2026-12-06 |
-| 17-11 | to do |
+| 17-11 | ✅ 2026-12-06 |
 | 17-12 | to do |
 | 17-13 | to do |
 | 17-14 | to do |
@@ -582,3 +582,19 @@ says so.
     errors; every budget met (big: Tracks' first rows 449 ms, a keystroke 39; the collection: 296 and 37). In the
     palette, a keystroke over 5,000 tracks takes 2–18 ms. `node --test` gains `fuzzy.test.mjs`. No Rust change.
     Shots in `logs/ux/17-10-after` (the shot list gains `palette` and `palette-find`).
+- **2026-12-06, stage 17-11 done (A8, B1).** The look OK'd as built.
+  - The next step (B1): hidden on the Setup tab, which has the steps themselves. A scan counts as done once 90% of the DJ
+    app's tracks are scanned, so one stopped early says "Scan the rest". Without a DJ app's library, its step can be
+    passed over by scanning a folder. "First sync": a sync job that ended well, or the traces of an earlier write (a
+    backup, a sync's record). After it the strip comes back only if the models are missing or nothing is scanned.
+    After its ×, a toast with Undo, and a link on Setup while there are steps left.
+  - Time: 4.2 s a track until a scan of 10 or more tracks has run; then that scan's own pace.
+  - Mix strips (A8): the same hype and colours as the mix's timeline (439 segments of 18 mixes compared, none differ).
+    A mix without hype shows its loudness in grey. The strip is also in words: the row's tip, read out with the row.
+  - Two ticked: `#mixes/~compare/…`, so Back and a reload work; a third tick takes the first one's place. Under the
+    timelines, a table of both (length, tracks, hype, colours, genre, mood, loudness).
+  - Checks: 106 steps in Chrome with real keys and clicks, at 400, 1024 and 1280 px, the snapshot offline; no script
+    errors; the suite; every budget met (Mixes: a switch 105 ms, `/api/saved` 57 ms). `node --test` gains
+    `nextstep.test.mjs`. Shots in `logs/ux/17-11-after` (the shot list gains `nextstep`, `nextstep-scan`,
+    `nextstep-models` and `mixes-compare`). The suite needs `TRACK_ANALYZER_TENSORFLOW` set to
+    `target/tf-2.15/libtensorflow.dylib` on a Mac, or `nets`' three tests fail.

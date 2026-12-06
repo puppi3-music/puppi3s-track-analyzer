@@ -446,6 +446,14 @@ details.fold .sub:first-child { margin-top: 0; }
 .list a:hover { background: var(--surface-2); text-decoration: none; }
 .list a.on { background: var(--accent-soft); }
 .list .k { font-size: 11px; color: var(--text-3); }
+.mixrow { position: relative; } .mixrow a { padding-right: 36px; }
+.mixtick { position: absolute; top: 0; right: 0; padding: 10px 10px 8px 8px; line-height: 0; cursor: pointer; }
+.mixtick input { margin: 0; width: 15px; height: 15px; cursor: pointer; }
+#mx-hint:not(:empty) { padding: 0 10px 6px; }
+.fp { display: flex; align-items: flex-end; gap: 1px; height: 20px; margin: 5px -26px 0 0; border-bottom: 1px solid var(--line-strong); }
+.fp i { flex: 1 1 0; min-width: 0; background: color-mix(in srgb, var(--text-3) 60%, var(--surface)); }
+.fp i.none { height: 8%; background: var(--line-strong); } .fp i.pred { opacity: .55; }
+.pair-row { margin-top: 10px; } .pair-h { margin-bottom: 4px; }
 .timeline { display: flex; gap: 2px; align-items: flex-end; height: 120px; }
 .timeline .seg { flex: 1; background: var(--bar); border-radius: 4px 4px 0 0; min-height: 3px; position: relative; }
 .timeline .seg:hover { background: var(--accent); filter: brightness(1.15); }
@@ -554,6 +562,18 @@ body.has-tray { padding-bottom: 84px; }
 /* setup + jobs */
 nav a .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 1px; }
 .banner { padding: 8px 20px; font-size: 13px; background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border-top: 1px solid var(--line); }
+/* the next step (B1): steps, what it takes, its button, × */
+#setupnote:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; position: relative; padding-right: 44px; background: var(--surface-2); }
+#setupnote ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 0; list-style: none; }
+#setupnote li { display: flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; }
+#setupnote li + li::before { content: ""; width: 18px; height: 1px; margin: 0 8px; background: var(--line-strong); }
+#setupnote .ic { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1px solid var(--text-3); }
+#setupnote li.done .ic { background: var(--good); border-color: var(--good); color: var(--surface); }
+#setupnote li.now { color: var(--text); font-weight: 600; }
+#setupnote li.now .ic { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+#setupnote .say { flex: 1 1 240px; min-width: 0; color: var(--text-2); text-align: right; }
+#setupnote .btnlike { border-radius: 8px; padding: 5px 12px; background: var(--accent-strong); color: var(--on-accent); }
+#setupnote .banner-x { top: 50%; transform: translateY(-50%); }
 .jobbar { display: flex; gap: 10px; align-items: center; padding: 6px 20px; font-size: 12px; background: var(--accent-soft); border-top: 1px solid var(--line); flex-wrap: wrap; }
 .jobbar .progress { width: 160px; }
 .jobbar .jobnow { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -611,6 +631,10 @@ dialog.write .warnbox, #gridbox .warnbox, #updatecard .warnbox { background: col
   .step .act { grid-column: 2; justify-content: flex-start; max-width: none; }
   .step .act input[type=text] { width: 100%; }
   .banner, .jobbar { padding: 6px 16px; }
+  /* the next step on a phone: the steps' numbers, only the one to take named */
+  #setupnote li:not(.now) .lb { display: none; } #setupnote li + li::before { width: 10px; margin: 0 6px; }
+  #setupnote ol { flex-basis: 100%; flex-wrap: nowrap; } #setupnote .say { flex: 1 1 160px; text-align: left; } #setupnote .banner-x { top: 4px; transform: none; }
+  .mixtick { padding: 14px; } .mixtick input { width: 18px; height: 18px; } .mixrow a { padding-right: 48px; } .fp { margin-right: -38px; }
   /* a phone: the logo, the search field and View on one line, the tabs scrolling under them (the chip, when a
      tempo view is loaded, under them in the note line) */
   .bar-top { padding: 10px 16px; gap: 8px; justify-content: flex-start; }

@@ -145,3 +145,45 @@ fn export_cuts_the_piece_as_adjusted_with_tags() {
     let (st, d) = web.post("/api/standalone/reveal", &body(vec![("id", Json::Str("0/mix.json".into())), ("file", Json::Str("../mix.json".into()))]));
     assert!(st >= 400 && store::pyjson::dumps(&d).contains("isn't exported"), "{st}");
 }
+
+/// The Mixes list's strips (docs/UX.md A8): each segment's hype and colour, from the tracks as the library has them now.
+#[test]
+fn the_list_has_each_mixs_strip() {
+    let lib = library();
+    let logs = lib.tmp.0.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    lib.scan();
+    let con = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let paths: Vec<String> = con.prepare("SELECT path FROM tracks ORDER BY path LIMIT 2").unwrap()
+        .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(paths.len(), 2);
+    let names = [("Ann".to_string(), "Rain".to_string()), ("Bo".to_string(), "Snow".to_string())];
+    for (i, (a, t)) in names.iter().enumerate() {
+        con.execute("UPDATE tracks SET hype = ?1, color = 'Blue', artist = ?2, title = ?3 WHERE path = ?4",
+                    rusqlite::params![[4, 8][i], a, t, paths[i]]).unwrap();
+    }
+    drop(con);
+    // the first one coloured Orange in Traktor since the scan
+    let nml = std::fs::read_to_string(&lib.nml).unwrap();
+    std::fs::write(&lib.nml, nml.replacen("<INFO ", "<INFO COLOR=\"2\" ", 1)).unwrap();
+    let track = |n: usize, start: &str, (a, t): &(String, String)| format!(r#"{{"n": {n}, "start": "{start}", "artist": "{}", "title": "{t}"}}"#, a.to_uppercase());
+    let timeline = r#""timeline": [{"start": "0:00", "end": "2:00", "lufs": -9.04}, {"start": "2:00", "end": "4:00", "lufs": -8}, {"start": "4:00", "end": "1:05:30", "lufs": null}]"#;
+    let save = |name: &str, rest: &str| std::fs::write(logs.join(name), format!(r#"{{"type": "dj_mix", "file": "x.wav"{rest}}}"#)).unwrap();
+    // the first track to 3:00 (the second starts at 2:45, 15 s of blend lag), so 2:00-4:00 is half and half (the first
+    // counts); then the second, with the model's Blue, and from 5:00 one the library doesn't have
+    save("a.json", &format!(r#", {timeline}, "tracklist": {{"keylock": {{"blend_lag_seconds": 15}}, "tracks": [{}, {}, {{"n": 3, "start": "4:45", "title": "Unknown"}}]}}"#,
+                            track(1, "0:00", &names[0]), track(2, "2:45", &names[1])));
+    save("b.json", &format!(", {timeline}"));
+    save("c.json", "");
+    save("d.json", r#", "timeline": [{"start": 3}]"#); // hand-edited: the list still opens
+    let web = lib.web_with(&["--logs", logs.to_str().unwrap()], &[]);
+    let l = web.get("/api/saved");
+    let strip = |n: &str| {
+        let f = list(at(&l, "files")).iter().find(|f| str_of(at(f, "name")) == n).unwrap();
+        let Json::Object(o) = f else { panic!() };
+        o.iter().find(|(k, _)| k == "strip").map_or("none".into(), |(_, v)| store::pyjson::dumps(v))
+    };
+    assert_eq!(strip("a.json"), r#"{"at": [0, 120, 240], "end": 3930, "hype": [4.0, 6.0, 8.0], "colour": [2, 2, -5]}"#);
+    assert_eq!(strip("b.json"), r#"{"at": [0, 120, 240], "end": 3930, "lufs": [-9.0, -8.0, null]}"#);
+    assert_eq!((strip("c.json"), strip("d.json")), ("none".to_string(), "none".to_string()));
+}

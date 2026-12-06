@@ -35,6 +35,8 @@ const MIX_STEPS: [&str; 6] = ["decoding", "measuring loudness", "running the sty
 
 static PROGRESS: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^\s*\[(\d+)/(\d+)(?:\s+~(.+?) left)?\]\s*(.*)").unwrap());
+/// A scan's line per track (library::scanloop).
+static SCANNED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\[(\d+)/\d+  ~.+? left\]").unwrap());
 static STAGE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\[\s*[\d.]+s\] (.+)").unwrap());
 
 fn now() -> f64 {
@@ -536,6 +538,10 @@ fn wait(job: Arc<Mutex<Job>>, mut child: std::process::Child, out: Arc<Mutex<Str
             .collect();
         row.push(("running".into(), Json::Bool(false)));
         row.push(("elapsed".into(), Json::Float(j.ended.unwrap() - j.started)));
+        if !j.dry_run {
+            let n = j.lines.iter().rev().find_map(|l| SCANNED.captures(l)?[1].parse().ok());
+            note_step(&j.action, rc == 0, n, j.ended.unwrap() - j.started);
+        }
         (Json::Object(row), (j.action.clone(), j.dry_run, j.command.clone()))
     };
     {
@@ -773,6 +779,44 @@ pub fn set_mode(_: &Ctx, b: &Body) -> J {
     }
     save_setting("mode", Some(s(m.clone())))?;
     Ok(obj(vec![("mode", s(m))]))
+}
+
+/// docs/UX.md B1, the next-step strip. settings.json: `"next_step_hidden"` (its ×), `"synced_once"` (a sync ended well,
+/// also one with nothing to write) and `"scan_pace"` (the last scan's seconds per track). `wrote`: there are traces of
+/// an earlier write to the DJ app.
+pub(crate) fn next_step(wrote: bool) -> J {
+    let on = |k: &str| -> Result<bool, Error> { Ok(setting(k)? == Some(Json::Bool(true))) };
+    let pace = match setting("scan_pace")? {
+        Some(Json::Float(x)) if x.is_finite() && x > 0.0 => Json::Float(x),
+        Some(Json::Int(x)) if x > 0 => Json::Int(x),
+        _ => Json::Null,
+    };
+    Ok(obj(vec![("hidden", Json::Bool(on("next_step_hidden")?)), ("synced", Json::Bool(wrote || on("synced_once")?)),
+                ("linux", Json::Bool(cfg!(target_os = "linux"))), ("pace", pace)]))
+}
+
+/// POST /api/next-step: {hidden: true | false}, the strip's × and its undo.
+pub fn set_next_step(_: &Ctx, b: &Body) -> J {
+    let Some(Json::Bool(h)) = get(b, "hidden") else { return value_err("hidden: true or false.") };
+    save_setting("next_step_hidden", h.then_some(Json::Bool(true)))?;
+    Ok(obj(vec![("hidden", Json::Bool(*h))]))
+}
+
+/// What the strip remembers of a job that ended. `n`: the tracks a scan went through. Under 10 of them says little, and
+/// under half a second each they came from the cache.
+fn note_step(action: &str, ok: bool, n: Option<u32>, seconds: f64) {
+    let r = match (action, n) {
+        ("sync", _) if ok => match setting("synced_once") {
+            Ok(Some(Json::Bool(true))) => Ok(()),
+            _ => save_setting("synced_once", Some(Json::Bool(true))),
+        },
+        ("scan", Some(n)) if n >= 10 && seconds / f64::from(n) >= 0.5 =>
+            save_setting("scan_pace", Some(Json::Float((seconds / f64::from(n) * 10.0).round() / 10.0))),
+        _ => Ok(()),
+    };
+    if let Err(e) = r {
+        host::log(&format!("Couldn't save the next step in settings.json: {}", message(&e)));
+    }
 }
 
 /// docs/UX.md A4: the Tracks tab's saved views, `"views"` in settings.json: [{name, q, sort}], in the order they were

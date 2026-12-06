@@ -139,3 +139,38 @@ fn page_buttons() {
     let setup = web.get("/api/setup");
     assert!(matches!(get(at(&setup, "install"), "rubberband"), Some(Json::Str(_) | Json::Null)));
 }
+
+/// The next-step strip (docs/UX.md B1): hidden for good by its ×, done after a sync.
+#[test]
+fn next_step() {
+    let lib = library();
+    let web = lib.web();
+    let step = |web: &Web, k: &str| at(at(&web.get("/api/setup"), "next_step"), k).clone();
+    assert_eq!((step(&web, "hidden"), step(&web, "synced"), step(&web, "pace")), (Json::Bool(false), Json::Bool(false), Json::Null));
+    assert_eq!(step(&web, "linux"), Json::Bool(cfg!(target_os = "linux")));
+    let hide = |web: &Web, v: Json| web.post("/api/next-step", &body(vec![("hidden", v)])).0;
+    assert_eq!(hide(&web, Json::Str("yes".into())), 400);
+    assert_eq!(hide(&web, Json::Bool(true)), 200);
+    drop(web);
+    let web = lib.web(); // kept in settings.json, beside the others
+    assert_eq!(step(&web, "hidden"), Json::Bool(true));
+    assert_eq!(hide(&web, Json::Bool(false)), 200);
+    assert_eq!(step(&web, "hidden"), Json::Bool(false));
+    let b = body(vec![("hidden", Json::Bool(true))]);
+    assert_eq!(web.request_from("http://evil.example", "POST", "/api/next-step", Some(&b)).0, 403);
+    // a write to the DJ app before this version: the sync's record
+    std::fs::write(lib.data.join("sync-last.json"), r#"{"app": "traktor", "steps": []}"#).unwrap();
+    assert_eq!(step(&web, "synced"), Json::Bool(true));
+    std::fs::remove_file(lib.data.join("sync-last.json")).unwrap();
+    if traktor_running() {
+        eprintln!("skipped: Traktor is running on this computer");
+        return;
+    }
+    // a preview isn't a sync; one that ended well is, also after its undo took the record away
+    job(&web, "sync", Json::Object(vec![]), true);
+    assert_eq!(step(&web, "synced"), Json::Bool(false));
+    let j = job(&web, "sync", Json::Object(vec![]), false);
+    assert!(!at(&j, "error").truthy(), "{}", store::pyjson::dumps(&j));
+    job(&web, "sync_undo", Json::Object(vec![]), false);
+    assert_eq!(step(&web, "synced"), Json::Bool(true));
+}

@@ -452,7 +452,8 @@ fn entries(d: &Path) -> Vec<PathBuf> {
 }
 
 /// web.saved_files(dirs).
-fn saved_files(dirs: &[PathBuf]) -> Result<Vec<Json>, Error> {
+/// `strips`: the library's tracks (`Played`), for each mix's strip (docs/UX.md A8); None leaves the strips out.
+fn saved_files(dirs: &[PathBuf], strips: Option<&Played>) -> Result<Vec<Json>, Error> {
     let mut out: Vec<(f64, Json)> = vec![];
     for (n, d) in dirs.iter().enumerate() {
         for f in entries(d) {
@@ -474,9 +475,15 @@ fn saved_files(dirs: &[PathBuf]) -> Result<Vec<Json>, Error> {
                 },
                 _ => Json::Null,
             };
-            out.push((m, obj(vec![("id", s(format!("{n}/{name}"))), ("name", s(name.clone())), ("folder", s(d.display().to_string())),
-                                  ("kind", s(kind)), ("modified", Json::Float(m)), ("duration", get("duration").cloned().unwrap_or(Json::Null)),
-                                  ("recording", rec)])));
+            let mut row = vec![("id", s(format!("{n}/{name}"))), ("name", s(name.clone())), ("folder", s(d.display().to_string())),
+                               ("kind", s(kind)), ("modified", Json::Float(m)), ("duration", get("duration").cloned().unwrap_or(Json::Null)),
+                               ("recording", rec)];
+            if kind == "mix"
+                && let Some(x) = strips.and_then(|lib| mix_strip(get("timeline"), get("tracklist"), lib))
+            {
+                row.push(("strip", x));
+            }
+            out.push((m, obj(row)));
         }
     }
     out.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -485,7 +492,7 @@ fn saved_files(dirs: &[PathBuf]) -> Result<Vec<Json>, Error> {
 
 /// /api/saved.
 pub fn saved(c: &Ctx, _: &Query) -> J {
-    Ok(obj(vec![("files", Json::List(saved_files(&c.dirs)?)),
+    Ok(obj(vec![("files", Json::List(saved_files(&c.dirs, Some(&strips_library()?))?)),
                 ("folders", Json::List(c.dirs.iter().map(|d| s(d.display().to_string())).collect()))]))
 }
 
@@ -507,35 +514,112 @@ pub(super) fn saved_path(dirs: &[PathBuf], ident: &str) -> Result<PathBuf, Error
     Ok(f)
 }
 
-/// web.played_tracks(tracks): {track number: {hype, colour, guessed}} from the normal library, by path, else
-/// artist + title (lower-cased); a track with none of hype or a colour is left out.
+/// The normal library's tracks as a mix's tracklist finds them: by path, else artist + title (lower-cased).
+#[derive(Default)]
+struct Played {
+    rows: Vec<Vec<Value>>,
+    by_path: HashMap<String, usize>,
+    by_name: HashMap<(String, String), usize>,
+}
+
+impl Played {
+    fn read() -> Result<Played, Error> {
+        let db = db_path();
+        let mut p = Played::default();
+        if !db.exists() {
+            return Ok(p);
+        }
+        let mut con = Con::open(&db).map_err(sql)?;
+        p.rows = con.query("SELECT path, lower(coalesce(artist, '')), lower(coalesce(title, '')), hype, traktor_color, color FROM tracks", &[]).map_err(sql)?;
+        for (i, r) in p.rows.iter().enumerate() {
+            p.by_path.insert(Self::text(&r[0]), i);
+            p.by_name.insert((Self::text(&r[1]), Self::text(&r[2])), i);
+        }
+        Ok(p)
+    }
+
+    fn text(v: &Value) -> String {
+        if let Value::Text(t) = v { t.clone() } else { String::new() }
+    }
+
+    /// A tracklist entry's (hype, colour, guessed); None: not in the library, or with neither hype nor a colour.
+    fn find(&self, t: &Json) -> Option<(Json, Json, bool)> {
+        let g = |k: &str| match jkey(t, k) { Some(Json::Str(x)) => x.clone(), _ => String::new() };
+        let hit = self.by_path.get(&g("path")).or_else(|| self.by_name.get(&(py_lower(&g("artist")), py_lower(&g("title")))));
+        let r = &self.rows[*hit?];
+        let set = |v: &Value| *v != Value::Null && !Self::text(v).is_empty();
+        let yours = set(&r[4]);
+        (r[3] != Value::Null || yours || set(&r[5]))
+            .then(|| (value_json(&r[3]), if yours { value_json(&r[4]) } else { value_json(&r[5]) }, !yours))
+    }
+}
+
+/// The library for the mixes' strips, with your colours as they are in the DJ app now. The list opens without them
+/// when they can't be read (e.g. the app is saving its library).
+fn strips_library() -> Result<Played, Error> {
+    if db_path().exists()
+        && let Err(e) = colour_sync()
+    {
+        host::log(&format!("The mixes' strips use the colours read last: {}", err_text(&e)));
+    }
+    Played::read()
+}
+
+/// A saved mix's strip in the Mixes list (docs/UX.md A8): {at: each segment's start in seconds, end, hype, colour}, or
+/// {at, end, lufs} when nothing of what was played has a hype. `hype`: the tracks' mean, by time; `colour`: that of the
+/// track there longest, 1 (Red) to 7 (Magenta), below 0 for the model's guess, 0 for none. As the page's segmentPlays
+/// (mixes.js) works them out for the timeline. None: no timeline, or one that can't be read.
+fn mix_strip(timeline: Option<&Json>, tracklist: Option<&Json>, lib: &Played) -> Option<Json> {
+    let secs = |v: &Json, k: &str| library::mixtools::secs(jkey(v, k)?).ok().filter(|x| x.is_finite());
+    let Some(Json::List(tl)) = timeline else { return None };
+    let segs = tl.iter().map(|g| Some((secs(g, "start")?, secs(g, "end")?))).collect::<Option<Vec<_>>>()?;
+    let end = segs.last()?.1;
+    let tracks = match tracklist.and_then(|t| jkey(t, "tracks")) { Some(Json::List(t)) => t.as_slice(), _ => &[] };
+    let lag = tracklist.and_then(|t| jkey(t, "keylock")).and_then(|k| jkey(k, "blend_lag_seconds")).and_then(jnum).unwrap_or(0.0);
+    let starts = tracks.iter().map(|t| Some(secs(t, "start")? + lag)).collect::<Option<Vec<_>>>()?;
+    let spans: Vec<_> = tracks.iter().enumerate()
+        .filter_map(|(i, t)| Some((starts[i], starts.get(i + 1).copied().unwrap_or(f64::INFINITY), lib.find(t)?))).collect();
+    let round1 = |x: f64| Json::Float((x * 10.0).round() / 10.0);
+    let (mut hype, mut colour) = (vec![], vec![]);
+    for (a, b) in &segs {
+        let (mut w, mut sum, mut longest) = (0.0, 0.0, (0.0, 0));
+        for (x, y, (h, c, guessed)) in &spans {
+            let o = b.min(*y) - a.max(*x);
+            if o <= 0.0 {
+                continue;
+            }
+            if let Some(h) = jnum(h) {
+                w += o;
+                sum += o * h;
+            }
+            if o > longest.0 {
+                let n = match c { Json::Str(c) => COLOR_NAMES.iter().position(|n| n == c).map_or(0, |i| i as i64 + 1), _ => 0 };
+                longest = (o, if *guessed { -n } else { n });
+            }
+        }
+        hype.push(if w > 0.0 { round1(sum / w) } else { Json::Null });
+        colour.push(Json::Int(longest.1));
+    }
+    let mut o = vec![("at", Json::List(segs.iter().map(|g| Json::Int(g.0 as i64)).collect())), ("end", Json::Int(end as i64))];
+    if hype.iter().any(|h| *h != Json::Null) {
+        o.push(("hype", Json::List(hype)));
+        o.push(("colour", Json::List(colour)));
+    } else {
+        o.push(("lufs", Json::List(tl.iter().map(|g| jkey(g, "lufs").and_then(jnum).map_or(Json::Null, round1)).collect())));
+    }
+    Some(obj(o))
+}
+
+/// web.played_tracks(tracks): {track number: {hype, colour, guessed}} from the normal library; a track with none of
+/// hype or a colour is left out.
 fn played_tracks(tracks: &Json) -> J {
-    let db = db_path();
-    if !db.exists() {
-        return Ok(Json::Object(vec![]));
-    }
-    let mut con = Con::open(&db).map_err(sql)?;
-    let rows = con.query("SELECT path, lower(coalesce(artist, '')), lower(coalesce(title, '')), hype, traktor_color, color FROM tracks", &[]).map_err(sql)?;
-    drop(con);
-    let text = |v: &Value| if let Value::Text(t) = v { t.clone() } else { String::new() };
-    let mut by_path: HashMap<String, usize> = HashMap::new();
-    let mut by_name: HashMap<(String, String), usize> = HashMap::new();
-    for (i, r) in rows.iter().enumerate() {
-        by_path.insert(text(&r[0]), i);
-        by_name.insert((text(&r[1]), text(&r[2])), i);
-    }
+    let lib = Played::read()?;
     let Json::List(ts) = tracks else { return bad_value() };
     let mut out: Vec<(String, Json)> = vec![];
     for t in ts {
-        let g = |k: &str| match jkey(t, k) { Some(Json::Str(x)) => x.clone(), _ => String::new() };
-        let hit = by_path.get(&g("path")).or_else(|| by_name.get(&(py_lower(&g("artist")), py_lower(&g("title")))));
-        let Some(r) = hit.map(|i| &rows[*i]) else { continue };
-        let yours = r[4] != Value::Null && !text(&r[4]).is_empty();
-        if r[3] != Value::Null || yours || (r[5] != Value::Null && !text(&r[5]).is_empty()) {
-            let n = match jkey(t, "n") { Some(Json::Int(n)) => n.to_string(), Some(Json::Str(n)) => n.clone(), _ => return bad_value() };
-            let colour = if yours { value_json(&r[4]) } else { value_json(&r[5]) };
-            tk::put(&mut out, &n, obj(vec![("hype", value_json(&r[3])), ("colour", colour), ("guessed", Json::Bool(!yours))]));
-        }
+        let Some((hype, colour, guessed)) = lib.find(t) else { continue };
+        let n = match jkey(t, "n") { Some(Json::Int(n)) => n.to_string(), Some(Json::Str(n)) => n.clone(), _ => return bad_value() };
+        tk::put(&mut out, &n, obj(vec![("hype", hype), ("colour", colour), ("guessed", Json::Bool(guessed))]));
     }
     Ok(Json::Object(out))
 }
@@ -629,7 +713,7 @@ static REC_LEN: Mutex<Option<Lengths>> = Mutex::new(None);
 /// web.recordings(dirs).
 pub fn recordings(c: &Ctx, _: &Query) -> J {
     let mut done: Vec<(String, Vec<Json>)> = vec![];
-    for f in saved_files(&c.dirs)? {
+    for f in saved_files(&c.dirs, None)? {
         let Json::Object(o) = &f else { continue };
         let get = |k: &str| o.iter().find(|(n, _)| n == k).map(|(_, v)| v);
         if get("kind") == Some(&s("mix"))
@@ -2266,6 +2350,9 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     st.push(("genres".into(), genres));
     st.push(("grids".into(), grids_st));
     st.push(("tags".into(), obj(vec![("tagged_files", Json::Int(counts.tagged))])));
+    // the next-step strip (docs/UX.md B1): a write to the DJ app before this version left a backup or a sync's record
+    let wrote = backup != Json::Null || st.iter().any(|(k, v)| (k == "sync_undo" || k == "copy_undo") && v.truthy());
+    st.push(("next_step".into(), super::webjobs::next_step(wrote)?));
     st.push(("traktor_backup".into(), backup));
     let views = library::jobs::tempo_views(&home.display().to_string())?;
     let lx = read_state(&home.join(LEXICON_STATE))?;
@@ -2477,7 +2564,7 @@ pub fn snapshot(dirs: &[PathBuf], progress: &dyn Fn(&str)) -> Result<String, Err
     }
     let mut saved_d = vec![];
     let mut files_d = vec![];
-    for f in saved_files(dirs)? {
+    for f in saved_files(dirs, Some(&strips_library()?))? {
         if jkey(&f, "kind") == Some(&s("mix")) {
             let id = match jkey(&f, "id") { Some(Json::Str(i)) => i.clone(), _ => return bad_value() };
             files_d.push((id.clone(), saved_file(&ctx, &q(&[("id", &id)]))?));

@@ -25,10 +25,56 @@ function sortMixes(mixes, by) {  // a copy; ties (and mixes without a date or le
     analysed: f => -f.modified, played: f => -played(f), "played-old": f => played(f), long: f => -secs(f.duration), short: f => secs(f.duration) || Infinity }[by];
   return k ? mixes.map((f, i) => [k(f), i, f]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]) : mixes;
 }
+// A mix in the list as a thin strip, start to end (docs/UX.md A8): height = hype, colour = the track's; without a
+// tracklist, the loudness in grey. f.strip comes with /api/saved: { at, end, hype, colour } or { at, end, lufs }.
+const stripColour = c => c ? S.libs?.colours?.[Math.abs(c) - 1] || "" : "";
+function mixStrip(f) {
+  const p = f.strip; if (!p?.at?.length) return "";
+  const v = p.hype ? p.hype.map(h => h == null ? null : h * 10) : (() => {
+    const l = p.lufs.filter(x => x != null), lo = Math.min(...l) - 2, hi = Math.max(...l);
+    return p.lufs.map(x => x == null ? null : (x - lo) / (hi - lo || 1) * 100);
+  })();
+  return `<div class="fp" aria-hidden="true">${v.map((h, i) => { const c = p.colour?.[i], name = stripColour(c);
+    return `<i class="${h == null ? "none" : c < 0 ? "pred" : ""}" style="flex-grow:${Math.max(1, (p.at[i + 1] ?? p.end) - p.at[i])};${h == null ? "" : `height:${Math.round(Math.max(6, h))}%;`}${name && h != null ? `background:var(--c-${name.toLowerCase()})` : ""}"></i>`; }).join("")}</div>`;
+}
+function stripSums(p) {  // { mean, top, at (seconds), colours: the ones there longest, most first } of a strip with hype, else null
+  if (!p?.hype) return null;
+  const d = p.at.map((a, i) => Math.max(0, (p.at[i + 1] ?? p.end) - a)), by = {};
+  let w = 0, sum = 0, top = null, at = 0;
+  p.hype.forEach((h, i) => { if (h == null) return; w += d[i]; sum += h * d[i]; if (top == null || h > top) { top = h; at = p.at[i]; } });
+  p.colour.forEach((c, i) => { const n = stripColour(c); if (n) by[n] = (by[n] || 0) + d[i]; });
+  const all = Object.values(by).reduce((a, b) => a + b, 0);
+  return { mean: w ? sum / w : top, top, at, colours: Object.entries(by).sort((a, b) => b[1] - a[1]).filter(([, n], i) => i < 2 && n >= all / 5).map(x => x[0]) };
+}
+const stripWords = f => {  // what the strip shows, in words: the row's tip, and read out with it
+  const s = stripSums(f.strip); if (!s) return f.strip ? "Its loudness from start to end (no tracklist, so no hype or colours)" : "";
+  return `Hype ${s.mean.toFixed(1)} on average, highest (${s.top.toFixed(1)}) at ${clockS(s.at)}${s.colours.length ? `\nMostly ${s.colours.join(" and ")}` : ""}`;
+};
+// Two mixes ticked in the list: side by side at #mixes/~compare/<id>/<id> (an id is "<folder number>/<file name>")
+let MIX_TICKS = [], MIX_FOCUS = null;  // MIX_FOCUS: the tick to focus when the page is drawn again
+const mixLink = id => `#mixes/${encodeURIComponent(id)}`;
+const comparing = id => (id || "").match(/^~compare\/(\d+\/[^/]+)\/(\d+\/[^/]+)$/)?.slice(1) || null;
+function tickMix(id, on) {
+  const was = MIX_TICKS.length;
+  MIX_TICKS = MIX_TICKS.filter(x => x !== id);
+  if (on) MIX_TICKS = [...MIX_TICKS, id].slice(-2);  // a third takes the place of the one ticked first
+  MIX_FOCUS = id;
+  if (MIX_TICKS.length === 2) location.hash = `#mixes/~compare/${MIX_TICKS.map(encodeURIComponent).join("/")}`;
+  else if (was === 2) location.hash = mixLink(MIX_TICKS[0]);
+  else tickHint();
+}
+function tickHint() {
+  document.querySelectorAll("[data-mixtick]").forEach(x => { x.checked = MIX_TICKS.includes(x.dataset.mixtick); });
+  const h = $("#mx-hint"); if (h) h.textContent = MIX_TICKS.length === 1 ? "Tick one more to see the two side by side." : "";
+}
 async function pageMixes(main, id) {
   const me = S.routeId, L = await getLogs(true), byAnalysed = L.files.filter(f => f.kind === "mix"), sort = mixSort(), mixes = sortMixes(byAnalysed, sort);
   if (me !== S.routeId) return;
-  if ((!id || id !== "~all" && !mixes.some(f => f.id === id)) && mixes.length) id = mixes[0].id;  // also a link to a deleted one
+  let pair = comparing(id);
+  if (pair && (pair[0] === pair[1] || !pair.every(x => mixes.some(f => f.id === x)))) pair = null;  // one was deleted
+  MIX_TICKS = pair || (MIX_TICKS.length === 2 ? [] : MIX_TICKS.filter(x => mixes.some(f => f.id === x)));
+  MIX_PAIR = null;
+  if (!pair && (!id || id !== "~all" && !mixes.some(f => f.id === id)) && mixes.length) id = mixes[0].id;  // also a link to a deleted one
   const all = id === "~all", sets = new Set(mixes.map(f => f.recording || f.id)).size;  // the overview counts each recording once
   const seen = new Set(), older = new Set(byAnalysed.filter(f => f.recording && (seen.has(f.recording) || !seen.add(f.recording))).map(f => f.id));  // newest first: a later save of the same recording
   main.innerHTML = `<div class="split">
@@ -36,7 +82,8 @@ async function pageMixes(main, id) {
         ${sets > 1 ? `<button id="mx-all" class="${all ? "on" : ""}" data-tip="What your mixes add up to: keys to check, mood as played, your sets by fifth">All ${sets} mixes</button>` : ""}
         ${SNAP ? "" : `<button class="primary" id="mx-new">Analyse a mix…</button>`}</div>
       ${mixes.length > 1 ? `<label class="inline small" style="padding:0 10px 6px">Sort <select id="mx-sort">${Object.entries(MIX_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? " selected" : ""}>${v}</option>`).join("")}</select></label>` : ""}
-      ${mixes.map(f => `<a href="#mixes/${encodeURIComponent(f.id)}" class="${f.id === id ? "on" : ""}"><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div></a>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`}
+      <div class="small muted" id="mx-hint" role="status"></div>
+      ${mixes.map(f => `<div class="mixrow"><a href="${mixLink(f.id)}" class="${f.id === id || pair?.includes(f.id) ? "on" : ""}" ${f.strip ? `data-tip="${esc(stripWords(f))}"` : ""}><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div>${mixStrip(f)}${f.strip ? `<span class="vh">${esc(stripWords(f))}</span>` : ""}</a>${mixes.length > 1 ? `<label class="mixtick" data-tip="Tick two mixes to see them side by side"><input type="checkbox" data-mixtick="${esc(f.id)}" aria-label="Compare ${esc(mixTitle(f))}" ${MIX_TICKS.includes(f.id) ? "checked" : ""}></label>` : ""}</div>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`}
       <div class="small dim" style="padding:10px">Saved in ${L.folders.map(f => `<span class="mono" title="${esc(f)}">${esc(baseName(f))}/</span>`).join(", ")}${SNAP ? "" : ` · <a href="#" id="pick" style="display:inline;padding:0">Open a saved result…</a>`}<input type="file" id="file" accept=".json,.txt" hidden></div>
     </div><div id="mix">${id ? skeleton("cards") : empty("No mix analysed yet",
       `Analyse a recorded DJ mix to see its genre, mood, a loudness timeline, a tracklist check against ${DJ()}'s history and clip ideas.
@@ -45,11 +92,24 @@ async function pageMixes(main, id) {
   $("#mx-sort")?.addEventListener("change", e => { try { localStorage.setItem("ta-mix-sort", e.target.value); } catch (err) {} route(); });
   $("#mx-all")?.addEventListener("click", () => { location.hash = all && mixes.length ? `#mixes/${encodeURIComponent(mixes[0].id)}` : "#mixes/~all"; });
   $("#mx-new2")?.addEventListener("click", () => mixDialog());
+  main.querySelectorAll("[data-mixtick]").forEach(x => x.onchange = () => tickMix(x.dataset.mixtick, x.checked));
+  tickHint();
+  if (MIX_FOCUS) { [...main.querySelectorAll("[data-mixtick]")].find(x => x.dataset.mixtick === MIX_FOCUS)?.focus({ preventScroll: true }); MIX_FOCUS = null; }
   let shownDrop = false;
   dropZone($("#drop"), $("#file"), $("#pick"), data => { shownDrop = true; $("#mix").innerHTML = data.type === "dj_mix" ? renderMix(data) : `<div class="card tree">${tree(data)}</div>`; },
     SNAP ? null : mixDialog);  // a recording dropped on the list: analyse it
   if (id) {
     const me = S.routeId;  // a newer click wins over a slower earlier answer
+    if (pair) {
+      try {
+        const two = await Promise.all(pair.map(async x => ({ f: mixes.find(m => m.id === x), d: await api("saved-file", { id: x }) })));
+        if (me !== S.routeId || shownDrop) return;
+        MIX_PAIR = two; MIX_ID = null;
+        $("#mix").innerHTML = renderPair();
+        if (PHONE.matches) $("#mix").scrollIntoView({ block: "start" });
+      } catch (e) { if (me === S.routeId && !shownDrop) $("#mix").innerHTML = errBox(e); }
+      return;
+    }
     let d; try { d = all ? await api("mixes-report") : await api("saved-file", { id }); if (me === S.routeId && !shownDrop) MIX_ID = id, $("#mix").innerHTML = all ? renderMixReport(d) : renderMix(d); }
     catch (e) { if (me === S.routeId && !shownDrop) $("#mix").innerHTML = errBox(e); }
     const f = mixes.find(x => x.id === id), head = $("#mix .page-head");
@@ -224,6 +284,7 @@ function segmentPlays(d) {
       tracks: here.sort((x, y) => x.a - y.a).map(x => `${x.t.title || ""}${x.lib.hype != null ? ` · hype ${x.lib.hype}` : ""}${x.lib.colour ? ` · ${x.lib.colour}${x.lib.guessed ? "?" : ""}` : ""}`) };
   });
 }
+let MIX_PAIR = null;  // the two mixes side by side: [{ f: the list's row, d: the analysis }]
 let MIX_SHOWN = null;  // the mix on screen, drawn again when the timeline's view changes
 let MIX_SEL = null;  // the genre, style or mood clicked in it: {kind: "genre" | "style" | "mood", label}
 const toMax = v => { const m = Math.max(0, ...v.filter(x => x != null)); return v.map(x => x == null ? null : m ? x / m : 0); };
@@ -250,12 +311,13 @@ const mixView = () => { try { return localStorage.getItem("ta-mix-view") || "hyp
 function redrawMix(b) {
   const box = b.closest("#mix, #fview"); if (!box) return;
   const open = [...box.querySelectorAll("details")].map(x => x.open);
-  box.innerHTML = renderMix(MIX_SHOWN);
+  box.innerHTML = MIX_PAIR ? renderPair() : renderMix(MIX_SHOWN);
   box.querySelectorAll("details").forEach((x, i) => { if (open[i]) x.open = true; });
+  if (b.dataset.mixview) box.querySelector(`[data-mixview="${b.dataset.mixview}"]`)?.focus();
   tip.style.display = "none";
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-mixview]"); if (!b || !MIX_SHOWN) return;
+  const b = e.target.closest("[data-mixview]"); if (!b || !MIX_SHOWN && !MIX_PAIR) return;
   try { localStorage.setItem("ta-mix-view", b.dataset.mixview); } catch (err) {}
   redrawMix(b);
 });
@@ -655,6 +717,38 @@ document.addEventListener("click", e => {
   const box = b.closest(".copybox").querySelector("textarea");
   navigator.clipboard.writeText(box.value).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); });
 });
+// One segment of a mix's timeline. view: "hype" or "loudness" (from lo to hi LUFS); fade: a style that fades it (a genre,
+// style or mood picked, solid = one is), picked: that one's line in the tip; grow: its width, against the others'
+function mixBar(s, pl, { view, lo, hi, fade = "", solid = false, picked = "", grow }) {
+  const tip = `${s.start}–${s.end}${picked ? `\n${picked}` : ""}\n${pl.hype != null ? `hype ${pl.hype.toFixed(1)} · ` : ""}${s.lufs} LUFS\n${s.dj_genre || "–"} · ${s.bpm ?? "–"} BPM · ${s.camelot || "–"} (${s.key || ""})\n${(s.styles || []).join(", ")}${s.mood ? `\nmood: ${Object.entries(s.mood).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${pct(v)}`).join(" · ")}` : ""}${pl.tracks.length ? "\n♪ " + pl.tracks.join("\n♪ ") : s.tracks?.length ? "\n♪ " + s.tracks.join("\n♪ ") : ""}`;
+  const none = view === "hype" && pl.hype == null, height = view === "hype" ? pl.hype * 10 : ((s.lufs ?? lo) - lo) / (hi - lo || 1) * 100;
+  return `<div class="seg ${none ? "none" : pl.guessed && !solid ? "pred" : ""}" style="${none ? "" : `height:${height}%;${pl.colour ? `background:var(--c-${pl.colour.toLowerCase()});` : ""}`}${fade}${grow ? `flex-grow:${grow};` : ""}" data-tip="${esc(tip)}"></div>`;
+}
+// Two mixes' timelines under each other, on one time axis (A8)
+function renderPair() {
+  const two = MIX_PAIR.map(x => ({ ...x, tl: x.d.timeline || [], plays: segmentPlays(x.d), name: mixTitle(x.f), sums: stripSums(x.f.strip) }));
+  for (const x of two) x.end = x.tl.length ? toSec(x.tl.at(-1).end) : secs(x.d.duration);
+  const canHype = two.some(x => x.plays.some(p => p.hype != null)), view = canHype ? mixView() : "loudness";
+  const lufs = two.flatMap(x => x.tl.map(s => s.lufs ?? -40)), lo = Math.min(...lufs) - 2, hi = Math.max(...lufs), end = Math.max(...two.map(x => x.end), 1);
+  const every = end <= 2700 ? 300 : end <= 9000 ? 900 : 1800, marks = Array.from({ length: Math.ceil(end / every) }, (_, i) => [i * every / end, clockS(i * every)]);
+  const row = x => `<div class="pair-row"><div class="pair-h"><a href="${mixLink(x.f.id)}">${esc(x.name)}</a> <span class="dim small">${esc(x.d.duration || "")}</span></div>
+      ${!x.tl.length ? `<div class="dim small">This analysis has no timeline: analyse the mix again.</div>`
+        : `<div class="timeline" style="width:${(x.end / end * 100).toFixed(2)}%">${x.tl.map((s, i) => mixBar(s, x.plays[i], { view, lo, hi, grow: Math.max(1, toSec(s.end) - toSec(s.start)) })).join("")}</div>
+        ${view === "hype" && !x.plays.some(p => p.hype != null) ? `<div class="dim small">No hype: nothing of its tracklist is in your library. Loudness shows both.</div>` : ""}`}</div>`;
+  const most = (l, k, n = 2) => (l || []).slice(0, n).map(g => esc(g[k])).join(", ") || "–";
+  const moods = d => Object.entries(d.mood || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${esc(k)} ${pct(v)}`).join(", ") || "–";
+  const facts = [["Length", x => esc(x.d.duration || "–")], ["Tracks", x => x.d.tracklist?.tracks?.length ?? "–"],
+    [term("hype", "Hype"), x => x.sums ? `${x.sums.mean.toFixed(1)} on average, highest ${x.sums.top.toFixed(1)} at ${clockS(x.sums.at)}` : "–"],
+    ["Colours", x => x.sums?.colours.length ? `Mostly ${x.sums.colours.map(c => `${sw(c)} ${esc(c)}`).join(" and ")}` : "–"],
+    ["Genre", x => most(x.d.dj_genre, "genre")], ["Mood", x => moods(x.d)], ["Loudness", x => x.d.loudness?.integrated_lufs == null ? "–" : `${fmt(x.d.loudness.integrated_lufs, 1)} ${term("lufs")}`]];
+  return `<div class="page-head"><div><h2>Two mixes side by side</h2><div class="muted">Untick one in the list to go back to the other.</div></div></div>
+    <div class="card"><div class="filters" style="margin-bottom:2px"><h3 style="margin:0">Timelines</h3><div class="spacer"></div>
+        ${canHype ? `<div class="seg-toggle"><button data-mixview="hype" class="${view === "hype" ? "on" : ""}">Hype</button><button data-mixview="loudness" class="${view === "loudness" ? "on" : ""}">Loudness</button></div>` : ""}</div>
+      ${two.map(row).join("")}
+      ${tlAxis(marks, clockS(end))}
+      <div class="legend"><span>height = ${view === "hype" ? `${term("hype")} 1-10` : "loudness"}${two.some(x => x.plays.some(p => p.colour)) ? ` · colour = your ${DJ()} colour of the track playing longest${two.some(x => x.plays.some(p => p.guessed)) ? " (faded: the model's guess)" : ""}` : ""}</span>${view === "hype" && two.some(x => x.plays.some(p => p.hype == null)) ? `<span><i style="background:var(--line-strong)"></i>track not in your library</span>` : ""}</div></div>
+    <div class="card"><h3>In numbers</h3>${table([{ h: "", f: r => `<span class="muted">${r[0]}</span>` }, ...two.map(x => ({ h: esc(x.name), f: r => r[1](x) }))], facts)}</div>`;
+}
 function renderMix(d) {
   const tl = d.timeline || [], tlist = d.tracklist, hl = d.highlights || [];
   const lufs = tl.map(s => s.lufs ?? -40), lo = Math.min(...lufs) - 2, hi = Math.max(...lufs);
@@ -664,7 +758,7 @@ function renderMix(d) {
   const segLength = s => { const n = Math.round(toSec(s.end) - toSec(s.start)); return n % 60 ? `${n}-second` : `${n / 60}-minute`; };
   const kl = tlist?.keylock;
   if (MIX_SHOWN !== d) MIX_SEL = null;
-  MIX_SHOWN = d;
+  MIX_SHOWN = d; MIX_PAIR = null;
   const sel = MIX_SEL, isOn = (kind, label) => !!sel && sel.kind === kind && sel.label === label;
   const genreBars = (d.dj_genre || []).map(g => ({ label: g.genre, value: g.score, sel: { kind: "genre", label: g.genre }, on: isOn("genre", g.genre) }));
   const str = sel ? mixSelStrength(d, sel) : null, trackStr = sel && tlist ? trackSelStrength(d, sel) : null;
@@ -674,13 +768,8 @@ function renderMix(d) {
   const fade = i => !str || str[i] == null ? "" : `opacity:${(0.12 + 0.88 * str[i] ** 2).toFixed(2)};`;
   const plays = segmentPlays(d), canHype = plays.some(x => x.hype != null), view = canHype ? mixView() : "loudness";
   const lib = d.library || {};
-  const segBar = (s, i) => {
-    const pl = plays[i], tip = `${s.start}–${s.end}${str?.[i] != null && sel.kind !== "genre" ? `\n${selName}: ${sel.kind === "mood" ? pct(s.mood[sel.label]) : `${Math.round(str[i] * 100)}% of its strongest segment`}` : ""}\n${pl.hype != null ? `hype ${pl.hype.toFixed(1)} · ` : ""}${s.lufs} LUFS\n${s.dj_genre || "–"} · ${s.bpm ?? "–"} BPM · ${s.camelot || "–"} (${s.key || ""})\n${(s.styles || []).join(", ")}${s.mood ? `\nmood: ${Object.entries(s.mood).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${pct(v)}`).join(" · ")}` : ""}${pl.tracks.length ? "\n♪ " + pl.tracks.join("\n♪ ") : s.tracks?.length ? "\n♪ " + s.tracks.join("\n♪ ") : ""}`;
-    const colour = pl.colour ? `background:var(--c-${pl.colour.toLowerCase()});` : "";
-    if (view === "loudness") return `<div class="seg ${pl.guessed && !str ? "pred" : ""}" style="height:${((s.lufs ?? lo) - lo) / (hi - lo || 1) * 100}%;${colour}${fade(i)}" data-tip="${esc(tip)}"></div>`;
-    return pl.hype == null ? `<div class="seg none" style="${fade(i)}" data-tip="${esc(tip)}"></div>`
-      : `<div class="seg ${pl.guessed && !str ? "pred" : ""}" style="height:${pl.hype * 10}%;${colour}${fade(i)}" data-tip="${esc(tip)}"></div>`;
-  };
+  const segBar = (s, i) => mixBar(s, plays[i], { view, lo, hi, fade: fade(i), solid: !!str,
+    picked: str?.[i] != null && sel.kind !== "genre" ? `${selName}: ${sel.kind === "mood" ? pct(s.mood[sel.label]) : `${Math.round(str[i] * 100)}% of its strongest segment`}` : "" });
   return `
     <div class="page-head"><div><h2>${esc(mixTitle({ recording: baseName(d.file) }))}</h2><div class="muted">${recDate(d.file) ? `${esc(baseName(d.file))} · ` : ""}${esc(d.duration)} · ${fmt(d.loudness?.integrated_lufs, 1)} ${term("lufs")}${SIMPLE() ? "" : ` · range ${fmt(d.loudness?.loudness_range_lu, 1)} ${term("lu")}`}${d.analysed_at ? ` · analysed ${esc(new Date(d.analysed_at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))}` : ""}${d.analysis_seconds ? (d.analysed_at ? ` (took ${Math.round(d.analysis_seconds)} s)` : ` · analysed in ${Math.round(d.analysis_seconds)} s`) : ""}</div></div></div>
     ${d.tracklist_skipped ? `<div class="note" style="margin-bottom:12px"><b>No tracklist check.</b> ${skippedNote(d)}</div>` : ""}

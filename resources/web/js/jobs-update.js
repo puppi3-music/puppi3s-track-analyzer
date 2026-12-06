@@ -81,6 +81,7 @@ const jobLast = j => {
   return j.stage && l.startsWith(j.stage) ? "" : l;
 };
 function jobBar() {
+  nextStep();
   const bar = $("#jobbar"), j = JOB.job;
   if (SNAP || !j) { bar.hidden = true; return; }
   if (j.running) {

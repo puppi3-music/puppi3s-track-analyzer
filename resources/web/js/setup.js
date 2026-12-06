@@ -5,18 +5,43 @@ const setupReady = st => st.models.ready && st.scan.tracks > 0;
 async function refreshSetupNote() {
   if (SNAP) return;
   let st; try { st = await getSetup(); } catch (e) { return; }
-  const todo = !setupReady(st), n = $("#setupnote");
+  const todo = !setupReady(st);
   setupDot("setup", todo && "Not set up yet");
   setupDot("learn", todo ? "" : [[st.colours?.new, "colour", "colour model"], [st.cues?.new, "track", "cue model"]].map(([c, what, model]) => {
     const k = c ? c.added + c.changed + c.removed : 0;
     return k ? `${plural(k, what)} to learn from since the ${model} was trained: Update training on Setup` : "";
   }).filter(Boolean).join("\n"));
   if (UPD) updateDot(); else getUpdate(false, true).then(updateDot, () => {});
-  n.hidden = !todo || S.page === "setup";
-  n.innerHTML = !st.models.ready && st.scan.tracks > 0  // scanned, but no models here (a moved data folder, a new computer)
-    ? `<b>The analysis models are missing.</b> ${plural(st.scan.tracks, "track")} are scanned, but this data folder has no models, so new or changed tracks can't be analysed. <a href="#setup">Download them again →</a>`
-    : !st.models.ready ? `<b>New here?</b> Nothing is set up yet: the analysis models aren't downloaded and nothing is scanned. <a href="#setup">Set it up →</a>`
-    : `<b>Nothing scanned yet</b>, so the tabs are empty. <a href="#setup">Scan your music →</a>`;
+  nextStep();
+}
+// The strip under the header until the first sync (docs/UX.md B1; nextstep.js says which step): drawn from the last
+// Setup checks on every poll of a job, so only what changed touches the page (a focused button stays). Not on the Setup
+// tab, which has the steps themselves. Its × is kept in settings.json.
+const STEP_JOB = { models: "setup", scan: "scan", sync: "sync" };
+let STRIP = "";
+function nextStep() {
+  const n = $("#setupnote"), p = !SNAP && SETUP && S.page !== "setup" ? NEXT.plan(SETUP) : null;
+  if (!p) { STRIP = n.innerHTML = ""; n.hidden = true; return; }
+  const j = jobRunning() ? JOB.job : null, mine = j && j.action === STEP_JOB[p.id];
+  const html = `<ol>${p.steps.map((s, i) => `<li class="${s.state}"${s.state === "now" ? ` aria-current="step"` : ""}><span class="ic" aria-hidden="true">${s.state === "done" ? "✓" : i + 1}</span><span class="lb">${esc(s.label)}</span>${s.state === "done" ? `<span class="vh"> (done)</span>` : ""}</li>`).join("")}</ol>
+    <span class="say">${mine ? "Under way: the bar above shows how far it is." : esc(p.say)}</span>
+    ${mine ? "" : p.go ? `<a class="btnlike" href="#setup" data-next>${esc(p.button)}</a>` : `<button class="primary" data-next ${j ? `disabled title="Wait for the job that's running"` : ""}>${esc(p.button)}</button>`}
+    <button class="banner-x" data-next-x aria-label="Hide these steps" data-tip="Hide these steps for good (the Setup tab keeps them)">×</button>`;
+  n.hidden = false;
+  if (html === STRIP) return;
+  const had = n.contains(document.activeElement) ? document.activeElement.hasAttribute("data-next-x") ? "[data-next-x]" : "[data-next]" : "";
+  STRIP = html; n.innerHTML = html;
+  if (had) (n.querySelector(`${had}:not(:disabled)`) || n.querySelector("[data-next-x]")).focus();
+  const b = n.querySelector("button[data-next]"); if (b) b.onclick = () => DO[p.id]();
+  n.querySelector("[data-next-x]").onclick = () => hideNextStep(true);
+}
+async function hideNextStep(hidden) {
+  tip.style.display = "none";
+  try { await postJSON("/api/next-step", { hidden }); }
+  catch (e) { toast(esc(e.message)); return; }
+  if (SETUP?.next_step) SETUP.next_step.hidden = hidden;
+  nextStep(); rerenderSetup();
+  if (hidden) toast("Hidden. The Setup tab has the steps.", [["Undo", () => hideNextStep(false)]]);
 }
 // The Setup link's dot, with a line per reason (not set up, an update, new labels to learn from). A notice is a dot
 // first; a box only when it's worth the interruption (docs/UX.md B5: Tracks' retrain box from LEARN_BOX_AT on).
@@ -77,6 +102,7 @@ const djLibName = st => djApp(st) === "rekordbox" ? "Rekordbox's library" : "Tra
 const djCounts = st => djApp(st) === "rekordbox" ? { coloured: st.dj_app.rekordbox?.coloured ?? 0, cued: st.dj_app.rekordbox?.cued ?? 0 } : st.traktor;  // the chosen app's own colours and cues
 const canColours = st => !!djLib(st) && djCounts(st).coloured >= 30 && st.scan.tracks >= 30, canCues = st => !!djLib(st) && djCounts(st).cued >= 30;
 const DO = {  // what a Setup button does, from any tab
+  models: () => runJob("setup", { no_maest: SF.noMaest }),
   scan: () => runJob("scan", { traktor: true }),
   colours: () => runJob("colors_train", RETRAIN.colours.opts),  // also refreshes the tempo views' colours
   cues: () => runJob("cues_train"),
@@ -290,7 +316,7 @@ async function pageSetup(main, at) {
   main.innerHTML = `<div class="page-head"><div><h2>Setup</h2><div class="muted">From a fresh install to everything in ${APP}. Each button runs the same command as in a terminal (shown as it runs), in the background: you can use the other tabs meanwhile.</div></div></div>
     <div id="jobpanel"></div>
     <div id="updatecard"></div>
-    <div class="card"><h3>Get started</h3><div class="steps">${models}${libStep}${scanStep}${hypeStep}</div></div>
+    <div class="card"><h3>Get started</h3><div class="steps">${models}${libStep}${scanStep}${hypeStep}</div>${st.next_step?.hidden && NEXT.plan(st, true) ? `<div class="note"><button class="linkish" id="su-strip">Show the next step at the top of the other tabs</button> (you hid it)</div>` : ""}</div>
     ${simple ? intoApp + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + intoApp}
     <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
@@ -332,7 +358,8 @@ async function pageSetup(main, at) {
   $("#su-rb-path")?.addEventListener("keydown", e => { if (e.key === "Enter") $("#su-rb-use").click(); });
   on("su-rb-auto", e => rbDb({ auto: true }, e.currentTarget));
   on("su-nml-newer", e => nml({ path: tk.newer }, e.currentTarget));
-  on("su-setup", () => go("setup", { no_maest: SF.noMaest }));
+  on("su-setup", DO.models);
+  on("su-strip", () => hideNextStep(false));
   on("su-maest", () => go("setup", {}));
   on("su-scan-tk", DO.scan);
   on("su-scan-dir", () => SF.folder.trim() ? go("scan", { folders: [SF.folder.trim()] }) : $("#su-folder").focus());

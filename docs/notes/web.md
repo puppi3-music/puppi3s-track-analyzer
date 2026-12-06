@@ -180,6 +180,12 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   first, or Tracks would take its address for one it wrote itself. `js/wheel.js`: `keyWheel(counts)` (Overview) and
   `miniWheel(key)` (the panel); sectors are SVG links with one tab stop (SVG has no `.click()`, so no `data-go` on them),
   `[data-wheel]` opens Tracks on that key and its neighbours.
+- Next step and mix strips (docs/UX.md, 17-11): `js/nextstep.js` is pure (`NEXT.plan(st)`: which step, its words and
+  button, or null). `nextStep()` (setup.js) draws it in `#setupnote` from `SETUP`; `jobBar()` calls it on every poll, so
+  it only touches the page when its HTML changed. `/api/setup` has `next_step` {hidden, synced, linux, pace};
+  settings.json `next_step_hidden` (POST /api/next-step), `synced_once` and `scan_pace` (`note_step`, when a job ends).
+  `/api/saved` (and `/export`) give each mix a `strip` (`mix_strip` in webread.rs): keep it the same as `segmentPlays`
+  in mixes.js. `mixBar()` draws a timeline's segment for one mix (`renderMix`) and for two (`renderPair`, `MIX_PAIR`).
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists
