@@ -227,6 +227,9 @@ async function pageColours(main) {
 }
 
 // ---------- tempo ----------
+// a tempo view into the DJ app, and back (a preview first): this tab's buttons and the palette
+const tempoLoad = bpm => writeDialog("tempo_load", { bpm, lexicon: SF.lexicon === true });  // Lexicon too: the Setup tab's tick box
+const tempoNative = () => writeDialog("tempo_native", { lexicon: (S.libs.status?.loaded_in_lexicon || "").includes("BPM") });
 async function pageTempo(main, bpmArg) {
   const views = S.libs.libraries.filter(l => l.bpm);
   if (!views.length) {
@@ -274,8 +277,7 @@ async function pageTempo(main, bpmArg) {
     ${SIMPLE() ? `${yours}${most}${details("tempo", [`Genres at own tempo`, `Genres at ${d.bpm} BPM`, `Most common genre changes`, `Biggest hype risers`, `Turn hardest at ${d.bpm} BPM`, `Stay prettiest / turn prettier`],
       `<div class="grid two">${gOwn}${gAt}</div><div class="grid two">${flips}${risers}</div>${hardest}${prettiest}`)}`
       : `<div class="grid two">${gOwn}${gAt}</div><div class="grid two">${flips}${yours}</div>${hardest}${prettiest}<div class="grid two">${most}${risers}</div>`}`;
-  const lexicon = () => (S.libs.status?.loaded_in_lexicon || "").includes("BPM");
-  $("#tv-load")?.addEventListener("click", () => writeDialog("tempo_load", { bpm: d.bpm, lexicon: SF.lexicon === true }));  // Lexicon too: the Setup tab's tick box
-  $("#tv-native")?.addEventListener("click", () => writeDialog("tempo_native", { lexicon: lexicon() }));
+  $("#tv-load")?.addEventListener("click", () => tempoLoad(d.bpm));
+  $("#tv-native")?.addEventListener("click", tempoNative);
 }
 

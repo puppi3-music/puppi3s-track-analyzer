@@ -58,9 +58,14 @@ header { position: sticky; top: 0; z-index: 20; background: var(--surface); bord
 .bar-top.tight nav a { padding: 6px 9px; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hsearch { position: relative; display: flex; flex: 1 1 130px; max-width: 240px; min-width: 120px; }  /* wraps at 130 px, grows to 240 */
-.hsearch input { width: 100%; padding-right: 30px; }
-.hsearch kbd { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-width: 0; padding: 2px 6px; font-size: 11px; color: var(--text-3); pointer-events: none; }
-.hsearch input:focus + kbd, .hsearch input:not(:placeholder-shown) + kbd { display: none; }
+.hsearch label { display: flex; width: 100%; } .hsearch [hidden] { display: none; }
+.hsearch input { width: 100%; padding-right: 46px; }
+#qk { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 3px; border: 0; background: none; border-radius: 6px; }
+#qk kbd, #qopen kbd { min-width: 0; padding: 2px 5px; font-size: 11px; color: var(--text-2); white-space: nowrap; }
+#qk:hover kbd { color: var(--text); border-color: var(--text-3); }
+#qopen { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px 5px 10px; background: var(--surface); color: var(--text-2); font-weight: 400; text-align: left; overflow: hidden; }
+#qopen span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#qopen:hover { border-color: var(--text-3); }
 #viewbtn { white-space: nowrap; }
 #viewbtn::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: .7; }
 #viewbtn[aria-expanded="true"] { border-color: var(--text-3); background: var(--surface); }
@@ -150,6 +155,48 @@ a.tile { display: block; color: inherit; } a.tile:hover { border-color: var(--te
 /* A2: the keys */
 kbd { font: 12px/1 var(--mono); display: inline-block; min-width: 22px; text-align: center; padding: 4px 6px 3px; border: 1px solid var(--line-strong);
   border-bottom-width: 2px; border-radius: 5px; background: var(--surface-2); color: var(--text); }
+/* A1: the palette */
+dialog.palette { margin: 10vh auto auto; padding: 0; width: min(600px, calc(100vw - 32px)); max-height: min(600px, 80vh); overflow: hidden; border: 1px solid var(--line-strong);
+  border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 16px 48px rgba(0,0,0,.3); }
+dialog.palette[open] { display: flex; flex-direction: column; }
+dialog.palette::backdrop { background: rgba(0,0,0,.35); }
+.pal-top { flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.pal-top .x { display: none; border: 0; background: none; padding: 12px 16px; color: var(--text-2); }
+#pal-q { flex: 1; min-width: 0; border: 0; border-radius: 12px 12px 0 0; background: none; padding: 14px 18px; font-size: 15px; }
+#pal-q:focus-visible { outline-offset: -2px; }
+#pal-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px; scroll-padding: 6px; }
+.pal-g { padding: 8px 12px 4px; font-size: 12px; color: var(--text-2); }
+#pal-list [role=group] + [role=group]:not([aria-label]) { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.pal-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.pal-row[aria-selected=true] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.pal-row.off { cursor: default; } .pal-row.off .pal-t { color: var(--text-2); }
+.pal-l { min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+.pal-t { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; } .pal-a { flex: 0 100 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: 12px; }
+.pal-r { flex: none; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; } .pal-r kbd { min-width: 0; padding: 2px 6px; font-size: 11px; } .pal-r .hype { margin-left: 6px; }
+.pal-row mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+.pal-foot { flex: none; display: flex; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 12px; }
+.pal-foot kbd { min-width: 0; padding: 2px 5px; font-size: 11px; }
+.sheet-links button { border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+/* A7: the Camelot wheel (the shades are the hype ramp's, each with its readable text) */
+.wheel { display: block; width: min(100%, 360px); margin: 4px auto 0; }
+.wheel a { outline: none; text-decoration: none; }
+.wheel path { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+.wheel text, .miniwheel text { text-anchor: middle; fill: var(--text); pointer-events: none; }
+.wheel .wl { font-size: 13px; font-weight: 600; } .wheel .wn { font-size: 11px; font-variant-numeric: tabular-nums; } .wheel .wc { font-size: 24px; font-weight: 650; }
+.wheel .w0 text { fill: var(--text-2); }
+.wheel .w1 path { fill: var(--h1); } .wheel .w2 path { fill: var(--h2); } .wheel .w3 path { fill: var(--h3); } .wheel .w4 path { fill: var(--h4); } .wheel .w5 path { fill: var(--h5); } .wheel .w6 path { fill: var(--h6); } .wheel .w7 path { fill: var(--h7); } .wheel .w8 path { fill: var(--h8); } .wheel .w9 path { fill: var(--h9); } .wheel .w10 path { fill: var(--h10); }
+.wheel .w8 text, .wheel .w9 text, .wheel .w10 text { fill: var(--on-accent); }
+.wheel .near path { stroke: var(--text-2); stroke-width: 2; }
+.wheel a:hover path { stroke: var(--text); stroke-width: 2.5; }
+.wheel a:focus-visible path { stroke: var(--text); stroke-width: 4; }
+.wheel-note { margin-top: 10px; text-align: center; }
+.factsbox { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; } .factsbox .facts { flex: 1; min-width: 0; }
+.miniwheel { flex: none; width: 92px; margin-top: 12px; padding: 4px; border-radius: 10px; text-align: center; font-size: 12px; line-height: 1.35; color: var(--text-2); }
+.miniwheel:hover { background: var(--surface-2); text-decoration: none; }
+.miniwheel svg { display: block; width: 84px; margin: 0 auto 4px; }
+.miniwheel path { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 2; }
+.miniwheel .near { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 7; } .miniwheel .me { fill: var(--accent); stroke: var(--accent); }
+.miniwheel text { font-size: 44px; font-weight: 650; dominant-baseline: central; }
 dialog.keysheet { width: min(580px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
 dialog.keysheet dt.sec { grid-column: 1 / -1; } dialog.keysheet h4 { margin: 10px 0 0; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
 dialog.keysheet dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; align-items: baseline; }
@@ -676,7 +723,15 @@ dialog.sheet #f-more, dialog.sheet #f-cols { display: none; }
 .tcards td[data-c=bpm]::before, .tcards td[data-c=key]::before { content: "·"; margin: 0 6px; color: var(--text-3); }
 .tcards td[data-c=bpm]::after { content: " BPM"; }
 @media (max-width: 760px) {
-  #nav, .hsearch kbd { display: none; }
+  #nav, .hsearch kbd, #qk { display: none; }
+  .hsearch input { padding-right: 8px; }
+  dialog.palette { margin: 8px auto auto; width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .pal-top .x { display: block; } .pal-foot, .pal-r kbd { display: none; }
+  .pal-row { min-height: 44px; }
+  .pal-l { flex-direction: column; gap: 0; } .pal-t, .pal-a { max-width: 100%; }
+  .factsbox { flex-direction: column; gap: 0; }
+  .miniwheel { display: flex; width: auto; align-items: center; gap: 10px; margin: 0 0 8px -4px; text-align: left; } .miniwheel svg { width: 64px; margin: 0; }
+  #pal-q { font-size: 16px; }  /* smaller, and an iPhone zooms the page in */
   .tabbar { display: flex; position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line);
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); }
   .tabbar > a, .tabbar > button { flex: 1 1 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px;

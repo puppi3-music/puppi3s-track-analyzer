@@ -84,7 +84,7 @@ Effort: S = a few hours, M = about a session. Every item's "done" is in [Each st
   `library-overview.js`, `tracks.js`, `hype-colours-tempo.js`, `mixes.js`.
 - **L2 A one-row header** (S–M). Brand, nav, a "Search tracks…" field, and a **View** menu holding what the second
   row has today: the tempo view ("page shows"), Simple / Full (Q1), theme, row density (A9) and Export snapshot.
-  The field filters Tracks until A1 (17-10) turns it into the palette with ⌘K. The "Traktor tempo view" chip shows
+  On Tracks the field is the table's filter; on the other tabs it opens the palette (A1, 17-10; ⌘K everywhere). The "Traktor tempo view" chip shows
   only when a view is on. The menu is a positioned box like `.usemenu`, but its items are real `<button>`s with
   arrow keys and Escape (`.usemenu`'s items are `div`s, which a keyboard can't reach, and Simple / Full, theme and
   Export are keyboard-reachable today). Check that eight tabs, the field and View fit on one row at 1024 px.
@@ -166,7 +166,8 @@ Effort: S = a few hours, M = about a session. Every item's "done" is in [Each st
   `setup.js`, `crates/app/src/webjobs.rs`.
 
 ### Advanced users (both modes, out of sight until used)
-- **A1 Command palette** (M). ⌘K / Ctrl+K or a click on the header field (L2's field becomes it). Finds tracks
+- **A1 Command palette** (M). ⌘K / Ctrl+K, or a click on the header field on any tab but Tracks (there it stays A3's
+  typed filters). Finds tracks
   (title, artist, file), tabs, actions (Scan, Sync preview, Retrain cues, Analyse a mix…, Export snapshot, tempo
   view, Simple / Full, theme) and saved views. Each action calls the same function its button calls (moved out of
   the tab's drawing code where needed), so it works from any tab and with the button's fold closed; writes still
@@ -320,7 +321,7 @@ says so.
 | 17-7 | ✅ 2026-12-06 |
 | 17-8 | ✅ 2026-12-06 |
 | 17-9 | ✅ 2026-12-06 |
-| 17-10 | to do |
+| 17-10 | ✅ 2026-12-06 |
 | 17-11 | to do |
 | 17-12 | to do |
 | 17-13 | to do |
@@ -566,3 +567,18 @@ says so.
   - Checks: 37 steps in Chrome with real keys and clicks; the snapshot offline; every budget met (big: Tracks' first
     rows 448 ms, a keystroke 39; the collection: 294 and 38). The Rust suite passes; `node --test web-tests/*.test.mjs`
     is new, in CI on Linux. Shots in `logs/ux/17-9-after` (the shot list gains `typed` and five more like it).
+- **2026-12-06, stage 17-10 done (A1 with ⌘K, A7).** The look OK'd as built.
+  - The header's field, settled: on Tracks it stays 17-9's filter, with a small ⌘K button; on every other tab it is a
+    button that opens the palette, and `/` does the same. On a phone: that button, or More → Search or do….
+  - The palette lists saved views, tabs and actions; typing adds tracks, with the best match's group first, and a last
+    row "Filter Tracks by …". Places come before actions, so ⌘K then Enter starts no job. A track opens its panel on the
+    tab you're on. An action that can't run now says why. A snapshot has tracks and tabs.
+  - Actions and Setup's buttons share one function and one condition each (`DO`, `canCues`, …); a job that can't start
+    from another tab says so in a toast.
+  - Overview's Keys card is the wheel, shaded with the hype ramp (its text contrast is already checked), the counts in
+    it. A key shows its tracks and the ones that mix with it. Colours moved under Genres, to balance the wheel's height.
+    The panel's small wheel is one link to the same list, the keys written under it.
+  - Checks: 66 steps in Chrome with real keys and clicks, at 1024, 1280 and 400 px, the snapshot offline; no script
+    errors; every budget met (big: Tracks' first rows 449 ms, a keystroke 39; the collection: 296 and 37). In the
+    palette, a keystroke over 5,000 tracks takes 2–18 ms. `node --test` gains `fuzzy.test.mjs`. No Rust change.
+    Shots in `logs/ux/17-10-after` (the shot list gains `palette` and `palette-find`).

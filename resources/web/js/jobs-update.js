@@ -46,6 +46,8 @@ async function startJob(action, options = {}, dry_run = false) {
   return done;
 }
 const jobRunning = () => !!JOB.job?.running;
+// a job a button or the palette starts: one that can't start says why, in the Setup tab's job panel or a toast
+const runJob = (action, opts) => startJob(action, opts).catch(e => { const p = $("#jobpanel"); if (p) p.innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; else toast(esc(e.message)); });
 async function jobEnded(j) {
   S.tracks = {}; SETUP = null; LOGS = null; G_TRAKTOR = null;  // a sync or write changes the playlists and genres to learn from
   if (!j.dry_run) JOB.flash = j;
@@ -353,7 +355,7 @@ async function updateCard(force = false) {
   $("#up-auto").onchange = e => saved({ auto: e.target.checked }, e.target);
   box.querySelectorAll("[data-after]").forEach(el => el.onclick = () => {
     const [action, opts] = AFTER_JOBS[el.dataset.after];
-    startJob(action, opts).catch(err => { const p = $("#jobpanel"); if (p) p.innerHTML = `<div class="err" style="margin-bottom:16px">${esc(err.message)}</div>`; });
+    runJob(action, opts);
   });
 }
 // The Setup link's dot: an update is out, or steps after one are left

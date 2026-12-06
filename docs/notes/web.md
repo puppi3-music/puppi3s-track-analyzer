@@ -171,6 +171,15 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   array is shared). `#tquery` is drawn by `queryRow()` only when its html changed, and not while a view is being named.
   Views: `"views"` in settings.json, sent with `/api/libraries` (so a snapshot has them, read-only); `POST /api/views`
   takes one change at a time (save / rename / remove). `smallMenu(button, [[label, fn]])` is a keyboard menu for reuse.
+- Palette and wheel (docs/UX.md, 17-10): `headerField()` (from `route()`) shows `#qwrap` + `#qk` on Tracks and `#qopen`
+  elsewhere; any `[data-palette]` click, ⌘K / Ctrl+K (a capture listener, also while typing, not over a dialog) and `/`
+  off Tracks call `openPalette()` (`js/palette.js`, a `<dialog id="palette">` made on open, removed on close). A new
+  action: one `add()` in `paletteActions()` (`also` = more words that find it, `off` = why it can't run now); a job or
+  write goes in `DO` (setup.js) or beside its button as a function both call. `runJob` is `startJob` with its error shown.
+  `js/fuzzy.js` is pure: `FUZZY.match(query, text)` gives the score and the places to mark. A view sets `ownHash = null`
+  first, or Tracks would take its address for one it wrote itself. `js/wheel.js`: `keyWheel(counts)` (Overview) and
+  `miniWheel(key)` (the panel); sectors are SVG links with one tab stop (SVG has no `.click()`, so no `data-go` on them),
+  `[data-wheel]` opens Tracks on that key and its neighbours.
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

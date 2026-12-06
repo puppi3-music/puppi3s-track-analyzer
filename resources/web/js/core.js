@@ -441,12 +441,12 @@ function sheet(title, body, foot = "") {
 }
 $("#tabmore").addEventListener("click", e => {
   const btn = e.currentTarget, links = [...document.querySelectorAll("#nav a:not([hidden])")].filter(a => !TABBAR.includes(a.getAttribute("href").slice(1)));
-  const d = sheet("More", `<div class="sheet-links">${links.map(a => `<a href="${a.getAttribute("href")}" class="${a.classList.contains("on") ? "on" : ""}"${a.classList.contains("on") ? ` aria-current="page"` : ""}>${a.innerHTML}</a>`).join("")}</div>`);
+  const d = sheet("More", `<div class="sheet-links"><button data-palette data-close>Search or do…</button>${links.map(a => `<a href="${a.getAttribute("href")}" class="${a.classList.contains("on") ? "on" : ""}"${a.classList.contains("on") ? ` aria-current="page"` : ""}>${a.innerHTML}</a>`).join("")}</div>`);
   btn.setAttribute("aria-expanded", "true"); d.addEventListener("close", () => btn.setAttribute("aria-expanded", "false"));
 });
 
 // ---------- keys (docs/UX.md A2) ----------
-// One router for the page-wide keys: / searches, G then a letter switches tab, J / K walk a track list (the open
+// One router for the page-wide keys (⌘K is palette.js'): / searches, G then a letter switches tab, J / K walk a track list (the open
 // panel follows), ? shows the list of keys. The rows' own keys are on the Tracks table (tracks.js), the panel's in
 // deck.js. None acts while typing in a field, over a dialog, or with ⌘ / Ctrl / Alt held (the browser's own).
 // The list's switch turns these off ("ta-keys" = "off"); the rows' and the panel's keys stay.
@@ -473,7 +473,7 @@ function goTab(page) {
   if (SNAP && (page === "files" || page === "setup")) return;  // a snapshot has neither
   if (location.hash.slice(1).split(/[/?]/)[0] !== page) location.hash = "#" + page;
 }
-function focusSearch() { $("#q").focus(); $("#q").select(); }  // the header's field: typing in it opens Tracks
+function focusSearch() { if (S.page !== "tracks") return openPalette(); $("#q").focus(); $("#q").select(); }  // the header's field: Tracks' filter there, the palette elsewhere
 // the next (1) or previous (-1) track in the list on screen: focused, and opened when the panel is open
 function stepRow(dir) {
   const r = S.stepRow?.(dir);  // the Tracks table: through every row the filters pass, drawn or not
@@ -490,7 +490,7 @@ function stepRow(dir) {
   return true;
 }
 const KEY_LIST = () => [
-  ["Anywhere", [[["/"], "Search tracks"], [["G", "then", "O", "T", "H", "C", "V", "M", ...(SNAP ? [] : SIMPLE() ? ["S"] : ["F", "S"])],
+  ["Anywhere", [[[MAC ? "⌘" : "Ctrl", "K"], SNAP ? "Find a track or a tab" : "Find anything: tracks, tabs, saved views, things to do"], [["/"], "The search at the top: Tracks' filter there, the same as above elsewhere"], [["G", "then", "O", "T", "H", "C", "V", "M", ...(SNAP ? [] : SIMPLE() ? ["S"] : ["F", "S"])],
     `Go to a tab by its letter: Overview, Tracks, Hype, Colours, Tempo view (V), Mixes${SNAP ? "" : SIMPLE() ? ", Setup" : ", Files, Setup"}`], [["?"], "This list"]]],
   ["A list of tracks", [[["J", "K"], "Next / previous track (with the panel open, it follows)"], [["↓", "↑"], "The same, on the Tracks tab"],
     [["Page Up", "Page Down", "Home", "End"], "A screen up or down, the first or last (Tracks)"], [["Enter"], "Open the track's panel"], ...(SNAP ? [] : [[["X"], "Tick the track (Tracks)"]])]],

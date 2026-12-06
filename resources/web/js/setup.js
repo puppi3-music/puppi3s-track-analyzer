@@ -70,6 +70,18 @@ async function retrainBars(box, kinds, extra = {}, min = 1) {
     catch (err) { b.disabled = false; b.textContent = r.button; box.querySelector(`[data-retrainmsg="${k}"]`).textContent = err.message; }
   });
 }
+// What Setup's buttons need, from /api/setup: the palette (A1) offers the same actions under the same conditions
+const swNeedsTraining = sw => !!sw?.trained && (!sw.measured || sw.stale);  // Update training measures it, even with nothing new
+const djApp = st => st.dj_app?.app || "traktor", djLib = st => djApp(st) === "rekordbox" ? st.dj_app.rekordbox?.database : st.traktor.collection;
+const djLibName = st => djApp(st) === "rekordbox" ? "Rekordbox's library" : "Traktor's collection";
+const djCounts = st => djApp(st) === "rekordbox" ? { coloured: st.dj_app.rekordbox?.coloured ?? 0, cued: st.dj_app.rekordbox?.cued ?? 0 } : st.traktor;  // the chosen app's own colours and cues
+const canColours = st => !!djLib(st) && djCounts(st).coloured >= 30 && st.scan.tracks >= 30, canCues = st => !!djLib(st) && djCounts(st).cued >= 30;
+const DO = {  // what a Setup button does, from any tab
+  scan: () => runJob("scan", { traktor: true }),
+  colours: () => runJob("colors_train", RETRAIN.colours.opts),  // also refreshes the tempo views' colours
+  cues: () => runJob("cues_train"),
+  sync: () => writeDialog("sync", {}, () => getSetup(true).then(route)),
+};
 // The rows another tab's "do it in Setup" link opens (#setup/<name>): an element of the row, by id
 const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain" };
 async function pageSetup(main, at) {
@@ -101,7 +113,7 @@ async function pageSetup(main, at) {
     : "";
   // The DJ app the analyzer works with (one at a time). With Rekordbox, step 2 is its database (master.db) instead.
   const dj = st.dj_app || { app: "traktor", apps: { traktor: "Traktor", rekordbox: "Rekordbox" } }, rb = dj.rekordbox || {};
-  const APP = dj.apps[dj.app] || "Traktor", OTHER = dj.app === "rekordbox" ? "Traktor" : "Rekordbox", APPLIB = dj.app === "rekordbox" ? "Rekordbox's library" : "Traktor's collection", LISTS = dj.app === "rekordbox" ? "smart playlists" : "Smartlists", LIB = dj.app === "rekordbox" ? rb.database : tk.collection;
+  const APP = dj.apps[dj.app] || "Traktor", OTHER = dj.app === "rekordbox" ? "Traktor" : "Rekordbox", APPLIB = djLibName(st), LISTS = dj.app === "rekordbox" ? "smart playlists" : "Smartlists", LIB = djLib(st);
   const appPick = `<span class="small">DJ app: ${Object.entries(dj.apps).map(([k, n]) =>
       `<label class="inline"><input type="radio" name="su-app" value="${k}" ${dj.app === k ? "checked" : ""} ${b}> ${esc(n)}</label>`).join(" ")}</span>`;
   const traktorStep = tk.collection
@@ -136,8 +148,8 @@ async function pageSetup(main, at) {
   const hypeStep = sc.hype ? step("done", 4, "Hype scores", `${plural(sc.hype, "track")} scored 1-10 within your collection. New scans keep them up to date.`)
     : sc.tracks >= 20 ? step("todo", 4, "Score hype", "Ranks every track 1-10 by rave sound and energy within your collection. Takes seconds.", jb("su-hype", "Score hype", true))
     : step("blocked", 4, "Hype scores", "Needs 20 scanned tracks.");
-  const LC = dj.app === "rekordbox" ? { coloured: rb.coloured ?? 0, cued: rb.cued ?? 0 } : tk;  // the chosen app's own colours and cues
-  const cm = st.colours, colourOk = LIB && LC.coloured >= 30 && sc.tracks >= 30;
+  const LC = djCounts(st);
+  const cm = st.colours, colourOk = canColours(st);
   const colourStarter = cm.starter ? ` Until then a starter scale learned from another DJ's colours (Red = hard … Magenta = pretty) predicts them${cm.predicted ? ` (${plural(cm.predicted, "track")} so far)` : ""}.` : "";
   const colourNew = learnNew(cm.new, "colour"), cueNew = learnNew(st.cues.new, "track");
   // The colours / cues switch, as the genres': Auto (the best training measured) or one of the three, each with its measured number
@@ -150,7 +162,6 @@ async function pageSetup(main, at) {
       what: "how well it finds your cue points to the bar, higher is better",
       effect: "Suggestions in each track's panel follow at once." },
   };
-  const swNeedsTraining = sw => !!sw?.trained && (!sw.measured || sw.stale);  // Update training measures it, even with nothing new
   const swBox = (sw, kind) => {
     if (!sw?.trained) return "";
     const k = SW[kind], m = sw.measured, e = m?.errors, w = Math.round((sw.both_weight ?? 0.5) * 100);
@@ -170,7 +181,7 @@ async function pageSetup(main, at) {
         ? `Learns what your ${APP} colours mean from the tracks you've coloured, and predicts a colour for the rest. The first time it also listens again for moods and instruments (long, but only once, and resumable). Only reads ${APPLIB}.` + colourStarter
         : `Optional. Needs 30+ tracks you've coloured in ${APP} that are also scanned${LIB ? ` (you have ${LC.coloured} coloured)` : ""}.` + colourStarter,
       colourOk ? jb("su-colours", "Learn your colours", true) : "");
-  const cueOk = LIB && LC.cued >= 30;
+  const cueOk = canCues(st);
   const cueStarter = st.cues.starter ? " Until then a starter model learned from another DJ's cues suggests them: listen to your tracks first, then see each track's panel (Tracks tab)." : "";
   const cueStep = st.cues.model ? step("done", 6, "Your cue points", `Learned ${esc(st.cues.model)}. Suggestions show in each track's panel (Tracks tab); approve them there and write them to ${APP}. Listen to the other tracks to get suggestions for those too. ${cueNew.text}${swBox(st.cues.switch, "cues")}`,
         `${jb("su-cues-scan", "Listen to the other tracks")}${jb("su-cues", "Update training", cueNew.any || swNeedsTraining(st.cues.switch), cueNew.none && !swNeedsTraining(st.cues.switch) && "disabled", "Updating wouldn't change anything: no cues are new or changed since the last training")}`)
@@ -284,7 +295,7 @@ async function pageSetup(main, at) {
     <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("su-quit", quitApp);
-  const go = (action, opts) => startJob(action, opts).catch(e => { $("#jobpanel").innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; });
+  const go = runJob;
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };
   bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");
   bindVal("wr-colours", "colours", "checked"); bindVal("wr-only-traktor", "onlyTraktor", "checked"); bindVal("su-lexicon", "lexicon", "checked");
@@ -323,11 +334,11 @@ async function pageSetup(main, at) {
   on("su-nml-newer", e => nml({ path: tk.newer }, e.currentTarget));
   on("su-setup", () => go("setup", { no_maest: SF.noMaest }));
   on("su-maest", () => go("setup", {}));
-  on("su-scan-tk", () => go("scan", { traktor: true }));
+  on("su-scan-tk", DO.scan);
   on("su-scan-dir", () => SF.folder.trim() ? go("scan", { folders: [SF.folder.trim()] }) : $("#su-folder").focus());
   on("su-hype", () => go("hype"));
-  on("su-colours", () => go("colors_train", RETRAIN.colours.opts));  // also refreshes the tempo views' colours
-  on("su-cues", () => go("cues_train"));
+  on("su-colours", DO.colours);
+  on("su-cues", DO.cues);
   on("su-cues-scan", () => go("cues_scan"));
   const swMsg = (id, text) => { const m = $(`#${id}-msg`); if (m) { m.hidden = !text; m.textContent = text || ""; } };
   document.querySelectorAll("#su-cmode button[data-mode]").forEach(b => b.onclick = () => {
@@ -445,7 +456,7 @@ async function pageSetup(main, at) {
   on("wr-capply", () => writeDialog("colors_apply"));
   on("wr-recolour", () => writeDialog("colors_recolour"));
   on("wr-undo", () => writeDialog("traktor_undo"));
-  on("wr-sync", () => writeDialog("sync", {}, () => getSetup(true).then(route)));
+  on("wr-sync", DO.sync);
   on("wr-sync-undo", () => writeDialog("sync_undo", {}, () => getSetup(true).then(route)));
   on("wr-copy", () => writeDialog("copy", {}, () => getSetup(true).then(route)));
   on("wr-copy-undo", () => writeDialog("copy_undo", {}, () => getSetup(true).then(route)));

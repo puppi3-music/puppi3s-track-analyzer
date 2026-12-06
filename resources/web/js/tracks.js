@@ -24,7 +24,8 @@ function qHint() {
   const r = q.getBoundingClientRect();
   box.style.top = `${r.bottom + 4}px`; box.style.left = `${Math.max(8, Math.min(r.left, document.documentElement.clientWidth - box.offsetWidth - 8))}px`;
 }
-// the header's search field (docs/UX.md L2; the palette from A1 on): it filters Tracks, and typing on another tab opens it
+// the header's search field on Tracks (docs/UX.md L2): it filters the table. On the other tabs the palette's button is in
+// its place (A1); its "Filter Tracks by" types into this field, which opens Tracks
 $("#q").value = TF.q;
 const qDraw = () => { if (S.page === "tracks" && $("#ttable")) S.searchTracks?.(); else goTab("tracks"); };
 $("#q").addEventListener("input", e => { TF.q = e.target.value; if (!e.isComposing) takeTerms(); qHint(); qDraw(); });

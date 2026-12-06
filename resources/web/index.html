@@ -18,7 +18,11 @@
       <a href="#tempo">Tempo view</a><a href="#mixes">Mixes</a><a href="#files">Files</a><a href="#setup">Setup</a>
     </nav>
     <div class="spacer"></div>
-    <label class="hsearch"><span class="vh">Search tracks</span><input type="search" id="q" placeholder="Search tracks…" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></label>
+    <div class="hsearch">
+      <label id="qwrap" hidden><span class="vh">Search tracks</span><input type="search" id="q" placeholder="Search tracks…" autocomplete="off" spellcheck="false"></label>
+      <button id="qk" data-palette hidden aria-haspopup="dialog" aria-label="Find anything, or do something"><kbd aria-hidden="true" data-kk></kbd></button>
+      <button id="qopen" data-palette aria-haspopup="dialog"><span>Search or do…</span><kbd aria-hidden="true" data-kk></kbd></button>
+    </div>
     <button id="viewbtn" aria-haspopup="menu" aria-expanded="false">View<span id="viewnow"></span></button>
   </div>
   <div class="libnote" id="libnote" hidden><a id="loaded" href="#tempo" hidden></a><span id="libtext"></span></div>
@@ -44,6 +48,8 @@
 // include: js/core.js
 // include: js/library-overview.js
 // include: js/query.js
+// include: js/fuzzy.js
+// include: js/wheel.js
 // include: js/tracks.js
 // include: js/gridcheck.js
 // include: js/deck.js
@@ -51,6 +57,7 @@
 // include: js/jobs-update.js
 // include: js/setup.js
 // include: js/mixes.js
+// include: js/palette.js
 // include: js/files-init.js
 </script>
 </body>
