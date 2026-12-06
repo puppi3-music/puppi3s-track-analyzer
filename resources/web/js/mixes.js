@@ -810,7 +810,7 @@ function renderMix(d) {
       ${tlist.transitions ? `<dt>Changes</dt><dd>${Object.entries(tlist.transitions).map(([k, n]) => `${n} ${esc(k)}`).join(", ")} <span class="dim small">key to key as heard, on the ${term("camelot", "Camelot wheel")}</span></dd>` : ""}
       ${tlist.overlap_share != null ? `<dt>Overlap</dt><dd>${pct(tlist.overlap_share)} of the mix has two or more decks playing</dd>` : ""}</dl>
       ${kl && SIMPLE() ? measured(`<div class="note">Key lock judged on ${esc(kl.basis)}. Blend lag ${kl.blend_lag_seconds} s${kl.matches_per_lag ? `: keys matching at each lag ${Object.entries(kl.matches_per_lag).map(([lag, n]) => `${lag} s: ${n}`).join(" · ")}; a clear winner means the tracks' stretches are placed right` : ""}.</div>`) : ""}
-      ${table([{ h: "#", r: 1, f: t => t.n }, { h: "Start", f: t => esc(t.start) }, { h: "Deck", f: t => esc(t.deck || "") }, { h: "Track", f: trackName },
+      ${table([{ h: "#", r: 1, f: t => t.n }, { h: "Start", f: t => esc(t.start) }, { h: "Deck", f: t => esc(t.deck || "") }, { h: "Track", f: t => trackName(t, false, false) },
         ...(canHype ? [{ h: "Hype", r: 1, f: t => lib[t.n] ? `<span class="nowrap">${sw(lib[t.n].colour, lib[t.n].guessed)} ${lib[t.n].hype ?? "–"}</span>` : "–" }] : []),
         { h: "BPM", f: playedBpm },
         { h: "Key", f: t => `${esc(t.camelot || "–")}${t.heard_camelot && t.heard_camelot !== t.camelot ? ` <span class="dim small">heard ${esc(t.heard_camelot)}</span>` : ""} ${keyChip(t)}`

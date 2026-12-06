@@ -33,6 +33,8 @@ unicode-normalization = "=0.1.24"
 axum = { version = "=0.8.4", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.47.1", features = ["rt-multi-thread", "net", "signal", "time", "fs", "io-util", "sync"] }
 futures-core = "=0.3.34"
+# the page's cover thumbnails (webart.rs): already in the build through library's rbox
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 
 [features]
 # the decoder (crates/audio, FFmpeg 8.1 through FFMPEG_DIR): scripts/dsp-rust-mac.sh builds the binary with it.
@@ -112,6 +114,10 @@ required-features = ["stand-in"]
 
 [[test]]
 name = "page_doing"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_art"
 required-features = ["stand-in"]
 
 [[test]]

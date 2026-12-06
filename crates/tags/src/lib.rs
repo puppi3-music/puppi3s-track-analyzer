@@ -7,6 +7,7 @@
 //! traktor.py `file_tags`, analysis.py `_audio_length`): `easy` keys (genre, bpm, initialkey, artist, title, album)
 //! as mutagen's Easy classes map them, or ID3 frames directly for WAV/AIFF ("id3" mode).
 
+pub mod cover;
 pub mod flac;
 pub mod id3;
 pub mod iff;

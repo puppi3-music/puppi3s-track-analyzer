@@ -74,6 +74,7 @@ dependencies = [
  "features",
  "flate2",
  "futures-core",
+ "image",
  "libc",
  "library",
  "ml",

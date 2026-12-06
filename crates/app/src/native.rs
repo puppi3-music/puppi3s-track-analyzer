@@ -2144,6 +2144,8 @@ pub(crate) mod webwrite;
 pub(crate) mod webmedia;
 #[path = "webjobs.rs"]
 pub(crate) mod webjobs;
+#[path = "webart.rs"]
+pub(crate) mod webart;
 #[path = "webhistory.rs"]
 pub(crate) mod webhistory;
 #[path = "appcmds.rs"]

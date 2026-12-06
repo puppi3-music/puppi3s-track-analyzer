@@ -32,6 +32,7 @@ function paletteActions() {
   const now = document.documentElement.dataset.theme || "";
   for (const [v, name] of [["dark", "dark"], ["light", "light"], ["", "as the system's"]]) if (v !== now) add(`Theme: ${name}`, () => setTheme(v), { also: "mode colours appearance" });
   add(COMPACT() ? "Comfortable track rows" : "Compact track rows", () => setRows(COMPACT() ? "comfortable" : "compact"), { also: "density view" });
+  add(COVERS ? "Hide cover art" : "Show cover art", () => setCovers(!COVERS), { also: "artwork pictures images view" });
   add("Keyboard keys", keySheet, { also: "shortcuts help" });
   return out;
 }

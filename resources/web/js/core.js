@@ -16,8 +16,23 @@ const sw = (c, predicted) => c ? `<span class="sw sw-${esc(c)}${predicted ? " pr
 const colour = (c, predicted) => c ? `<span class="colour" data-tip="${predicted ? "Predicted by the colour model (not set by you)" : `Your colour in ${DJ()}`}">${sw(c, predicted)}${esc(c)}${predicted ? "?" : ""}</span>` : `<span class="dim">–</span>`;
 // title and artist, the file name on hover (docs/UX.md L4); a track without a title shows its file
 // tip: the artist and file in a tooltip instead (Tracks' compact rows hide the artist line, docs/UX.md A9)
-const trackName = (t, tip) => { const file = t.filename || t.file || "", say = tip && [t.artist, t.title && file].filter(Boolean).join(" · ");
-  return `<div class="trk"${say ? ` data-tip="${esc(say)}"` : t.title && file ? ` title="${esc(file)}"` : ""}><div class="t">${esc(t.title || file)}</div>${t.artist ? `<div class="a">${esc(t.artist)}</div>` : ""}</div>`; };
+// art: its cover beside them (docs/UX.md L4)
+const trackName = (t, tip, art = true) => { const file = t.filename || t.file || "", say = tip && [t.artist, t.title && file].filter(Boolean).join(" · ");
+  return `<div class="trk${art ? " arted" : ""}"${say ? ` data-tip="${esc(say)}"` : t.title && file ? ` title="${esc(file)}"` : ""}>${art ? artTile(t) : ""}<div><div class="t">${esc(t.title || file)}</div>${t.artist ? `<div class="a">${esc(t.artist)}</div>` : ""}</div></div>`; };
+// A track's cover, over a tile in its colour with its initials: what shows until the cover loads, for a track without
+// one, and in a snapshot. View's Cover art hides them all (data-art on <html>; a lazy picture that's hidden isn't fetched).
+// COVER: path -> true (it loaded: a redraw shows it at once, with no initials before it) or false (it has none).
+const COVER = new Map();
+function artTile(t, size = "") {
+  const c = ART.tint(t, COLOURS), i = ART.initials(t), has = SNAP || !t.path ? false : COVER.get(t.path);
+  return `<span class="art ${size}${c ? ` art-${c}` : ""}" aria-hidden="true" data-i="${esc(i)}">${has ? "" : esc(i)}${has === false ? ""
+    : `<img src="/api/art?${esc(new URLSearchParams({ path: t.path }))}" data-cover="${esc(t.path)}" alt="" draggable="false" fetchpriority="low" ${has ? `decoding="sync"` : `loading="lazy" decoding="async"`}>`}</span>`;
+}
+document.addEventListener("load", e => { const p = e.target.dataset?.cover; if (p) COVER.set(p, true); }, true);
+document.addEventListener("error", e => { const p = e.target.dataset?.cover; if (!p) return; COVER.set(p, false); const el = e.target.parentNode; if (el) el.textContent = el.dataset.i; }, true);
+let COVERS = true;  // per browser, as the rows
+try { COVERS = localStorage.getItem("ta-art") !== "off"; } catch (e) {}
+if (!COVERS) document.documentElement.dataset.art = "off";
 // hype 1-10 on one hue (style.css' --h1…--h10), the digit always readable
 function hypeBadge(h) {
   if (h == null) return `<span class="dim">–</span>`;
@@ -312,7 +327,7 @@ document.addEventListener("mousemove", e => {
 
 // ---------- header (docs/UX.md L2) ----------
 // One row: the name, the tabs, the Tracks search and View. View holds what the page shows (a tempo view), Simple /
-// Full, the Tracks rows (A9), the theme, Export snapshot and the key list: rows of real buttons, ↑ ↓ between rows,
+// Full, the Tracks rows (A9), cover art (L4), the theme, Export snapshot and the key list: rows of real buttons, ↑ ↓ between rows,
 // ← → along one, Escape closes. When the row would wrap, fitHeader() folds the name to the logo (.tight).
 function setTheme(t) {  // "" follows the system
   const root = document.documentElement;
@@ -332,6 +347,11 @@ function setRows(v) {
   ROWS = v; try { if (v === "compact") localStorage.setItem("ta-rows", v); else localStorage.removeItem("ta-rows"); } catch (e) {}
   viewFill(); if ($("#ttable")) S.redrawTracks?.();
 }
+function setCovers(on) {
+  COVERS = on; if (on) delete document.documentElement.dataset.art; else document.documentElement.dataset.art = "off";
+  try { if (on) localStorage.removeItem("ta-art"); else localStorage.setItem("ta-art", "off"); } catch (e) {}
+  viewFill();
+}
 let viewMenu = null;
 function viewHtml() {
   const L = S.libs, seg = (key, label, opts, on, note = "") => `<div class="vrow" role="group" aria-label="${label}"><span aria-hidden="true">${label}</span>
@@ -340,6 +360,7 @@ function viewHtml() {
       `On Overview, Tracks and Hype.${SNAP ? "" : ` ${esc(VIEWAPP())} has ${L.loaded_view ? `the ${esc(L.loaded_view)} BPM view` : "no tempo view"} loaded.`}`) : "")
     + (L?.mode ? seg("mode", "Mode", [["simple", "Simple"], ["full", "Full"]], L.mode, "Simple folds the rest of each tab under Details.") : "")
     + seg("rows", "Track rows", [["comfortable", "Comfortable"], ["compact", "Compact"]], ROWS, "Compact: one line a track; the rest shows on hover.")
+    + seg("art", "Cover art", [["on", "Show"], ["off", "Hide"]], COVERS ? "on" : "off")
     + seg("theme", "Theme", [["", "System"], ["light", "Light"], ["dark", "Dark"]], document.documentElement.dataset.theme || "")
     + `<div class="sep" role="separator"></div>`
     + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/export" download>Export snapshot<span class="small muted">every tab in one HTML file</span></a>`)
@@ -379,7 +400,7 @@ document.addEventListener("click", e => {
   const m = e.target.closest(".viewmenu"); if (!m) return;
   const b = e.target.closest("button, a"); if (!b) return;
   const d = b.dataset;
-  if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("theme" in d) setTheme(d.theme);
+  if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("art" in d) setCovers(d.art === "on"); else if ("theme" in d) setTheme(d.theme);
   else viewClose();  // Export downloads; Keyboard keys opens its list (the click goes on to its handler)
 });
 document.addEventListener("keydown", e => {  // before the page-wide keys: none of them acts in the menu

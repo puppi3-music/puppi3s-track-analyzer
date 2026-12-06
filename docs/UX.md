@@ -324,7 +324,7 @@ says so.
 | 17-11 | ✅ 2026-12-06 |
 | 17-12 | ✅ 2026-12-06 |
 | 17-13 | ✅ 2026-12-06 |
-| 17-14 | to do |
+| 17-14 | ✅ 2026-12-06 |
 | 17-15 | to do |
 
 ## Log
@@ -628,3 +628,14 @@ says so.
     dragging, the toast, a phone, and on a throwaway copy a real sync and an edit, each undone from Recent changes; no script errors; the suite
     (503 tests, 12 of them new, most in `page_history.rs` and `webhistory.rs`); `node --test` gains `history.test.mjs`; every budget met. Shots in `logs/ux/17-13-after`
     (the shot list gains `docked`, `docked-tray`, `jobleft`, `jobend` and `changes`).
+- **2026-12-06, stage 17-14 done (L4's cover art, Q4).**
+  - Covers on Tracks, Hype, Colours, "Mixes well with" and the track panel: 36 px, 20 in compact rows, 48 in the panel.
+    No cover (or a snapshot): the title's initials on a tint of the track's colour. View (and the palette) has Cover art: Show / Hide,
+    per browser as the rows and theme are. Not on a mix report's tracklist (its tracks may not be in the collection).
+  - The colour edge is on desktop rows too (Tracks, Hype), only while the Colour column is shown: never colour alone.
+  - Reads MP3, WAV, AIFF, FLAC and MP4; Ogg, Opus and WMA get the tile. No new dependency (the `image` crate came with Rekordbox).
+  - Speed: the first pass took a keystroke to 50 ms on 5,000 tracks, so Tracks draws 120 rows at a time, not 200: now 37 ms
+    (the collection 32), Tracks' first rows 450 and 299. A thumbnail takes about 10 ms to make and 0.5 to serve; 490 tracks take 4 MB.
+  - Checks: the suite (512 tests); `node --test` gains `art.test.mjs`; every budget met; in Chrome, the setting by keys
+    and across a reload, a redraw, a snapshot offline, no script errors; the tile's text at least 7.3:1. `ux.py shots` of Hype comes out empty
+    from 17-8 on (a full-page capture flips the phone query, and Hype reloads): the page itself is fine.

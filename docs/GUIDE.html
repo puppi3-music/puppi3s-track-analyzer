@@ -207,7 +207,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><b>Mixes</b> / <b>Files</b></td><td>Saved analyses of your recorded mixes, and other saved results.</td></tr>
 <tr><td><b>Setup</b></td><td>A checklist from a fresh install to everything in Traktor, with a button for each step.</td></tr>
 </tbody></table></div>
-<p>The search field at the top finds tracks from any tab (<kbd>/</kbd> jumps to it). While a tempo view is loaded in Traktor or Lexicon, a label under the tabs says so on every tab (see <a href="#tempo">At your play tempo</a>). <b>View</b>, at the top right, holds the rest: <b>This page shows</b> switches only what the page shows, never Traktor; <b>Simple</b> or <b>Full</b>; comfortable or compact rows on the Tracks tab; light or dark; and <b>Export snapshot</b>, which saves every tab as one HTML file to keep or send (it can't change anything).</p>
+<p>The search field at the top finds tracks from any tab (<kbd>/</kbd> jumps to it). While a tempo view is loaded in Traktor or Lexicon, a label under the tabs says so on every tab (see <a href="#tempo">At your play tempo</a>). <b>View</b>, at the top right, holds the rest: <b>This page shows</b> switches only what the page shows, never Traktor; <b>Simple</b> or <b>Full</b>; comfortable or compact rows on the Tracks tab; cover art shown or hidden; light or dark; and <b>Export snapshot</b>, which saves every tab as one HTML file to keep or send (it can't change anything).</p>
 
 <h3 id="writing">How changes are made</h3>
 <p>Browsing changes nothing. The page only writes when you press a button that says so, and every change to your files or your DJ app goes the same way:</p>
@@ -607,6 +607,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><code>cues-last-written.json</code>, <code>grids-last-written.json</code></td><td>The approvals the last cue or grid write used, so its Undo brings them back</td></tr>
 <tr><td><code>app-backups/</code>, <code>updates/</code></td><td>The app's previous version and the downloaded update, for <b>Update now…</b> and <b>Go back to …</b></td></tr>
 <tr><td><code>tools/</code></td><td>Tools the app installed itself (Rubber Band on Windows)</td></tr>
+<tr><td><code>art/</code></td><td>Small copies of your tracks' covers, for the page's lists. Safe to delete: they're made again as they're shown</td></tr>
 <tr><td><code>deck-audio/</code>, <code>uploads/</code></td><td>Temporary: audio for the page's player, and a mix dropped on the page while it's analysed. Safe to delete</td></tr>
 </tbody></table></div>
 <p>Traktor backups sit next to <code>collection.nml</code> in <code>~/Documents/Native Instruments/Traktor &lt;version&gt;/</code> (Windows: <code>Documents\Native Instruments\Traktor &lt;version&gt;\</code>), named <code>collection.nml.before-track-analyzer-&lt;date-time&gt;</code> (for set and crate playlists: <code>collection.nml.before-set-&lt;date-time&gt;</code>).</p>

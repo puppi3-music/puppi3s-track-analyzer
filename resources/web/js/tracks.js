@@ -230,9 +230,10 @@ function shownCols(spec = TSPEC) {  // the columns you picked, in your order (re
 }
 function saveCols(spec, ids) { try { localStorage.setItem(spec.store, JSON.stringify(ids)); } catch (e) {} }
 // the header cells of the columns shown, marked with the sort
-// a phone's card table: its heads are a row of sort buttons (no drag, no column menu); the card's colour edge
+// a phone's card table: its heads are a row of sort buttons (no drag, no column menu); 
 const cardHeads = (spec, cols) => { const s = S[spec.sortKey] || {}; return `<th class="lab" aria-hidden="true">Sort</th>${cols.map(id => `<th><button data-k="${id}" class="${s.key === id ? "on" : ""}" aria-pressed="${s.key === id}">${esc(colHead(spec.cols[id]))}${s.key === id ? (s.dir > 0 ? " ▲" : " ▼") : ""}</button></th>`).join("")}`; };
-const cardEdge = c => COLOURS.includes(c) ? ` style="--edge:var(--c-${c.toLowerCase()})"` : "";
+// a row's colour edge (docs/UX.md L4), where its Colour column says the name too
+const rowEdge = c => COLOURS.includes(c) ? ` style="--edge:var(--c-${c.toLowerCase()})"` : "";
 const colHeads = (spec, cols) => { const s = S[spec.sortKey] || {}; return cols.map(id => { const c = spec.cols[id];
   return `<th class="sort ${c.r ? "r" : ""} ${s.key === id ? (s.dir > 0 ? "asc" : "desc") : ""}" data-k="${id}" draggable="true" data-tip="Click to sort · right-click to pick columns · drag to move">${esc(colHead(c))}</th>`; }).join(""); };
 // rows sorted by the spec's sort (none set: as they came)
@@ -310,11 +311,11 @@ function joinTracks(rows, then) {
   getTracks().then(list => { put(list); then(); }, () => {});
 }
 // a table with picked columns: lead / tail are fixed columns as in table() (a tick box, buttons). cards: on a phone,
-// cards of these columns instead (CARD_COLS' layout: colour, track, bpm, key, hype; edge(row) = its colour's name)
+// cards of these columns instead (CARD_COLS' layout: colour, track, bpm, key, hype). edge(row) = its colour's name, for the row's colour edge
 function colTable(spec, rows, { rowAttr, lead = [], tail = [], cards = null, edge = null } = {}) {
   const card = !!cards && PHONE.matches, cols = card ? cards : shownCols(spec), C = spec.cols, fx = c => `<th class="${c.r ? "r" : ""}">${c.raw ? c.h : esc(c.h)}</th>`;
   return `<div class="tablewrap${card ? " tcards" : ""}"><table><thead><tr>${lead.map(fx).join("")}${card ? cardHeads(spec, cols) : colHeads(spec, cols)}${tail.map(fx).join("")}</tr></thead>
-    <tbody>${rows.map((r, i) => `<tr ${rowAttr ? rowAttr(r, i) : ""}${card && edge ? cardEdge(edge(r)) : ""}>${lead.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}${cols.map(id => {
+    <tbody>${rows.map((r, i) => `<tr ${rowAttr ? rowAttr(r, i) : ""}${edge && cols.includes("colour") ? rowEdge(edge(r)) : ""}>${lead.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}${cols.map(id => {
       const c = C[id]; return `<td class="${c.r ? "r num" : ""}" data-c="${id}" ${c.td ? c.td(r) : ""}>${c.cell(r)}</td>`; }).join("")}${tail.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 // a tempo view shown that was scanned before tracks were added to the normal library: they're not in this list
@@ -408,11 +409,11 @@ async function pageTracks(main, open) {
   // The table draws BATCH rows, and BATCH more whenever its end comes near (or a key, the open track or a kept scroll
   // needs a row further down): 5,000 rows at once took 360 ms (docs/UX.md, 17-3). `shown` is every row that passes the
   // filters, in order; ticks, Select all and the counts use it, drawn or not.
-  const BATCH = 200;
+  const BATCH = 120;
   let shown = [], drawn = 0, focusPath = null, moreWatch = null;
   const cardMode = () => PHONE.matches, cols_ = () => cardMode() ? CARD_COLS : shownCols();
-  const edge = t => cardMode() ? cardEdge(colourOf(t)) : "";
-  const rowHtml = (t, cols) => `<tr class="click ${SEL.has(t.path) ? "sel" : ""}" data-path="${esc(t.path)}" tabindex="${t.path === focusPath ? 0 : -1}"${edge(t)}>
+  const edge = (t, cols) => cols.includes("colour") ? rowEdge(colourOf(t)) : "";
+  const rowHtml = (t, cols) => `<tr class="click ${SEL.has(t.path) ? "sel" : ""}" data-path="${esc(t.path)}" tabindex="${t.path === focusPath ? 0 : -1}"${edge(t, cols)}>
         ${SNAP ? "" : `<td class="cb"><input type="checkbox" data-sel tabindex="-1" aria-label="Tick" ${SEL.has(t.path) ? "checked" : ""}></td>`}
         ${cols.map(id => { const c = TCOLS[id]; return `<td class="${c.r ? "r num" : ""}" data-c="${id}" ${c.td ? c.td(t) : ""}>${c.cell(t)}</td>`; }).join("")}</tr>`;
   function moreLine() {

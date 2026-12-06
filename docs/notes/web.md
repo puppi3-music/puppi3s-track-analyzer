@@ -106,7 +106,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   UX.md's Log). `ux.mjs` counts a tab as settled when `#main` holds no `.loading` after the address changed: a new
   tab that loads in parts needs a `.loading` box while it waits, or its time reads short.
 - Tracks table (docs/UX.md, 17-3): `draw()` (tracks.js) filters and sorts every row into `shown`, then draws
-  `BATCH` (200) rows. `drawMore(upTo)` adds more when an IntersectionObserver on `#tmore` sees the end within a screen,
+  `BATCH` (120) rows. `drawMore(upTo)` adds more when an IntersectionObserver on `#tmore` sees the end within a screen,
   when a key moves past the drawn rows, for **Show all**, or for the open track (`markOpen` asks `S.trackRow(path)`).
   Anything that acts on "every shown track" must use `shown`, not the DOM. Rows: one tab stop (`tabindex="0"` on
   `focusPath`'s row). The keys are on the tbody: ↑↓/JK/Page/Home/End move, Enter opens, X ticks. Typing goes through
@@ -202,6 +202,12 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   that ended well with no dialog open (a failure keeps the job bar). `/api/history` (`webhistory.rs`): `history.json` has the page's
   writes (a new write endpoint calls `webhistory::note`), a backup in none of their spans is a row of its own, `.restored` = undone.
   `js/history.js` is pure (`HISTORY.left/when/see`).
+- Cover art (docs/UX.md, 17-14): `GET /api/art?path=` (`webart.rs`): a 160 px JPEG made from the file's own picture
+  (`tags::cover`), never its bytes; 404 for a path not in collection.db, 204 for no picture (no console error). Kept in the data
+  folder's `art/`, named by the path's sha1, the cache key on its first line; change `VERSION` when how one is made changes. The
+  browser keeps one for an hour. `trackName()` draws `artTile(t)` (core.js; pure parts in `js/art.js`); `COVER` remembers which
+  loaded (no flash of initials on a redraw) and which have none. View's Cover art: `ta-art`, `data-art="off"` on `<html>`, CSS only.
+  `rowEdge(colour)`: a row's colour edge, drawn only while its Colour column shows (the name beside it).
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

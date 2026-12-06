@@ -434,6 +434,12 @@ impl Web {
 
     /// The same, sent as if from the page at `origin`.
     pub fn request_from(&self, origin: &str, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
+        let (status, _, rest) = self.request_bytes(origin, method, path, body);
+        (status, String::from_utf8(rest).unwrap())
+    }
+
+    /// (status, headers, body) for an answer that isn't text.
+    pub fn request_bytes(&self, origin: &str, method: &str, path: &str, body: Option<&str>) -> (u16, String, Vec<u8>) {
         let mut s = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap_or_else(|e| {
             panic!("{method} {path}: the page on port {} refused it ({e}){}", self.port, self.ended().unwrap_or_else(|| self.said()))
         });
@@ -465,7 +471,7 @@ impl Web {
             }
             rest = out;
         }
-        (status, String::from_utf8(rest).unwrap())
+        (status, head, rest)
     }
 
     /// The JSON of a GET that answers 200.

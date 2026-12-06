@@ -40,6 +40,8 @@ pub enum Kind {
     File(FileFn),
     /// GET: query → audio/wav bytes, not cached (web.py's loop_endpoint).
     Wav(WavFn),
+    /// GET /api/art: a track's cover thumbnail.
+    Art,
     /// POST /api/mix-upload: the body's bytes streamed into a file.
     Upload,
     Page,
@@ -380,6 +382,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/cues", false, G(w::track_cues)),
         r("/api/cues/parts", false, Kind::Gone(wm::loop_parts)),
         r("/api/wave", false, G(wm::wave)),
+        r("/api/art", false, Kind::Art),
         r("/api/audio", false, Kind::File(wm::audio)),
         r("/api/mix-audio", false, Kind::File(wm::mix_audio)),
         r("/api/standalone/export", true, S(wm::export_piece)),
@@ -613,6 +616,20 @@ async fn handle(shared: Arc<Shared>, req: axum::extract::Request) -> Response<Bo
                 }
                 Err(e) => failed_or_gone(e),
             }
+        }
+        Kind::Art => {
+            use crate::native::webart::{Art, art};
+            let ctx = Ctx { dirs: shared.dirs.clone(), cancel: cancel.clone() };
+            let r = tokio::task::spawn_blocking(move || art(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
+            let (mut a, keep) = match r {
+                Ok(Art::Jpeg(b)) => (answer(200, "image/jpeg", b), "private, max-age=3600"),
+                Ok(Art::None) => (answer(204, "image/jpeg", vec![]), "no-store"),
+                Ok(Art::NotATrack) => (plain(404, "Not Found"), "no-store"),
+                Err(e) => (failed(e), "no-store"),
+            };
+            a.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(keep));
+            a.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+            a
         }
         Kind::Upload => upload(req, &query).await,
         Kind::Post(f) => {
