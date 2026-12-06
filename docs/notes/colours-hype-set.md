@@ -59,7 +59,9 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   thresholds ignored, refused if any is kept always. The page's Approve / Keep only mark rows: native collection.db `colour_plan`
   (`colors.set_plan/plans`, POST /api/colours/mark; stale marks dropped by review); **Write…** = job `colors_write_marked` =
   `review --apply --planned` (set_colors for approvals, then keep-always + colour_keep feedback, marks cleared; no undo offered when
-  only keeps). **Retrain now** (shown when `recoloured_since_training`) = job `colors_train` {views} = `train --refresh-views`.
+  only keeps). A colour picked on the Tracks tab (Set colour, UX 17-12) is a `colour_plan` row too, action `set:<picked>:<colour it had>`
+  (`colors::picks`; POST /api/colours/mark with a colour's name): any scanned track, written by the same job (with no model of
+  your own too: `write_picks`), dropped once the track's colour isn't the one it had. **Retrain now** (shown when `recoloured_since_training`) = job `colors_train` {views} = `train --refresh-views`.
   `colors.sync_traktor_colours()` (review, web `tracks`/`stats`) copies Traktor's colours into the native db's `traktor_color` whenever
   collection.nml's mtime changes (not while a view is loaded), so recolours, undos and hand edits show at once; review lists a track
   whose colour changed since training with `recoloured` (its colour now; not approvable or markable, not counted toward the

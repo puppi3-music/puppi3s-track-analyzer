@@ -194,6 +194,8 @@ const guessOk = t => !t.colour_guess ? "" : guessMark() + (SNAP ? "" : ` <button
 // the colour review (Colours tab) lists this track: mark it here the same way; Write stays on the Colours tab
 function colourReview(t) {
   const r = t.colour_review;
+  if (t.colour_set && !SNAP && S.lib === "native") return `<div class="small" style="margin-top:4px"><span class="chip warn">will recolour to&nbsp; ${sw(t.colour_set)}${esc(t.colour_set)}</span>
+    <button type="button" class="mini" data-cmark="" data-tip="Leave its colour as it is">✕</button></div>`;
   if (t.colour_guess) return "";  // the guess button sits next to the colour (guessOk)
   if (SNAP || S.lib !== "native") return "";
   if (!t.traktor_color && t.color && canEdit(t)) return `<div class="small" style="margin-top:4px"><span class="dim">No colour in ${DJ()} yet; the model says ${esc(t.color)}:</span>

@@ -137,7 +137,7 @@ type Placed = (f64, Option<i64>, Option<f64>);
 type Colours = (PathBuf, Vec<(String, i64)>, i64);
 
 /// Recolourings: (path, (colour now, new colour)).
-type Changes = Vec<(String, (i64, i64))>;
+pub(super) type Changes = Vec<(String, (i64, i64))>;
 
 fn f32v(b: &[u8]) -> Result<Vec<f32>, Error> {
     if !b.len().is_multiple_of(4) {
@@ -1049,8 +1049,19 @@ pub(super) fn colors(ns: &Namespace, note: &dyn Fn()) -> R {
         only, planned: truthy(ns, "planned"), limit: 25,
     };
     note();
-    let b = review_bundle()?;
     let (apply, dry) = (o.apply, o.dry);
+    let b = match review_bundle() {
+        // no model of your own that places colours on the scale: the colours picked on the Tracks tab can still be written
+        r if o.planned && apply && !picks()?.is_empty() && !r.as_ref().is_ok_and(|b| b.get("kind") != Some(&Json::Str("classes".into()))) => {
+            return written(|| {
+                let out = write_picks(o.nml, dry)?;
+                print_json(&out);
+                say_if_nothing(&out, dry);
+                Ok(())
+            });
+        }
+        r => r?,
+    };
     written(|| {
         let out = review(&b, o)?;
         print_json(&out);
@@ -1240,13 +1251,103 @@ fn plan_db() -> Result<Con, Error> {
     Ok(con)
 }
 
-/// colors.plans(): {path: action}
-pub(super) fn plans() -> Result<Vec<(String, String)>, Error> {
+/// Every row of colour_plan: {path: action}
+fn plan_rows() -> Result<Vec<(String, String)>, Error> {
     let mut con = plan_db()?;
     con.query("SELECT path, action, at FROM colour_plan", &[]).map_err(sql)?.into_iter().map(|r| match (&r[0], &r[1]) {
         (Value::Text(p), Value::Text(a)) => Ok((p.clone(), a.clone())),
         _ => bad_value(),
     }).collect()
+}
+
+/// colors.plans(): {path: action}, the review's marks ("approve" / "keep")
+pub(super) fn plans() -> Result<Vec<(String, String)>, Error> {
+    Ok(plan_rows()?.into_iter().filter(|(_, a)| a == "approve" || a == "keep").collect())
+}
+
+/// The colours picked on the Tracks tab (docs/UX.md A5), not written yet: (path, (the colour it had then, or 0, the
+/// colour picked)). In colour_plan as "set:<picked>:<had>", so a track has a review mark or a pick, never both.
+pub(super) fn picks() -> Result<Changes, Error> {
+    let at = |c: &str| COLOR_NAMES.iter().position(|n| *n == c).map(|i| i as i64 + 1);
+    Ok(plan_rows()?.into_iter().filter_map(|(p, a)| {
+        let (to, had) = a.strip_prefix("set:")?.split_once(':')?;
+        Some((p, (if had.is_empty() { 0 } else { at(had)? }, at(to)?)))
+    }).collect())
+}
+
+/// Whether a pick still stands: the track has the colour it had when it was picked (else you recoloured it since).
+pub(super) fn pick_stands(had: i64, now: Option<&str>) -> bool {
+    let now = now.filter(|c| !c.is_empty());
+    if had == 0 { now.is_none() } else { now == Some(COLOR_NAMES[had as usize - 1]) }
+}
+
+/// The picks to write, the ones that no longer stand taken off.
+fn picks_to_write(now: &HashMap<String, Option<String>>) -> Result<Changes, Error> {
+    let (good, stale): (Changes, Changes) = picks()?.into_iter()
+        .partition(|(p, (had, _))| now.get(p).is_some_and(|c| pick_stands(*had, c.as_deref())));
+    unplan(&stale.into_iter().map(|x| x.0).collect::<Vec<_>>())?;
+    Ok(good)
+}
+
+/// Pick a colour for tracks (A5): written with the review's marks (`review --apply --planned`). One that already has
+/// it is left out (and loses its mark).
+pub(super) fn set_picks(paths: &[String], colour: &str) -> Result<Json, Error> {
+    let now = colours_now()?;
+    if paths.iter().any(|p| !now.contains_key(p)) {
+        return Err(Error::Py("ValueError: Only tracks in the collection can get a colour".into()));
+    }
+    let mut con = plan_db()?;
+    let at = crate::web::local_now();
+    let (mut set, mut already) = (0, 0);
+    for p in paths {
+        let had = now[p].as_deref().unwrap_or("");
+        if had == colour {
+            con.execute("DELETE FROM colour_plan WHERE path=?", &[Value::Text(p.clone())]).map_err(sql)?;
+            already += 1;
+        } else {
+            con.execute("INSERT OR REPLACE INTO colour_plan VALUES (?, ?, ?)",
+                        &[Value::Text(p.clone()), Value::Text(format!("set:{colour}:{had}")), Value::Text(at.clone())]).map_err(sql)?;
+            set += 1;
+        }
+    }
+    con.commit().map_err(sql)?;
+    drop(con);
+    Ok(obj(vec![("marked", Json::Int(plan_rows()?.len() as i64)), ("set", Json::Int(set)), ("already", Json::Int(already))]))
+}
+
+/// {path: its colour in the DJ app}, from the collection.
+fn colours_now() -> Result<HashMap<String, Option<String>>, Error> {
+    let mut con = Con::open(&db_path()).map_err(sql)?;
+    let mut out = HashMap::new();
+    for r in con.query("SELECT path, traktor_color FROM tracks", &[]).map_err(sql)? {
+        let Value::Text(p) = &r[0] else { return bad_value() };
+        out.insert(p.clone(), match &r[1] { Value::Text(s) => Some(s.clone()), Value::Null => None, _ => return bad_value() });
+    }
+    Ok(out)
+}
+
+/// `review --apply --planned` without a model of your own to review with: only the picks.
+fn write_picks(nml: Option<&str>, dry: bool) -> Result<Json, Error> {
+    sync_traktor_colours(nml)?;
+    let changes = picks_to_write(&colours_now()?)?;
+    let mut out = vec![];
+    let changed = if changes.is_empty() { false } else { write_colours(&mut out, &changes, nml, dry)? };
+    if !dry {
+        unplan(&changes.into_iter().map(|c| c.0).collect::<Vec<_>>())?;
+    }
+    out.push(("changed".into(), Json::Bool(changed)));
+    Ok(Json::Object(out))
+}
+
+/// set_colors with its answer and how to undo it in `out`; whether the DJ app changed.
+fn write_colours(out: &mut Vec<(String, Json)>, changes: &Changes, nml: Option<&str>, dry: bool) -> Result<bool, Error> {
+    let t = set_colors(changes, nml, dry)?;
+    let changed = jkey(&t, "changed").is_some_and(Json::truthy);
+    out.push(("traktor".into(), t));
+    if !dry && changed {
+        out.push(("undo".into(), Json::Str("dj-track-analyzer traktor --undo   (undoes the last change in your DJ app)".into())));
+    }
+    Ok(changed)
 }
 
 /// colors.set_plan(paths, None)
@@ -1376,7 +1477,7 @@ pub(super) fn lib_check_closed(dry: bool, what: &str) -> Result<(), Error> {
 /// library.set_colors(changes, nml, dry_run) for Traktor: {path: (colour it has now, new)}.
 fn set_colors(changes: &[(String, (i64, i64))], nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
-        let c: Vec<(String, (Option<i64>, i64))> = changes.iter().map(|(p, (o, n))| (p.clone(), (Some(*o), *n))).collect();
+        let c: Vec<(String, (Option<i64>, i64))> = changes.iter().map(|(p, (o, n))| (p.clone(), (Some(*o).filter(|o| *o != 0), *n))).collect();
         return Ok(Json::Object(super::rbsync::set_colors(&c, dry)?));
     }
     let path = tk::find_collection(nml)?;
@@ -1485,13 +1586,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
     let scale = b.get("kind") != Some(&Json::Str("classes".into()));
     let keep_forever_ = kept_forever()?;
     sync_traktor_colours(o.nml)?;
-    let mut con = Con::open(&db_path()).map_err(sql)?;
-    let mut colour_now: HashMap<String, Option<String>> = HashMap::new();
-    for r in con.query("SELECT path, traktor_color FROM tracks", &[]).map_err(sql)? {
-        let Value::Text(p) = &r[0] else { return bad_value() };
-        colour_now.insert(p.clone(), match &r[1] { Value::Text(s) => Some(s.clone()), Value::Null => None, _ => return bad_value() });
-    }
-    drop(con);
+    let colour_now = colours_now()?;
     let dis = match b.get("disagreements").map(plain).transpose()? {
         Some(Json::List(l)) => l,
         _ => return bad_value(),
@@ -1514,6 +1609,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
         unplan(&stale)?;
         plan.retain(|(p, _)| !stale.contains(p));
     }
+    let picked_colours = picks_to_write(&colour_now)?;
     let keeps: Vec<String> = if o.planned { plan.iter().filter(|(_, a)| a == "keep").map(|(p, _)| p.clone()).collect() } else { vec![] };
     let only = if o.planned { Some(plan.iter().filter(|(_, a)| a == "approve").map(|(p, _)| p.clone()).collect()) } else { o.only.clone() };
     let use_picked = only.is_some();
@@ -1577,6 +1673,9 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
             if let Some(a) = planned_of.get(p.as_str()) {
                 t.push(("marked".into(), Json::Str(a.to_string())));
             }
+            if let Some((_, (_, to))) = picked_colours.iter().find(|x| x.0 == p) {
+                t.push(("colour_set".into(), Json::Str(COLOR_NAMES[*to as usize - 1].into())));
+            }
             if changed {
                 t.push(("recoloured".into(), Json::Str(now.clone().unwrap())));
             }
@@ -1607,6 +1706,9 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
     if !plan.is_empty() {
         out.push(("marked".into(), obj(["approve", "keep"].iter().map(|a| (*a, Json::Int(plan.iter().filter(|(_, x)| x == a).count() as i64))).collect())));
     }
+    if !picked_colours.is_empty() && !o.apply {
+        out.push(("picked".into(), Json::Int(picked_colours.len() as i64))); // colours picked on the Tracks tab
+    }
     if !o.apply {
         out.push(("apply_hint".into(), Json::Str(format!("dj-track-analyzer colors review --apply --dry-run  (previews recolouring the \
             {} tracks with gap >= {} and confidence >= {})", changes.len(), gf(o.min_gap), gf(o.min_conf)))));
@@ -1636,14 +1738,12 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
             .map(|(p, _)| (Value::Text(p.clone()), said(p))).collect();
         log_feedback("colour_no", &no)?;
     }
+    if o.planned {
+        changes.extend(picked_colours); // in the same write, so one undo
+    }
     let mut tk_changed = false;
     if !changes.is_empty() || !o.planned {
-        let t = set_colors(&changes, o.nml, o.dry)?;
-        tk_changed = jkey(&t, "changed").is_some_and(Json::truthy);
-        out.push(("traktor".into(), t));
-        if !o.dry && tk_changed {
-            out.push(("undo".into(), Json::Str("dj-track-analyzer traktor --undo   (undoes the last change in your DJ app)".into())));
-        }
+        tk_changed = write_colours(&mut out, &changes, o.nml, o.dry)?;
     }
     if o.planned {
         let mut names: Vec<String> = keeps.iter().map(|p| s_of(jkey(listed[p], "file"))).collect::<Result<_, _>>()?;

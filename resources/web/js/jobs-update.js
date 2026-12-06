@@ -109,6 +109,8 @@ const human = k => LABELS[k] || k.replace(/_/g, " ");
 function exampleText(x) {
   return typeof x === "string" ? x : Object.entries(x).map(([k, v]) => k === "file" ? v : `${k}: ${v}`).join(" · ");
 }
+// a recolour's result without what the colour review says about the model
+const colourResult = (act, r) => { if (!/^colors_(write_marked|recolour)$/.test(act) || !r) return r; const { note, accuracy, apply_threshold, always_kept, marked, ...rest } = r; return rest; };
 function resultSummary(r, depth = 0) {
   if (!r || typeof r !== "object") return r ? `<div>${esc(r)}</div>` : "";
   const nums = Object.entries(r).filter(([k, v]) => typeof v === "number" && v && !HIDE.has(k));
@@ -182,7 +184,7 @@ async function writeDialog(action, options = {}, onDone, after) {
     if (j.error) return show(`<div class="err">${esc(forPage(j.error))}</div>`, `<button data-again>Check again</button>`), again(act, opts);
     const open = j.traktor_running && TOUCHES_TRAKTOR.has(act), nothing = nothingToDo(j.result);
     show(`${nothing ? `<div><b>Nothing would change:</b> everything is already up to date.</div>` : `<div class="small muted">Preview, nothing written yet:</div>`}
-      ${MULTI.has(act) && !nothing ? syncSteps(j.result, st, act === "copy") : resultSummary(j.result)}${open && !nothing ? OPEN_WARN : ""}
+      ${MULTI.has(act) && !nothing ? syncSteps(j.result, st, act === "copy") : resultSummary(colourResult(act, j.result))}${open && !nothing ? OPEN_WARN : ""}
       ${!nothing && j.result?.from && j.result?.to ? `<div><b>${act === "update_undo" ? "Back to" : "From"} version ${esc(j.result.from)} to ${esc(j.result.to)}.</b></div>` : ""}
       ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `Only empty artist and title tags are touched${act === "names" ? ", and you can take what was written out again here afterwards" : ""}.${DJ() === "Traktor" ? " Traktor's collection is backed up first, and its entries are marked up to date with the files, so it doesn't read their tags again on deck load (that would replace its genres, colours and comments with the files')." : ""}`
         : TOUCHES_TRAKTOR.has(act) ? `A backup of ${(act === "tempo_native" && st?.tempo?.loaded_app ? st.tempo.loaded_app === "Rekordbox" : st?.dj_app?.app === "rekordbox") ? "Rekordbox's library" : "Traktor's collection"} is made first, and you can undo it here afterwards.`
@@ -218,7 +220,7 @@ async function writeDialog(action, options = {}, onDone, after) {
     wrote = act === action ? j : null;  // an undo written from here takes the write back: no toast for it
     const r = j.result || {}, undo = act === "colors_write_marked" && !r.undo ? null : j.undo;
     if (r.restart) return restartApp((html, buttons) => show(html, buttons), r);
-    show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(r)}
+    show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(colourResult(act, r))}
       ${r.backup ? `<div class="note">Backup: <span class="mono">${esc(r.backup)}</span>${undo === "traktor_undo" || undo in ONE_UNDO ? (DJ() === "Rekordbox" ? "<br>Undo works until Rekordbox changes master.db again." : "<br>Undo works until Traktor saves its collection again (it does when it quits).") : ""}</div>` : ""}
       ${r.restored_from ? `<div class="note">Restored from <span class="mono">${esc(r.restored_from)}</span>.</div>` : ""}`,
       undo ? `<button data-undo>${esc(label(undo))}…</button>` : "");
@@ -377,8 +379,8 @@ const TRAY_KINDS = [
   { id: "grids", step: "grids", has: t => t.grid_approved != null, say: n => `${n} grid fix${n === 1 ? "" : "es"}` },
   { id: "names", act: "names", has: t => !!t.names_from_dj, say: n => `${n} name${n === 1 ? "" : "s"} from ${DJ()}`,
     tip: () => `Files with no artist or title tags: writes ${DJ()}'s names into them (shows what changes first)` },
-  { id: "recolours", act: "colors_write_marked", has: t => t.colour_review?.marked === "approve", say: n => `${n} recolour${n === 1 ? "" : "s"}`,
-    tip: () => `Tracks you marked Approve on the Colours tab: recolours them to what they sound like (shows what changes first)` },
+  { id: "recolours", act: "colors_write_marked", has: t => t.colour_review?.marked === "approve" || !!t.colour_set, say: n => `${n} recolour${n === 1 ? "" : "s"}`,
+    tip: () => `Tracks you gave another colour on the Tracks tab, or marked Approve on the Colours tab: writes the colours (shows what changes first)` },
 ];
 function trayDraw() {
   const box = $("#tray"); if (!box) return;

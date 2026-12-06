@@ -1,4 +1,5 @@
-//! The Overview's numbers (/api/stats): every key for the page's fold (docs/UX.md L7), the CLI's top 8 unchanged.
+//! The Overview's numbers (/api/stats): every key for the page's fold (docs/UX.md L7), the CLI's top 8 unchanged; its
+//! findings (B2; each one's bar is tested in src/webfindings.rs).
 
 mod common;
 use common::*;
@@ -32,4 +33,34 @@ fn stats_lists_every_key_for_the_overview() {
     let top = keys("top_camelot_keys");
     assert_eq!(top.len(), 8); // the CLI's stats keeps its top 8
     assert_eq!(top[..2], all[..2]);
+}
+
+/// The Overview's sentences: none for a handful of tracks; each with the filter it links to once its bar is passed.
+#[test]
+fn findings() {
+    let lib = library();
+    lib.scan();
+    let web = lib.web();
+    let found = || list(at(&web.get("/api/stats?lib=native"), "findings")).iter()
+        .map(|f| (str_of(at(f, "id")).to_string(), str_of(at(f, "q")).to_string(), int(at(f, "n")))).collect::<Vec<_>>();
+    let tracks = || list(at(&web.get("/api/tracks?lib=native"), "tracks")).iter().filter(|t| get(t, "type") == Some(&Json::Str("track".into())))
+        .cloned().collect::<Vec<_>>();
+    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    c.execute("DELETE FROM tracks WHERE path <> (SELECT MIN(path) FROM tracks WHERE type = 'track')", []).unwrap();
+    assert_eq!((tracks().len(), found()), (1, vec![]));
+    let add = |n: usize, kind: &str, key: &str, genre: &str, colour: &str| for i in 0..n {
+        let p = lib.music.join(format!("{kind}-{key}-{genre}-{i}.flac"));
+        c.execute("INSERT INTO tracks (path, type, traktor_bpm, bpm, camelot, genre, color) VALUES (?1, ?2, 126.4, 63, ?3, ?4, ?5)",
+            rusqlite::params![p.to_str().unwrap(), kind, key, genre, colour]).unwrap();
+    };
+    add(10, "track", "4B", "Trance", "Violet");
+    add(12, "track", "6B", "House", "Green");
+    add(30, "dj_mix", "5B", "House", "Violet"); // a recording counts in none of them
+    let f = found();
+    let of = |id: &str| f.iter().filter(|x| x.0 == id).map(|x| (x.1.as_str(), x.2)).collect::<Vec<_>>();
+    assert!(of("tempo").iter().any(|(q, n)| *q == "bpm:120-129" && *n >= 22), "{f:?}"); // Traktor's 126, not our 63
+    assert_eq!(of("key"), [("key:5B~", 22)]);
+    assert!(of("colour").contains(&("colour:violet topgenre:\"Trance\"", 10)), "{f:?}");
+    assert!(of("cues").is_empty() || of("cues") == [("cues:none", tracks().len() as i64)], "{f:?}");
+    assert!(of("differs").is_empty());
 }

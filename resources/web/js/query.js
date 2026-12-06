@@ -17,6 +17,7 @@ const CHECKS = {
   some: t => t.own_cues > 0, none: t => !t.own_cues, fixes: t => t.corrections > 0, approved: t => t.cues_approved,
   grid: t => t.grid_off != null || t.grid_drift, grid_ok: t => t.grid_approved != null,
   key: t => t.traktor_camelot && t.camelot && !camelotNeighbours(t.traktor_camelot).includes(t.camelot), guess: t => t.colour_guess,
+  differs: t => t.colour_review?.meets && !t.colour_review.marked && !t.colour_set,  // over the recolour threshold, and not decided yet
 };
 const QUERY = (() => {
   const low = v => (v ?? "").toString().toLowerCase();
@@ -85,8 +86,9 @@ const QUERY = (() => {
       const k = m[1] + m[2], keys = m[3] ? camelotNeighbours(k) : [k];
       return { test: t => keys.includes(t.mix_camelot), menu: { key: k, harmonic: !!m[3] } };
     } },
-    colour: { eg: "colour:red, colour:red,orange, colour:none or colour:guessed", read: (s, env) => {
+    colour: { eg: "colour:red, colour:red,orange, colour:none, colour:guessed or colour:differs (sounds like another)", read: (s, env) => {
       if (low(s) === "guessed") return check("guess");
+      if (low(s) === "differs") return check("differs");
       if (low(s) === "none") return { test: t => !colourOf(t) };
       const c = env.colours.find(c => low(c) === low(s));
       return c ? { test: t => colourOf(t) === c, menu: { colour: c } } : null;
@@ -182,7 +184,7 @@ const QUERY = (() => {
     if (F.bpmMin !== "" || F.bpmMax !== "") put(F.bpmMax === "" ? `bpm:>=${F.bpmMin}` : F.bpmMin === "" ? `bpm:<=${F.bpmMax}` : `bpm:${F.bpmMin}-${F.bpmMax}`, "bpmMin", "bpmMax");
     if (F.key.trim()) put(`key:${quote(F.key.trim().toUpperCase())}${F.harmonic ? "~" : ""}`, "key", "harmonic");
     if (F.held) put(`held:${F.held}`, "held");
-    if (F.cues) put({ grid: "grid:off", grid_ok: "grid:approved", key: "key:unsure", guess: "colour:guessed" }[F.cues] || `cues:${F.cues}`, "cues");
+    if (F.cues) put({ grid: "grid:off", grid_ok: "grid:approved", key: "key:unsure", guess: "colour:guessed", differs: "colour:differs" }[F.cues] || `cues:${F.cues}`, "cues");
     return out;
   }
   // every filter in use as a chip: { raw, next: F without it, bad: the hint when its value isn't one }

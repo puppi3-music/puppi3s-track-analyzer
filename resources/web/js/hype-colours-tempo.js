@@ -75,7 +75,9 @@ const CSPEC = { store: "ta-cols-colours", sortKey: "colourSort", def: ["track", 
 async function pageColours(main) {
   const me = S.routeId, viewOn = S.libs.loaded_view, viewTip = viewOn ? `${S.libs.loaded_app || DJ()} has the ${viewOn} BPM view loaded. Switch back first (Tempo view tab), then write` : "";
   const RSEL = new Set();  // ticked review rows (paths)
-  const markCell = t => t.kept || t.recoloured ? "" : t.marked
+  const markCell = t => t.colour_set
+    ? `<span class="nowrap"><span class="chip warn" data-tip="The colour you picked on the Tracks tab: happens when you press Write">will recolour to&nbsp; ${sw(t.colour_set)}${esc(t.colour_set)}</span> <button class="mini" data-mark="" data-p="${esc(t.path)}" data-tip="Leave its colour as it is">✕</button></span>`
+    : t.kept || t.recoloured ? "" : t.marked
     ? `<span class="nowrap"><span class="chip ${t.marked === "approve" ? "warn" : ""}" data-tip="Marked: happens when you press Write">${t.marked === "approve"
         ? `will recolour to&nbsp; ${sw(t.sounds_like)}${esc(t.sounds_like)}` : `will keep&nbsp; ${sw(t.your_colour)}${esc(t.your_colour)} always`}</span> <button class="mini" data-mark="" data-p="${esc(t.path)}" data-tip="Unmark">✕</button></span>`
     : `<span class="nowrap"><button class="mini" data-mark="approve" data-p="${esc(t.path)}" data-tip="Mark: recolour it ${esc(t.sounds_like)} when you press Write">Approve ${esc(t.sounds_like)}${t.confidence_exact != null ? ` (${pct(t.confidence_exact)})` : ""}</button> <button class="mini" data-mark="keep" data-p="${esc(t.path)}" data-tip="Mark: keep your ${esc(t.your_colour)} always when you press Write">Keep ${esc(t.your_colour)}</button></span>`;
@@ -95,7 +97,8 @@ async function pageColours(main) {
       const a = r.accuracy || {};
       const retrain = r.recoloured_since_training;
       const list = colSort(CSPEC, [...r.tracks]);  // sorted as you clicked; at first biggest gap first
-      const marks = r.tracks.filter(t => t.marked), nA = marks.filter(t => t.marked === "approve").length, nK = marks.length - nA;
+      const marks = r.tracks.filter(t => t.marked), approve = marks.filter(t => t.marked === "approve").length, nK = marks.length - approve,
+        picked = S.tracks.native ? S.tracks.native.filter(t => t.colour_set).length : r.picked || 0, nA = approve + picked;  // + colours picked on the Tracks tab (A5)
       m.innerHTML = `<div class="tiles">
         <div class="tile"><div class="v">${fmt(a.average_error_per_colour)}</div><div class="l">average error per colour (in colours)</div></div>
         <div class="tile"><div class="v">${pct(a.within_one_colour)}</div><div class="l">within one colour</div></div>
@@ -108,7 +111,7 @@ async function pageColours(main) {
         ${retrain ? `${plural(retrain, "track")} you recoloured since training ${retrain === 1 ? "is" : "are"} marked <b>recoloured</b> until you retrain.` : ""}
         ${SNAP ? "" : `<button class="mini" id="c-recolour" style="margin-left:4px" ${viewOn ? `disabled title="${viewTip}"` : ""}>Recolour them in ${DJ()}…</button>`}
         ${SNAP ? "" : `<br>Or mark tracks one by one (or tick several): <b>Approve</b> recolours to what it sounds like, <b>Keep</b> keeps your colour always. Nothing changes until you press Write.`}</div>
-        ${marks.length && !SNAP ? `<div class="selbar"><b>Marked: ${[nA && `${nA} to recolour`, nK && `${nK} to keep`].filter(Boolean).join(", ")}</b>
+        ${(marks.length || picked) && !SNAP ? `<div class="selbar"><b>Marked: ${[nA && `${nA} to recolour`, nK && `${nK} to keep`].filter(Boolean).join(", ")}</b>
           <button class="primary" id="c-write" ${viewOn && nA ? `disabled title="${viewTip}"` : `data-tip="Preview first; ${DJ()} closed${nA ? "" : ` isn't needed: keeping writes nothing to ${DJ()}`}"`}>Write…</button>
           <button id="c-unmark">Unmark all</button><span class="small muted" id="c-markmsg"></span></div>` : ""}
         <div id="c-sel"></div>
@@ -119,17 +122,17 @@ async function pageColours(main) {
       m.querySelector("details")?.addEventListener("toggle", e => { m.dataset.more = e.target.open ? "1" : ""; });
       $("#c-recolour")?.addEventListener("click", e => { e.stopPropagation(); writeDialog("colors_recolour", {}, () => route()); });
       $("#c-write")?.addEventListener("click", () => writeDialog("colors_write_marked", {}, () => route()));
-      $("#c-unmark")?.addEventListener("click", () => mark(marks.map(t => t.path), null));
+      $("#c-unmark")?.addEventListener("click", () => mark([...marks, ...(S.tracks.native || []).filter(t => t.colour_set)].map(t => t.path), null));
       selbar();
     };
     const mark = async (paths, action) => {
       try {
         await postJSON("/api/colours/mark", { paths, action });
-        for (const p of paths) { const t = byPath.get(p); if (t) { if (action) t.marked = action; else delete t.marked; } }
+        for (const p of paths) { const t = byPath.get(p); if (t) { delete t.colour_set; if (action) t.marked = action; else delete t.marked; } }
         colourMarked(paths, action); RSEL.clear(); draw();
       } catch (err) { const el = $("#c-markmsg") || $("#c-selmsg") || $("#c-sel"); if (el) el.textContent = err.message; }  // a row's button with no bar yet: #c-sel
     };
-    S.colourMarked = (paths, action) => { if (me !== S.routeId) return; for (const p of paths) { const t = byPath.get(p); if (t) { if (action) t.marked = action; else delete t.marked; } } draw(); };  // marked in the track panel
+    S.colourMarked = (paths, action) => { if (me !== S.routeId) return; for (const p of paths) { const t = byPath.get(p); if (t) { delete t.colour_set; if (action) t.marked = action; else delete t.marked; } } draw(); };  // marked in the track panel
     const selbar = () => {
       const box = $("#c-sel"), n = RSEL.size;
       m.querySelectorAll("table").forEach(tb => {  // each list's header box: ticked when all its rows are

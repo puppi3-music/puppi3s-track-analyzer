@@ -320,12 +320,16 @@ pub fn colour_forget(_: &Ctx, b: &Body) -> J {
     Ok(out)
 }
 
-/// POST /api/colours/mark: web.colour_mark(paths, action): colors.set_plan.
+/// POST /api/colours/mark: web.colour_mark(paths, action): colors.set_plan; with a colour's name, colors::set_picks.
 pub fn colour_mark(_: &Ctx, b: &Body) -> J {
     let paths = strs(body(b, "paths")?)?;
     let action = match get(b, "action") {
         None | Some(Json::Null) => None,
         Some(Json::Str(a)) if a == "approve" || a == "keep" => Some(a.clone()),
+        Some(Json::Str(c)) if COLOR_NAMES.contains(&c.as_str()) => { // the Tracks tab's Set colour…
+            wr::colour_sync()?; // the colours it goes from are the DJ app's now
+            return colors::set_picks(&paths, c);
+        }
         Some(v @ (Json::List(_) | Json::Object(_))) => return value_err(format!("action is approve, keep or none, not {}", pyrepr(v))),
         Some(v) => return value_err(format!("action is approve, keep or none, not {}", pyrepr(v))),
     };

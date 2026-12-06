@@ -413,7 +413,7 @@ The writers are there too, each with **Preview…** first (the command's `--dry-
 
 With Rekordbox chosen, the buttons say Rekordbox instead of Traktor. The writers refuse while your DJ app is open, exactly as in a terminal; the preview says so and offers **Check again**. The Hype tab has the Comment button as well.
 
-**Hold a track's genre or colour.** In **Tracks**, tick tracks (the header box ticks every track shown) and choose **Hold genre** or **Hold colour**, or use the switches in a track's panel. Release a track the same way. A held genre or colour stays as it is in your files, Traktor and Lexicon. These skip it and count it as `genre_held` / `colour_held`: `tag`, `scan --write-tags`, `traktor` (also with `--overwrite-colors`), `colors review --apply` and `tempo load`.
+**Hold a track's genre or colour.** In **Tracks**, tick tracks (the header box ticks every track shown), press **Hold** and choose **Hold genre** or **Hold colour**, or use the switches in a track's panel. Release a track the same way. A held genre or colour stays as it is in your files, Traktor and Lexicon. These skip it and count it as `genre_held` / `colour_held`: `tag`, `scan --write-tags`, `traktor` (also with `--overwrite-colors`), `colors review --apply` and `tempo load`.
 
 Holding writes nothing at the time; it only changes the analyzer's own list. The colour hold is the same list as `colors review`'s "keep always". From a terminal:
 

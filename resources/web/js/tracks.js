@@ -57,12 +57,12 @@ const hashSoon = () => { clearTimeout(hashTimer); hashTimer = setTimeout(hashNow
 addEventListener("pagehide", () => { if (hashTimer) hashNow(); try { sessionStorage.setItem("ta-tf", JSON.stringify({ ...TF, _sort: S.trackSort })); sessionStorage.setItem("ta-scroll", JSON.stringify({ hash: location.hash, y: scrollY })); } catch (e) {} });
 // the Tracks tab with only this filter set (Everything, so the counts match the Overview's)
 function showTracks(filter) { Object.assign(TF, TF0, { type: "" }, filter); location.hash = "tracks"; }
-document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) showTracks(JSON.parse(g.dataset.go)); });
+document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g?.dataset.go) showTracks(JSON.parse(g.dataset.go)); });
 // a small menu under a button: [label, what it does] rows. ↑ ↓ Home End move, Escape or Tab closes and gives the focus back
 function smallMenu(opener, items) {
   document.querySelectorAll(".usemenu").forEach(m => m.remove());
   const menu = document.createElement("div"); menu.className = "usemenu smallmenu"; menu.setAttribute("role", "menu");
-  menu.innerHTML = items.map(([label], i) => `<button role="menuitem" data-i="${i}">${esc(label)}</button>`).join("");
+  menu.innerHTML = items.map(([label, , colour], i) => `<button role="menuitem" data-i="${i}">${colour ? sw(colour) : ""}${esc(label)}</button>`).join("");
   const close = back => { menu.remove(); opener.setAttribute("aria-expanded", "false"); if (back) opener.focus(); removeEventListener("keydown", key, true); document.removeEventListener("mousedown", out); removeEventListener("scroll", scr, true); };
   const key = e => {
     if (!menu.isConnected) return;
@@ -82,6 +82,76 @@ function smallMenu(opener, items) {
   addEventListener("keydown", key, true); document.addEventListener("mousedown", out); addEventListener("scroll", scr, true);
 }
 const SEL = new Set();
+// ---------- the selection bar's actions (docs/UX.md A5) ----------
+const recolouring = t => !!t.colour_set || t.colour_review?.marked === "approve";
+// Give tracks a colour (null: take the recolour back). Nothing is written: they go in the changes tray
+async function setColours(list, colour) {
+  const there = colour ? list.filter(t => t.dj) : list, paths = there.map(t => t.path), out = list.length - there.length;
+  if (!there.length) return toast(`Not in ${esc(DJ())}, so ${esc(DJ())} can't be given their colour.`);
+  const before = new Map();  // what was marked before, for Undo
+  for (const t of there) { const was = t.colour_set || t.colour_review?.marked || null; before.set(was, [...(before.get(was) || []), t.path]); }
+  const mark = async (paths, action) => { const d = await postJSON("/api/colours/mark", { paths, action }); colourMarked(paths, action); return d; };
+  const after = async () => { if (S.page === "tracks") S.redrawTracks?.(); const p = panelOpen() && $("#drawer").dataset.path; if (p && paths.includes(p)) await reopen(p); };
+  try {
+    const d = await mark(paths, colour); await after();
+    const says = [colour ? d.set ? `${plural(d.set, "track")} to recolour ${colour}: write ${d.set === 1 ? "it" : "them"} from the bar below.` : "" : `${plural(paths.length, "track")} left as ${paths.length === 1 ? "it is" : "they are"}.`,
+      d.already ? `${d.already} already ${colour}.` : "", out ? `${out} not in ${DJ()}.` : ""].filter(Boolean).join(" ");
+    toast(esc(says), !colour || d.set ? [["Undo", async () => { try { for (const [was, ps] of before) await mark(ps, was); await after(); } catch (e) { toast(esc(e.message)); } }]] : []);
+  } catch (e) { toast(esc(e.message)); }
+}
+async function copyTracks(list) {
+  const text = PICKED.text(list);
+  try {
+    if (navigator.clipboard) await navigator.clipboard.writeText(text);
+    else {  // the page opened from another computer: no clipboard there, only the old way
+      const box = document.createElement("textarea"); box.value = text; box.style.cssText = "position:fixed;opacity:0"; document.body.append(box); box.select();
+      const ok = document.execCommand("copy"); box.remove(); if (!ok) throw new Error("The browser didn't allow it");
+    }
+    toast(`Copied ${plural(list.length, "track")}.`);
+  } catch (e) { toast(`Couldn't copy: ${esc(e.message)}`); }
+}
+function saveCsv(list) {
+  const d = new Date(), a = document.createElement("a"), url = URL.createObjectURL(new Blob([PICKED.csv(list)], { type: "text/csv;charset=utf-8" }));
+  a.href = url; a.download = `tracks-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.csv`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast(`${plural(list.length, "track")} saved as ${esc(a.download)}.`);
+}
+// Approve the new cues suggested on each track (PICKED.cues), one after the other: they go in the changes tray
+let CUERUN = null;  // { at, of, stop } while it runs
+async function approveSuggested(list) {
+  if (CUERUN) return;
+  const todo = list.filter(t => t.own_cues != null && !t.cues_approved), had = list.filter(t => t.cues_approved).length, done = [];
+  let cues = 0, none = 0, noGrid = list.length - todo.length - had, failed = null, note = null;
+  const run = CUERUN = { at: 0, of: todo.length, stop: false }, show = () => { if (S.page === "tracks") S.redrawSelbar?.(); };
+  try {
+    for (const t of todo) {
+      if (run.stop) break;
+      run.at++; show();
+      const c = await api("cues", { path: t.path }), add = PICKED.cues(c);
+      if (c.note) note = c.note;
+      if (!add.length) { none++; continue; }
+      const d = await postJSON("/api/cues/approve", { path: t.path, plan: { add, move: [], remove: [] } });
+      done.push(t.path); cues += add.length;
+      cuesNow(t.path, { add: add.length, move: 0, remove: 0 }, d);
+    }
+  } catch (e) { failed = e.message; }
+  CUERUN = null;
+  const after = async () => { trayDraw(); if (S.page === "tracks") S.redrawTracks?.(); const p = panelOpen() && $("#drawer").dataset.path; if (p && done.includes(p)) await reopen(p); };
+  await after();
+  const says = [done.length ? `Approved ${plural(cues, "new cue")} on ${plural(done.length, "track")}: write them from the bar below.` : "Nothing new to approve.",
+    none && done.length ? `${none} had nothing to add.` : "", had ? `${had} already had cues approved.` : "", noGrid ? `${noGrid} without a beat grid in ${DJ()}.` : "",
+    !done.length && note ? forPage(note) : "", run.stop ? "Stopped." : "", failed ? forPage(failed) : ""].filter(Boolean).join(" ");
+  toast(esc(says), done.length ? [["Undo", async () => {
+    try { for (const p of done) cuesNow(p, null, await postJSON("/api/cues/approve", { path: p, plan: {} })); } catch (e) { toast(esc(e.message)); }
+    await after();
+  }]] : []);
+}
+function cuesNow(path, approved, d) {  // a track's approved cues and corrections changed: the cached lists say so too
+  for (const l of Object.values(S.tracks)) for (const x of l) if (x.path === path) {
+    if (approved) x.cues_approved = approved; else delete x.cues_approved;
+    if ("corrections" in d) { if (d.corrections) x.corrections = d.corrections; else delete x.corrections; }
+  }
+}
 const UNBIASED_TIP = "Judged without knowing your colour (from training's cross-validation), so a colour you set by mistake doesn't pull it your way";
 const colourPos = t => t.traktor_color ? COLOURS.indexOf(t.traktor_color) + 1 : t.color_position ?? 99;
 const SORTS = {
@@ -100,7 +170,7 @@ const djDate = k => ({ sort: t => dateSort(dj(t, k)), cell: t => `<span class="n
 const isRb = () => DJ() === "Rekordbox";
 // id: {h: header (text or function), sort: key for SORTS, r: right-aligned, cell, apps: only for these DJ apps, group}
 const TCOLS = {
-  colour: { h: "Colour", sort: SORTS.colour, cell: t => `${colour(colourOf(t), !t.traktor_color)}${t.colour_guess ? guessMark() : ""}${t.held_colour ? lock("Colour") : ""}` },
+  colour: { h: "Colour", sort: SORTS.colour, cell: t => `${colour(colourOf(t), !t.traktor_color)}${t.colour_guess ? guessMark() : ""}${t.colour_set ? ` <span class="chip warn nowrap" data-tip="The colour you picked: not in ${DJ()} until you write it, from the bar at the bottom">→&nbsp;${sw(t.colour_set)}${esc(t.colour_set)}</span>` : ""}${t.held_colour ? lock("Colour") : ""}` },
   track: { h: "Track", fixed: 1, sort: SORTS.track, cell: t => `${trackName(t, COMPACT())}${t.names_from_dj ? ` <span class="chip" data-tip="The file has no ${t.names_from_dj.join(" or ")} tag: this is ${DJ()}'s. ${SIMPLE() ? "The changes tray at the bottom of the page" : "The button at the top"} writes it into the file.">${DJ()}'s name</span>` : ""}${t.type === "track" && !t.own_cues ? ` <span class="chip" data-tip="${t.own_cues === 0 ? `No cue points or loops set in ${DJ()}` : `Not in ${DJ()}'s collection (or no beat grid)`}">no cues</span>` : ""}` },
   bpm: { h: "BPM", r: 1, sort: SORTS.bpm, td: t => t.source_bpm ? `data-tip="own tempo ${Math.round(t.source_bpm)} BPM"` : "", cell: t => fmt(t.mix_bpm) },
   key: { h: "Key", sort: SORTS.key, td: t => t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? `data-tip="${DJ()} ${esc(t.traktor_camelot)}, ours ${esc(t.camelot)}"` : "",
@@ -281,7 +351,7 @@ async function pageTracks(main, open) {
       <label class="inline"><input type="checkbox" id="f-harm" ${TF.harmonic ? "checked" : ""}> mixes with it</label>
       <select id="f-type"><option value="track">Tracks</option><option value="dj_mix">Mixes</option><option value="">Everything</option></select>
       <select id="f-held"><option value="">Held or not</option><option value="genre">Genre held</option><option value="colour">Colour held</option><option value="any">Anything held</option><option value="none">Nothing held</option></select>
-      <select id="f-cues"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="guess">Colour guessed by the app, not checked yet</option></optgroup></select>
+      <select id="f-cues"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="guess">Colour guessed by the app, not checked yet</option><option value="differs">Sounds like another colour than yours</option></optgroup></select>
       </span>${simple ? `<button id="f-more"></button>` : ""}
       <button id="f-cols" aria-haspopup="true" aria-expanded="false" style="margin-left:auto" data-tip="Pick the table's columns (or right-click its head). Comfortable or compact rows: View at the top">Columns</button>
     </div>
@@ -391,11 +461,19 @@ async function pageTracks(main, open) {
   function selbar() {
     const n = SEL.size, box = $("#selbar");
     if (SNAP || !n) { box.innerHTML = ""; stack(); return; }
-    const guessed = all.filter(t => t.colour_guess && SEL.has(t.path)).map(t => t.path);
+    if (CUERUN) {  // approving suggested cues: how far, and Stop
+      box.innerHTML = `<div class="selbar"><b role="status">Approving suggested cues: ${CUERUN.at} of ${CUERUN.of}…</b><button data-stop>Stop</button></div>`;
+      stack(); box.querySelector("[data-stop]").onclick = () => { if (CUERUN) CUERUN.stop = true; };
+      return;
+    }
+    const guessed = all.filter(t => t.colour_guess && SEL.has(t.path)).map(t => t.path), native = S.lib === "native";  // a tempo view has no tray
     box.innerHTML = `<div class="selbar"><b>${n} selected</b>
+      ${native ? `<button data-colour aria-haspopup="menu" aria-expanded="false" data-tip="Give them a colour. ${DJ()} gets it when you write the changes">Set colour ▾</button>
+      <button data-cues data-tip="Approve the new cues the cue model suggests, where hot-cue slots are free. Your own cues stay. ${DJ()} gets them when you write the changes">Approve suggested cues</button>` : ""}
+      <button data-copy data-tip="Title – Artist · BPM · key, a line each">Copy as text</button>
+      <button data-csv data-tip="Save them as a spreadsheet file">Export CSV</button>
       ${guessed.length ? `<button data-accept data-tip="${plural(guessed.length, "selected colour")} guessed by the app: they're right, learn from them">Guessed colours are right (${guessed.length})</button>` : ""}
-      <button data-h="genre" data-on="1">Hold genre</button><button data-h="colour" data-on="1">Hold colour</button>
-      <button data-h="genre" data-on="0">Release genre</button><button data-h="colour" data-on="0">Release colour</button>
+      <button data-hold aria-haspopup="menu" aria-expanded="false" data-tip="Keep their genre or colour as it is when writing to files, ${DJ()} or Lexicon">Hold ▾</button>
       <button data-clear>Clear selection</button><span class="small muted" id="selmsg"></span></div>`;
     stack();  // a phone: it sits above the tray and the tab bar
     box.querySelector("[data-clear]").onclick = () => { SEL.clear(); draw(); };
@@ -404,10 +482,23 @@ async function pageTracks(main, open) {
       try { await acceptColours(guessed); draw(); $("#selmsg").textContent = `${plural(guessed.length, "colour")} now count as yours`; }
       catch (e) { $("#selmsg").textContent = e.message; }
     };
-    box.querySelectorAll("[data-h]").forEach(b => b.onclick = async () => {
-      try { await hold([...SEL], b.dataset.h, b.dataset.on === "1"); draw(); $("#selmsg").textContent = b.dataset.on === "1" ? `${b.dataset.h} held` : `${b.dataset.h} released`; }
+    const held = async (kind, on) => {
+      try { await hold([...SEL], kind, on); draw(); $("#selmsg").textContent = on ? `${kind} held` : `${kind} released`; }
       catch (e) { $("#selmsg").textContent = e.message; }
-    });
+    };
+    box.querySelector("[data-hold]").onclick = e => smallMenu(e.currentTarget, [["Hold genre", () => held("genre", true)], ["Hold colour", () => held("colour", true)],
+      ["Release genre", () => held("genre", false)], ["Release colour", () => held("colour", false)]]);
+    box.querySelector("[data-copy]").onclick = () => copyTracks(ticked());
+    box.querySelector("[data-csv]").onclick = () => saveCsv(ticked());
+    box.querySelector("[data-cues]")?.addEventListener("click", () => approveSuggested(ticked()));
+    box.querySelector("[data-colour]")?.addEventListener("click", e => { const list = ticked();
+      smallMenu(e.currentTarget, [...COLOURS.map(c => [c, () => setColours(list, c), c]),
+        ...(list.some(recolouring) ? [["Leave as it is", () => setColours(list.filter(recolouring), null)]] : [])]); });
+  }
+  // the ticked tracks in the table's order, then any the filters hide
+  function ticked() {
+    const at = new Map(shown.map((t, i) => [t.path, i]));
+    return all.filter(t => SEL.has(t.path)).sort((a, b) => (at.get(a.path) ?? Infinity) - (at.get(b.path) ?? Infinity) || 0);
   }
   // The row above the table: the saved views (A4), then every filter in use as a chip (A3: click it to edit it, ✕ takes
   // it off), "Save view" and "Clear filters". Nothing in use and nothing saved: no row. The form that names a view
@@ -549,7 +640,7 @@ async function pageTracks(main, open) {
     if (all_) all_.onchange = () => { shown.forEach(t => all_.checked ? SEL.add(t.path) : SEL.delete(t.path)); draw(); };
     selbar();
   }
-  S.redrawTracks = draw;
+  S.redrawTracks = draw; S.redrawSelbar = selbar;
   S.firstRow = () => { if (!shown.length || !$("#ttable tbody")) return false; moveTo(shown[0].path); return true; };
   S.reloadTracks = async () => { delete S.tracks[S.lib]; const list = await getTracks(); if ($("#ttable")) { all = list; draw(); } };  // a write that ends after you left the tab
   S.refreshTracks = () => { if (S.tracks[S.lib] && $("#ttable")) { all = S.tracks[S.lib]; draw(); } };

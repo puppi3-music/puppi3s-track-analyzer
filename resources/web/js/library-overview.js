@@ -116,6 +116,7 @@ async function pageOverview(main) {
   main.innerHTML = `
     <div class="page-head"><div><h2>Overview</h2><div class="muted">${esc(S.libs.libraries.find(l => l.id === S.lib)?.label || "")}</div></div></div>
     <div class="tiles">${overviewTiles(d)}</div>
+    ${findings(d)}
     <div class="grid two">
       <div>
         <div class="card" id="ov-genres"><h3>Genres <span class="dim small">(top genre per track)</span></h3>${bars(genres, { fold: fold(genres, "genre", "genres") })}</div>
@@ -133,6 +134,10 @@ async function pageOverview(main) {
     </div>`)}`;
   getTracks().then(list => { if (me === S.routeId) tileSparks(list); }, () => {});  // the tracks list comes in the background
 }
+
+// What the numbers say, in sentences (docs/UX.md B2; Simple only): the server's findings, each a link to its tracks
+const findings = d => !SIMPLE() || !d.findings?.length ? "" : `<ul class="findings" aria-label="What stands out">${d.findings.map(f =>
+  `<li><a href="#tracks?q=${encodeURIComponent(f.q)}"><span>${f.colour ? sw(f.colour) : ""}${esc(f.text)}</span><span class="to">Show ${plural(f.n, "track")} →</span></a></li>`).join("")}</ul>`;
 
 // ---------- the Overview's number tiles (docs/UX.md L3) ----------
 // Each says what's behind its number in a small picture and opens what it counts. Tracks added over time and scans

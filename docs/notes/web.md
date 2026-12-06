@@ -186,6 +186,13 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   settings.json `next_step_hidden` (POST /api/next-step), `synced_once` and `scan_pace` (`note_step`, when a job ends).
   `/api/saved` (and `/export`) give each mix a `strip` (`mix_strip` in webread.rs): keep it the same as `segmentPlays`
   in mixes.js. `mixBar()` draws a timeline's segment for one mix (`renderMix`) and for two (`renderPair`, `MIX_PAIR`).
+- Findings and the selection bar (docs/UX.md, 17-12): `/api/stats` has `findings` [{id, text, q, n, colour?}]
+  (`webfindings.rs`; every bar in `from()`, unit-tested there), shown on Simple by `findings(d)` (library-overview.js) as links to
+  `#tracks?q=`; `n` must be what that filter lists. `colour:differs` = a track's `colour_review.meets` (the recolour threshold) with
+  nothing marked. Ticked rows: `js/selection.js` is pure (`PICKED.text/csv/cues`); `setColours`, `approveSuggested` (tracks.js) only
+  mark: `colour_set` on a track (native list only) and `cues_approved` feed the tray. `colourMarked(paths, action)` keeps the cached
+  lists right for a colour's name too. `smallMenu` items take a third entry, a colour (its swatch). A dialog's `[data-go]` button has
+  no value: the Overview's `[data-go]` listener skips those.
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

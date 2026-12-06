@@ -97,7 +97,8 @@ async function acceptColours(paths) {  // guessed colours checked and right: you
 }
 function colourMarked(paths, action) {  // a colour review mark changed: the cached track lists show it too
   const set = new Set(paths);
-  for (const list of Object.values(S.tracks)) for (const t of list) if (set.has(t.path) && t.colour_review) { if (action) t.colour_review.marked = action; else delete t.colour_review.marked; }
+  for (const list of Object.values(S.tracks)) for (const t of list) if (set.has(t.path) && t.colour_review) { if (action && !COLOURS.includes(action)) t.colour_review.marked = action; else delete t.colour_review.marked; }
+  for (const t of S.tracks.native || []) if (set.has(t.path)) { if (COLOURS.includes(action) && t.traktor_color !== action) t.colour_set = action; else delete t.colour_set; }  // a colour picked by hand (A5)
   trayDraw();
 }
 async function hold(paths, kind, on) {

@@ -27,11 +27,10 @@ speed measured first, accessibility and security rules added (see the Log).
     2026-12-04: speed was last, and its likely fix (drawing only the rows on screen) changes how keys, ticks,
     phone cards and the docked panel work.
 
-### Still to settle (proposed values; decided from screenshots at the stage that builds them)
+### Settled along the way
 (L7's small collection was settled in 17-4: under 100 tracks nothing folds. B3's words were settled in 17-7:
-compared with the top score, see the Log. A3's `bpm:` was settled in 17-9: the BPM shown, `ownbpm:` the track's own.)
-- **B2's "keys with few tracks"** (17-12): a Camelot key with under 3 tracks while both its neighbours on the wheel
-  have 10 or more (a gap in what mixes together).
+compared with the top score, see the Log. A3's `bpm:` was settled in 17-9: the BPM shown, `ownbpm:` the track's own. B2's "keys with few tracks" was settled in 17-12 as
+proposed: a Camelot key with under 3 tracks while both its neighbours on the wheel have 10 or more.)
 
 ## Ground rules
 - **The seven colours belong to the user.** Red to Magenta is the user's own scale. Nothing else on the page gets a
@@ -118,7 +117,7 @@ Effort: S = a few hours, M = about a session. Every item's "done" is in [Each st
   line, keeping the live `.doing` step text; 150 ms fades, none with reduced motion. A `skeleton(kind)` helper in
   `core.js` ("tiles + cards", "table", "panel"); every `.loading` box still drops its class before refill.
 - **L7 Long tails fold** (S). Overview's Genres shows genres with at least 6 tracks (a fixed bar, not a top-N),
-  then "+ N genres with 1–5 tracks" opening in place. Same for keys. A small collection: see Still to settle.
+  then "+ N genres with 1–5 tracks" opening in place. Same for keys. A small collection: under 100 tracks nothing folds.
   Files: `library-overview.js`.
 
 ### Beginners (Simple)
@@ -132,12 +131,12 @@ Effort: S = a few hours, M = about a session. Every item's "done" is in [Each st
 - **B2 Overview that answers questions** (M, Simple only). A row of sentences above the charts, each linking to the
   filtered tracks. Each finding passes a fixed bar or isn't shown, so the row can be empty. Starting set: a tempo
   band (≥ 50% of tracks within 10 BPM), colour ↔ genre (≥ 60% of a colour in two genres), tracks without cues (≥ 5),
-  tracks the colour model disagrees with (at the recolour threshold), keys with few tracks (Still to settle).
+  tracks the colour model disagrees with (at the recolour threshold), keys with few tracks (under 3, both neighbours 10 or more).
   Computed in the server: the stats answer gains `findings`, each with its sentence and the Tracks filter it links
   to, so `page_*.rs` tests every bar (passing and not) and snapshots carry them in `stats` for free.
   Files: `crates/app/src/web*.rs`, `library-overview.js`.
 - **B3 Words before numbers, and a glossary** (S–M). On Simple, scores read as words ("mostly", "a lot", "some", "a
-  little", fixed cut-offs on the share of the top score, Still to settle) beside the bars; decimals and method notes
+  little", fixed cut-offs on the share of the top score) beside the bars; decimals and method notes
   go into a "How this was measured" fold. A `GLOSSARY` map and `term()` helper in `core.js` give jargon a dotted
   underline and a short definition through `#tip` (focus and tap from L5): Camelot, LUFS, LU, hype, held, gap,
   confidence, tempo view. Mixes tracklist: BPM on one line ("124→144", the % in the tooltip), the Mixing column
@@ -242,7 +241,7 @@ split it at an item and hand off.
 | 17-12 | F | B2, A5 | `findings` in the stats answer |
 | 17-13 | F | A6, B7 | job JSON gains `done`/`total`/`eta_s`; `/api/history` |
 | 17-14 | F | L4 cover art (+ Q4) | `/api/art` |
-| 17-15 | G | S2's rest, S3; GUIDE text for keys, palette, tray, typed filters, View, the next step and mixes side by side; `docs/img` re-shot with `scripts/readme_shots.py`; docs/commands for any new setting | then the version bump PR |
+| 17-15 | G | S2's rest, S3; GUIDE text for keys, palette, tray, typed filters, View, the next step, mixes side by side, the Overview's sentences and the selection bar; `docs/img` re-shot with `scripts/readme_shots.py`; docs/commands for any new setting | then the version bump PR |
 
 **Stage 17-1 in detail.**
 0. Leave the port's files on `rust-rewrite`: `scripts/gate_1x_update.py` (15-10's gate, modified),
@@ -323,7 +322,7 @@ says so.
 | 17-9 | ✅ 2026-12-06 |
 | 17-10 | ✅ 2026-12-06 |
 | 17-11 | ✅ 2026-12-06 |
-| 17-12 | to do |
+| 17-12 | ✅ 2026-12-06 |
 | 17-13 | to do |
 | 17-14 | to do |
 | 17-15 | to do |
@@ -598,3 +597,20 @@ says so.
     `nextstep.test.mjs`. Shots in `logs/ux/17-11-after` (the shot list gains `nextstep`, `nextstep-scan`,
     `nextstep-models` and `mixes-compare`). The suite needs `TRACK_ANALYZER_TENSORFLOW` set to
     `target/tf-2.15/libtensorflow.dylib` on a Mac, or `nets`' three tests fail.
+- **2026-12-06, stage 17-12 done (B2, A5).**
+  - The sentences (B2): bars as planned, with three additions. Two genres in a colour must also hold 1.25 times their share
+    of every track (on the test collection three colours passed 60% only because those genres are 53% of everything; one is
+    left); tempo needs 20 tracks with a BPM, a colour 10 tracks. The tempo window is the tile's (two 5-BPM bins), so
+    the two agree. Recordings count in none. `colour:differs` is a new typed filter (and an entry in the All tracks menu).
+  - Set colour (A5): any of the seven colours on any ticked track in the DJ app, marked as a recolour and written by the existing
+    marked-colours job (backup, preview, undo), also without a colour model of one's own. A track recoloured elsewhere
+    since loses its mark. "Leave as it is" takes it back. Not in a tempo view, which has no tray.
+  - Approve suggested cues: only new cues into free slots, the best first; never a move, a loop or a track with cues
+    approved already. About 80 ms a track, with a count and Stop; Undo clears them.
+  - The four hold buttons became one Hold menu, so the bar fits one row at 1024 px.
+  - Fixed on the way: Tracks showed both header search fields since 17-10 (a CSS rule beat `hidden`); pressing "Write it" in a
+    preview threw a harmless script error; the recolour preview listed the colour model's accuracy.
+  - Checks: 34 steps in Chrome with real keys and clicks on a throwaway copy of the test collection, a real write and
+    its undo included, 400 to 1280 px, the snapshot; no script errors; the suite (491 tests); every budget met
+    (`/api/stats` 9 → 36 ms on the test collection). `node --test` gains `selection.test.mjs`. Shots in
+    `logs/ux/17-12-after` (the shot list gains `findings`, `findings-all` and `selection`).

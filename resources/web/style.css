@@ -58,7 +58,7 @@ header { position: sticky; top: 0; z-index: 20; background: var(--surface); bord
 .bar-top.tight nav a { padding: 6px 9px; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hsearch { position: relative; display: flex; flex: 1 1 130px; max-width: 240px; min-width: 120px; }  /* wraps at 130 px, grows to 240 */
-.hsearch label { display: flex; width: 100%; } .hsearch [hidden] { display: none; }
+.hsearch label { display: flex; width: 100%; } .hsearch [hidden] { display: none !important; }  /* #qopen's display: flex would win */
 .hsearch input { width: 100%; padding-right: 46px; }
 #qk { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 3px; border: 0; background: none; border-radius: 6px; }
 #qk kbd, #qopen kbd { min-width: 0; padding: 2px 5px; font-size: 11px; color: var(--text-2); white-space: nowrap; }
@@ -245,7 +245,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; font: i
 #qhint[hidden], .tquery[hidden] { display: none; }
 .smallmenu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 5px; font-size: 13px; }
 .smallmenu button:hover, .smallmenu button:focus-visible { background: var(--accent-soft); }
-.smallmenu button:focus-visible { outline-offset: -2px; }
+.smallmenu button:focus-visible { outline-offset: -2px; } .smallmenu .sw { margin-right: 8px; } td .chip .sw { margin-right: 4px; }
 .note { font-size: 12px; color: var(--text-2); margin-top: 8px; }
 
 /* bar lists */
@@ -306,6 +306,12 @@ tr[tabindex] { scroll-margin-top: 34px; }  /* clear of the sticky header row whe
 .chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
 .lock { display: inline-flex; vertical-align: -2px; color: var(--text-2); margin-left: 4px; }
 .guess { display: inline-block; margin-left: 4px; font-size: 11px; font-weight: 600; color: var(--text-2); position: relative; top: -3px; }  /* centred on the colour name beside it (.colour is a centred flex row, so the plain baseline sits low) */
+/* the Overview's sentences (B2) */
+.findings { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.findings a { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; height: 100%; box-sizing: border-box; padding: 10px 14px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.findings a:hover { border-color: var(--text-3); } .findings .to { font-size: 12px; color: var(--accent-strong); } .findings a:hover .to { text-decoration: underline; }
+.findings .sw { margin-right: 6px; }
 .selbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border-radius: var(--radius);
   background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .holds { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }

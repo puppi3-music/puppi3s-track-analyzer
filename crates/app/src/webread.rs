@@ -7,6 +7,9 @@ use crate::web::{Ctx, Doing, Query, py_float, py_int, py_repr};
 use std::sync::Mutex;
 use library::pathpy::WIN;
 
+#[path = "webfindings.rs"]
+mod findings;
+
 type J = Result<Json, Error>;
 
 /// web._lock: one request at a time works in a library.
@@ -206,7 +209,7 @@ fn lexicon_known(db: &Path) -> Result<std::collections::HashSet<String>, Error> 
 // ---- /api/stats, /api/suggest, /api/hype ---------------------------------------------------------------------------
 
 /// web.colour_sync(): colors.sync_traktor_colours(), named for the page.
-fn colour_sync() -> Result<(), Error> {
+pub(super) fn colour_sync() -> Result<(), Error> {
     let name = if tk::app()? == "rekordbox" { "Rekordbox" } else { "Traktor" };
     let _d = Doing::new(&format!("Reading your colours from {name}"));
     colors::sync_traktor_colours(None)
@@ -266,6 +269,10 @@ pub fn stats(_: &Ctx, q: &Query) -> J {
         if let Json::Object(o) = &mut out {
             tk::put(o, "colours", cols);
         }
+    }
+    let found = findings::all(&lib, &mut con)?;
+    if let Json::Object(o) = &mut out {
+        tk::put(o, "findings", Json::List(found));
     }
     Ok(out)
 }
@@ -1034,6 +1041,10 @@ fn review_marks(colour_now: &HashMap<String, Option<String>>) -> Result<HashMap<
         if let Some(a) = plan.get(&p) {
             r.push(("marked".into(), s(a.clone())));
         }
+        // the recolour threshold, as the review's own (`colour:differs` lists these)
+        if jkey(&d, "gap").and_then(jnum).is_some_and(|g| g >= 2.5) && colors::color_confidence(cv, pos, i as i64 + 1, 1) >= 0.75 {
+            r.push(("meets".into(), Json::Bool(true)));
+        }
         out.insert(p, Json::Object(r));
     }
     Ok(out)
@@ -1504,6 +1515,7 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
         let now: HashMap<String, Option<String>> = rows.iter().filter_map(|r| rtext(r, "path").map(|p| (p, rtext(r, "traktor_color")))).collect();
         review_marks(&now)?
     };
+    let picked: HashMap<String, (i64, i64)> = if is_view(&lib) || !db_path().exists() { HashMap::new() } else { colors::picks()?.into_iter().collect() };
     let approved = cue_plans()?;
     let fixes = correction_counts()?;
     let g: HashMap<String, std::rc::Rc<rbsync::TkTrack>> = match cues::cue_grids(None) {
@@ -1579,6 +1591,9 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
         }
         if let Some(m) = review.get(&p) {
             r.push(("colour_review".into(), m.clone()));
+        }
+        if let Some((_, to)) = picked.get(&p).filter(|(had, _)| colors::pick_stands(*had, rtext(r, "traktor_color").as_deref())) {
+            r.push(("colour_set".into(), s(COLOR_NAMES[*to as usize - 1])));
         }
     }
     let mut out = vec![("tracks".to_string(), Json::List(rows.into_iter().map(Json::Object).collect()))];

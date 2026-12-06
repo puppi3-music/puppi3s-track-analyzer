@@ -109,3 +109,12 @@ test("every field's examples are ones it takes", () => {
     for (const eg of egs) for (const c of QUERY.chips(QUERY.fromText(eg, env), env)) assert.equal(c.bad, undefined, eg);
   }
 });
+
+test("colour:differs: over the recolour threshold, nothing decided yet", () => {
+  const f = QUERY.fromText("colour:differs", { genres: [], colours: ["Red"], now: new Date() });
+  assert.equal(f.cues, "differs");
+  assert.equal(QUERY.toText({ ...TF0, ...f }), "colour:differs");
+  const C = vm.runInContext("CHECKS.differs", box), r = more => ({ colour_review: { meets: true, ...more } });
+  assert.ok(C(r()));
+  for (const t of [{}, { colour_review: {} }, r({ marked: "keep" }), { ...r(), colour_set: "Red" }]) assert.ok(!C(t));
+});
