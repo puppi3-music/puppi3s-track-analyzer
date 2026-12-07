@@ -628,13 +628,17 @@ fn ignored(path: &str) -> Result<Vec<(i64, f64, f64)>, Error> {
     }).collect()
 }
 
+/// `suggest` on a track with no bars measured, as the command line says it; the page shows its own words and button
+/// (`track_cues`: `need`).
+pub(super) const NOT_HEARD: &str = "This track hasn't been listened to for phrases yet. Run: dj-track-analyzer cues scan";
+
 /// cues.suggest(path, bpm, grid_ms, measure_if_needed, own): the full answer the web page gets.
 pub(super) fn suggest(a: &Active, path: &str, bpm: f64, grid_ms: f64, measure_if_needed: bool, own: &[rbsync::TkCue]) -> Result<Json, Error> {
     let starter_only = truthy_key(&a.b.b, "starter");
     let pp = crate::py_path(path);
     let hit = if measure_if_needed { Some(bars(&pp, bpm, grid_ms).map_err(py)?) } else { bars_get(&pp, bpm, grid_ms).map_err(py)? };
     let Some(bs) = hit else {
-        return tk::exit("This track hasn't been listened to for phrases yet. Run: dj-track-analyzer cues scan");
+        return tk::exit(NOT_HEARD);
     };
     let starts = &bs.starts;
     let nb = starts.len();

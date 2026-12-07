@@ -1130,7 +1130,7 @@ fn fnum(v: &Value) -> Result<f64> {
 /// mix_suggestions(query, ...): tracks that mix with the one found (BPM, harmonic key, same genre).
 pub fn mix_suggestions(sql: &mut dyn Sql, query: &str, pct: f64, same_genre: bool, limit: i64, color_names: &[String]) -> Result<Json> {
     let Some(seed) = find_one(sql, query)? else {
-        return Err(Error::Py(format!("ValueError: No scanned track matches '{query}'. Use search_collection to find it first.")));
+        return Err(Error::Py(format!("ValueError: No scanned track matches '{query}'.")));
     };
     let (sb, sc) = (seed.or(&["traktor_bpm", "bpm"]), seed.or(&["traktor_camelot", "cnn_camelot", "camelot"]));
     if sb == Value::Null || sc == Value::Null {

@@ -6,7 +6,7 @@ Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgen
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/cues-dark.png">
-  <img src="docs/img/cues-light.png" alt="A track's waveform in the web page, coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Phrase, Lift, Breakdown and Drop, and six loop ideas L1-L6 described by their sound">
+  <img src="docs/img/cues-light.png" alt="A track's waveform in the web page, coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, and six loop ideas L1-L6 described by their sound">
 </picture>
 
 *One track in the web page: your hot cues on Traktor's beat grid, and the cues and mix loops the analyzer suggests (learned from where you put yours). Loop ideas are named by what plays in them, and every pad plays from the page.*
@@ -373,14 +373,14 @@ The page runs only on this computer. Stop it with Ctrl-C.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/overview-dark.png">
-  <img src="docs/img/overview-light.png" alt="The Overview tab: tracks per DJ genre with average BPM, a BPM histogram, tracks per Traktor colour and the most common Camelot keys">
+  <img src="docs/img/overview-light.png" alt="The Overview tab: tracks per DJ genre with average BPM, a BPM histogram, tracks per Traktor colour and a Camelot wheel of keys">
 </picture>
 
 *Overview: the whole collection by genre, BPM, colour and key. Click any bar to list those tracks.*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/track-dark.png">
-  <img src="docs/img/track-light.png" alt="A track's panel: BPM and key (Traktor's and the analyzer's), colour with the model's guess and confidence, hype 10 of 10, loudness, a colour scale from Red to Magenta with your colour and the model's position, then bars for the top genres, Discogs styles, moods and instruments">
+  <img src="docs/img/track-light.png" alt="A track's panel: BPM and key (Traktor's and the analyzer's), colour with the model's guess and confidence, hype, loudness, a colour scale from Red to Magenta with your colour and the model's position, then bars for the top genres, Discogs styles, moods and instruments">
 </picture>
 
 *A track's panel: Traktor's BPM and key next to the analyzer's, your colour next to the model's, hype, and what the models hear: genres, Discogs styles, moods, instruments.*

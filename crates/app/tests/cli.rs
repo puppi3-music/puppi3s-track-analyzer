@@ -97,6 +97,24 @@ fn cues_show_unreadable_file() {
     assert!(r.code != 0 && r.both().lines().any(|l| l.starts_with(&want)), "{}", r.both());
 }
 
+/// The track panel on a track not listened to yet: the page is told what's needed (`need`), and shows its own button
+/// rather than the terminal command in `note`. Listened to, the note is gone.
+#[test]
+fn page_says_what_a_tracks_cues_need() {
+    let lib = library();
+    with_autogrid(&lib);
+    lib.scan();
+    let web = lib.web();
+    let path = lib.files[0].to_str().unwrap();
+    let cues = || web.get(&format!("/api/cues?path={}", qs(path)));
+    let before = cues();
+    assert_eq!(get(&before, "need").map(str_of), Some("listen"), "{}", store::pyjson::dumps(&before));
+    let (code, j) = web.post("/api/cues/rescan", &format!("{{\"path\": {}}}", store::pyjson::dumps(&Json::Str(path.into()))));
+    assert_eq!(code, 200, "{}", store::pyjson::dumps(&j));
+    let after = cues();
+    assert!(get(&after, "need").is_none() && get(&after, "note").is_none(), "{}", store::pyjson::dumps(&after));
+}
+
 /// `cues scan` on a fresh data folder: cache.db has no `bars` or `wave` table yet, and the Rust side read `bars`
 /// before making it, so the whole command went to Python (docs/notes/bugs.md).
 #[test]

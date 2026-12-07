@@ -53,6 +53,10 @@ Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rech
   "Busy with" named the finished job between two queued mixes; timeline time labels clipped to one bar's width
   (`tlAxis`); the no-tracklist note gave terminal flags on the page (`skippedNote`, **Started at**).
 
+- Fixed 2026-12-06 (docs/UX.md 17-15): terminal commands in errors the page shows (`forPage`; check every new `exit` message a
+  page endpoint can give); Colours as two errors before any colours are learned; `route()` on a width change (Hype);
+  form fields without an accessible name; small text under 4.5:1 on a highlighted row.
+
 ## 2. Read the code with this checklist
 
 **Server (crates/app web.rs, webread.rs, webwrite.rs, webjobs.rs, webmedia.rs)**

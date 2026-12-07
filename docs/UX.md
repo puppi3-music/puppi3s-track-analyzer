@@ -325,7 +325,7 @@ says so.
 | 17-12 | ✅ 2026-12-06 |
 | 17-13 | ✅ 2026-12-06 |
 | 17-14 | ✅ 2026-12-06 |
-| 17-15 | to do |
+| 17-15 | ✅ 2026-12-06 |
 
 ## Log
 - **2026-12-04:** plan written (12 findings, 23 items in three phases plus 3 for speed, decisions settled). Nothing built yet;
@@ -639,3 +639,22 @@ says so.
   - Checks: the suite (512 tests); `node --test` gains `art.test.mjs`; every budget met; in Chrome, the setting by keys
     and across a reload, a redraw, a snapshot offline, no script errors; the tile's text at least 7.3:1. `ux.py shots` of Hype comes out empty
     from 17-8 on (a full-page capture flips the phone query, and Hype reloads): the page itself is fine.
+- **2026-12-06, stage 17-15 done (S2's rest, S3, the guide).**
+  - S2's rest: nothing to do. Every budget was met before and after (5,000 tracks: Tracks' first rows 439 ms, a keystroke 38,
+    Setup 206), so `/api/update` and the size of the tracks answer stay as they are.
+  - S3, what the audit of every tab found, all fixed:
+    - Colours greeted anyone who hadn't learned their colours with two errors naming terminal commands: now one message with a
+      link to that step on Setup (`#setup/colours`). More of the command line's hints are reworded (`forPage`, in `errBox` too).
+    - The track panel's "Run: dj-track-analyzer cues scan" is a **Listen to this track** button.
+    - Hype reloaded itself whenever the window crossed 760 px (so `ux.py shots` of it came out blank): it redraws in place.
+    - A tempo view with no colours heard showed an empty table and "0 / 0": now it says to scan the view again.
+    - Contrast under 4.5:1: the count on the open tab, small text on the open row, a done step's tick in dark, Setup's blocked
+      steps, the grid view's yellow words, dark `--text-3`. About 20 fields had no name for a screen reader.
+    - Small: cut-off genre names got their "…", Mixes' Delete… no longer drops under the title, its Mixing column isn't a
+      word wide, bigger tick boxes on a phone, "1 matches", "match (none)", a cue training's file called a colour model.
+  - Nothing found: security (hosts, origins, bad input), sideways scrolling at 390 px, script errors on any tab, quick
+    switching between tabs, an offline snapshot.
+  - The guide has Finding anything, Simple / Full and View, Keyboard keys, and the rest of 17-4 to 17-14's features where they're used.
+    `docs/img` is re-shot. `readme_shots` keeps real covers and remixers' names out (covers came with 17-14; a title kept what it had
+    in brackets) and follows the panel's new order. No new setting, so docs/commands is unchanged.
+  - Checks: the suite (513 tests, one new), `node --test` (35), `ref_coverage.py`, `doc_drift.py`.

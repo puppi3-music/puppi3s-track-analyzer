@@ -20,8 +20,8 @@ async function pageHype(main) {
     <div class="page-head"><div><h2>Hype</h2><div class="muted">1-10 within your collection: rave sound and energy. Uses the scores from the last scan.</div></div>
       <div class="spacer"></div>${SNAP ? "" : `<button id="h-write" data-tip="Adds 'Hype 07' to Comment in ${DJ()}, after your own text (shows what changes first)">Write to ${DJ()}'s Comment…</button>`}</div>
     <div class="filters">
-      <select id="h-colour"><option value="">Any colour</option>${COLOURS.map(c => `<option ${c === HF.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
-      <label class="inline">BPM <input type="number" id="h-bpm" value="${esc(HF.bpm)}" placeholder="any"> ± <input type="number" id="h-tol" value="${HF.tolerance}" style="width:56px">%</label>
+      <select id="h-colour" aria-label="Colour"><option value="">Any colour</option>${COLOURS.map(c => `<option ${c === HF.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
+      <label class="inline">BPM <input type="number" id="h-bpm" value="${esc(HF.bpm)}" placeholder="any"> ± <input type="number" id="h-tol" aria-label="How far from that BPM, in %" value="${HF.tolerance}" style="width:56px">%</label>
       <label class="inline">Mixes with key <input type="text" id="h-key" value="${esc(HF.key)}" placeholder="8A" style="width:56px"></label>
       <label class="inline" data-tip="hype 8+ but 4 stars or fewer, or played at most once"><input type="checkbox" id="h-gems" ${HF.gems ? "checked" : ""}> gems</label>
       <label class="inline"><input type="checkbox" id="h-least" ${HF.least ? "checked" : ""}> least hype first</label>
@@ -32,6 +32,7 @@ async function pageHype(main) {
   let seq = 0;
   async function load() {
     const box = $("#hres"), ask = ++seq;  // a later filter change wins; leaving the tab drops the answer
+    S.redrawHype = null;
     try {
       const d = await api("hype", { lib: S.lib, colour: HF.colour, bpm: HF.bpm, tolerance: HF.tolerance, key: HF.key, gems: HF.gems ? 1 : 0, least: HF.least ? 1 : 0, limit: 500 });
       if (ask !== seq || !box.isConnected) return;
@@ -42,13 +43,14 @@ async function pageHype(main) {
       const draw = () => {
         // Simple: the first 25 rows (in the order picked), a fold below the table shows the rest in the same table
         const cut = SIMPLE() && rows.length > HYPE_TOP ? HYPE_TOP : 0;
-        box.innerHTML = `<div class="muted small" style="margin-bottom:8px">${d.matches} of ${d.scored} tracks match (${esc(d.filters.join(", "))}); ${esc(d.order)}</div>
+        box.innerHTML = `<div class="muted small" style="margin-bottom:8px">${d.filters.join() === "none" ? `${d.scored} tracks` : `${d.matches} of ${d.scored} tracks match (${esc(d.filters.join(", "))})`}; ${esc(d.order)}</div>
           <div class="card" style="padding:0">${colTable(HSPEC, colSort(HSPEC, [...rows]), { rowAttr: (t, i) => `class="click${cut && i >= cut ? " past" : ""}" data-path="${esc(t.path)}"`, cards: CARD_COLS, edge: t => t.colour })}</div>
           ${cut ? `<details class="more rest" data-more="hype" ${FOLDS.has("hype") ? "open" : ""}><summary><span class="nowrap">${rows.length < d.matches ? `The first ${rows.length}` : `All ${rows.length}`} tracks</span>
             <span class="hint">the first ${cut} are shown; the filters above still search all of them</span></summary></details>` : ""}`;
         wireColHead(box.querySelector("thead"), HSPEC, draw);
       };
       joinTracks(rows, () => { if (ask === seq && box.isConnected) draw(); }); draw();
+      S.redrawHype = () => { if (ask === seq && box.isConnected) draw(); };  // the phone width crossed: the rows again, no new answer
       box.onclick = e => { const tr = e.target.closest("tr[data-path]"); if (tr) openTrack(tr.dataset.path); };
     } catch (e) { if (ask === seq && box.isConnected) { box.className = ""; box.innerHTML = errBox(e); } }
   }
@@ -90,7 +92,10 @@ async function pageColours(main) {
   const [rv, ex, kp] = await Promise.allSettled([api("colours/review", { limit: 200 }), api("colours/explain"), api("colours/kept")]);
   const m = $("#c-model"); if (!m || me !== S.routeId) return;  // left the tab (or came back to it) while it loaded
   m.className = "";
-  if (rv.status === "rejected") m.innerHTML = errBox(rv.reason);
+  // nothing learned from your own colours yet: said once, not as the errors the command line gives
+  const unlearned = rv.status === "rejected" && /^No colour model yet|the starter model learned/.test(rv.reason.message);
+  if (unlearned) m.innerHTML = empty("Your colours aren't learned yet", `Colour 30 or more tracks in ${DJ()}, and the app learns what your colours mean. This tab then shows your colour scale, and the tracks that sound like a different colour.`, toSetup("Learn your colours", "colours"));
+  else if (rv.status === "rejected") m.innerHTML = errBox(rv.reason);
   else {
     let r = rv.value, byPath = new Map(r.tracks.map(t => [t.path, t]));
     const draw = () => {
@@ -178,6 +183,7 @@ async function pageColours(main) {
     };
   }
   const x = $("#c-explain"); x.className = "";
+  if (ex.status === "rejected" && unlearned) { x.innerHTML = ""; return; }
   if (ex.status === "rejected") { x.innerHTML = `<div class="card"><h3>Colour profile</h3>${errBox(ex.reason)}</div>`; return; }
   const e = ex.value, names = e.colours;
   const profRows = Object.entries(e.profile).map(([feat, per]) => {
@@ -256,7 +262,9 @@ async function pageTempo(main, bpmArg) {
   const gOwn = `<div class="card"><h3>Genres at own tempo</h3>${bars(toBars(d.genres_native), { max })}</div>`;
   const gAt = `<div class="card"><h3>Genres at ${d.bpm} BPM</h3>${bars(toBars(d.genres_at_bpm), { max })}</div>`;
   const flips = `<div class="card"><h3>Most common genre changes</h3>${table([{ h: "From", f: f => esc(f.from) }, { h: "", f: () => "→" }, { h: "To", f: f => esc(f.to) }, { h: "Tracks", r: 1, f: f => f.tracks }], d.genre_flips)}</div>`;
-  const yours = `<div class="card"><h3>Your colours at ${d.bpm} BPM</h3>
+  // none: the files changed since the view was scanned (or there was no colour model), so nothing heard at this BPM is kept
+  const yours = !d.colours_coloured_tracks ? `<div class="card"><h3>Your colours at ${d.bpm} BPM</h3><div class="dim small">No colours heard at ${d.bpm} BPM yet. If you've learned your colours, scan this view again${SNAP ? "." : ` on <a href="#setup">Setup</a>, under Tempo view.`}</div></div>`
+    : `<div class="card"><h3>Your colours at ${d.bpm} BPM</h3>
         ${table([{ h: "Yours", f: ([n]) => colour(n) }, { h: "Tracks", r: 1, f: ([, v]) => v.tracks }, { h: "Mean shift", r: 1, f: ([, v]) => (v.mean_shift > 0 ? "+" : "") + v.mean_shift },
           { h: `Now`, f: ([, v]) => `<div class="stack">${COLOURS.filter(c => v.now[c]).map(c => `<div class="sw-${c}" style="flex:${v.now[c]}" data-tip="${c}: ${v.now[c]}"></div>`).join("")}</div>` }],
           COLOURS.filter(c => d.by_your_colour[c]).map(c => [c, d.by_your_colour[c]]))}
@@ -268,13 +276,13 @@ async function pageTempo(main, bpmArg) {
   const risers = `<div class="card"><h3>Biggest hype risers</h3>${brief(d.hype_risers)}</div>`;
   main.innerHTML = `
     <div class="page-head"><div><h2>Tempo view: ${d.bpm} BPM</h2><div class="muted">Your catalogue as heard stretched to ${d.bpm} BPM with key lock, compared with each track at its own tempo.</div></div>
-      <div class="spacer"></div>${views.length > 1 ? `<select onchange="location.hash='tempo/'+this.value">${views.map(v => `<option value="${v.bpm}" ${v.bpm === bpm ? "selected" : ""}>${v.bpm} BPM</option>`).join("")}</select>` : ""}
+      <div class="spacer"></div>${views.length > 1 ? `<select aria-label="Which tempo view" onchange="location.hash='tempo/'+this.value">${views.map(v => `<option value="${v.bpm}" ${v.bpm === bpm ? "selected" : ""}>${v.bpm} BPM</option>`).join("")}</select>` : ""}
       ${SNAP ? "" : S.libs.loaded_view ? `<button id="tv-native">Switch ${esc(S.libs.loaded_app || DJ())} back to normal…</button>` : `<button id="tv-load" data-tip="${DJ()}'s genres, colours and hype as heard at ${d.bpm} BPM (shows what changes first; switch back any time)">Load into ${DJ()}…</button>`}</div>
     <div class="tiles">
       <div class="tile"><div class="v">${d.tracks}</div><div class="l">tracks compared</div></div>
       <div class="tile"><div class="v">${d.tempo_change.median_pct > 0 ? "+" : ""}${d.tempo_change.median_pct}%</div><div class="l">median tempo change (${d.tempo_change.min_pct > 0 ? "+" : ""}${d.tempo_change.min_pct}% … ${d.tempo_change.max_pct > 0 ? "+" : ""}${d.tempo_change.max_pct}%)</div></div>
       <div class="tile"><div class="v">${d.genre_changed}</div><div class="l">top genre changed</div></div>
-      <div class="tile"><div class="v">${d.colour_changed} <span class="dim" style="font-size:14px">/ ${d.colours_coloured_tracks}</span></div><div class="l">colour changed</div></div>
+      <div class="tile"><div class="v">${d.colours_coloured_tracks ? `${d.colour_changed} <span class="dim" style="font-size:14px">/ ${d.colours_coloured_tracks}</span>` : "–"}</div><div class="l">colour changed</div></div>
       <div class="tile"><div class="v">${d.colour_mean_shift > 0 ? "+" : ""}${fmt(d.colour_mean_shift)}</div><div class="l">mean colour shift (+ = prettier)</div></div>
     </div>
     ${SIMPLE() ? `${yours}${most}${details("tempo", [`Genres at own tempo`, `Genres at ${d.bpm} BPM`, `Most common genre changes`, `Biggest hype risers`, `Turn hardest at ${d.bpm} BPM`, `Stay prettiest / turn prettier`],

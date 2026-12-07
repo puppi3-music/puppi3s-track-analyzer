@@ -473,7 +473,7 @@ fn saved_files(dirs: &[PathBuf], strips: Option<&Played>) -> Result<Vec<Json>, E
             let get = |k: &str| data.iter().find(|(n, _)| n == k).map(|(_, v)| v);
             let kind = if get("type") == Some(&s("dj_mix")) { "mix" }
                 else if get("bpm").is_some() && get("dj_genre").is_some() { "track" }
-                else if get("trained_on").is_some() { "colour model" } else { "other" };
+                else if get("cue_points_cross_validated").is_some() { "cue model" } else if get("trained_on").is_some() { "colour model" } else { "other" };
             let m = mtime(&std::fs::metadata(&f)?);
             let rec = match get("file") {
                 Some(v) if v.truthy() => match v {
@@ -1606,6 +1606,9 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
     Ok(Json::Object(out))
 }
 
+/// `track_cues` with no cue model, as the command line says it (the page shows its own words: `need`).
+const NO_MODEL: &str = "No cue model yet. Run: dj-track-analyzer cues train";
+
 /// web.track_cues(path): your cues in the DJ app, the approval and how it'll look, saved samples, the suggestions.
 pub fn track_cues(_: &Ctx, q: &Query) -> J {
     let path = q.need("path")?.to_string();
@@ -1659,7 +1662,7 @@ fn track_cues_of(path: &str) -> J {
     };
     out.push(("saved_samples".into(), Json::List(saved)));
     let sug = match cues::active()? {
-        None => tk::exit("No cue model yet. Run: dj-track-analyzer cues train"),
+        None => tk::exit(NO_MODEL),
         Some(a) => cues::suggest(&a, path, d.bpm, d.grid_ms, false, &d.cues),
     };
     match sug {
@@ -1670,7 +1673,13 @@ fn track_cues_of(path: &str) -> J {
         }
         Ok(_) => return bad_value(),
         Err(e) => match system_exit(&e) {
-            Some(m) => tk::put(&mut out, "note", s(m)),
+            Some(m) => {
+                let need = if m == cues::NOT_HEARD { "listen" } else if m == NO_MODEL { "model" } else { "" };
+                tk::put(&mut out, "note", s(m));
+                if !need.is_empty() {
+                    tk::put(&mut out, "need", s(need)); // the page's own words and button, not the command
+                }
+            }
             None => return Err(e),
         },
     }

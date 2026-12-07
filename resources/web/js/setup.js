@@ -109,7 +109,7 @@ const DO = {  // what a Setup button does, from any tab
   sync: () => writeDialog("sync", {}, () => getSetup(true).then(route)),
 };
 // The rows another tab's "do it in Setup" link opens (#setup/<name>): an element of the row, by id
-const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain" };
+const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain", colours: "su-at-colours" };
 async function pageSetup(main, at) {
   const me = S.routeId, st = await getSetup(true);
   if (me !== S.routeId) return;  // a newer page was picked meanwhile
@@ -127,7 +127,7 @@ async function pageSetup(main, at) {
   // Where collection.nml is: found automatically, or chosen here (the system's file dialog via the server, or a pasted path).
   const nmlPick = `<span id="su-nml-pick" style="display:${tk.collection ? "none" : "contents"}">
       ${tk.can_browse ? jb("su-nml-browse", "Browse…", !tk.collection) : ""}
-      <input type="text" id="su-nml-path" placeholder="${tk.can_browse ? "or paste its path" : "paste the path of collection.nml"}">${jb("su-nml-use", "Use")}</span>`;
+      <input type="text" id="su-nml-path" aria-label="Where collection.nml is" placeholder="${tk.can_browse ? "or paste its path" : "paste the path of collection.nml"}">${jb("su-nml-use", "Use")}</span>`;
   const nmlAct = `${tk.collection ? jb("su-nml-change", "Change…") : ""}${tk.chosen ? jb("su-nml-auto", "Find automatically") : ""}${nmlPick}`;
   const newer = tk.newer ? `<div class="small" style="margin-top:6px"><b>Traktor has a newer collection</b> (it makes a new folder when it updates): <span class="mono">${esc(tk.newer)}</span>
       ${jb("su-nml-newer", "Use the newer one", true)}</div>` : "";
@@ -165,7 +165,7 @@ async function pageSetup(main, at) {
       Scan again after adding music: only new and changed files are analysed.`;
   const notScanned = sc.app_not_scanned || 0;  // counted from the chosen DJ app's library
   const scanState = !st.models.ready ? "blocked" : sc.tracks && !notScanned && !sc.changed_since_scan ? "done" : "todo";
-  const scanFolder = `<input type="text" id="su-folder" placeholder="or a folder: ~/Music/Tracks" value="${esc(SF.folder)}">${jb("su-scan-dir", "Scan folder", !LIB && scanState === "todo", !st.models.ready && "disabled")}`;
+  const scanFolder = `<input type="text" id="su-folder" aria-label="A folder to scan" placeholder="or a folder: ~/Music/Tracks" value="${esc(SF.folder)}">${jb("su-scan-dir", "Scan folder", !LIB && scanState === "todo", !st.models.ready && "disabled")}`;
   const scanStep = step(scanState, 3, sc.tracks ? "Your music, scanned" : "Scan your music", scanBody + (st.models.ready ? "" : " <b>Download the models first.</b>"),
     !LIB ? scanFolder  // without a DJ app, the folder is the only way in: never folded
       : simple ? jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled") + opt("scan", scanFolder)
@@ -202,10 +202,10 @@ async function pageSetup(main, at) {
     return `<div class="sw-row"><span class="small">${k.label}</span><div class="seg-toggle" id="${k.id}">${btn("auto", `Auto: ${name(sw.auto || "mine")}`)}${["starter", "both", "mine"].map(choice).join("")}</div></div>
       <div class="small" style="margin-top:6px"><b>Now: ${name(sw.mode)}.</b> ${why} ${k.effect}</div><div id="${k.id}-msg" class="small err" hidden></div>`;
   };
-  const colourStep = cm.model ? step("done", 5, "Your colour scale", `Learned ${esc(cm.model)}; ${plural(cm.predicted, "track")} have a predicted colour. ${colourNew.text || `Update training after recolouring tracks in ${APP}.`} See the Colours tab.${swBox(cm.switch, "colours")}`, jb("su-colours", "Update training", colourNew.any || swNeedsTraining(cm.switch), colourNew.none && !swNeedsTraining(cm.switch) && "disabled", "Updating wouldn't change anything: no colour is new or changed since the last training"))
+  const colourStep = cm.model ? step("done", 5, "Your colour scale", `<span id="su-at-colours"></span>Learned ${esc(cm.model)}; ${plural(cm.predicted, "track")} have a predicted colour. ${colourNew.text || `Update training after recolouring tracks in ${APP}.`} See the Colours tab.${swBox(cm.switch, "colours")}`, jb("su-colours", "Update training", colourNew.any || swNeedsTraining(cm.switch), colourNew.none && !swNeedsTraining(cm.switch) && "disabled", "Updating wouldn't change anything: no colour is new or changed since the last training"))
     : step(colourOk ? "todo" : "blocked", 5, "Learn your colours", colourOk
-        ? `Learns what your ${APP} colours mean from the tracks you've coloured, and predicts a colour for the rest. The first time it also listens again for moods and instruments (long, but only once, and resumable). Only reads ${APPLIB}.` + colourStarter
-        : `Optional. Needs 30+ tracks you've coloured in ${APP} that are also scanned${LIB ? ` (you have ${LC.coloured} coloured)` : ""}.` + colourStarter,
+        ? `<span id="su-at-colours"></span>Learns what your ${APP} colours mean from the tracks you've coloured, and predicts a colour for the rest. The first time it also listens again for moods and instruments (long, but only once, and resumable). Only reads ${APPLIB}.` + colourStarter
+        : `<span id="su-at-colours"></span>Optional. Needs 30+ tracks you've coloured in ${APP} that are also scanned${LIB ? ` (you have ${LC.coloured} coloured)` : ""}.` + colourStarter,
       colourOk ? jb("su-colours", "Learn your colours", true) : "");
   const cueOk = canCues(st);
   const cueStarter = st.cues.starter ? " Until then a starter model learned from another DJ's cues suggests them: listen to your tracks first, then see each track's panel (Tracks tab)." : "";
@@ -218,7 +218,7 @@ async function pageSetup(main, at) {
   // Your own genres: learned from example folders + "everything else" (the rest of your scanned music), used only when switched on
   const GN = st.genres, GR = GN.report || {}, pc = v => v == null ? "–" : `${Math.round(v * 100)}%`;
   const genreOk = sc.tracks >= 30;
-  const gFolder = `<input type="text" id="su-gfolder" size="35" placeholder="folder: one subfolder per genre" value="${esc(SF.gfolder || GN.source || "")}">${tk.can_browse ? jb("su-gbrowse", "Browse…") : ""}`;
+  const gFolder = `<input type="text" id="su-gfolder" aria-label="Folder with one subfolder per genre" size="35" placeholder="folder: one subfolder per genre" value="${esc(SF.gfolder || GN.source || "")}">${tk.can_browse ? jb("su-gbrowse", "Browse…") : ""}`;
   // Where the examples come from: a folder on disk, a Traktor playlist folder (a playlist per genre) or Traktor's Genre field
   const G_SRC = { folder: "A folder", folder_tags: "Genre tags in a folder", traktor_playlists: `${APP} playlists`, traktor_genres: `${APP}'s Genre field` };
   const lastSrc = GN.source_kind || {};

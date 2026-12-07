@@ -208,6 +208,10 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   browser keeps one for an hour. `trackName()` draws `artTile(t)` (core.js; pure parts in `js/art.js`); `COVER` remembers which
   loaded (no flash of initials on a redraw) and which have none. View's Cover art: `ta-art`, `data-art="off"` on `<html>`, CSS only.
   `rowEdge(colour)`: a row's colour edge, drawn only while its Colour column shows (the name beside it).
+- The audit's fixes (docs/UX.md, 17-15): a message the command line also prints reaches the page through `forPage()` (core.js;
+  `errBox` calls it): a new one that names a command needs a line there, or a state of its own. `/api/cues` gives `need`
+  ("listen" or "model") beside `note` when the cue model has nothing to say; `renderCues` words it. `S.redrawHype` redraws Hype's
+  rows (the phone width crossed): never `route()` for that, it fetches again. `#setup/<row>` takes `colours` too (`SETUP_AT`).
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

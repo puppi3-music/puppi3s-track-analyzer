@@ -54,6 +54,15 @@ const forPage = m => String(m ?? "")
   .replace(/\b(Rubber Band|ffmpeg) isn't installed(?:: [^.()]*| \([^)]*\))/g, "$1 isn't installed: install it on the Setup tab")
   .replace(/ Run again with --force to restore anyway\./, "")
   .replace(/,? or pass --force\./, ".")
+  .replace(/\. Run: +dj-track-analyzer colors train/, ": learn your colours on the Setup tab.")
+  .replace(/\. Run: +dj-track-analyzer cues train/, ": learn your cue points on the Setup tab.")
+  .replace(/\. Run: +dj-track-analyzer cues scan/, ": listen to your tracks on the Setup tab.")
+  .replace(/\. Run: +dj-track-analyzer tempo scan --bpm \d+/, ": scan it on the Setup tab.")
+  .replace(/\. Run: +dj-track-analyzer setup/, ": download them on the Setup tab.")
+  .replace(/\. Run `dj-track-analyzer (setup|tag|scan [^`]*)`(?: and `tag`)? first\./, (_, c) => c === "setup" ? ": download them on the Setup tab." : c === "tag" ? ": write them on the Setup tab." : ": scan your music on the Setup tab.")
+  .replace(/,? or pass --nml \S+/, "")
+  .replace(/(also scanned|scanned tracks): dj-track-analyzer scan --traktor/, "$1 (Setup tab).")
+  .replace(/ in the web page \(dj-track-analyzer web\)/, " in a track's panel (Tracks tab)")
   .replace(/Switch back first: dj-track-analyzer tempo native(?: --lexicon)?/, "Switch back first: Switch … back to normal on the Tempo view tab");
 const LOCK = `<svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><rect x="1" y="5" width="9" height="7" rx="1.5" fill="currentColor"/><path d="M3 5V3.5a2.5 2.5 0 0 1 5 0V5" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>`;
 const lock = what => `<span class="lock" data-tip="${what} held: kept as it is when writing to files, ${DJ()} or Lexicon">${LOCK}</span>`;
@@ -166,7 +175,7 @@ const SK_PART = {
 };
 const SK_KIND = { tiles: ["head", "tiles", "two"], cards: ["head", "two"], table: ["head", "bar", "rows"], rows: ["rows"], card: ["card"], panel: ["wave"] };
 const skeleton = (kind = "cards", say = "") => `<div class="loading skel" role="status" aria-label="${esc(say || "Loading")}"><div class="sk">${SK_KIND[kind].map(p => SK_PART[p]).join("")}</div>${say ? `<div class="say">${esc(say)}</div>` : ""}</div>`;
-const errBox = e => `<div class="err">${esc(e.message || e)}${SNAP ? "" : ` <button style="margin-left:8px" onclick="route()">Retry</button>`}</div>`;
+const errBox = e => `<div class="err">${esc(forPage(e.message || e))}${SNAP ? "" : ` <button style="margin-left:8px" onclick="route()">Retry</button>`}</div>`;
 // a friendly "nothing here yet": what it is, what to do, and (live only) a link to do it
 const empty = (title, body, action = "", card = true) => `<div class="${card ? "card " : ""}empty"><div class="et">${title}</div><div class="eb small">${body}</div>${action ? `<div class="ea">${action}</div>` : ""}</div>`;
 // a snapshot has no Setup; `row` (setup.js SETUP_AT) opens the folds around that row on Simple and shows it
@@ -188,7 +197,7 @@ function bars(items, { max, fmtVal = v => fmt(v), colourLabels = false, fold = n
   const role = i => i.go ? ` tabindex="0" role="link"` : i.sel ? ` tabindex="0" role="button"` : "";
   const lo = Math.min(...rest), hi = Math.max(...rest), closed = rest.length ? `+ ${plural(rest.length, fold.what)} with ${lo === hi ? plural(lo, "track") : `${lo}–${hi} tracks`}` : "";
   return `<div class="bars${items.some(i => i.on) ? " has-on" : ""}${open ? " open" : ""}">${items.map((i, k) => `
-    <div class="lab${more(k)}${go(i)}" title="${esc(i.label)}"${role(i)}>${colourLabels ? sw(i.label) : ""}${esc(i.label)}</div>
+    <div class="lab${more(k)}${go(i)}" title="${esc(i.label)}"${role(i)}>${colourLabels ? sw(i.label) : ""}<span>${esc(i.label)}</span></div>
     <div class="track row-h${more(k)}${go(i)}" data-tip="${tipOf(i)}"><div class="fill${colourLabels ? ` tc sw-${esc(i.label)}` : ""}" style="width:${Math.max(0, (i.value || 0) / m * 100)}%"></div></div>
     <div class="val${more(k)}">${i.valText ?? fmtVal(i.value)}</div>`).join("")}</div>${from < items.length ? `
     <button class="bars-more" data-fold="${esc(fold.id)}" data-what="${esc(fold.what)}" data-closed="${esc(closed)}" aria-expanded="${open}">${open ? `Fewer ${esc(fold.what)}s` : esc(closed)}</button>` : ""}`;
@@ -439,7 +448,7 @@ function stack() {
   r.setProperty("--tray-h", (tray ? tray + 8 : 0) + "px"); r.setProperty("--sel-h", (sel ? sel + 8 : 0) + "px");
 }
 new ResizeObserver(stack).observe($("header")); new ResizeObserver(stack).observe($("#tray")); new ResizeObserver(stack).observe($("#tabbar"));
-PHONE.addEventListener("change", () => { document.querySelector("dialog.sheet[open]")?.close(); if (S.page === "tracks" && $("#ttable")) S.redrawTracks?.(); else if (S.page === "hype") route(); stack(); });
+PHONE.addEventListener("change", () => { document.querySelector("dialog.sheet[open]")?.close(); if (S.page === "tracks" && $("#ttable")) S.redrawTracks?.(); else if (S.page === "hype") S.redrawHype?.(); stack(); });
 // the bar's tab for this page, and the dots of the tabs it carries (More's: any tab in its sheet)
 function tabbarSync() {
   const nav = h => document.querySelector(`#nav a[href="${h}"]:not([hidden])`), dot = `<span class="dot" aria-hidden="true"></span>`;

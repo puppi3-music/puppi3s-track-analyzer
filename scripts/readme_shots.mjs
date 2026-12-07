@@ -37,7 +37,8 @@ const ANON = `(() => {
   const h = s => { let x = 2166136261; for (const c of s) x = Math.imul(x ^ c.codePointAt(0), 16777619) >>> 0; return x; };
   const MAP = new Map(), SAFE = new Set();  // SAFE: genre, style and instrument words (an artist may be called "Techno")
   const fake = (real, make) => { if (!real || typeof real !== "string") return real; if (!MAP.has(real)) MAP.set(real, make(real)); return MAP.get(real); };
-  const title = s => { const m = s.match(/\\s*(\\([^)]*\\))\\s*$/), x = h(s); return W1[x % W1.length] + " " + W2[(x >>> 8) % W2.length] + (m ? " " + m[1] : ""); };
+  // brackets stay only when they name nobody: a remixer's name is a real one
+  const title = s => { const m = s.match(/\\s*(\\((?:original|extended|club|radio|dub|instrumental)(?: (?:mix|edit|version))?\\))\\s*$/i), x = h(s); return W1[x % W1.length] + " " + W2[(x >>> 8) % W2.length] + (m ? " " + m[1] : ""); };
   const artist = s => s.split(/\\s*(?:,|&| x | feat\\.? | ft\\. )\\s*/i).slice(0, 3).map(p => A[h(p) % A.length]).join(", ");
   const walk = o => {
     if (Array.isArray(o)) return o.forEach(walk);
@@ -70,11 +71,13 @@ const ANON = `(() => {
     for (let n; (n = tw.nextNode());) { const c = clean(n.nodeValue); if (c !== n.nodeValue) n.nodeValue = c; }
     for (const el of document.querySelectorAll("[title],[data-tip],input[value]"))
       for (const at of ["title", "data-tip", "value"]) if (el.hasAttribute(at)) el.setAttribute(at, clean(el.getAttribute(at)));
-    // The panel's Hold switches are about writing, not what the page shows: left out of the picture.
-    document.querySelector("#drawer .holds")?.closest(".section")?.style.setProperty("display", "none");
+    // what waits to be written floats over the page, and the next step is this library's: left out of the picture
+    for (const id of ["tray", "setupnote"]) document.getElementById(id)?.style.setProperty("display", "none");
   };
 })()`;
 await send("Page.enable");
+await send("Network.enable");
+await send("Network.setBlockedURLs", { urls: ["*/api/art*"] });  // real covers: the tiles show the made-up names' initials instead
 await send("Page.addScriptToEvaluateOnNewDocument", { source: ANON });
 
 // in page coordinates, as the screenshot clip takes them (the page may be scrolled under the fixed panel)
@@ -109,8 +112,11 @@ for (const scheme of ["light", "dark"]) {
   // waveform drawn, loop parts heard (Demucs, the first time a few seconds a loop), the grid checked
   await until(`!!document.querySelector("#cuebox canvas") && !/Listening for|Checking where/.test(document.querySelector("#drawer").innerText)`, 90000);
   await sleep(3000);
-  // the analysis: from the panel's top down to the beat grid
-  await shot(`track-${scheme}.png`, `(() => { ${R} const d = R(document.querySelector("#drawer")), g = R(sec("Beat grid")); return { x: d.x, y: d.y, w: d.w, h: g.y - d.y }; })()`);
+  // the analysis: the panel's top, then its Genre, Mood and Colour scale folds (the sections between left out)
+  await evaluate(`document.querySelectorAll("#drawer details.fold[data-fold]").forEach(d => { const on = ["genre", "mood", "scale"].includes(d.dataset.fold); d.open = on; d.style.display = on ? "" : "none"; });
+    { const s = [...document.querySelectorAll("#drawer .section")].find(s => s.querySelector("h3")?.textContent.startsWith("Cues and phrases")); if (s) s.style.display = "none"; }`);
+  await shot(`track-${scheme}.png`, `(() => { ${R} const d = R(document.querySelector("#drawer")), g = R(document.querySelector('#drawer details.fold[data-fold="scale"]')); return { x: d.x, y: d.y, w: d.w, h: g.b + 16 - d.y }; })()`);
+  await evaluate(`document.querySelectorAll("#drawer .section, #drawer details.fold[data-fold]").forEach(s => { s.style.display = ""; })`);
   // the deck and waveform: from "Cues and phrases" down to the Keys / Legend line under the waveform
   await shot(`cues-${scheme}.png`, `(() => { ${R} const d = R(document.querySelector("#drawer")), c = R(sec("Cues and phrases"));
     const l = [...document.querySelectorAll("#cuebox summary")].find(e => /Legend/.test(e.textContent));

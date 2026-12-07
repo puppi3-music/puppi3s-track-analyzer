@@ -86,12 +86,12 @@ function gridWaveHTML(g) {
   const read = v => v == null ? "no clear kick" : `kick ${v > 0 ? "+" : ""}${v.toFixed(1)} ms`;
   return `<div class="filters small" style="margin-top:10px;align-items:center">
       <button type="button" class="mini" id="gw-prev" data-tip="One bar earlier">‹ bar</button><button type="button" class="mini" id="gw-next" data-tip="One bar later">bar ›</button>
-      ${stretches.length ? `<select id="gw-at" data-tip="The stretches the check measured, with where it read the kick in each">${stretches.map(([t, v]) =>
+      ${stretches.length ? `<select id="gw-at" aria-label="Where to look" data-tip="The stretches the check measured, with where it read the kick in each">${stretches.map(([t, v]) =>
         `<option value="${t}" ${t === g.preview_ms ? "selected" : ""}>${mmss(t)} · ${read(v)}</option>`).join("")}</select>` : ""}
       <span class="inline">show ${[1, 2, 4, 8].map(k => `<button type="button" class="mini ${k === GRID_VIEW.beats ? "on" : ""}" data-gwbeats="${k}">${k === 4 ? "1 bar" : k === 8 ? "2 bars" : `${k} beat${k > 1 ? "s" : ""}`}</button>`).join("")}</span>
       <span id="gw-pos" class="muted mono"></span></div>
     <div class="gridwave"><canvas id="gw-canvas" aria-label="Close-up of the waveform with the beat grid lines on it"></canvas></div>
-    <div class="small muted" style="margin-top:4px">White lines: ${DJ()}'s grid now (thicker on the bar). <span style="color:#ffd23f">Yellow dashed: the grid moved</span> by the amount above. The kick's attack (red, low) should start on the line.</div>`;
+    <div class="small muted" style="margin-top:4px">White lines: ${DJ()}'s grid now (thicker on the bar). <b>Yellow dashed</b>: the grid moved by the amount above. The kick's attack (red, low) should start on the line.</div>`;
 }
 function gridWave(path, g, box, shift) {
   const cv = box.querySelector("#gw-canvas"); if (!cv) return;
@@ -320,7 +320,7 @@ async function openTrack(path) {
       const r = await api("suggest", { lib: S.lib, path: t.path, same_genre: $("#sg-same").checked ? 1 : 0, tolerance: tol });
       if (!fresh()) return;
       box.className = "";
-      box.innerHTML = `<div class="dim small" style="margin-bottom:6px">${esc(r.rule)} · ${r.matches} matches</div>` + table([
+      box.innerHTML = `<div class="dim small" style="margin-bottom:6px">${esc(r.rule)} · ${r.matches} match${r.matches === 1 ? "" : "es"}</div>` + table([
         { h: "", f: s => sw(s.traktor_color || s.color, !s.traktor_color) }, { h: "Track", f: trackName },
         { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(s.camelot || "–") }, { h: "Genre", f: s => esc(s.genre || "–") },
       ], r.tracks, { rowAttr: s => `class="click" data-path="${esc(s.path)}"` });
@@ -427,8 +427,12 @@ const yourPads = (c, pend) => [...myCues(c).map(y => { const to = pendSlot(y, pe
         : `<button class="padx" type="button" data-del="${esc(delKey(y))}" data-tip="${del ? "Keep it: untick its deletion" : `Delete your ${esc(cueKind(y).toLowerCase())}${was >= 0 ? " " + (was + 1) : ""}${rn ? ` (shown as ${y.hotcue + 1} ${y.renum ? "once the ticked cues are approved" : "after the approved changes"})` : ""} from ${DJ()} (ticks it under Delete your cues; written when you approve and write)`}">${del ? "↺" : "✕"}</button>`;
         return `<span class="pad">` + `<button class="mine${del ? " del" : y.status === "new" ? " new" + (y.nofit ? " nofit" : "") : y.status === "pending" ? " pend" + (y.nofit ? " nofit" : "") : ""}" data-t="${y.ms / 1000}" ${y.type === "loop" && y.bars ? `data-loop="${y.bars * c.bar_seconds}"` : ""} data-tip="${del ? `Marked for deletion: ${y.status === "deleted" ? "approved, " : ""}not deleted in ${DJ()} yet · ` : ""}${y.status === "pending" ? (y.nofit ? `Ticked ${esc(y.name || y.type)}: no free slot, won't be written` : `Ticked ${esc(y.name || y.type)}, not approved yet`) : y.status === "new" ? (y.nofit ? `Approved ${esc(y.name || y.type)}, but with the ticked cues there's no slot left for it` : `Approved ${esc(y.name || y.type)}, not written yet`) : y.status === "moved" ? "Your cue, approved to move here, not written yet" : "Your " + cueKind(y).toLowerCase()}${y.hotcue >= 0 ? " · slot " + (y.hotcue + 1) : ""}${y.was_hotcue != null ? ` (was slot ${y.was_hotcue + 1}, renumbered${y.renum ? " once the ticked cues are approved" : ""})` : ""} · ${barLabel(c, Math.round((y.ms / 1000 - c.first_bar_s) / c.bar_seconds)).text}${y.type === "loop" ? " (plays looped)" : ""}">${y.nofit ? "✕" : y.hotcue >= 0 ? (rn ? `${was + 1}→` : "") + (y.hotcue + 1) : y.type === "loop" ? "L" : "•"}${y.status === "moved" ? "→" : ""}</button>${x}</span>`; }).join("") || `<span class="dim small">none</span>`;
 function renderCues(c) {
-  if (!c.bars) return `<div class="dim small">${esc(c.note || "No suggestions yet.")}</div>` + ((c.yours || []).length ? cueTable(c, []) : "");
-  if (!c.wave) return `<div class="dim small">No waveform for this track yet: run <span class="mono">cues scan</span>.</div>` + cueTable(c, c.cues);
+  // not listened to yet: this track's button here, every track's on Setup; no cue model: Setup
+  const listen = SNAP ? "" : ` <button id="dk-rescan" class="mini" data-busy="Listening…" data-tip="Listens to this track's audio for its phrases (a few seconds)">Listen to this track</button>`;
+  const need = { listen: () => `This track hasn't been listened to for phrases yet.${listen}${SNAP ? "" : ` All of them at once: <a href="#setup">Setup</a>, under your cue points.`}`,
+    model: () => `No cue model yet${SNAP ? "." : `: learn your cue points on <a href="#setup">Setup</a>.`}` }[c.need];
+  if (!c.bars) return `<div class="dim small">${need ? need() : esc(c.note || "No suggestions yet.")}</div>` + ((c.yours || []).length ? cueTable(c, []) : "");
+  if (!c.wave) return `<div class="dim small">No waveform for this track yet.${listen}</div>` + cueTable(c, c.cues);
   const deck = SNAP ? "" : `<div class="deck"><button class="primary" id="dk-play" style="min-width:84px">▶ Play</button><span class="time" id="dk-time">0:00.0</span>
       <label class="vol small" data-tip="Playback volume (here only: not the track or ${DJ()})">Vol <input type="range" id="dk-vol" min="0" max="100" step="1" value="${Math.round(deckVolume() * 100)}"></label>
       ${deckViewBpm() ? `<label class="inline small" data-tip="Hear the track as the ${deckViewBpm()} BPM tempo view does: stretched with key lock by Rubber Band, the same way its scan heard it. A few seconds the first time for a track, started when you open it"><input type="checkbox" id="dk-stretch" ${deckBpm() ? "checked" : ""}> at ${deckViewBpm()} BPM</label><span class="small dim parts-wait" id="dk-stretching" hidden data-tip="Rubber Band stretches the track in pieces on every core: a few seconds, once per track (the last few are kept)">Stretching to ${deckViewBpm()} BPM…</span>` : ""}
@@ -540,7 +544,7 @@ function approveItems(c) {
     const chosen = mv ? mv.to_ms : (pend[0] || fx[0] || best).to_ms, key = `m${y.hotcue}:${y.from_ms}`;
     const optLabel = o => { const d = o.to_bar - y.from_bar;
       return `${d ? `bar ${o.to_bar} (${d > 0 ? "+" : ""}${d})` : `bar ${o.to_bar}, onto the downbeat`} · ${o.to_time}${o.score != null ? ` · scores ${o.score}` : ""}${o.name ? ` · suggested: ${o.name}` : ""}${o.phrase_grid ? " · on the 8-bar grid" : ""}${proposed(o) ? " · ★ proposed" : ""}`; };
-    const select = `<select class="target" data-target="${esc(key)}">${opts.map(o => `<option value="${o.to_ms}" ${Math.abs(o.to_ms - chosen) < 1 ? "selected" : ""}>${esc(optLabel(o))}</option>`).join("")}</select>`;
+    const select = `<select class="target" aria-label="Where the cue goes" data-target="${esc(key)}">${opts.map(o => `<option value="${o.to_ms}" ${Math.abs(o.to_ms - chosen) < 1 ? "selected" : ""}>${esc(optLabel(o))}</option>`).join("")}</select>`;
     const label = `<span class="move">Cue ${y.hotcue + 1}${y.name ? ` <span class="small dim">${esc(y.name)}</span>` : ""}: bar ${y.from_bar} →</span> ${select}
       <div class="why">${pend.length ? `Scores ${y.score_here} at your spot; ★ = what the model proposes.` : `Scores ${y.score_here} at your spot.`} Pick any bar the model found (a higher score is more like where you put cues) and listen before ticking: some off-grid cues are on purpose.</div>`;
     items.push({ key, kind: "move", cue: y, opts, fixes: fx, ignored: !pend.length && fx.length > 0, group: pend.length ? "fix" : fx.length ? "ignored" : "other",
@@ -591,13 +595,13 @@ function approveBox(c) {
     const mine = it.kind === "add" && it.data.type === "cue" && !SNAP ? items.filter(m => m.kind === "move" && m.opts.some(o => Math.abs(o.to_ms - it.data.ms) < 1)) : [];
     const useAs = mine.length ? ` <button type="button" class="useas" data-useas="${it.data.ms}" data-add="${esc(it.key)}" data-mine="${esc(mine.map(m => m.key).join(" "))}" data-tip="Move one of your cues here instead of adding a new one (point at one in the list to see it on the waveform)">move my cue here… ▾</button>` : "";
     const mySlot = it.kind === "add" && ap ? ap.add.find(a => Math.abs(a.ms - it.data.ms) < 1)?.slot : undefined;
-    const slot = it.kind === "add" && !it.disabled && !SNAP && c.free_slots > 0 ? ` <select class="slot" data-slot="${esc(it.key)}" data-tip="Which hot-cue slot it goes in. Auto: a free one, keeping your cues in time order when they are. A slot your cue holds: that cue and the ones after it move up one">
+    const slot = it.kind === "add" && !it.disabled && !SNAP && c.free_slots > 0 ? ` <select class="slot" aria-label="Hot-cue slot" data-slot="${esc(it.key)}" data-tip="Which hot-cue slot it goes in. Auto: a free one, keeping your cues in time order when they are. A slot your cue holds: that cue and the ones after it move up one">
       <option value="">slot: auto</option>${[0, 1, 2, 3, 4, 5, 6, 7].map(n => { const y = held.get(n);
         return `<option value="${n}" ${mySlot === n ? "selected" : ""} ${y && y.type !== "cue" ? "disabled" : ""}>slot ${n + 1}${!y ? " · free" : y.type === "cue" ? ` · yours move up` : ` · your ${cueKind(y).toLowerCase()}`}</option>`; }).join("")}</select>` : "";
     const asCue = it.asCue && ap?.add.some(a => Math.abs(a.ms - it.data.ms) < 1 && a.type === "cue");
-    const as = it.asCue && !SNAP ? `<select class="as" data-as="${esc(it.key)}" data-tip="Write it as a loop, or as a plain hot cue at the loop's start (it then goes in the cue slots 1–7 with your other cues, in time order)">
+    const as = it.asCue && !SNAP ? `<select class="as" aria-label="Write as" data-as="${esc(it.key)}" data-tip="Write it as a loop, or as a plain hot cue at the loop's start (it then goes in the cue slots 1–7 with your other cues, in time order)">
       <option value="loop" ${asCue ? "" : "selected"}>as loop</option><option value="cue" ${asCue ? "selected" : ""}>as cue point</option></select>` : "";
-    const len = it.lenOf && !SNAP ? `<select class="len" data-len="${esc(it.key)}" data-tip="How long the loop is. ${it.lenOf.learned ? `Suggested: ${it.lenOf.picked} bar${it.lenOf.picked === 1 ? "" : "s"}, the length you'd likely give a loop here (learned from your loops by cues train)` : `Suggested: ${it.lenOf.picked} bars, your most common loop length`}. Press ▶ to hear another length before approving">
+    const len = it.lenOf && !SNAP ? `<select class="len" aria-label="Loop length" data-len="${esc(it.key)}" data-tip="How long the loop is. ${it.lenOf.learned ? `Suggested: ${it.lenOf.picked} bar${it.lenOf.picked === 1 ? "" : "s"}, the length you'd likely give a loop here (learned from your loops by cues train)` : `Suggested: ${it.lenOf.picked} bars, your most common loop length`}. Press ▶ to hear another length before approving">
       ${[...new Set([...LOOP_BARS.filter(n => n <= it.lenOf.room), it.lenOf.picked, it.lenOf.bars])].sort((a, b) => a - b).map(n => `<option value="${n}" ${n === it.lenOf.bars ? "selected" : ""}>${n} bar${n === 1 ? "" : "s"}${n === it.lenOf.picked ? " (suggested)" : ""}</option>`).join("")}</select>` : "";
     const nm = it.hand && !SNAP ? `<input class="nm" data-nm="${esc(it.key)}" value="${esc(it.data.name)}" maxlength="40" placeholder="name" style="width:130px;font-size:12px;padding:1px 4px" data-tip="Its name in ${DJ()} (saved when you press Approve ticked)">${isOn(it) ? "" : ` <button class="mini" type="button" data-unhand="${it.data.ms}" data-tip="Remove this hand-set cue">✕</button>`}` : "";
     const note = it.disabled ? ` <span class="small" style="color:${it.disabled.startsWith("✓") ? "var(--good)" : "var(--text-3)"}">· ${esc(it.disabled)}</span>` : "";
@@ -716,7 +720,7 @@ function bindApprove(c, box, t) {
     catch (err) { b.textContent = err.message; }
   }));
   box.querySelector("#dk-rescan")?.addEventListener("click", async e => {
-    const b = e.currentTarget; b.disabled = true; b.textContent = "Rescanning…";
+    const b = e.currentTarget; b.disabled = true; b.textContent = b.dataset.busy || "Rescanning…";
     try { const d = await send("/api/cues/rescan", { path: t.path }); box._view = null; WAVE_DETAIL.delete(t.path); await refresh(d, "Track rescanned"); }
     catch (err) { b.disabled = false; b.textContent = err.message; }
   });
