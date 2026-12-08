@@ -141,6 +141,24 @@ fn page_buttons() {
 }
 
 /// The next-step strip (docs/UX.md B1): hidden for good by its ×, done after a sync.
+/// The notice about new music: the tracks in Traktor's collection never scanned, named.
+#[test]
+fn tracks_not_scanned_are_named() {
+    let lib = library();
+    let web = lib.web();
+    let left = |web: &Web| {
+        let d = web.get("/api/setup");
+        let sc = at(&d, "scan");
+        let names = list(at(sc, "app_not_scanned_names")).iter().map(|n| str_of(n).to_string()).collect::<Vec<_>>();
+        (int(at(sc, "app_not_scanned")), names)
+    };
+    let (n, names) = left(&web);
+    assert!(n > 0 && names.len() == (n as usize).min(5), "{n} {names:?}");
+    assert!(names.iter().all(|f| !f.contains(['/', '\\'])), "{names:?}");
+    lib.scan();
+    assert_eq!(left(&web), (0, vec![]));
+}
+
 #[test]
 fn next_step() {
     let lib = library();

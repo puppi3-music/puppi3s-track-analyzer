@@ -412,6 +412,32 @@ pub fn job_signals() {
 mod tests {
     use super::*;
 
+    /// A file with a new date and the same audio: a scan, which saves the new key's EffNet row first, still gets MAEST's
+    /// results from the old key's row. Other audio (another embedding) doesn't.
+    #[test]
+    fn maest_is_kept_when_only_the_date_changed() {
+        use store::{cache_key, deep_put, emb_put, ensure_schema, maest_get};
+        let f = std::env::temp_dir().join(format!("maest-kept-{}.mp3", std::process::id()));
+        let date = |secs: u64| std::fs::File::options().write(true).open(&f).unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)).unwrap();
+        std::fs::write(&f, "audio").unwrap();
+        let p = f.to_str().unwrap();
+        for (same, emb) in [(true, [1u8; 8]), (false, [2u8; 8])] {
+            let mut c = Con(rusqlite::Connection::open_in_memory().unwrap());
+            ensure_schema(&mut c, "v").unwrap();
+            date(1_700_000_000);
+            let old = cache_key(p, "v").unwrap();
+            emb_put(&mut c, p, "v", 200.0, &[1; 8], &[3; 4]).unwrap();
+            deep_put(&mut c, p, "v", Some(&[5; 4]), &store::pyjson::Json::Object(vec![]), None, None, Some(&[6; 4])).unwrap();
+            date(1_700_000_100);
+            assert_ne!(cache_key(p, "v").unwrap(), old);
+            emb_put(&mut c, p, "v", 200.0, &emb, &[3; 4]).unwrap(); // as style_step does, before it asks for MAEST's
+            let got = maest_get(&mut c, p, "v", &mut || Ok(Some(200.0))).unwrap();
+            assert_eq!(got, same.then(|| (vec![6; 4], vec![5; 4])));
+        }
+        std::fs::remove_file(&f).unwrap();
+    }
+
     /// The per-user folder on each system (stage 15b), from the variables that place it.
     #[test]
     fn the_per_user_folder_follows_each_system() {

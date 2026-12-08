@@ -176,10 +176,27 @@ pub type Length<'a> = &'a mut dyn FnMut() -> std::result::Result<Option<f64>, Bo
 /// A tag edit changes a file's size and date, and with them its key, although the audio is the same. If this path
 /// has rows of this version whose duration is within 0.25 s of the file's audio length, the newest one moves to the
 /// new key (`analysis._recover_key`). `length` is only called when there are rows. True if one was moved.
+/// A scan saves the new key's `emb` row before it asks for MAEST's `deep` one: that row isn't one to recover from (it
+/// was, up to 2.0.0b1, so a file with only a new date ran MAEST again). What it tells is whether the audio is the same:
+/// the `deep` row of an older key with the very same embedding and styles moves.
 pub fn recover_key(sql: &mut dyn Sql, path: &str, version: &str, key: &str, length: Length) -> Result<bool> {
-    let rows = sql.query("SELECT k, duration FROM emb WHERE path=? AND ver=? ORDER BY rowid DESC",
+    let rows = sql.query("SELECT k, duration, embedding, styles FROM emb WHERE path=? AND ver=? ORDER BY rowid DESC",
                          &[Value::Text(path.into()), Value::Text(version.into())])?;
     if rows.is_empty() {
+        return Ok(false);
+    }
+    if let Some(new) = rows.iter().find(|r| r[0].text() == Some(key)) {
+        for r in &rows {
+            let same = |i: usize| r[i].blob().is_some() && r[i].blob() == new[i].blob();
+            if r[0].text() == Some(key) || !same(2) || !same(3) {
+                continue;
+            }
+            if !sql.query("SELECT 1 FROM deep WHERE k=? AND ver=?", &[r[0].clone(), Value::Text(version.into())])?.is_empty() {
+                sql.execute("UPDATE OR REPLACE deep SET k=? WHERE k=?", &[Value::Text(key.into()), r[0].clone()])?;
+                sql.commit()?;
+                return Ok(true);
+            }
+        }
         return Ok(false);
     }
     let Some(length) = length()? else { return Ok(false) };

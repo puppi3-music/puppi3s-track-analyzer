@@ -34,5 +34,12 @@ const NEXT = (() => {
     }[now.id]();
     return { steps: steps.map(s => ({ id: s.id, label: s.label, state: s.ok ? "done" : s === now ? "now" : "todo" })), id: now.id, go: false, ...at };
   }
-  return { plan, time };
+  // Tracks in the DJ app that were never scanned, once the first scan is done (until then the strip says it): the notice
+  // under the header. null, or { count, names, app, key }; its × hides it until the key (the list) changes.
+  function fresh(st) {
+    const sc = st.scan, count = sc.app_not_scanned || 0, names = sc.app_not_scanned_names || [], step = plan(st)?.id;
+    if (!count || !sc.tracks || !st.models.ready || step === "scan" || step === "models") return null;
+    return { count, names, app: st.dj_app?.app === "rekordbox" ? "Rekordbox" : "Traktor", key: count + ":" + names.join("|") };
+  }
+  return { plan, time, fresh };
 })();

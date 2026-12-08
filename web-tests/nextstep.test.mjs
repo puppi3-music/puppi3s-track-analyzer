@@ -29,6 +29,19 @@ test("a scan stopped early isn't done; a few files left over don't hold it up", 
   assert.equal(line({ tracks: 490, left: 300, inApp: 790, synced: true }), null);  // new music after the first sync
 });
 
+test("new tracks in the DJ app get their own notice, after the first scan", () => {
+  const fresh = (o, names = ["a.flac", "b.flac"]) => { const x = st(o); x.scan.app_not_scanned_names = names; return NEXT.fresh(x); };
+  const done = { tracks: 490, inApp: 509, left: 19, synced: true };
+  assert.deepEqual({ ...fresh(done) }, { count: 19, names: ["a.flac", "b.flac"], app: "Traktor", key: "19:a.flac|b.flac" });
+  assert.equal(fresh({ ...done, app: "rekordbox" }).app, "Rekordbox");
+  assert.equal(fresh({ ...done, synced: false }).count, 19);  // the strip is at the sync
+  assert.notEqual(fresh(done, ["c.flac"]).key, fresh(done).key);  // others are new: a hidden notice comes back
+  assert.equal(fresh({ ...done, left: 0 }), null);
+  assert.equal(fresh({ ...done, models: false }), null);
+  assert.equal(fresh({ tracks: 100, left: 390 }), null);  // the strip says it
+  assert.equal(fresh({}), null);
+});
+
 test("without a DJ app it ends at the scan", () => {
   assert.equal(line({ lib: null, inApp: 0 }), "+models >collection -scan");
   assert.equal(line({ lib: null, inApp: 0, tracks: 20 }), null);

@@ -324,10 +324,14 @@ mod tests {
         std::fs::write(&a, "one").unwrap();
         std::fs::write(&b, "two").unwrap();
         let reads = Cell::new(0);
+        // the file system's clock ticks every 16 ms on Windows: two writes in one tick get the same modified time
+        let tick = || std::thread::sleep(std::time::Duration::from_millis(50));
         let get = |p: &std::path::Path| super::memo("test", p, || { reads.set(reads.get() + 1); Ok(std::fs::read_to_string(p).unwrap()) }).unwrap();
         assert_eq!((get(&a), get(&a), reads.get()), ("one".into(), "one".into(), 1));
+        tick();
         std::fs::write(&a, "ONE").unwrap(); // same size, rewritten in place
         assert_eq!((get(&a), reads.get()), ("ONE".into(), 2));
+        tick();
         std::fs::write(d.join("new"), "uno").unwrap();
         std::fs::rename(d.join("new"), &a).unwrap(); // renamed over it, as library::write::save does
         assert_eq!((get(&a), reads.get()), ("uno".into(), 3));

@@ -172,7 +172,8 @@ fn the_shim_runs_the_binary_with_the_same_arguments_and_exit_code() {
     let out = shim(py, &app, &["web", "--no-open"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("No dj-track-analyzer binary in"));
-    if cfg!(windows) {
+    #[cfg(windows)]
+    {
         // a stand-in binary: cmd.exe, which ends with the code it's given
         let cmd = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("cmd.exe");
         std::fs::copy(cmd, bin.join("dj-track-analyzer.exe")).unwrap();
@@ -180,17 +181,19 @@ fn the_shim_runs_the_binary_with_the_same_arguments_and_exit_code() {
             let out = shim(py, &app, &["/c", &format!("exit {code}")]).output().unwrap();
             assert_eq!(out.status.code().unwrap().to_string(), code);
         }
-        return;
     }
-    // a stand-in binary that says its arguments and ends with SHIM_CODE (75: the page asks to be started again)
-    let exe = bin.join("dj-track-analyzer");
-    std::fs::write(&exe, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit \"${SHIM_CODE:-0}\"\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
-    for code in [0, 75] {
-        let out = shim(py, &app, &["web", "--no-open", "two words"]).env("SHIM_CODE", code.to_string()).output().unwrap();
-        assert_eq!(out.status.code(), Some(code));
-        assert_eq!(String::from_utf8_lossy(&out.stdout), "web\n--no-open\ntwo words\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // a stand-in binary that says its arguments and ends with SHIM_CODE (75: the page asks to be started again)
+        let exe = bin.join("dj-track-analyzer");
+        std::fs::write(&exe, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit \"${SHIM_CODE:-0}\"\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for code in [0, 75] {
+            let out = shim(py, &app, &["web", "--no-open", "two words"]).env("SHIM_CODE", code.to_string()).output().unwrap();
+            assert_eq!(out.status.code(), Some(code));
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "web\n--no-open\ntwo words\n");
+        }
     }
 }
 

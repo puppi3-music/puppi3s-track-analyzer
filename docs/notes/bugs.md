@@ -10,6 +10,9 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
 - Tag writes change file size/mtime → cache keys are re-keyed (`_rekey_cache`) so analysis isn't lost. For edits
   by Traktor, other taggers or file sync, a key miss falls back to the same path + `ver` = CACHE_VERSION + duration
   within 0.25 s of mutagen's audio length (`_recover_key`; mutagen vs decoded differ ≤ 0.05 s in practice).
+  A scan puts the new key's emb row before it asks for MAEST's deep row, so recovery found that row itself, moved nothing
+  and MAEST ran again for every file with a new date (1.x too, until 2.0.0b1: 10 tracks 87 s, now 31 s). With a row under
+  the current key, the deep row of an older key with byte-identical embedding and styles moves (`store::recover_key`).
   `analysis.prune_cache` (start of `scan` / `tempo scan`, before workers) drops emb/deep rows nothing can reach:
   other versions, gone-for-good files, older keys once the current key has a row, Syncthing conflict copies
   (`never_read` = `collection.sync_conflict`) and decomposed spellings of a path whose composed one has rows; a file

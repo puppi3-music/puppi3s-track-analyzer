@@ -41,6 +41,8 @@ and release candidates, then 2.0.0.
 - **Overview** says what stands out in your library, each line linking to those tracks, and its number tiles have small
   charts.
 - **What to do next**: until your first sync, a strip under the header names the next step and about how long it takes.
+- **New tracks**: when your DJ app has tracks that aren't scanned yet, a notice names them, with **Scan now**. The one about
+  tracks missing from Lexicon waits until they're scanned.
 - **Several tracks at once**: tick them to set their colour, hold them, approve suggested cues or analyse them again.
 - **Reanalyse one track**: in its panel, beside when it was last analysed. It says what changed.
 - **Mixes** in the list show their hype and colours as a strip; tick two to compare them:
@@ -122,6 +124,8 @@ track)
 - A data folder with `#` or `?` in its path read as an empty library.
 - A model download that stalled hung the models step for good, and one cut short was kept as if complete. A stalled one
   now tries again, and every file is checked.
+- A file whose date or tags changed but not its sound ran the slowest model again when scanned. Now about three times
+  faster, with the same results.
 - A scan that failed part-way analysed every track left before saying so.
 
 **Removed**

@@ -10,6 +10,7 @@ async function refreshSetupNote() {
   setupDot("learn", todo ? "" : learnKinds(st).map(k => `${plural(learnCount(st[k].new), RETRAIN[k].what)} to learn from since the ${RETRAIN[k].model} was trained (optional): retrain, or Not now, at the top of Setup`).join("\n"));
   if (UPD) updateDot(); else getUpdate(false, true).then(updateDot, () => {});
   nextStep();
+  if (LEX_DUE) { LEX_DUE = false; lexNote(); }
 }
 // The strip under the header until the first sync (docs/UX.md B1; nextstep.js says which step): drawn from the last
 // Setup checks on every poll of a job, so only what changed touches the page (a focused button stays). Not on the Setup
@@ -17,6 +18,7 @@ async function refreshSetupNote() {
 const STEP_JOB = { models: "setup", scan: "scan", sync: "sync" };
 let STRIP = "";
 function nextStep() {
+  newNote();
   const n = $("#setupnote"), p = !SNAP && SETUP && S.page !== "setup" ? NEXT.plan(SETUP) : null;
   if (!p) { STRIP = n.innerHTML = ""; n.hidden = true; return; }
   const j = jobRunning() ? JOB.job : null, mine = j && j.action === STEP_JOB[p.id];
@@ -31,6 +33,24 @@ function nextStep() {
   if (had) (n.querySelector(`${had}:not(:disabled)`) || n.querySelector("[data-next-x]")).focus();
   const b = n.querySelector("button[data-next]"); if (b) b.onclick = () => DO[p.id]();
   n.querySelector("[data-next-x]").onclick = () => hideNextStep(true);
+}
+// New tracks in the DJ app that aren't scanned yet (nextstep.js `fresh`). Not on Setup, whose scan step says it, nor while
+// a scan runs. Drawn on every poll of a job like the strip, so only a change touches the page.
+let NEWNOTE = "";
+function newNote() {
+  const n = $("#newnote");
+  if (!SNAP && !SETUP) return;  // being read again: what's there stays until then
+  const f = SNAP || S.page === "setup" ? null : NEXT.fresh(SETUP), j = jobRunning() ? JOB.job : null;
+  let gone = false; try { gone = !!f && localStorage.getItem("ta-newnote-x") === f.key; } catch (e) {}
+  if (!f || gone || j?.action === "scan") { NEWNOTE = n.innerHTML = ""; n.hidden = true; return; }
+  const one = f.count === 1, html = `<span><b>${plural(f.count, "track")} in ${f.app} ${one ? "isn't" : "aren't"} scanned yet</b>${f.names.length ? ` (${f.names.map(esc).join(", ")}${f.count > f.names.length ? ", …" : ""})` : ""}.</span>
+    <button class="primary" data-scan ${j ? `disabled title="Wait for the job that's running"` : ""}>Scan now</button>
+    <button class="banner-x" title="Hide until there are other new tracks" aria-label="Hide">×</button>`;
+  n.hidden = false;
+  if (html === NEWNOTE) return;
+  NEWNOTE = n.innerHTML = html;
+  n.querySelector("[data-scan]").onclick = () => DO.scan();
+  n.querySelector(".banner-x").onclick = () => { try { localStorage.setItem("ta-newnote-x", f.key); } catch (e) {} n.hidden = true; };
 }
 async function hideNextStep(hidden) {
   tip.style.display = "none";

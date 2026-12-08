@@ -2399,9 +2399,13 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
         };
     }
     let not_scanned = tk_set.iter().filter(|f| !scanned.contains(*f)).count() as i64;
-    let app_not = app_set.iter().filter(|f| !scanned.contains(f)).count() as i64;
+    let mut left: Vec<String> = app_set.iter().filter(|f| !scanned.contains(f)).cloned().collect();
+    let app_not = left.len() as i64;
+    library::collection::sort_paths(&mut left, WIN)?; // the page's notice names the first few, the same ones each time
+    let names = left.iter().take(5).map(|f| s(library::pathpy::basename(f, WIN))).collect();
     st.push(("scan".into(), obj(vec![("tracks", Json::Int(scanned.len() as i64)), ("errors", Json::Int(counts.errors)),
         ("hype", Json::Int(counts.hyped)), ("traktor_not_scanned", Json::Int(not_scanned)), ("app_not_scanned", Json::Int(app_not)),
+        ("app_not_scanned_names", Json::List(names)),
         ("app_tracks", Json::Int(app_set.len() as i64)), ("changed_since_scan", Json::Int(counts.changed)),
         ("traktor_tracks", Json::Int(tk_set.len() as i64))])));
     let stamp = |p: &Path| -> Json {

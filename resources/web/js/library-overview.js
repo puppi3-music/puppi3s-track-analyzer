@@ -4,12 +4,15 @@ async function loadLibs() {
   S.libs = await api("libraries");  // the View menu's "This page shows" picks one (core.js setLib)
   if (!S.libs.libraries.some(l => l.id === S.lib)) S.lib = "native";
   libNote();
-  lexNote();
+  LEX_DUE = true;  // lexNote, once refreshSetupNote has read what isn't scanned
   modeSwitch();
 }
-async function lexNote() {  // tracks in Traktor that Lexicon hasn't imported: its "Sync to Traktor" only goes the other way
+let LEX_DUE = false;
+// Tracks in Traktor that Lexicon hasn't imported (its "Sync to Traktor" only goes the other way). Once they're scanned
+// here: until then newNote's is the one to see.
+async function lexNote() {
   const n = $("#lexnote");
-  if (SNAP || !S.libs.lexicon || DJ() !== "Traktor") { n.hidden = true; return; }
+  if (SNAP || (SETUP && NEXT.fresh(SETUP)) || !S.libs.lexicon || DJ() !== "Traktor") { n.hidden = true; return; }
   let d; try { d = await api("lexicon/missing"); } catch (e) { return; }
   const key = d.count + ":" + d.missing.join("|");  // dismissed until the list changes
   let gone = false; try { gone = localStorage.getItem("ta-lexnote-x") === key; } catch (e) {}
@@ -43,7 +46,8 @@ function loadedChips() {  // what Traktor (and Lexicon, if you use it) has loade
     + ". View → This page shows only changes this page. Switch on the Tempo view tab.";
 }
 document.addEventListener("visibilitychange", () => {  // `tempo load` / `native` may have run in a terminal meanwhile
-  if (!document.hidden && S.libs && !SNAP) loadLibs().then(redrawOverview, () => {});  // its Tempo views card too
+  if (!document.hidden && S.libs && !SNAP) loadLibs().then(redrawOverview, () => {})  // its Tempo views card too
+    .then(() => getSetup(true)).then(refreshSetupNote).catch(() => {});  // tracks added in the DJ app meanwhile
 });
 // `fresh`: read again even if it's there; the old list stays until the new one comes (the tray counts from it)
 async function getTracks(lib = S.lib, fresh = false) {

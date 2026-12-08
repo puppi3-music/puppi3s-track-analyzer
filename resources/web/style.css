@@ -696,7 +696,9 @@ nav .dot, .whydot { display: inline-block; width: 7px; height: 7px; border-radiu
 .jobbar .progress { width: 160px; }
 .jobbar .jobnow { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jobbar[hidden], .banner[hidden] { display: none; }
-#lexnote { position: relative; padding-right: 40px; }
+#lexnote, #newnote { position: relative; padding-right: 40px; }
+#newnote:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+#newnote span { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
 .banner-x { position: absolute; top: 4px; right: 10px; border: 0; background: none; padding: 0 6px; font-size: 18px; line-height: 1.4; color: var(--text-2); cursor: pointer; }
 .banner-x:hover { color: var(--text); }
 .jobbar button { padding: 1px 10px; font-size: 12px; }

@@ -264,7 +264,8 @@ def candidate_zip(commit: str, dist: Path, work: Path) -> Path:
 
 def fixture(zip_path: Path, work: Path) -> tuple[Path, Path]:
     """GitHub's release list for both versions: as 1.x's hook reads it (a file) and 2.0 does (a folder)."""
-    notes = (REPO / "CHANGELOG.md").read_text(encoding="utf-8").split("## Unreleased", 1)[1].split("\n## ", 1)[0]
+    newest = (REPO / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1]  # Unreleased, or a version's once named
+    notes = newest.split("\n", 1)[1]
     sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     rel = [{"tag_name": f"v{NEW}", "draft": False, "prerelease": False, "body": notes.strip(),
             "html_url": f"https://example.invalid/{NEW}", "published_at": "2026-12-04T12:00:00Z",
