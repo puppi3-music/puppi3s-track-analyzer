@@ -13,6 +13,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   A scan puts the new key's emb row before it asks for MAEST's deep row, so recovery found that row itself, moved nothing
   and MAEST ran again for every file with a new date (1.x too, until 2.0.0b1: 10 tracks 87 s, now 31 s). With a row under
   the current key, the deep row of an older key with byte-identical embedding and styles moves (`store::recover_key`).
+  That's only for a track without a fingerprint: with one, a new date or new tags analyse nothing (2.0.0b1; core.md, "Audio
+  fingerprints"). Before, size and date alone chose what to analyse, so Syncthing giving 420 files new dates meant a whole scan.
   `analysis.prune_cache` (start of `scan` / `tempo scan`, before workers) drops emb/deep rows nothing can reach:
   other versions, gone-for-good files, older keys once the current key has a row, Syncthing conflict copies
   (`never_read` = `collection.sync_conflict`) and decomposed spellings of a path whose composed one has rows; a file

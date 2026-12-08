@@ -38,3 +38,10 @@ test("the suggested cues to approve", () => {
   assert.deepEqual(at({ free_slots: 8, note: "not measured" }), []);
   assert.deepEqual(plain(PICKED.cues({ cues: [q(7, 1)], free_slots: 1 })), [{ ms: 7, name: "c7", type: "cue", len_ms: 0 }]);
 });
+
+test("which rows a click ticks", () => {
+  const c = (keys, mac = false) => PICKED.click({ shiftKey: false, ctrlKey: false, metaKey: false, ...keys }, mac);
+  assert.deepEqual([c({}), c({ ctrlKey: true }), c({ metaKey: true }, true), c({ shiftKey: true }), c({ ctrlKey: true }, true)], [null, "one", "one", "range", "menu"]);
+  const r = (a, b) => plain(PICKED.range(["a", "b", "c", "d"], a, b));
+  assert.deepEqual([r("b", "d"), r("d", "b"), r("c", "c"), r("gone", "c"), r(null, "c")], [["b", "c", "d"], ["b", "c", "d"], ["c"], ["c"], ["c"]]);
+});

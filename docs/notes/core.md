@@ -22,6 +22,13 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   no DJ app and under no scanned folder, file still there: the apps are the source of truth. Skipped while an app
   that's here can't be read (scanhost.rs `dj_tracks`' unread list) and by `colors apply`'s folderless scan
   (colorapply.rs: folder-only tracks would go).
+- **Audio fingerprints** (scanloop.rs `keep_same_sound`): collection.db's `audio_print` (path, scanned_at, print) is SHA-1 of the
+  first audio stream's format and packets, not decoded (`audio::audio_bytes`): no tags, cover or date. A scanned file with
+  another size or date and the same print isn't analysed: its row gets the new size, date and tags, its cache rows the new
+  key. A print counts only while its scanned_at is the row's; a scan saves the missing ones for files still as their rows say;
+  a file without one and with only a new date counts as the same sound by its size (not WAV or AIFF: size is only length).
+  Checked on copies of 490 MP3s and one each of FLAC, WAV, AIFF, M4A, OGG, Opus, retagged and redated: 8 s, 3 analysed for
+  nothing (an ID3v1 tag's change can reach the last packet), every changed sound caught.
 - `traktor.py`: `traktor` command. `find_collection()`: `--nml`, else the Setup tab's choice (`data/settings.json` via
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on

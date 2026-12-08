@@ -220,12 +220,27 @@ async function pageColours(main) {
       for (const b of boxes) { b.checked = ck.checked; if (ck.checked) RSEL.add(b.dataset.ck); else RSEL.delete(b.dataset.ck); }
       selbar();
     };
+    // ⌘-click (Ctrl-click off a Mac) ticks a row, Shift-click every one from the last row clicked, as on the Tracks tab
+    let anchor = null;
+    const tick = (ck, range) => {
+      const boxes = [...ck.closest("table").querySelectorAll("[data-ck]")];
+      const paths = range ? PICKED.range(boxes.map(b => b.dataset.ck), anchor, ck.dataset.ck) : [ck.dataset.ck];
+      const on = range || !ck.checked;
+      for (const b of boxes) if (paths.includes(b.dataset.ck)) { b.checked = on; if (on) RSEL.add(b.dataset.ck); else RSEL.delete(b.dataset.ck); }
+      if (!range || !boxes.some(b => b.dataset.ck === anchor)) anchor = ck.dataset.ck;
+      selbar();
+    };
     m.onclick = e => {
+      const tr = e.target.closest("tr[data-path]"), ck = tr?.querySelector("[data-ck]"), how = SNAP ? null : PICKED.click(e, MAC);
+      if (ck && e.target === ck) { if (how === "range") tick(ck, true); else anchor = ck.dataset.ck; return; }  // its own change event does the rest
       if (e.target.closest("input, button:not([data-mark])")) return;  // a tick box or a bar button, not the row
       const mk = e.target.closest("button[data-mark]");
       if (mk) return mark([mk.dataset.p], mk.dataset.mark || null);
-      const tr = e.target.closest("tr[data-path]"); if (tr) openTrack(tr.dataset.path);
+      if (!tr || how === "menu") return;
+      if (how && ck) return tick(ck, how === "range");
+      anchor = tr.dataset.path; openTrack(tr.dataset.path);
     };
+    m.onmousedown = e => { if (e.shiftKey && !SNAP && e.target.closest("tr[data-path]")) e.preventDefault(); };
     const learn = () => retrainBars($("#c-learn"), ["colours"], { colours: r.recoloured_since_training && `${r.recoloured_since_training} of them on the list below` });
     joinTracks(r.tracks, () => { if (m.isConnected) draw(); }); draw(); learn();
     newReview = n => {

@@ -201,7 +201,8 @@ li > figure.shot { margin: 12px 0 4px; }
 <ol>
   <li><b>Install it</b> from the <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest">latest release</a> (under <b>Assets</b>):
   <ul>
-    <li><b>On a Mac</b> (Apple silicon, M1 or later; on an Intel Mac, keep using version 1.5): download the <code>.dmg</code>, open it and drag <b>Puppi3's Track Analyzer</b> onto <b>Applications</b>. Open it from Applications. The first time, macOS says it can't verify the app (it isn't signed with a paid Apple certificate): press <b>Done</b>, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14: right-click the app and choose <b>Open</b>).</li>
+    <li><b>On a Mac with Apple silicon (M1 or later):</b> download the <code>.dmg</code>, open it and drag <b>Puppi3's Track Analyzer</b> onto <b>Applications</b>. Open it from Applications. The first time, macOS says it can't verify the app (it isn't signed with a paid Apple certificate): press <b>Done</b>, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14: right-click the app and choose <b>Open</b>).</li>
+    <li><b>On an older Mac with an Intel chip:</b> 2.0 doesn't run there, so keep using version 1.5.</li>
     <li><b>On Windows:</b> download <code>…-setup.exe</code> and run it. If Windows says <b>Windows protected your PC</b>, choose <b>More info → Run anyway</b> (it isn't signed with a paid Microsoft certificate). It installs for your user, with no admin prompt, adds <b>Puppi3's Track Analyzer</b> to the Start menu and starts it.</li>
     <li><b>On Linux</b> (Ubuntu 24.04, Debian 13 or later): download the <code>.deb</code> and, in a terminal in the folder it went to, run <code>sudo apt install ./puppi3s-track-analyzer_<i>version</i>_amd64.deb</code>. Open <b>Puppi3's Track Analyzer</b> from your apps menu. Traktor and Rekordbox don't run on Linux, so the steps that read or write them don't apply: scan a folder instead (the full list is under Linux in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#linux">README.md</a>).</li>
   </ul>
@@ -261,9 +262,11 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td rowspan="3"><b>Anywhere</b></td><td><kbd>⌘</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>Find anything</td></tr>
 <tr><td><kbd>/</kbd></td><td>The search at the top</td></tr>
 <tr><td><kbd>G</kbd> then a letter</td><td>Go to a tab: <kbd>O</kbd> Overview, <kbd>T</kbd> Tracks, <kbd>H</kbd> Hype, <kbd>C</kbd> Colours, <kbd>V</kbd> Tempo view, <kbd>M</kbd> Mixes, <kbd>F</kbd> Files (Full only), <kbd>S</kbd> Setup</td></tr>
-<tr><td rowspan="3"><b>A list of tracks</b></td><td><kbd>J</kbd> / <kbd>K</kbd></td><td>Next / previous track. An open panel follows.</td></tr>
+<tr><td rowspan="5"><b>A list of tracks</b></td><td><kbd>J</kbd> / <kbd>K</kbd></td><td>Next / previous track. An open panel follows.</td></tr>
 <tr><td><kbd>Enter</kbd></td><td>Open the track's panel</td></tr>
 <tr><td><kbd>X</kbd></td><td>Tick the track (Tracks tab)</td></tr>
+<tr><td><kbd>⌘</kbd> + click (Windows, Linux: <kbd>Ctrl</kbd> + click)</td><td>Tick a track without opening it (Tracks and Colours tabs)</td></tr>
+<tr><td><kbd>Shift</kbd> + click</td><td>Tick every track from the last one you clicked</td></tr>
 <tr><td rowspan="5"><b>A track's panel</b></td><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
 <tr><td><kbd>1</kbd>–<kbd>8</kbd></td><td>Jump to that hot cue</td></tr>
 <tr><td><kbd>C</kbd></td><td>Add a cue where it plays</td></tr>

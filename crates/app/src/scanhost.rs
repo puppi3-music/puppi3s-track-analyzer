@@ -122,6 +122,27 @@ impl ScanHooks for Hooks {
         Ok(n as i64)
     }
 
+    fn prints(&mut self, paths: &[String]) -> Result<Vec<Option<String>>, Error> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (next, out) = (AtomicUsize::new(0), std::sync::Mutex::new(vec![None; paths.len()]));
+        std::thread::scope(|s| {
+            for _ in 0..paths.len().min(4) {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    if i >= paths.len() || crate::workers::stopped() {
+                        return;
+                    }
+                    let p = audio_print(&paths[i]);
+                    out.lock().unwrap()[i] = p;
+                });
+            }
+        });
+        if crate::workers::stopped() {
+            return interrupted();
+        }
+        Ok(out.into_inner().unwrap())
+    }
+
     fn start(&mut self, jobs: &[(String, Value)], workers: usize) -> Result<(), Error> {
         if !self.analyse {
             return not_here("tracks to analyse");
@@ -214,6 +235,19 @@ impl ScanHooks for Hooks {
     fn apply_manual_py(&mut self) -> Result<(), Error> {
         not_here("apply_manual")
     }
+}
+
+/// A file's audio fingerprint: SHA-1 of its sound (`audio::audio_bytes`). "1:" is this way of making one.
+#[cfg(feature = "ffmpeg")]
+fn audio_print(path: &str) -> Option<String> {
+    let mut sha = sha1_smol::Sha1::new();
+    audio::audio_bytes(Path::new(path), &mut |b| sha.update(b)).ok()?;
+    Some(format!("1:{}", sha.digest()))
+}
+
+#[cfg(not(feature = "ffmpeg"))]
+fn audio_print(_path: &str) -> Option<String> {
+    None
 }
 
 #[cfg(not(feature = "tf"))]

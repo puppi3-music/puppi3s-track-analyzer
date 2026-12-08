@@ -482,11 +482,23 @@ async function pageTracks(main, open) {
     tr.tabIndex = 0; focusPath = tr.dataset.path;
     tr.focus({ preventScroll: true }); if (scroll) tr.scrollIntoView({ block: "nearest" });
   }
+  let anchor = null, spread = [];  // the last row clicked, and what the Shift-clicks since then ticked
   // ticks one row in place (no redraw: the table may hold thousands of rows)
   function tick(tr) {
-    const p = tr.dataset.path, on = !SEL.has(p);
-    on ? SEL.add(p) : SEL.delete(p);
-    tr.classList.toggle("sel", on); tr.querySelector("[data-sel]").checked = on;
+    const p = tr.dataset.path;
+    SEL.has(p) ? SEL.delete(p) : SEL.add(p);
+    anchor = p; spread = []; showTicks();
+  }
+  // a Shift-click: every row from the last one clicked to this one. Another moves this end, as in Finder
+  function tickTo(tr) {
+    const paths = shown.map(t => t.path);
+    if (!paths.includes(anchor)) { anchor = tr.dataset.path; spread = []; }
+    spread.forEach(p => SEL.delete(p));
+    spread = PICKED.range(paths, anchor, tr.dataset.path).filter(p => !SEL.has(p));
+    spread.forEach(p => SEL.add(p)); showTicks();
+  }
+  function showTicks() {
+    $("#ttable tbody").querySelectorAll("tr[data-path]").forEach(tr => { const on = SEL.has(tr.dataset.path); tr.classList.toggle("sel", on); tr.querySelector("[data-sel]").checked = on; });
     const all_ = $("#selall"); if (all_) all_.checked = shown.every(t => SEL.has(t.path));
     selbar();
   }
@@ -664,9 +676,14 @@ async function pageTracks(main, open) {
     tb.onclick = e => {
       const tr = e.target.closest("tr[data-path]"); if (!tr) return;
       focusPath = tr.dataset.path; tb.querySelectorAll('tr[tabindex="0"]').forEach(r => r.tabIndex = -1); tr.tabIndex = 0;
-      if (e.target.closest(".cb")) { tick(tr); return; }  // the checkbox cell selects instead of opening
+      const how = SNAP ? null : PICKED.click(e, MAC);
+      if (how === "menu") return;
+      if (how === "range") { tickTo(tr); return; }
+      if (how || e.target.closest(".cb")) { tick(tr); return; }  // the checkbox cell selects instead of opening
+      anchor = tr.dataset.path; spread = [];
       openTrack(tr.dataset.path);
     };
+    tb.onmousedown = e => { if (e.shiftKey && !SNAP) e.preventDefault(); };  // no text selected from click to click
     // the rows' keys: ↑ ↓ (or K J) move, Page Up / Down a screen, Home / End the ends, Enter opens the track, X ticks it
     tb.onkeydown = e => {
       const tr = e.target.closest?.("tr[data-path]"); if (!tr || e.target !== tr || e.metaKey || e.ctrlKey || e.altKey) return;

@@ -49,6 +49,100 @@ fn tracks_left_when_every_worker_died_are_still_analysed() {
     }
 }
 
+/// Sets a file's date, `days` after one long ago.
+fn date(f: &std::path::Path, days: u64) {
+    std::fs::File::options().write(true).open(f).unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + days * 86400)).unwrap();
+}
+
+/// {file's name: (its row's genre, title, whether its size and date are the file's)}.
+fn rows_of(lib: &Lib) -> std::collections::BTreeMap<String, (String, Option<String>, bool)> {
+    let con = lib.db();
+    let mut st = con.prepare("SELECT path, filename, genre, title, size, mtime FROM tracks").unwrap();
+    st.query_map([], |r| {
+        let now = library::collection::stat(&r.get::<_, String>(0)?).unwrap();
+        Ok((r.get(1)?, (r.get(2)?, r.get(3)?, (r.get(4)?, r.get(5)?) == now)))
+    }).unwrap().map(Result::unwrap).collect()
+}
+
+/// A scan analyses again only a file whose sound changed: not one with a new date, or new tags. Their rows and cached
+/// analysis follow the file. The sound counts even when the size is the same.
+#[test]
+fn only_a_changed_sound_is_analysed_again() {
+    let lib = library();
+    let [a, b, c] = &lib.files[..3] else { panic!() };
+    let name = |f: &std::path::Path| f.file_name().unwrap().to_str().unwrap().to_string();
+    write_flac(c, 330.0, 2.0);
+    let size = c.metadata().unwrap().len();
+    lib.files.iter().for_each(|f| date(f, 0));
+    lib.scan();
+    let mark = || rusqlite::Connection::open(lib.data.join("collection.db")).unwrap()
+        .execute_batch("UPDATE tracks SET genre = 'Kept'").unwrap(); // an analysis would put the stand-in's back
+    mark();
+    cache_put(&lib.data, a, &[0.5; 4]);
+    date(a, 1);
+    set_tag(b, "title", "Another title");
+    date(b, 2);
+    write_flac(c, 550.0, 2.0);
+    date(c, 3);
+    assert_eq!(c.metadata().unwrap().len(), size);
+    let out = lib.scan();
+    assert!(out.out.contains("\"analyzed\": 1"), "{}\n{}", out.out, out.err);
+    assert!(out.err.contains("2 files have the same sound"), "{}", out.err);
+    let r = rows_of(&lib);
+    assert_eq!((r[&name(a)].0.as_str(), r[&name(b)].0.as_str()), ("Kept", "Kept"));
+    assert_ne!(r[&name(c)].0, "Kept");
+    assert_eq!(r[&name(b)].1.as_deref(), Some("Another title"));
+    assert!(r.values().all(|x| x.2), "{r:?}");
+    let keys: Vec<String> = rusqlite::Connection::open(lib.data.join("cache.db")).unwrap().prepare("SELECT k FROM emb").unwrap()
+        .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(keys, [store::cache_key(a.to_str().unwrap(), CACHE_VERSION).unwrap()]);
+    // nothing left to do, and the changed one's new sound is what counts from now on
+    assert!(!lib.scan().out.contains("this_run"));
+    mark();
+    date(c, 4);
+    assert!(!lib.scan().out.contains("this_run"));
+    assert_eq!(rows_of(&lib)[&name(c)].0, "Kept");
+}
+
+/// A library scanned before there were fingerprints: they're saved on the next scan, without analysing. A file that has
+/// a new date by then isn't analysed either, when its size is the same; one with another size is.
+#[test]
+fn a_track_without_a_fingerprint_gets_one() {
+    let lib = library();
+    let [a, b, _] = &lib.files[..3] else { panic!() };
+    let sql = |s: &str| rusqlite::Connection::open(lib.data.join("collection.db")).unwrap().execute_batch(s).unwrap();
+    let analysed = |out: &Out, n: usize| assert!(if n == 0 { !out.out.contains("this_run") } else { out.out.contains(&format!("\"analyzed\": {n}")) },
+                                                 "{n}: {}\n{}", out.out, out.err);
+    lib.scan();
+    sql("DROP TABLE audio_print");
+    let out = lib.scan();
+    assert!(out.err.contains("Saving audio fingerprints for 3 files"), "{}", out.err);
+    analysed(&out, 0);
+    sql("DROP TABLE audio_print");
+    date(a, 1);
+    write_flac(b, 330.0, 2.5);
+    date(b, 1);
+    analysed(&lib.scan(), 1);
+    // from here on the sound is compared, the one let in by its size too
+    let (size, n) = (a.metadata().unwrap().len(), lib.db().query_row("SELECT COUNT(*) FROM audio_print", [], |r| r.get::<_, i64>(0)).unwrap());
+    assert_eq!(n, 3);
+    let mut bytes = std::fs::read(a).unwrap();
+    let mid = bytes.len() / 2;
+    bytes[mid] ^= 1;
+    std::fs::write(a, bytes).unwrap();
+    date(a, 2);
+    assert_eq!(a.metadata().unwrap().len(), size);
+    analysed(&lib.scan(), 1);
+    // a row analysed by something that doesn't know of fingerprints: its saved one no longer counts
+    sql("UPDATE tracks SET scanned_at = '2030-01-01 00:00'");
+    analysed(&lib.scan(), 0);
+    date(a, 3);
+    analysed(&lib.scan(), 0);
+    let all = lib.cli(&["scan", lib.music.to_str().unwrap(), "--rescan", "--workers", "1", "--nml", lib.nml.to_str().unwrap()]);
+    analysed(&all, 3);
+}
+
 fn wait_for(seconds: u64, mut cond: impl FnMut() -> bool) -> bool {
     let t = std::time::Instant::now();
     while t.elapsed() < std::time::Duration::from_secs(seconds) {

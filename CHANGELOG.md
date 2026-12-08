@@ -44,6 +44,7 @@ and release candidates, then 2.0.0.
 - **New tracks**: when your DJ app has tracks that aren't scanned yet, a notice names them, with **Scan now**. The one about
   tracks missing from Lexicon waits until they're scanned.
 - **Several tracks at once**: tick them to set their colour, hold them, approve suggested cues or analyse them again.
+  ⌘-click (Ctrl-click on Windows and Linux) ticks a row, Shift-click every row from the last one clicked.
 - **Reanalyse one track**: in its panel, beside when it was last analysed. It says what changed.
 - **Mixes** in the list show their hype and colours as a strip; tick two to compare them:
   what differs, their numbers and both tracklists, with the tracks in both marked. On Simple, a mix's genres and
@@ -124,8 +125,9 @@ track)
 - A data folder with `#` or `?` in its path read as an empty library.
 - A model download that stalled hung the models step for good, and one cut short was kept as if complete. A stalled one
   now tries again, and every file is checked.
-- A file whose date or tags changed but not its sound ran the slowest model again when scanned. Now about three times
-  faster, with the same results.
+- A file with a new date or new tags was analysed again when scanned, though it sounded the same. A scan now compares
+  the sound, in a fraction of a second, and analyses only a file whose sound changed. The first scan on 2.0 saves each
+  track's audio fingerprint for this.
 - A scan that failed part-way analysed every track left before saying so.
 
 **Removed**

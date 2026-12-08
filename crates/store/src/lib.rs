@@ -115,8 +115,13 @@ fn st_mtime(meta: &std::fs::Metadata) -> f64 {
 /// the text Python's `str(Path)` gives.
 pub fn cache_key(path: &str, version: &str) -> io::Result<String> {
     let meta = std::fs::metadata(path)?;
-    let raw = format!("{version}|{path}|{}|{}", meta.len(), st_mtime(&meta).trunc() as i64);
-    Ok(sha1_smol::Sha1::from(raw.as_bytes()).digest().to_string())
+    Ok(cache_key_at(path, version, meta.len() as i64, st_mtime(&meta).trunc() as i64))
+}
+
+/// `cache_key` of the file as it was, at this size and date.
+pub fn cache_key_at(path: &str, version: &str, size: i64, mtime: i64) -> String {
+    let raw = format!("{version}|{path}|{size}|{mtime}");
+    sha1_smol::Sha1::from(raw.as_bytes()).digest().to_string()
 }
 
 /// Creates the tables of a new file and brings an old one up to date (`analysis._db`): the columns added over time,

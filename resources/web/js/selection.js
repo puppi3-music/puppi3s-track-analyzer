@@ -1,5 +1,6 @@
 // ---------- the ticked tracks (docs/UX.md A5) ----------
-// What the selection bar makes of them: text to paste, a CSV, and which suggested cues to approve. Pure (no DOM, nothing
+// Which a click ticks, and what the selection bar makes of them: text to paste, a CSV, and which suggested cues to
+// approve. Pure (no DOM, nothing
 // of the page's state), so web-tests/selection.test.mjs runs it on its own with node.
 const PICKED = (() => {
   const name = t => t.title || t.filename || "";
@@ -11,6 +12,11 @@ const PICKED = (() => {
     ["Loudness (LUFS)", t => t.lufs], ["Stars", t => t.dj?.rating], ["File", t => t.path]];
   const cell = v => { const s = String(v ?? ""); return /[",\r\n]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return {
+    // What a click on a row means: "range" (Shift), "one" (⌘, or Ctrl off a Mac), null (a plain one). "menu": a Mac's
+    // Ctrl-click is its right-click, so a click that comes with it does nothing
+    click: (e, mac) => mac && e.ctrlKey ? "menu" : e.shiftKey ? "range" : e.metaKey || e.ctrlKey ? "one" : null,
+    // The rows from one to another, both ends in, whichever is first; just `to` where `from` isn't listed
+    range: (paths, from, to) => { const a = paths.indexOf(from), b = paths.indexOf(to); return a < 0 || b < 0 ? [to] : paths.slice(Math.min(a, b), Math.max(a, b) + 1); },
     text: list => list.map(line).join("\n"),
     // starts with a byte-order mark, or Excel reads é as Ã©
     csv: list => "\ufeff" + [COLUMNS.map(c => c[0]), ...list.map(t => COLUMNS.map(c => c[1](t)))].map(r => r.map(cell).join(",")).join("\r\n") + "\r\n",

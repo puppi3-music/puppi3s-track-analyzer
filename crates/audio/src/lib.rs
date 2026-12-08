@@ -346,6 +346,41 @@ pub fn decode(path: &Path) -> Result<Decoded> {
     Ok(Decoded { stereo: out, sample_rate: sr, channels: nch.min(2), skipped })
 }
 
+/// What `decode` would decode, without decoding it: the first audio stream's format and its packets (their times and
+/// bytes), handed to `each` piece by piece. Tags and cover art aren't in it, so a file's stays the same when they change.
+pub fn audio_bytes(path: &Path, each: &mut dyn FnMut(&[u8])) -> Result<()> {
+    let mut ictx = open_input(path)?;
+    let st = ictx.streams().find(|s| s.parameters().medium() == ff::media::Type::Audio)
+        .ok_or(other("no audio stream"))?;
+    let idx = st.index();
+    unsafe {
+        let par = &*(*st.as_ptr()).codecpar;
+        for v in [par.codec_id as i64, par.sample_rate as i64, par.ch_layout.nb_channels as i64, par.format as i64,
+                  par.initial_padding as i64, par.trailing_padding as i64] {
+            each(&v.to_le_bytes());
+        }
+        if !par.extradata.is_null() && par.extradata_size > 0 {
+            each(std::slice::from_raw_parts(par.extradata, par.extradata_size as usize));
+        }
+    }
+    let mut any = false;
+    loop {
+        let mut pkt = ff::Packet::empty();
+        match pkt.read(&mut ictx) {
+            Ok(()) if pkt.stream() != idx => continue,
+            Ok(()) => {
+                any = true;
+                each(&pkt.pts().unwrap_or(ffi::AV_NOPTS_VALUE).to_le_bytes());
+                each(&pkt.duration().to_le_bytes());
+                each(pkt.data().unwrap_or(&[]));
+            }
+            Err(ff::Error::Eof) if any => return Ok(()),
+            Err(ff::Error::Eof) => return Err(other("no audio")),
+            Err(e) => return Err(Error::Other(format!("av_read_frame: {e}"))),
+        }
+    }
+}
+
 /// `standalone.decode_stems`: audio streams 1 to 4 of a stem file (drums, bass, other, vocals) as mono float32
 /// at `rate`, read in one pass. None when the file has fewer than 5 audio streams.
 pub fn decode_stems(path: &Path, rate: u32) -> Result<Option<Vec<Vec<f32>>>> {
