@@ -1,7 +1,7 @@
 // ---------- the palette (docs/UX.md A1) ----------
 // ⌘K / Ctrl+K anywhere, or the header's field on any tab but Tracks (there the field is the table's filter): one box
-// that finds actions, saved views, tabs and tracks. An action calls the function its button calls, so a write still
-// opens its preview first. One that can't run now stays listed with the reason. A snapshot has tracks and tabs only.
+// that finds actions, saved views, tabs, tracks and mixes. An action calls the function its button calls, so a write still
+// opens its preview first. One that can't run now stays listed with the reason. A snapshot has tracks, mixes and tabs only.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 document.querySelectorAll("[data-kk]").forEach(k => { k.textContent = MAC ? "⌘K" : "Ctrl K"; });
 // the header's field: Tracks' filter on Tracks, elsewhere the button that opens the palette (route() calls this)
@@ -25,14 +25,15 @@ function paletteActions() {
   }
   add("Analyse a mix…", () => mixDialog(), { also: "recording set analyze new" });
   for (const l of L?.libraries || []) if (l.id !== S.lib) add(l.bpm ? `Show tracks as at ${l.bpm} BPM` : "Show tracks at their own BPM", () => setLib(l.id), { also: "tempo view this page shows normal", note: "on this page only" });
-  if (L?.loaded_view) add(`Switch ${VIEWAPP()} back to normal…`, tempoNative, { also: `tempo view unload ${L.loaded_view} BPM`, note: "shows what changes first" });
-  else for (const l of L?.libraries || []) if (l.bpm) add(`Load the ${l.bpm} BPM view into ${DJ()}…`, () => tempoLoad(l.bpm), { also: "tempo view", note: "shows what changes first" });
+  if (L?.loaded_view || L?.lexicon_view) add(`Switch ${viewApps(L).join(" and ")} back to normal…`, tempoNative, { also: `tempo view unload ${L.loaded_view || L.lexicon_view} BPM`, note: "shows what changes first" });
+  if (!L?.loaded_view) for (const l of L?.libraries || []) if (l.bpm) add(`Load the ${l.bpm} BPM view into ${DJ()}…`, () => tempoLoad(l.bpm), { also: "tempo view", note: "shows what changes first" });
   add("Export snapshot", () => { const a = document.createElement("a"); a.href = "/export"; a.download = ""; document.body.append(a); a.click(); a.remove(); }, { also: "save download html share", note: "every tab in one HTML file" });
   if (L?.mode) add(SIMPLE() ? "Switch to Full" : "Switch to Simple", () => setMode(SIMPLE() ? "full" : "simple"), { also: "mode view" });
   const now = document.documentElement.dataset.theme || "";
   for (const [v, name] of [["dark", "dark"], ["light", "light"], ["", "as the system's"]]) if (v !== now) add(`Theme: ${name}`, () => setTheme(v), { also: "mode colours appearance" });
   add(COMPACT() ? "Comfortable track rows" : "Compact track rows", () => setRows(COMPACT() ? "comfortable" : "compact"), { also: "density view" });
   add(COVERS ? "Hide cover art" : "Show cover art", () => setCovers(!COVERS), { also: "artwork pictures images view" });
+  add("Guide", () => window.open("/guide/", "_blank", "noopener"), { also: "help manual how to documentation docs instructions", note: "how to do each thing" });
   add("Keyboard keys", keySheet, { also: "shortcuts help" });
   return out;
 }
@@ -57,6 +58,17 @@ function paletteTracks(q) {
   }
   return found.sort((a, b) => b.score - a.score);
 }
+// mixes, by name and date or by a track played in one (mixfind.js): that one opens at the track's row
+let PMIX = null;  // [the saved list, its mixes as mixfind.js takes them]
+function paletteMixes(q) {
+  if (!LOGS) return [];
+  if (PMIX?.[0] !== LOGS) PMIX = [LOGS, sortMixes(LOGS.files.filter(f => f.kind === "mix"), "played").map(f => {
+    const d = recDate(f.recording);
+    return { f, label: mixTitle(f), rec: f.recording, tracks: f.tracks, also: `${f.recording || ""} ${f.name} mix set ${d ? d.toLocaleDateString(undefined, { weekday: "long", month: "long" }) : ""}` };
+  })];
+  return MIXFIND.find(q, PMIX[1]).map(x => ({ label: x.m.label, score: x.score, at: x.at, sub: x.sub || (x.m.tracks ? plural(x.m.tracks.length, "track") : ""), subAt: x.subAt,
+    more: x.more, side: x.t ? `at ${x.t.start}` : x.m.f.duration, run: () => openMix(x.m.f.id, x.t?.n) }));
+}
 // the matched letters of `s` marked; `at` counts from `off`
 function paletteMark(s, at, off = 0) {
   let out = "", on = false;
@@ -68,7 +80,7 @@ function paletteMark(s, at, off = 0) {
   }
   return out;
 }
-const PTRACKS = 8;  // tracks listed; the last row lists them all on Tracks
+const PTRACKS = 8, PMIXES = 8;  // tracks and mixes listed; the last row lists the tracks all on Tracks
 function paletteFind(q) {
   q = q.trim();
   const lists = [["Saved views", paletteViews()], ["Tabs", paletteTabs()], ["Actions", paletteActions()]];  // places first: ⌘K then Enter starts no job
@@ -79,6 +91,8 @@ function paletteFind(q) {
   }).filter(Boolean).sort((a, b) => !!a.off - !!b.off || b.score - a.score)]);
   const tracks = paletteTracks(q);
   groups.push([tracks.length > PTRACKS ? `Tracks (${PTRACKS} of ${tracks.length})` : "Tracks", tracks.slice(0, PTRACKS)]);
+  const mixes = paletteMixes(q);
+  groups.push([mixes.length > PMIXES ? `Mixes (${PMIXES} of ${mixes.length})` : "Mixes", mixes.slice(0, PMIXES)]);
   const best = l => Math.max(...l.map(i => i.score));
   const out = groups.filter(([, l]) => l.length).sort((a, b) => best(b[1]) - best(a[1]));  // the best match's group first
   out.push(["", [{ label: `Filter Tracks by “${q}”`, filter: true, run: () => paletteFilter(q) }]]);
@@ -95,18 +109,18 @@ function openPalette() {
   const open = $("#palette");
   if (open) { open.close(); return; }
   if (document.querySelector("dialog[open]")) return;  // a preview or another dialog has the page
-  viewClose(); document.querySelectorAll(".usemenu").forEach(m => m.remove()); hideTip();
+  viewClose(); closeMenus(); hideTip();
   const d = document.createElement("dialog"); d.id = "palette"; d.className = "palette"; d.setAttribute("aria-label", "Search or do");
-  d.innerHTML = `<div class="pal-top"><input type="text" id="pal-q" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search tracks, tabs${SNAP ? "" : ", actions and saved views"}"
-      placeholder="${SNAP ? "Find a track or a tab…" : "Find a track, a tab or something to do…"}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200"><button class="x" data-close aria-label="Close">✕</button></div>
+  d.innerHTML = `<div class="pal-top"><input type="text" id="pal-q" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search tracks, mixes, tabs${SNAP ? "" : ", actions and saved views"}"
+      placeholder="${SNAP ? "Find a track, a mix or a tab…" : "Find a track, a mix, a tab or something to do…"}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200"><button class="x" data-close aria-label="Close">✕</button></div>
     <div id="pal-list" role="listbox" aria-label="Found"></div><div class="vh" role="status" id="pal-say"></div>
     <div class="pal-foot" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> pick</span><span><kbd>Esc</kbd> close</span></div>`;
   const q = d.querySelector("#pal-q"), list = d.querySelector("#pal-list");
   let items = [], at = 0;
   const row = (i, n) => `<div class="pal-row${i.off ? " off" : ""}" role="option" id="pal-${n}" data-n="${n}" aria-selected="false"${i.off ? ` aria-disabled="true"` : ""}>`
-    + `<span class="pal-l"><span class="pal-t">${paletteMark(i.label, i.at || [])}</span>${i.artist ? `<span class="pal-a">${paletteMark(i.artist, i.at, i.label.length + 1)}</span>` : ""}${i.off || i.note ? `<span class="pal-a">${esc(i.off || i.note)}</span>` : ""}</span>`
+    + `<span class="pal-l"><span class="pal-t">${paletteMark(i.label, i.at || [])}</span>${i.artist ? `<span class="pal-a">${paletteMark(i.artist, i.at, i.label.length + 1)}</span>` : ""}${i.sub ? `<span class="pal-a">${paletteMark(i.sub, i.subAt || [])}${i.more ? ` and ${i.more} more` : ""}</span>` : ""}${i.off || i.note ? `<span class="pal-a">${esc(i.off || i.note)}</span>` : ""}</span>`
     + (i.t ? `<span class="pal-r">${[i.t.mix_bpm != null ? `${fmt(i.t.mix_bpm)} BPM` : "", esc(i.t.mix_camelot || "")].filter(Boolean).join(" · ")}${i.t.hype != null ? ` ${hypeBadge(i.t.hype)}` : ""}</span>`
-      : i.keys ? `<span class="pal-r">${i.keys.map(k => `<kbd>${k}</kbd>`).join(" ")}</span>` : "") + `</div>`;
+      : i.side ? `<span class="pal-r">${esc(i.side)}</span>` : i.keys ? `<span class="pal-r">${i.keys.map(k => `<kbd>${k}</kbd>`).join(" ")}</span>` : "") + `</div>`;
   const pick = (n, scroll = true) => {
     list.querySelector("[aria-selected=true]")?.setAttribute("aria-selected", "false");
     at = n; const el = list.querySelector(`#pal-${n}`);
@@ -136,10 +150,11 @@ function openPalette() {
   d.addEventListener("click", e => { if (e.target === d || e.target.closest("[data-close]")) d.close(); });
   d.addEventListener("close", () => d.remove());
   document.body.append(d); d.showModal(); q.focus(); fill();
-  // what wasn't in yet: the Setup tab's state (which actions there are) and the tracks
+  // what wasn't in yet: the Setup tab's state (which actions there are), the tracks and the mixes
   const late = p => p.then(() => { if (d.isConnected) fill(true); }, () => {});
   if (!SNAP && !SETUP) late(getSetup());
   if (!S.tracks[S.lib]) late(getTracks());
+  if (!LOGS) late(getLogs());
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-palette]")) { e.preventDefault(); openPalette(); } });
 // before anything else on the page: also while typing in a field

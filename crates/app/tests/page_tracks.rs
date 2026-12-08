@@ -34,3 +34,48 @@ fn view_missing_counts_what_a_view_scan_would_add() {
     }
     assert_eq!(missing(), None); // none: no note
 }
+
+/// The Tempo view tab (/api/tempo/report): a colour you hold stays yours there too, and it says how many tracks of the
+/// normal library the view hasn't got. A second scan takes the rows whose analysis isn't in the view's cache again
+/// (the stand-in analysis saves none).
+#[test]
+fn tempo_report_and_a_scan_of_rows_without_analysis() {
+    let lib = library();
+    lib.scan();
+    lib.cli(&["edit", lib.files[0].to_str().unwrap(), "--colour", "Green", "--no-traktor"]); // by hand: held
+    let first = lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]).both();
+    assert!(first.contains("0 already analysed, 3 to go\n"), "{first}");
+    let again = lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]).both();
+    assert!(again.contains("0 already analysed, 3 to go (3 because their saved analysis is missing or from an older version)"), "{again}");
+    {
+        let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+        c.execute("UPDATE tracks SET traktor_color = 'Green'", []).unwrap();
+        c.execute("DELETE FROM color_keep WHERE path != ?1", [lib.files[0].to_str().unwrap()]).unwrap();
+        let v = rusqlite::Connection::open(lib.data.join("at-145").join("collection.db")).unwrap();
+        v.execute("UPDATE tracks SET color_position = 2.0, native_color_position = 4.0", []).unwrap();
+        v.execute("DELETE FROM tracks WHERE path = ?1", [lib.files[2].to_str().unwrap()]).unwrap();
+    }
+    let web = lib.web();
+    let r = web.get("/api/tempo/report?bpm=145");
+    let show = store::pyjson::dumps(&r);
+    assert_eq!((int(at(&r, "tracks")), int(at(&r, "view_missing"))), (2, 1), "{show}");
+    assert_eq!((int(at(&r, "colour_changed")), int(at(&r, "colours_coloured_tracks"))), (1, 2), "{show}");
+}
+
+/// `tempo scan --all` (the step after an update): every view there is, each at its own tempo; none yet, it says so.
+#[test]
+fn tempo_scan_all_takes_every_view() {
+    let lib = library();
+    lib.scan();
+    let none = lib.run(&["tempo", "scan", "--all"]);
+    assert_eq!(none.code, 1);
+    assert!(none.both().contains("No tempo view scanned yet. Run: dj-track-analyzer tempo scan --bpm 145"), "{}", none.both());
+    for b in ["145", "135"] {
+        lib.cli(&["tempo", "scan", "--bpm", b, "--workers", "1"]);
+    }
+    let all = lib.cli(&["tempo", "scan", "--all", "--workers", "1"]);
+    let Json::List(views) = at(&all.json(), "views").clone() else { panic!("{}", all.both()) };
+    let bpms: Vec<&Json> = views.iter().map(|v| at(v, "bpm")).collect();
+    assert!(matches!(bpms[..], [Json::Float(a), Json::Float(b)] if (*a, *b) == (135.0, 145.0)), "{}", all.both());
+    assert!(all.both().contains("Tempo view 2 of 2, every track stretched to 145 BPM"), "{}", all.both());
+}

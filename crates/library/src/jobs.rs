@@ -210,6 +210,27 @@ fn scan(o: &[(String, Json)], ctx: &Ctx) -> Result<Vec<String>> {
     Ok(a)
 }
 
+/// The track panel's and the selection bar's Reanalyse: a scan of just those files (`paths`), scanned already or not.
+fn reanalyse(o: &[(String, Json)]) -> Result<Vec<String>> {
+    let v = get(o, "paths");
+    let mut a = s(&["scan", "--rescan"]);
+    for p in if truthy(v) { iterate(v)? } else { vec![] } {
+        let Json::Str(p) = p else { return value_err("paths must be file names".into()) };
+        if !is_abs(&p) || !std::path::Path::new(&p).is_file() {
+            return value_err(format!("This file isn't there any more: {p}. Scan your music on the Setup tab, and it goes from the list"));
+        }
+        a.push(p);
+    }
+    if a.len() == 2 {
+        return value_err("No tracks to reanalyse".into());
+    }
+    // a Windows command line holds 32,767 characters
+    if WIN && a.iter().map(|x| x.encode_utf16().count() + 3).sum::<usize>() > 30_000 {
+        return value_err("Too many tracks at once for Windows: reanalyse fewer, about 200 at a time".into());
+    }
+    Ok(a)
+}
+
 fn model_mode(o: &[(String, Json)]) -> Result<String> {
     let m = str_or_empty(o, "mode")?;
     if !["starter", "both", "mine", "auto"].contains(&m.as_str()) {
@@ -300,6 +321,40 @@ fn analyze_mix(o: &[(String, Json)], ctx: &Ctx) -> Result<Vec<String>> {
         a.extend(["--standalone-style".into(), "clean".into()]);
     }
     a.extend(["--json-only".into(), "--out".into(), out]);
+    Ok(a)
+}
+
+/// The Mixes tab's Transcode… (no Python of it): `formats` and what its dialog changes; the page adds the mix.
+fn mix_transcode(o: &[(String, Json)]) -> Result<Vec<String>> {
+    let mut a = s(&["mixes", "--transcode"]);
+    let formats = str_or_empty(o, "formats")?;
+    if py::strip(&formats).is_empty() {
+        return value_err("Tick WAV, FLAC or MP3".into());
+    }
+    if !matches!(get(o, "ids"), Json::List(l) if l.len() == 1) {
+        return value_err("Pick a mix".into());
+    }
+    a.push(formats);
+    let to = py::strip(&str_or_empty(o, "to")?).to_string();
+    if !to.is_empty() {
+        a.push(format!("--to={to}"));
+    }
+    for (k, words) in [("lufs", "How loud, in LUFS: a number such as -14"), ("ceiling", "The highest peak, in dB: a number such as -1"),
+                       ("mp3_lufs", "How loud the MP3 is, in LUFS: a number such as -14"), ("mp3_ceiling", "The MP3's highest peak, in dB: a number such as -1.4"),
+                       ("silence", "What counts as silence, in dB: a number such as -60"), ("bitrate", "The MP3's bitrate: a number such as 320")] {
+        let opt = if k == "lufs" { "target-lufs".into() } else { k.replace('_', "-") };
+        match get(o, k) {
+            Json::Null => {}
+            Json::Int(i) => a.push(format!("--{opt}={i}")),
+            Json::Float(x) if x.is_finite() && k != "bitrate" => a.push(format!("--{opt}={x}")),
+            _ => return value_err(words.into()),
+        }
+    }
+    for (k, f) in [("no_limit", "--no-limit"), ("no_loudness", "--no-loudness"), ("no_trim", "--no-trim"), ("replace", "--replace")] {
+        if is_true(get(o, k)) {
+            a.push(f.into());
+        }
+    }
     Ok(a)
 }
 
@@ -401,16 +456,19 @@ fn join(v: &Json) -> Result<String> {
 pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("setup", "Download the models", false),
     ("scan", "Scan your music", false),
+    ("reanalyse", "Reanalyse tracks", false),
     ("hype", "Score hype", false),
     ("colors_train", "Learn your colours", false),
     ("cues_train", "Learn your cue points", false),
     ("colors_switch", "Switch where your colours come from", false),
-    ("genres_train", "Learn your genres", false),
+    ("genres_train", "Learn your own genres", false),
     ("cues_scan", "Listen to the other tracks for cues", false),
     ("grids_check", "Check the beat grids", false),
     ("tempo_scan", "Scan the tempo view", false),
     ("regenre", "Genres again from the saved scores", false),
     ("analyze_mix", "Analyse a mix", false),
+    ("mix_peaks", "Measure your mixes' levels", false),
+    ("mix_transcode", "Transcode a mix", false),
     ("clips_describe", "Describe your editor's clips", false),
     ("install", "Install a tool", false),
     ("tag", "Write genres into your files' tags", true),
@@ -459,6 +517,7 @@ pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
     Ok(match action {
         "setup" => [s(&["setup"]), flag("no_maest", "--no-maest")].concat(),
         "scan" => scan(o, ctx)?,
+        "reanalyse" => reanalyse(o)?,
         "hype" => s(&["hype", "--limit", "1", "--json", "--native"]),
         "colors_train" => [s(&["colors", "train"]), flag("views", "--refresh-views")].concat(),
         "cues_train" => s(&["cues", "train"]),
@@ -466,9 +525,12 @@ pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
         "genres_train" => genres_train(o)?,
         "cues_scan" => s(&["cues", "scan"]),
         "grids_check" => s(&["grids", "check"]),
+        "tempo_scan" if truthy(get(o, "all")) => s(&["tempo", "scan", "--all"]),
         "tempo_scan" => vec!["tempo".into(), "scan".into(), "--bpm".into(), bpm(o)?],
         "regenre" => s(&["regenre"]),
         "analyze_mix" => analyze_mix(o, ctx)?,
+        "mix_peaks" => s(&["mixes", "--peaks"]),
+        "mix_transcode" => mix_transcode(o)?,
         "clips_describe" => clips_describe(o)?,
         "install" => tool_install(o, ctx)?,
         "tag" => [s(&["tag"]), if get_true(o, "multi") { s(&["--multi"]) } else { vec![] }].concat(),

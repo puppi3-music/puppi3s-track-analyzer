@@ -27,12 +27,15 @@ done
 rm -rf "$stage" && mkdir -p "$stage" "$out"
 
 # app_folder <dir> <kind>: the checked-in files an installed copy reads (the working tree's copies: a local build
-# packages what's here), and INSTALL_KIND
+# packages what's here, files not added to git yet too), and INSTALL_KIND
 app_folder() {
   mkdir -p "$1"
-  git -C "$root" -c core.quotepath=false ls-files -- resources licenses LICENSE THIRD-PARTY.md pyproject.toml \
+  git -C "$root" -c core.quotepath=false ls-files -co --exclude-standard -- resources licenses LICENSE THIRD-PARTY.md pyproject.toml \
+      docs/GUIDE.html docs/commands docs/img \
     | tar -C "$root" -cf - -T - | tar -C "$1" -xf -
   [ -f "$1/resources/dj_genres.json" ] || { echo "resources/ didn't copy into $1" >&2; exit 1; }
+  # the page's Guide link (webguide.rs)
+  [ -f "$1/docs/GUIDE.html" ] && [ -f "$1/docs/commands/index.html" ] || { echo "the guide didn't copy into $1" >&2; exit 1; }
   if [ -n "${PACKAGE_VERSION:-}" ]; then
     sed "s/^version = \".*\"$/version = \"$v\"/" "$1/pyproject.toml" > "$1/pyproject.toml.new"
     mv "$1/pyproject.toml.new" "$1/pyproject.toml"
@@ -65,7 +68,7 @@ if [ "$os" = macos ]; then
   hdiutil create -quiet -volname "Puppi3's Track Analyzer $v" -srcfolder "$stage/dmg" -fs HFS+ -format UDZO "$dmg"
   echo "$dmg"
 elif [ "$os" = linux ]; then
-  # Debian's version order: 2.0.0rc1 before 2.0.0 needs 2.0.0~rc1
+  # Debian's version order: 2.0.0rc1 before 2.0.0 needs 2.0.0~rc1 (not in the file's name: GitHub turns a ~ into a .)
   dv=$(printf '%s' "$v" | sed -E 's/\.?(a|b|rc|dev)([0-9]*)$/~\1\2/')
   pkg="$stage/deb"
   lib="$pkg/usr/lib/puppi3s-track-analyzer"
@@ -98,7 +101,7 @@ Description: BPM, key, genre, mood and colours for a DJ library
  Quit button stops it. Its data folder (~/.local/share/puppi3s-track-analyzer)
  stays when the package is removed.
 EOF
-  deb="$out/puppi3s-track-analyzer_${dv}_amd64.deb"
+  deb="$out/puppi3s-track-analyzer_${v}_amd64.deb"
   dpkg-deb --root-owner-group --build "$pkg" "$deb" >/dev/null
   echo "$deb"
 else

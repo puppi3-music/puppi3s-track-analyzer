@@ -879,11 +879,29 @@ pub fn analyze<H: Hooks>(h: &H, o: &Opts, m: &Models) -> Result<Output<H::Obj>, 
 
     h.say("measuring loudness").map_err(hook)?;
     let (short, lufs, lra) = loudness(&stereo, sr)?;
+    let peak = (is_mix && o.tempo.is_none()).then(|| crate::peaks::peaks(&stereo, sr));
     drop(stereo);
     let mut loud = Out::map();
     loud.set("integrated_lufs", float(py_round(lufs as f64, 1)));
     loud.set("loudness_range_lu", float(py_round(lra as f64, 1)));
     result.set("loudness", loud);
+    if let Some(p) = peak {
+        // as crates/app's peaks.rs saves it
+        let db = |x: f64| float(py_round(x, 1) + 0.0);
+        let mut m = Out::map();
+        m.set("db", p.db.map_or(Out::Null, db));
+        m.set("true_db", p.true_db.map_or(Out::Null, db));
+        m.set("at", text(fmt_time(p.at)));
+        m.set("clipping", Out::List(p.clipping.iter().map(|c| {
+            let mut x = Out::map();
+            x.set("start", text(fmt_time(c.start)));
+            x.set("end", text(fmt_time(c.end)));
+            x.set("ms", db(c.cut_ms));
+            x
+        }).collect()));
+        m.set("at_limit", float(py_round(p.at_limit, 3)));
+        result.set("peak", m);
+    }
     if is_mix {
         result.set("first_sound_seconds", float(py_round(first_sound(&mono44, o.silence), 2)));
     }

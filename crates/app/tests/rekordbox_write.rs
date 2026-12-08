@@ -140,7 +140,11 @@ fn refuses_while_rekordbox_runs() {
     sync(&lib, &[]); // a write to undo
     let before = std::fs::read(&db).unwrap();
     let mut app = FakeTraktor::rekordbox(&lib.tmp.0);
+    let web = lib.web();
+    let open = || (at(&web.get("/api/setup"), "traktor_running").truthy(), at(&web.get("/api/app-running"), "running").truthy());
+    assert_eq!(open(), (false, false));
     app.start();
+    assert_eq!(open(), (true, true)); // the Setup tab's warning is about the chosen app, not Traktor
     for args in [&["sync", "--only", "genres"][..], &["hype", "--traktor", "--remove"], &["traktor", "--undo"]] {
         let r = lib.run(args);
         assert!(r.code != 0 && r.both().contains("Rekordbox is running"), "{}: {}", args.join(" "), r.both());
@@ -273,7 +277,9 @@ fn hype_counts_comments_and_your_text() {
     let db = rb(&lib);
     seed_hype(&db); // the first: "my note · Hype 03"
     rb_open(&db).execute("UPDATE djmdContent SET Commnt = 'Hype 05' WHERE ID = '2'", []).unwrap();
-    let j = lib.cli(&["hype", "--traktor", "--remove", "--json"]).json();
+    let j = lib.job_json(&["hype", "--traktor", "--remove", "--json"]);
+    let told = store::pyjson::dumps(at(&j, "track_changes")); // the preview's rows
+    assert!(told.contains(r#"{"field": "hype", "from": "3", "to": ""}"#) && told.contains(r#""from": "5""#), "{told}");
     assert!(int(at(&j, "comment_updated")) == 2 && int(at(&j, "kept_your_text")) == 1, "{}", store::pyjson::dumps(&j));
     assert_eq!(row(&db, &lib.files[0]).2, "my note");
 }

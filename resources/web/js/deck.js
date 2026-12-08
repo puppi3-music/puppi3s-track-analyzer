@@ -35,12 +35,98 @@ function deckSetVolume(v) {
   try { localStorage.setItem("ta-volume", String(v)); } catch (e) {}
 }
 DECK.audio.volume = deckVolume();
+async function deckCtx() {  // Web Audio: music (turned down under the click) and clicks, both through the volume
+  if (!DECK.ctx) {
+    DECK.ctx = new AudioContext(); DECK.gain = DECK.ctx.createGain(); DECK.gain.gain.value = deckVolume(); DECK.gain.connect(DECK.ctx.destination);
+    DECK.music = DECK.ctx.createGain(); DECK.music.connect(DECK.gain);
+  }
+  if (DECK.ctx.state === "suspended") await DECK.ctx.resume();
+}
+// ---------- a click on every beat: scheduled on the same clock as the music, so it's exact to the sample ----------
+const CLICK = { on: false, moved: false, nodes: [], upto: 0, timer: 0, buf: {} };  // moved: on the fix's grid, not the DJ app's
+function clickBuf(down) {  // a 3 kHz tick, well above the kick and bass; louder on the bar
+  return CLICK.buf[down] ??= (() => {
+    const sr = DECK.ctx.sampleRate, b = DECK.ctx.createBuffer(1, Math.round(0.03 * sr), sr), x = b.getChannelData(0);
+    for (let i = 0; i < x.length; i++) x[i] = (down ? 0.55 : 0.4) * Math.sin(2 * Math.PI * 3000 * i / sr) * Math.exp(-i / (0.008 * sr));
+    return b;
+  })();
+}
+function deckClick() {  // started, stopped, switched on or off, or the grid moved: drop the clicks to come and plan them again
+  clearInterval(CLICK.timer);
+  for (const n of CLICK.nodes) try { n.stop(); } catch (e) {}
+  CLICK.nodes = []; CLICK.upto = 0;
+  if (DECK.music) DECK.music.gain.value = CLICK.on ? 0.45 : 1;  // mastered tracks sit near full scale
+  if (CLICK.on && DECK.src) { clickPlan(); CLICK.timer = setInterval(clickPlan, 200); }
+}
+function clickPlan() {  // the clicks due in the next 1.2 s (a tab in the background wakes once a second)
+  const w = DECK.wa, c = DECK.c; if (!DECK.src || !w || !c?.bpm) return;
+  const beat = 60 / c.bpm, at = (c.grid_ms + (CLICK.moved ? gridShift(DECK.box) : 0)) / 1000, now = DECK.ctx.currentTime, till = now + 1.2;
+  const len = w.b - w.a, e = (Math.max(CLICK.upto, now, w.t0) - w.t0) / w.k;  // seconds of the track played by then
+  let lap = w.run ? 0 : Math.floor(e / len), p = w.a + e - lap * len;
+  CLICK.nodes = CLICK.nodes.filter(n => n._at > now - 0.1);
+  while (CLICK.upto < till) {
+    const j = Math.ceil((p - at) / beat - (p === w.a ? 0.005 : 0)), line = at + j * beat;  // a loop starting a hair after its line still clicks on it
+    if (line >= w.b - 0.002) { if (w.run || w.t0 + ++lap * len * w.k >= till) break; p = w.a; continue; }
+    const when = w.t0 + (lap * len + line - w.a) * w.k; if (when >= till) break;
+    const n = DECK.ctx.createBufferSource(); n.buffer = clickBuf(j % 4 === 0); n.connect(DECK.gain); n._at = when; n.start(Math.max(when, 0));
+    CLICK.nodes.push(n); p = line + beat / 2;
+  }
+  CLICK.upto = till;
+}
+// Playing with the click: the <audio> element's clock isn't exact enough to click along to, so the track comes in
+// sample-exact cuts (as loops do), each joined to the last with a short crossfade
+const RUN_SEC = 30, RUN_FADE = 0.01;
+async function deckRun(t, keep = false) {  // keep: the <audio> element plays on until the first cut is here
+  if (!keep) DECK.audio.pause();
+  deckStopLoop(); DECK.loop = null;
+  const ask = DECK.asked = (DECK.asked || 0) + 1, want = DECK.path, bpm = deckBpm(), dur = DECK.box._wave.dur, cuts = [];
+  t = Math.max(0, Math.min(t, dur - 0.1)); DECK.waiting = !keep; deckUi();
+  const run = { stop() { for (const s of cuts) try { s.stop(); } catch (e) {} }, disconnect() { for (const s of cuts) s.disconnect(); } };
+  const cut = async a => {
+    const r = await fetch(`/api/loop?path=${encodeURIComponent(want)}&start=${a}&len=${Math.min(RUN_SEC + RUN_FADE, dur - a)}${bpm ? `&bpm=${bpm}` : ""}`, { signal: prepFor(want) });
+    if (!r.ok) throw new Error((await readJSON(r)).error);
+    return DECK.ctx.decodeAudioData(await r.arrayBuffer());
+  };
+  const over = () => { if (DECK.src === run) { deckStopLoop(); DECK.active = null; deckSeek(0, false); } };
+  const add = (buf, a, skip = 0) => {  // a: where the cut starts in the track; skip: seconds into the cut to start at
+    const w = DECK.wa, s = DECK.ctx.createBufferSource(), v = DECK.ctx.createGain(), f = RUN_FADE * w.k;
+    let when = w.t0 + (a - w.a) * w.k + skip; const late = DECK.ctx.currentTime + 0.02 - when;  // came too late: in at the right place all the same
+    if (late > 0) { when += late; skip += late; }
+    const end = when + buf.duration - skip;
+    if (cuts.length) { v.gain.setValueAtTime(0, when); v.gain.linearRampToValueAtTime(1, when + f); }
+    s.buffer = buf; s.connect(v); v.connect(DECK.music); s.start(when, skip); cuts.push(s);
+    const next = a + RUN_SEC;
+    if (next >= dur - 0.1) { s.onended = over; return; }
+    v.gain.setValueAtTime(1, end - f); v.gain.linearRampToValueAtTime(0, end);
+    setTimeout(() => { if (DECK.src === run) cut(next).then(b => { if (DECK.src === run) add(b, next); }, () => { s.onended = over; }); },
+      Math.max(0, (end - DECK.ctx.currentTime - 12) * 1000));
+  };
+  try {
+    const k = await deckRatio(bpm);
+    await deckCtx();
+    const buf = await cut(t);
+    if (DECK.path !== want || DECK.asked !== ask) return;  // another jump or track meanwhile
+    const playing = keep && !DECK.audio.paused;
+    if (keep && !playing) { DECK.waiting = false; return; }  // paused meanwhile: the next Play clicks
+    const a = playing ? Math.max(t, deckTime()) : t;
+    DECK.audio.pause();
+    DECK.src = run; DECK.wa = { t0: DECK.ctx.currentTime + 0.04, a, b: dur, k, bpm, run: true }; DECK.waiting = false;
+    add(buf, t, (a - t) * k);
+    deckClick(); deckTick();
+  } catch (err) { if (DECK.path !== want || DECK.asked !== ask) return;
+    DECK.waiting = false; if (!aborted(err)) deckMsg(`Couldn't play with the click: ${forPage(err.message)}`); deckUi(); }
+}
 function deckAttach(c, box) {
   if (DECK.path !== c.path) { deckStopLoop(); DECK.audio.pause(); DECK.audio.removeAttribute("src"); DECK.audio.load(); DECK.path = c.path; DECK.loop = null; DECK.loaded = false; DECK.preparing = false; DECK.buf = null; DECK.bufPath = null; DECK.ready = null;
-    DECK.waiting = false; DECK.active = null; DECK.asked = (DECK.asked || 0) + 1; }  // a play still starting for the last track: dropped
+    DECK.waiting = false; DECK.active = null; DECK.asked = (DECK.asked || 0) + 1; CLICK.moved = false; }  // a play still starting for the last track: dropped
   DECK.c = c; DECK.box = box;
   box.querySelector("#dk-play")?.addEventListener("click", deckToggle);
   box.querySelector("#dk-vol")?.addEventListener("input", e => deckSetVolume(+e.target.value / 100));
+  box.querySelector("#dk-click")?.addEventListener("change", e => {
+    CLICK.on = e.target.checked; CLICK.moved = false;
+    if (CLICK.on && !DECK.src && !DECK.audio.paused && !DECK.waiting) deckRun(deckTime(), true); else deckClick();
+    deckUi();
+  });
   box.querySelector("#dk-stretch")?.addEventListener("change", e => {  // carry on from the same beat at the other tempo
     S.deckStretch = e.target.checked; deckPrefetch();
     const playing = deckPlaying() || DECK.waiting, t = deckTime(), loop = DECK.loop, active = DECK.active;
@@ -82,7 +168,7 @@ function deckReady() {  // the file loads only once you play or jump: opening a 
   return DECK.ready;
 }
 function deckTime() {  // where playback is now, looping or not, in Traktor's time (the track's own tempo)
-  if (DECK.src) { const w = DECK.wa, len = w.b - w.a; return w.a + (((DECK.ctx.currentTime - w.t0) / w.k) % len); }
+  if (DECK.src) { const w = DECK.wa, e = Math.max(0, DECK.ctx.currentTime - w.t0) / w.k; return w.run ? Math.min(w.b, w.a + e) : w.a + e % (w.b - w.a); }
   return (DECK.audio.currentTime || 0) / (DECK.loaded ? DECK.k : 1);
 }
 const deckPlaying = () => !!DECK.src || !DECK.audio.paused;
@@ -90,8 +176,12 @@ function deckStopLoop() {
   if (!DECK.src) return null;
   const t = deckTime();
   try { DECK.src.stop(); } catch (e) {}
-  DECK.src.disconnect(); DECK.src = null; DECK.wa = null; DECK.loop = null;
+  DECK.src.disconnect(); DECK.src = null; DECK.wa = null; DECK.loop = null; deckClick();
   return t;
+}
+function deckStop() {  // another track, or the panel closed: nothing plays, and a play still starting doesn't start
+  DECK.asked = (DECK.asked || 0) + 1; DECK.waiting = false; DECK.active = null;
+  deckStopLoop(); DECK.loop = null; DECK.audio.pause(); deckUi();
 }
 const LOOP_CLIPS = new Map();  // "path|start|length" -> decoded loop, the last few played
 async function deckLoop(a, b) {
@@ -103,8 +193,7 @@ async function deckLoop(a, b) {
   try {
     const k = await deckRatio(bpm);  // stretched loops are cut from the stretched track, so it's made first
     if (DECK.path !== want || DECK.asked !== ask) return;
-    if (!DECK.ctx) { DECK.ctx = new AudioContext(); DECK.gain = DECK.ctx.createGain(); DECK.gain.gain.value = deckVolume(); DECK.gain.connect(DECK.ctx.destination); }
-    if (DECK.ctx.state === "suspended") await DECK.ctx.resume();
+    await deckCtx();
     let buf = LOOP_CLIPS.get(key), whole = false;
     if (!buf) {
       try {
@@ -127,10 +216,12 @@ async function deckLoop(a, b) {
     if (DECK.path !== want || DECK.asked !== ask) return;  // another jump or track meanwhile
     const src = DECK.ctx.createBufferSource();
     src.buffer = buf; src.loop = true;
-    if (whole) { src.loopStart = a * k; src.loopEnd = b * k; src.connect(DECK.gain); src.start(0, a * k); }
-    else { src.connect(DECK.gain); src.start(0, 0); }  // the clip is exactly the loop
-    DECK.src = src; DECK.wa = { t0: DECK.ctx.currentTime, a, b, k, bpm }; DECK.waiting = false;
-    deckTick();
+    src.connect(DECK.music);
+    const t0 = DECK.ctx.currentTime + 0.04;  // a set time just ahead, so clicks can be placed against it
+    if (whole) { src.loopStart = a * k; src.loopEnd = b * k; src.start(t0, a * k); }
+    else src.start(t0, 0);  // the clip is exactly the loop
+    DECK.src = src; DECK.wa = { t0, a, b, k, bpm }; DECK.waiting = false;
+    deckClick(); deckTick();
   } catch (err) { if (DECK.path !== want || DECK.asked !== ask) return;  // another track meanwhile: its deck isn't this loop's
     DECK.loop = null; DECK.waiting = false; if (!aborted(err)) deckMsg(`Couldn't loop: ${forPage(err.message)}`); deckUi(); }
 }
@@ -138,6 +229,7 @@ function deckSeek(t, play = true, loop = null) {
   if (!DECK.path) return;
   DECK.active = null;
   if (loop) { deckLoop(loop[0], loop[1]); return; }
+  if (play && CLICK.on && DECK.box?._wave) { deckRun(t); return; }
   deckStopLoop(); DECK.loop = null;
   const want = DECK.path, ask = DECK.asked = (DECK.asked || 0) + 1;  // a later jump or a cancel wins
   DECK.waiting = play && !(DECK.loaded && DECK.audio.readyState >= 3 && DECK.readyBpm === deckBpm()); deckUi();
@@ -160,7 +252,7 @@ function deckToggle() {
   }
   if (DECK.src) { deckSeek(deckStopLoop(), false); deckUi(); return; }  // pause leaves the loop
   if (!DECK.audio.paused) { DECK.audio.pause(); return; }
-  if (DECK.loaded && DECK.readyBpm === deckBpm()) {
+  if (!CLICK.on && DECK.loaded && DECK.readyBpm === deckBpm()) {
     DECK.waiting = DECK.audio.readyState < 3; deckUi();
     DECK.audio.play().catch(err => { DECK.waiting = false; deckMsg(err.message); deckUi(); });
     return;
@@ -175,7 +267,7 @@ function deckTick() {
   step();
 }
 DECK.audio.addEventListener("play", deckTick);
-DECK.audio.addEventListener("playing", () => { DECK.waiting = false; deckUi(); });  // sound is coming out
+DECK.audio.addEventListener("playing", () => { DECK.waiting = false; deckUi(); if (CLICK.on && !DECK.src) deckRun(deckTime(), true); });  // sound is coming out (the click ticked while it was starting)
 DECK.audio.addEventListener("pause", () => deckUi());
 DECK.audio.addEventListener("canplay", () => { if (DECK.preparing) { DECK.preparing = false; deckUi(); } });
 DECK.audio.addEventListener("ended", () => { DECK.active = null; deckUi(); });
@@ -204,21 +296,27 @@ function deckUi() {
     if (b.textContent !== txt) b.textContent = txt;
     b.classList.toggle("on", on);
   });
+  box.querySelectorAll("[data-click]").forEach(b => {
+    const on = !!DECK.src && !!DECK.loop && CLICK.on && CLICK.moved === (b.dataset.click === "moved");
+    setText(b, on ? b.dataset.label.replace("▶", "⏸") : b.dataset.label); b.classList.toggle("on", on);
+  });
   box.querySelectorAll(".pads [data-loop]").forEach(b => b.classList.toggle("on", !!DECK.loop && Math.abs(+b.dataset.t - DECK.loop[0]) < 0.01));
   const w = box._wave, ph = box.querySelector("#ph"), pho = box.querySelector("#phov");
   if (!w || !ph) return;
   const show = (el, on) => { const d = on ? "block" : "none"; if (el.style.display !== d) el.style.display = d; };
   if (!DECK.loaded && !DECK.src && t === 0) { show(ph, false); show(pho, false); return; }
   const W = w.W(), span = w.st.v1 - w.st.v0;
-  if (deckPlaying() && box.querySelector("#dk-follow")?.checked && w.zoomed() && (t < w.st.v0 || t > w.st.v0 + span * 0.85)) w.setView(t - span * 0.15, t + span * 0.85);
+  if (deckPlaying() && box.querySelector("#dk-follow")?.checked && !box._look && w.zoomed() && (t < w.st.v0 || t > w.st.v0 + span * 0.85)) w.setView(t - span * 0.15, t + span * 0.85);
   const x = w.X(t);
   show(ph, x >= 0 && x <= W); ph.style.transform = `translateX(${x}px)`;  // a transform moves it without a layout
   show(pho, true); pho.style.transform = `translateX(${t / w.dur * W}px)`;
 }
 document.addEventListener("keydown", e => {
-  if (e.defaultPrevented || !DECK.path || !$("#drawer").classList.contains("open") || DECK.path !== $("#drawer").dataset.path || e.target.closest("input, textarea, select") || overlayOpen()) return;
+  const field = e.target.closest("input, textarea, select, .pickbtn"), tick = field?.type === "checkbox";  // a tick box takes no key but Space
+  if (e.defaultPrevented || !DECK.path || !$("#drawer").classList.contains("open") || DECK.path !== $("#drawer").dataset.path || (field && !tick) || overlayOpen()) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;  // leave the browser's own shortcuts alone (⌘1 switches tab, alt+← goes back)
   const c = DECK.c, t = deckTime();
+  if (e.code === "Space" && (tick || e.target.closest("summary"))) return;  // it ticks or folds that
   if (e.code === "Space") { e.preventDefault(); e.target.closest("button")?.blur(); deckToggle(); }  // blur: a focused ▶ Play would toggle again on keyup
   else if (/^Digit[1-8]$/.test(e.code)) {
     const n = +e.code.slice(5) - 1, p = PEND?.path === c.path ? PEND : null;  // with cues ticked: the slots as the pads show them
@@ -336,6 +434,21 @@ function drawWave(c, box) {
     const data = fine || (st.detail && span < dur * 0.6 ? st.detail : over);
     waveColumns(g, data, st.v0, st.v1, TOP, BOT, W, 1);
     for (const [x, w, a] of onTop) { g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(x, TOP, w, BOT - TOP); }
+    if (box._look && box._grid && pxBeat >= 20) {  // the beat grid's close look: its lines bright, the moved ones dashed, a ruler
+      const t0 = c.grid_ms / 1000, sh = gridShift(box) / 1000;
+      for (let k = Math.ceil((st.v0 - t0) / beat) - 1; t0 + k * beat < st.v1 + beat; k++) {
+        const x = Math.round(X(t0 + k * beat)), down = k % 4 === 0;
+        g.fillStyle = down ? "rgba(255,255,255,.95)" : "rgba(255,255,255,.7)"; g.fillRect(x - (down ? 1 : 0), TOP - 4, down ? 2 : 1, BOT - TOP + 4);
+        if (Math.abs(sh) < 5e-5) continue;
+        const m = X(t0 + k * beat + sh);
+        g.setLineDash([4, 3]); g.strokeStyle = "#ffd23f"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(m, TOP); g.lineTo(m, BOT); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+      }
+      const r = W * 0.01 / span, y = BOT - 6;  // 10 ms, to judge how far off a kick is
+      if (r >= 4) {
+        g.fillStyle = "rgba(255,255,255,.8)"; g.fillRect(W - 12 - r, y, r, 2); g.fillRect(W - 12 - r, y - 3, 1, 5); g.fillRect(W - 13, y - 3, 1, 5);
+        g.textAlign = "right"; g.fillText("10 ms", W - 16 - r, y + 3); g.textAlign = "left";
+      }
+    }
     const vis = x => x > -40 && x < W + 40;
     const hov = box._hoverPath === c.path ? box._hover || [] : [];
     for (const [a, b] of hov) {  // the approve-panel row under the mouse: its span (a loop) or bar (a cue), lit up

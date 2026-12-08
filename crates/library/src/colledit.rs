@@ -770,7 +770,7 @@ pub fn tag_from_db(sql: &mut dyn Sql, cx: &mut Ctx<'_>, o: &TagOpts<'_>) -> Resu
     }
     let mut st = Stats(["written", "unchanged", "skipped_low_score", "skipped_changed_since_scan", "missing", "errors"]
         .iter().map(|k| (k.to_string(), 0)).collect());
-    let mut examples = Vec::new();
+    let (mut examples, mut told) = (Vec::new(), Vec::new());
     let has_genre = o.fields.iter().any(|f| f == "genre");
     let is_held = |p: &str| has_genre && o.genre_held.contains(p);
     if has_genre && !o.genre_held.is_empty() {
@@ -817,6 +817,8 @@ pub fn tag_from_db(sql: &mut dyn Sql, cx: &mut Ctx<'_>, o: &TagOpts<'_>) -> Resu
             st.add("unchanged");
             continue;
         }
+        told.push(crate::changes::row(&p, w.iter().zip(&current).filter(|((_, v), c)| c.as_deref() != Some(v.as_str()))
+            .map(|((k, v), c)| crate::changes::change(k, c.as_deref().unwrap_or(""), v)).collect()));
         if examples.len() < 15 {
             let mut e = vec![("file".to_string(), Json::Str(pathpy::name(&p, WIN)?))];
             for ((k, v), c) in w.iter().zip(&current) {
@@ -851,6 +853,7 @@ pub fn tag_from_db(sql: &mut dyn Sql, cx: &mut Ctx<'_>, o: &TagOpts<'_>) -> Resu
                        ("fields".to_string(), Json::List(o.fields.iter().map(|f| Json::Str(f.clone())).collect()))];
     out.extend(st.0.into_iter().map(|(k, n)| (k, Json::Int(n))));
     out.push(("examples".into(), Json::List(examples)));
+    out.push(("track_changes".into(), Json::List(told)));
     Ok(Json::Object(out))
 }
 
@@ -867,7 +870,7 @@ pub fn untag(sql: &mut dyn Sql, cx: &mut Ctx<'_>, roots: Option<&[String]>, dry_
             rows.push(r);
         }
     }
-    let (mut done, mut missing, mut errors, mut examples) = (0, 0, 0, Vec::new());
+    let (mut done, mut missing, mut errors, mut examples, mut tracks) = (0, 0, 0, Vec::new(), Vec::new());
     for r in rows {
         let Value::Text(p) = r.get("path") else { unreachable!() };
         if !pathpy::exists(&p)? {
@@ -875,6 +878,18 @@ pub fn untag(sql: &mut dyn Sql, cx: &mut Ctx<'_>, roots: Option<&[String]>, dry_
             continue;
         }
         let name = pathpy::name(&p, WIN)?;
+        if let Ok(f) = open_tags(&p) {
+            let mut c = vec![];
+            for k in TAG_KEYS {
+                let (from, to) = (f.get(k).unwrap_or_default(), text(&r.get(k))?.unwrap_or_default());
+                if from != to {
+                    c.push(crate::changes::change(k, &from, &to));
+                }
+            }
+            if !c.is_empty() {
+                tracks.push(crate::changes::row(&p, c));
+            }
+        }
         if examples.len() < 15 {
             let g = text(&r.get("genre"))?.filter(|g| !g.is_empty()).unwrap_or_else(|| "(empty)".into());
             examples.push(Json::Object(vec![("file".into(), Json::Str(name.clone())), ("genre".into(), Json::Str(g))]));
@@ -914,7 +929,7 @@ pub fn untag(sql: &mut dyn Sql, cx: &mut Ctx<'_>, roots: Option<&[String]>, dry_
     Ok(Json::Object(vec![
         ("dry_run".into(), Json::Bool(dry_run)),
         ((if dry_run { "would_restore" } else { "restored" }).into(), Json::Int(done)),
-        ("missing".into(), Json::Int(missing)), ("errors".into(), Json::Int(errors)), ("examples".into(), Json::List(examples)),
+        ("missing".into(), Json::Int(missing)), ("errors".into(), Json::Int(errors)), ("examples".into(), Json::List(examples)), ("track_changes".into(), Json::List(tracks)),
     ]))
 }
 
@@ -1020,12 +1035,14 @@ pub struct Search {
     pub order: String,
     pub color: Option<String>,
     pub exact_genre: Option<String>,
+    /// a path left out (the track whose mixes are asked for)
+    pub skip: Option<Value>,
 }
 
 impl Default for Search {
     fn default() -> Self {
         Search { genre: None, bpm_min: None, bpm_max: None, camelot: None, harmonic: false, text: None,
-                 track_type: Some("track".into()), limit: Value::Int(50), order: "bpm".into(), color: None, exact_genre: None }
+                 track_type: Some("track".into()), limit: Value::Int(50), order: "bpm".into(), color: None, exact_genre: None, skip: None }
     }
 }
 
@@ -1048,8 +1065,8 @@ fn shown(r: &[Value]) -> Result<Json> {
     Ok(Json::Object(o))
 }
 
-/// search(...): {"matches", "showing", "tracks"}.
-pub fn search(sql: &mut dyn Sql, s: &Search, color_names: &[String]) -> Result<Json> {
+/// search's WHERE conditions and their values.
+fn wheres(s: &Search) -> Result<(Vec<String>, Vec<Value>)> {
     let some = |o: &Option<String>| o.as_deref().filter(|x| !x.is_empty()).map(str::to_owned);
     let mut wh = vec!["error IS NULL OR error LIKE 'tags:%'".to_string()];
     let mut args: Vec<Value> = Vec::new();
@@ -1086,6 +1103,16 @@ pub fn search(sql: &mut dyn Sql, s: &Search, color_names: &[String]) -> Result<J
         wh.push("LOWER(COALESCE(traktor_color, color)) = LOWER(?)".into());
         args.push(t(py::strip(&c)));
     }
+    if let Some(p) = &s.skip {
+        wh.push("path != ?".into());
+        args.push(p.clone());
+    }
+    Ok((wh, args))
+}
+
+/// search(...): {"matches", "showing", "tracks"}.
+pub fn search(sql: &mut dyn Sql, s: &Search, color_names: &[String]) -> Result<Json> {
+    let (wh, args) = wheres(s)?;
     let color_order = format!("COALESCE(CASE traktor_color {} END, color_position)",
         color_names.iter().enumerate().map(|(i, n)| format!("WHEN '{n}' THEN {}", i + 1)).collect::<Vec<_>>().join(" "));
     let order = match s.order.as_str() {
@@ -1129,6 +1156,13 @@ fn fnum(v: &Value) -> Result<f64> {
 
 /// mix_suggestions(query, ...): tracks that mix with the one found (BPM, harmonic key, same genre).
 pub fn mix_suggestions(sql: &mut dyn Sql, query: &str, pct: f64, same_genre: bool, limit: i64, color_names: &[String]) -> Result<Json> {
+    mix_wheel(sql, query, pct, same_genre, limit, color_names, None, false)
+}
+
+/// mix_suggestions for the track panel's wheel: `only` lists that one key instead of the ones that mix, and `counts`
+/// adds `keys`, how many tracks each key has within the BPM range (and the genre), whichever keys are listed.
+#[allow(clippy::too_many_arguments)]
+pub fn mix_wheel(sql: &mut dyn Sql, query: &str, pct: f64, same_genre: bool, limit: i64, color_names: &[String], only: Option<&str>, counts: bool) -> Result<Json> {
     let Some(seed) = find_one(sql, query)? else {
         return Err(Error::Py(format!("ValueError: No scanned track matches '{query}'.")));
     };
@@ -1140,29 +1174,25 @@ pub fn mix_suggestions(sql: &mut dyn Sql, query: &str, pct: f64, same_genre: boo
     let (sb, Value::Text(sc)) = (fnum(&sb)?, sc) else { return unsup("a Camelot code that isn't text") };
     let tol = sb * pct / 100.0;
     let genre = seed.or(&["my_genre", "genre"]);
-    let genre_s = match &genre { Value::Text(g) => g.clone(), Value::Null => "None".into(), _ => return unsup("a genre that isn't text") };
+    let genre = match &genre { Value::Text(g) => Some(g.clone()), Value::Null => None, _ => return unsup("a genre that isn't text") };
+    let only = only.map(|k| py::strip(k).to_uppercase()).filter(|k| !k.is_empty());
+    // the track itself is left out by the query: dropped from the rows instead, it stayed in `matches` when it sorted past the limit
     let s = Search {
-        exact_genre: if same_genre { text(&genre)? } else { None },
+        exact_genre: genre.clone().filter(|_| same_genre),
         bpm_min: Some(Value::Real(sb - tol)), bpm_max: Some(Value::Real(sb + tol)),
-        camelot: Some(sc.clone()), harmonic: true, limit: Value::Int(limit + 1), order: "bpm".into(),
-        track_type: Some("track".into()), ..Default::default()
+        camelot: Some(only.clone().unwrap_or_else(|| sc.clone())), harmonic: only.is_none(), limit: Value::Int(limit.max(0)), order: "bpm".into(),
+        track_type: Some("track".into()), skip: Some(seed.get("path")), ..Default::default()
     };
     let Json::Object(mut res) = search(sql, &s, color_names)? else { unreachable!() };
-    let path = seed.get("path");
-    let (Json::Int(mut matches), Json::List(tracks)) = (res[0].1.clone(), res[2].1.clone()) else { unreachable!() };
-    let before = tracks.len();
-    let pj = to_json(&path)?;
-    let mut kept: Vec<Json> = tracks.into_iter().filter(|tr| match tr {
-        Json::Object(o) => o.iter().find(|e| e.0 == "path").map(|e| &e.1) != Some(&pj),
-        _ => true,
-    }).collect();
-    kept.truncate(limit.max(0) as usize);
-    if kept.len() < before {
-        matches -= 1;
+    if counts {
+        let (wh, args) = wheres(&Search { camelot: None, ..s })?;
+        let rows = q(sql, &format!("SELECT {CAMELOT_SQL} AS k, COUNT(*) FROM tracks WHERE ({}) GROUP BY k", wh.join(") AND (")), &args)?;
+        let keys = rows.into_iter().filter_map(|r| match (&r[0], &r[1]) {
+            (Value::Text(k), Value::Int(n)) => Some((k.clone(), Json::Int(*n))),
+            _ => None,
+        }).collect();
+        res.push(("keys".into(), Json::Object(keys)));
     }
-    res[0].1 = Json::Int(matches);
-    res[1].1 = Json::Int(kept.len() as i64);
-    res[2].1 = Json::List(kept);
     // the seed as the results show a track: our key (the CNN's where measured), as search shows it (docs/notes/bugs.md)
     let mut sd = Vec::new();
     for k in SHOW {
@@ -1179,9 +1209,12 @@ pub fn mix_suggestions(sql: &mut dyn Sql, query: &str, pct: f64, same_genre: boo
         }
     }
     res.push(("seed".into(), Json::Object(sd)));
-    let mut rule = format!("BPM within ±{}%, Camelot {}", crate::mixes::fmt_g(pct), camelot_neighbors(&sc)?.join(", "));
-    if same_genre {
-        rule.push_str(&format!(", genre {genre_s}"));
+    let mut rule = format!("BPM within ±{}%, Camelot {}", crate::mixes::fmt_g(pct), match &only {
+        Some(k) => k.clone(),
+        None => camelot_neighbors(&sc)?.join(", "),
+    });
+    if let Some(g) = genre.filter(|_| same_genre) {
+        rule.push_str(&format!(", genre {g}"));
     }
     res.push(("rule".into(), Json::Str(rule)));
     Ok(Json::Object(res))

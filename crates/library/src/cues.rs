@@ -284,7 +284,7 @@ pub struct CuesPass {
     pub done: Vec<String>,
 }
 
-const NOGRID: &str = "nogrid";
+pub const NOGRID: &str = "nogrid";
 
 fn cue_type(t: Option<&str>) -> Option<String> {
     Some(match t? {
@@ -331,7 +331,7 @@ fn start_or(a: &crate::traktor::Attrs, default: f64) -> Result<f64> {
 }
 
 /// `same_grid(key, bpm, grid_ms)`.
-fn same_grid(key: &str, bpm: f64, grid_ms: f64) -> bool {
+pub fn same_grid(key: &str, bpm: f64, grid_ms: f64) -> bool {
     let k = key.split_once('|').map_or(key, |(_, r)| r);
     k == format!("{}|{}", fixed(bpm, 4, false), fixed(grid_ms, 3, false))
 }

@@ -59,6 +59,36 @@ fn stop_button_stops_a_job_cleanly() {
     assert!(!at(&j, "error").truthy());
 }
 
+/// Reanalyse: the tracks asked for are analysed again and no others, and the rest of the library stays; a file that's
+/// gone, a folder or no track at all is refused.
+#[test]
+fn reanalyse_takes_only_the_tracks_asked_for() {
+    let lib = library();
+    lib.scan();
+    let con = || rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let paths: Vec<String> = { let c = con(); let mut q = c.prepare("SELECT path FROM tracks ORDER BY path").unwrap();
+                               let r = q.query_map([], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect(); r };
+    assert!(paths.len() > 2);
+    con().execute("UPDATE tracks SET scanned_at = 'before', genre = 'Wrong'", []).unwrap();
+    let web = lib.web();
+    let start = |p: Vec<String>| web.post("/api/jobs/start", &body(vec![("action", Json::Str("reanalyse".into())),
+        ("options", Json::Object(vec![("paths".into(), Json::List(p.into_iter().map(Json::Str).collect()))]))]));
+    for bad in [vec![], vec![lib.music.join("gone.mp3").display().to_string()], vec![lib.music.display().to_string()], vec!["a.mp3".into()]] {
+        assert_eq!(start(bad.clone()).0, 400, "{bad:?}");
+    }
+    let (st, r) = start(paths[..2].to_vec());
+    assert_eq!(st, 200, "{}", store::pyjson::dumps(&r));
+    let job = || at(&jobs(&web), "job").clone();
+    assert!(wait_for(60, || !at(&job(), "running").truthy()), "{}", lines(&job()));
+    assert_eq!(int(at(&job(), "returncode")), 0, "{}", lines(&job()));
+    assert_eq!(int(at(at(at(&job(), "result"), "this_run"), "analyzed")), 2);
+    let c = con();
+    let mut q = c.prepare("SELECT path, scanned_at = 'before', genre IS 'Wrong' FROM tracks ORDER BY path").unwrap();
+    let got: Vec<(String, bool, bool)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(|x| x.unwrap()).collect();
+    let want: Vec<(String, bool, bool)> = paths.iter().enumerate().map(|(i, p)| (p.clone(), i >= 2, i >= 2)).collect();
+    assert_eq!(got, want);
+}
+
 /// A program that can't start (gone since the page looked) leaves no job behind: the page isn't busy until restarted,
 /// and the next job starts.
 #[cfg(unix)]

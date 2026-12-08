@@ -198,6 +198,51 @@ fn probe(db: Option<&str>) -> Result<(), Error> {
 
 // ---- _write ------------------------------------------------------------------------------------------------------
 
+/// A track as the previews compare it.
+struct TrackNow {
+    id: String,
+    path: String,
+    genre: String,
+    colour: &'static str,
+    comment: String,
+    cues: Vec<library::changes::Cue>,
+}
+
+fn tracks_now(s: &Session, cues: bool) -> Result<Vec<TrackNow>, Error> {
+    use library::changes as ch;
+    by_path(s)?.into_iter().map(|(path, c)| {
+        let [genre, colour, comment] = cur_fields(&c)?;
+        let cues = if cues { s.cues(&c.id).map_err(werr)? } else { vec![] };
+        let cues = cues.into_iter().map(|q| {
+            let (ms, out) = (q.in_ms.unwrap_or(0), q.out_ms.unwrap_or(-1));
+            ch::Cue { loop_: out > ms, ms: ms as f64, len: if out > ms { (out - ms) as f64 } else { 0.0 }, name: String::new(),
+                      hotcue: q.kind.and_then(|k| rbl::HOT_CUE_KINDS.iter().position(|x| *x == k)).map_or(-1, |i| i as i64) }
+        }).collect();
+        Ok(TrackNow { id: c.id, path, genre: genre.unwrap_or_default(), cues, comment: comment.unwrap_or_default(),
+                      colour: ch::colour(colour.and_then(|c| c.parse().ok()).and_then(rb_to_our)) })
+    }).collect()
+}
+
+/// library::changes' rows for what a write changed in master.db.
+fn tracks_changed(was: &[TrackNow], now: &[TrackNow]) -> Vec<Json> {
+    use library::changes as ch;
+    let old: HashMap<&str, &TrackNow> = was.iter().map(|t| (t.id.as_str(), t)).collect();
+    now.iter().filter_map(|t| {
+        let Some(o) = old.get(t.id.as_str()) else { return Some(ch::row(&t.path, vec![ch::change("track", "", "added")])) };
+        let mut c = vec![];
+        for (field, from, to) in [("file", o.path.as_str(), t.path.as_str()), ("genre", &o.genre, &t.genre), ("colour", o.colour, t.colour)] {
+            if from != to {
+                c.push(ch::change(field, from, to));
+            }
+        }
+        if o.comment != t.comment {
+            c.push(ch::comment(&o.comment, &t.comment));
+        }
+        c.extend(ch::cues(&o.cues, &t.cues));
+        (!c.is_empty()).then(|| ch::row(&t.path, c))
+    }).collect()
+}
+
 /// rekordbox._write: master.db found, Rekordbox closed, `collection` and `dry_run` in the stats, a backup (before
 /// opening), change(session, stats, today) says whether it changed anything, then commit (or roll back), the mark
 /// for undo and the log lines.
@@ -220,8 +265,13 @@ fn write(db: Option<&str>, dry: bool, what: &str, stats: &mut Stats,
         }
         Err(e) => return Err(werr(e)),
     };
+    let cues = what == "the cues";
+    let was = tracks_now(&s, cues)?;
     let changed = change(&mut s, stats, &clk.date)?;
     tk::put(stats, "changed", Json::Bool(changed));
+    if changed {
+        tk::put_changes(stats, tracks_changed(&was, &tracks_now(&s, cues)?), vec![]);
+    }
     if dry || !changed {
         drop(s);
     } else {
@@ -456,6 +506,15 @@ pub(super) fn write_playlists(lists: &[(String, Option<Vec<String>>)], folder: &
             s.delete_playlist(&parent).map_err(werr)?;
         }
         let changed = !written.is_empty() || !removed.is_empty();
+        let n = |v: &Json| if let Json::Int(i) = v { usize::try_from(*i).ok() } else { None };
+        let rows = written.iter().map(|(name, v)| (name, replaced.contains(name).then_some(0), n(v))).chain(removed.iter().map(|name| (name, Some(0), None)));
+        tk::put_changes(st, vec![], rows.map(|(name, was, tracks)| {
+            let mut j = library::changes::list(&format!("{folder} / {name}"), "playlist", was, tracks);
+            if let Json::Object(o) = &mut j {
+                o.retain(|(k, _)| k != "was"); // how many it had isn't read
+            }
+            j
+        }).collect());
         tk::put(st, "playlists", Json::Object(written));
         tk::put(st, "removed", strs(&removed));
         tk::put(st, "replaced", strs(&replaced));
@@ -1570,10 +1629,12 @@ pub(super) fn cues_step(rdb: Option<&str>, dry: bool, todo: Vec<(String, library
     let mut skipped: Vec<String> = vec![];
     let mut done: HashSet<String> = HashSet::new();
     let clock = |s: f64| library::cues::clock(s);
+    let mut later = vec![];
     if dry {
         for p in pending {
             let Some(t) = map.get(p) else { continue };
             let r = library::cues::resolve(&[], &t.plan, t.bpm.unwrap_or(120.0))?;
+            later.extend(super::cues_later(p, &t.plan, &r.adds));
             for &(i, sl) in &r.adds {
                 let a = &t.plan.add[i];
                 examples.push(format!("{}: + {} at {} in slot {}{} (track added by this sync)", name_of(p), a.name, clock(a.ms / 1000.0)?,
@@ -1639,6 +1700,7 @@ pub(super) fn cues_step(rdb: Option<&str>, dry: bool, todo: Vec<(String, library
             Ok(Some(out))
         };
         write_cues(&want, rdb, dry, &mut stats, plan_for)?;
+        tk::put_changes(&mut stats, later, vec![]);
     }
     for (k, v) in ["tracks", "cues_added", "cues_moved", "cues_renumbered", "cues_deleted"].iter().zip(c) {
         tk::put(&mut stats, k, Json::Int(v));

@@ -6,6 +6,20 @@ mod common;
 use common::*;
 
 #[test]
+fn setup_opens_when_rekordboxs_cues_cant_be_read() {
+    let lib = library();
+    lib.scan();
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    rb_open(&db).execute_batch("UPDATE djmdContent SET BPM = 'fast'").unwrap(); // its tracks can be read, its grids can't
+    let web = lib.web();
+    let st = web.get("/api/setup"); // the count of new colours and cues is left out
+    assert!(get(at(&st, "colours"), "new").is_none(), "{}", store::pyjson::dumps(&st));
+    assert_eq!(str_of(at(at(at(&st, "dj_app"), "rekordbox"), "database")), db.to_str().unwrap());
+    assert!(!at(&web.get("/api/to-learn"), "cues").truthy());
+}
+
+#[test]
 fn page_switches_app_and_database() {
     let lib = library();
     let mut files = lib.files.clone();

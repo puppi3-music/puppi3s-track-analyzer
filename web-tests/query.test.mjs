@@ -7,7 +7,7 @@ import vm from "node:vm";
 const file = new URL("../resources/web/js/query.js", import.meta.url);
 const box = vm.createContext({});
 vm.runInContext('"use strict";\n' + fs.readFileSync(file, "utf8"), box, { filename: "query.js" });
-const { QUERY, TF0 } = vm.runInContext("({ QUERY, TF0 })", box);
+const { QUERY, TF0, camelotNeighbours, camelotAlso } = vm.runInContext("({ QUERY, TF0, camelotNeighbours, camelotAlso })", box);
 
 const env = { genres: ["Techno", "Hard Techno", "Tech House", "House"], colours: ["Red", "Orange", "Blue"], now: new Date(2026, 11, 6, 12).getTime() };
 const T = [
@@ -73,6 +73,29 @@ test("what a menu can show goes into the menu, the rest into terms", () => {
   assert.deepEqual(F("bpm:128 -colour:red hype:>=7 hype:>=7"), { terms: ["bpm:128", "-colour:red", "hype:>=7"] });
   assert.deepEqual(F("grid:off"), { cues: "grid" }); assert.deepEqual(F("type:any is:error"), { type: "", errors: true });
 });
+test("filters that share a menu: both count", () => {
+  const F = line => { const f = QUERY.fromText(line, env); return plain(Object.fromEntries(Object.entries(f).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(TF0[k])))); };
+  // two BPMs are one range; ones that don't meet: the second
+  assert.deepEqual(F("bpm:>=124 bpm:<=130"), { bpmMin: "124", bpmMax: "130" }); assert.deepEqual(F("bpm:<=130 bpm:>=124"), { bpmMin: "124", bpmMax: "130" });
+  assert.deepEqual(F("bpm:124-128 bpm:>=126"), { bpmMin: "126", bpmMax: "128" }); assert.deepEqual(F("bpm:124-128 bpm:140-150"), { bpmMin: "140", bpmMax: "150" });
+  is("bpm:>=124 bpm:<=130", "a");
+  assert.deepEqual(F("cues:some grid:off"), { cues: "some", terms: ["grid:off"] });
+  assert.deepEqual(F("key:unsure cues:none key:8A"), { cues: "key", key: "8A", terms: ["cues:none"] });
+  assert.deepEqual(F("held:genre held:colour"), { held: "genre", terms: ["held:colour"] });
+  assert.deepEqual(F("genre:techno genre:house"), { genre: "Techno", terms: ["genre:house"] }); assert.deepEqual(F("genre:techno genre:Techno"), { genre: "Techno" });
+  is('genre:"tech house" genre:house', "b"); is("genre:techno genre:house", "");
+  // a track has one of these: the second replaces the first
+  assert.deepEqual(F("key:8A~ key:9A"), { key: "9A" }); assert.deepEqual(F("colour:red colour:blue"), { colour: "Blue" }); assert.deepEqual(F("type:mix type:track"), {});
+  // the line reads back the same
+  for (const line of ["cues:some grid:off", "key:unsure cues:none", "held:genre held:colour"]) assert.equal(QUERY.toText(QUERY.fromText(QUERY.toText(QUERY.fromText(line, env)), env)), line);
+});
+test("accents don't count, typed or in the names", () => {
+  const list = [{ type: "track", artist: "Âme", title: "Déjà Vu", filename: "Cafe\u0301.wav", album: "Straße", dj: { label: "Bjørn" } }, { type: "track", artist: "한국", title: "x" }];
+  const n = line => QUERY.filter(list, QUERY.fromText(line, env), env).rows.length;
+  for (const line of ["ame", "âme", "DEJA", "cafe", "café", "strasse", "straße", "artist:ame", "title:déja", "label:bjorn", "file:café", "-한국"]) assert.equal(n(line), 1, line);
+  assert.equal(n("한"), 1); assert.equal(n("하"), 0);  // a syllable is a letter, not an accent
+  assert.equal(n("-ame"), 1);
+});
 test("a chip is made at a space, or with Enter; the words stay", () => {
   const step = (q, all) => { const f = QUERY.commit({ ...TF0, q }, env, all); return [f.q, [...f.terms], f.bpmMin]; };
   assert.deepEqual(step("acid hype:>=7"), ["acid hype:>=7", [], ""]);
@@ -117,4 +140,41 @@ test("colour:differs: over the recolour threshold, nothing decided yet", () => {
   const C = vm.runInContext("CHECKS.differs", box), r = more => ({ colour_review: { meets: true, ...more } });
   assert.ok(C(r()));
   for (const t of [{}, { colour_review: {} }, r({ marked: "keep" }), { ...r(), colour_set: "Red" }]) assert.ok(!C(t));
+});
+
+test("the menus' choices: what each would show with the other filters as they are", () => {
+  const T = (genre, key, colour, more = {}) => ({ type: "track", genre, mix_camelot: key, traktor_color: colour, mix_bpm: 128, ...more });
+  const list = [T("Techno", "11A", "Red", { genre_2: "Acid Techno" }), T("House", "11A", "Blue", { held_genre: true, own_cues: 3 }), T("Acid Trance", "4A", "Red"),
+    T("House", "11A", "Red", { type: "dj_mix" }), T("Trance", "11A", null, { mix_bpm: 140 })];
+  const at = f => QUERY.filter(list, { ...TF0, ...f }, env), names = o => Object.keys(o).sort().join(", ");
+  // Acid Trance has no 11A, so it isn't listed; a second genre is
+  let r = at({ type: "", key: "11a" });
+  assert.equal(r.rows.length, 4);
+  assert.equal(names(r.counts.genre), "Acid Techno, House, Techno, Trance");
+  assert.equal(r.counts.genre.House, 2);
+  assert.equal(names(r.counts.type), "dj_mix, track");
+  // a menu doesn't narrow itself: with House picked, Techno is still there to change to
+  r = at({ key: "11A", genre: "House" });
+  assert.equal(r.rows.length, 1);
+  assert.equal(names(r.counts.genre), "Acid Techno, House, Techno, Trance");
+  assert.equal(names(r.counts.colour), "Blue");
+  assert.equal(names(r.counts.held), "any, genre");
+  assert.equal(r.counts.cues.some, 1);
+  // a colour leaves what has it; two menus that don't match leave nothing but the way out of each
+  assert.equal(names(at({ colour: "Blue" }).counts.genre), "House");
+  r = at({ colour: "Blue", genre: "Acid Trance" });
+  assert.equal(r.rows.length, 0);
+  assert.equal(names(r.counts.genre) + " / " + names(r.counts.colour), "House / Red");
+  // the rest count too: BPM, typed filters and words
+  assert.equal(names(at({ bpmMin: "135" }).counts.genre), "Trance");
+  assert.equal(names(at({ q: "colour:red key:11A" }).counts.genre), "Acid Techno, Techno");
+  // from the Overview a genre is a track's top one
+  assert.equal(names(at({ key: "11A", genre: "House", genreTop: true }).counts.genre), "House, Techno, Trance");
+});
+test("the wheel's keys that also work: the diagonals and two round, round the clock too", () => {
+  assert.equal(camelotAlso("7A").join(" "), "6B 8B 5A 9A");
+  assert.equal(camelotAlso("1B").join(" "), "12A 2A 11B 3B");
+  assert.equal(camelotAlso("12a").join(" "), "11B 1B 10A 2A");
+  assert.equal(camelotAlso("13A").length + camelotAlso("").length, 0);
+  assert.equal(camelotNeighbours("7A").join(" "), "7A 6A 8A 7B");  // what key:7A~ lists: no wider
 });

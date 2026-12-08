@@ -576,7 +576,8 @@ says so.
     from another tab says so in a toast.
   - Overview's Keys card is the wheel, shaded with the hype ramp (its text contrast is already checked), the counts in
     it. A key shows its tracks and the ones that mix with it. Colours moved under Genres, to balance the wheel's height.
-    The panel's small wheel is one link to the same list, the keys written under it.
+    The panel's small wheel is one link to the same list, the keys written under it. (Later, before 2.0: a click locks the
+    key first, and the small wheel goes to a full one in "Mixes well with".)
   - Checks: 66 steps in Chrome with real keys and clicks, at 1024, 1280 and 400 px, the snapshot offline; no script
     errors; every budget met (big: Tracks' first rows 449 ms, a keystroke 39; the collection: 296 and 37). In the
     palette, a keystroke over 5,000 tracks takes 2–18 ms. `node --test` gains `fuzzy.test.mjs`. No Rust change.
@@ -658,3 +659,7 @@ says so.
     `docs/img` is re-shot. `readme_shots` keeps real covers and remixers' names out (covers came with 17-14; a title kept what it had
     in brackets) and follows the panel's new order. No new setting, so docs/commands is unchanged.
   - Checks: the suite (513 tests, one new), `node --test` (35), `ref_coverage.py`, `doc_drift.py`.
+- **2026-12-06, after 17-15: mixes in the palette (asked for while trying 2.0).** The look OK'd.
+  - Found by date or name, or by a track played in one, which opens at that track's row; "rain nov" narrows by both. Newest first.
+  - `/api/saved` gives each mix's tracks. Tests: `mixfind.test.mjs`, and `page_mix.rs`' list test has the tracks.
+    The shot list gains `palette-mixes`, `palette-dates` and `mix-found`.

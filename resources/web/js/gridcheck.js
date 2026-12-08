@@ -1,150 +1,112 @@
 // ---------- beat grid check (gridfix.py): does Traktor's grid sit on the kicks? ----------
-const GRIDPLAY = { src: null, btn: null };
-function gridStop() {
-  if (GRIDPLAY.src) { try { GRIDPLAY.src.stop(); } catch (e) {} }
-  if (GRIDPLAY.btn) GRIDPLAY.btn.textContent = GRIDPLAY.btn.dataset.label;
-  GRIDPLAY.src = GRIDPLAY.btn = null;
-}
-// A few bars where the kick plays, looped, with a click on each grid line: as Traktor has it (shift 0) or moved
-async function gridClick(path, g, shift, btn) {
-  if (GRIDPLAY.btn === btn) return gridStop();
-  gridStop(); deckStopLoop(); DECK.audio.pause();
-  const t0 = g.preview_ms ?? g.grid_ms, beats = 16, beat = g.beat_ms;  // a stretch whose kick agreed with the reading
-  btn.dataset.label ??= btn.textContent; btn.textContent = "Loading…"; GRIDPLAY.btn = btn;
-  try {
-    if (!DECK.ctx) { DECK.ctx = new AudioContext(); DECK.gain = DECK.ctx.createGain(); DECK.gain.gain.value = deckVolume(); DECK.gain.connect(DECK.ctx.destination); }
-    if (DECK.ctx.state === "suspended") await DECK.ctx.resume();
-    const r = await fetch(`/api/loop?path=${encodeURIComponent(path)}&start=${t0 / 1000}&len=${beats * beat / 1000}`);
-    if (!r.ok) throw new Error((await readJSON(r)).error);
-    const src0 = await DECK.ctx.decodeAudioData(await r.arrayBuffer());
-    if (GRIDPLAY.btn !== btn) return;  // stopped or another one meanwhile
-    const sr = src0.sampleRate, n = src0.length, buf = DECK.ctx.createBuffer(src0.numberOfChannels, n, sr);
-    const clickLen = Math.round(0.03 * sr), MUSIC = 0.45;  // the music turned down so the click stands out (mastered tracks sit near full scale)
-    for (let ch = 0; ch < src0.numberOfChannels; ch++) {
-      const x = buf.getChannelData(ch), y = src0.getChannelData(ch);
-      for (let i = 0; i < n; i++) x[i] = MUSIC * y[i];
-      for (let k = 0; k < beats; k++) {  // a 3 kHz tick on every grid line, accented on the bar: well above the kick and bass
-        const at = Math.round(((k * beat + shift) / 1000) * sr), amp = k % 4 ? 0.4 : 0.55;
-        for (let i = 0; i < clickLen; i++) { const j = ((at + i) % n + n) % n; x[j] += amp * Math.sin(2 * Math.PI * 3000 * i / sr) * Math.exp(-i / (0.008 * sr)); }
-      }
-    }
-    const src = DECK.ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(DECK.gain); src.start();
-    GRIDPLAY.src = src; btn.textContent = "■ Stop";
-  } catch (e) { gridStop(); btn.textContent = e.message; }
-}
+// A row under the panel's waveform (box._gridRow; box = #cuebox): the reading, a close look on that waveform, and the fix.
+// It's kept as an element and put back by drawCues, since every cue change draws the box again.
+const gridMs = v => `${v > 0 ? "+" : ""}${(+v).toFixed(Math.abs(v) < 10 ? 1 : 0)} ms`;
+const gridShift = box => +(box?._gridRow?.querySelector("#gr-shift")?.value || 0);  // ms the fix would move it; 0 without one
+const gridLineAt = (g, ms) => { const beat = 60000 / g.bpm; return g.grid_ms + Math.round((ms - g.grid_ms) / beat) * beat; };  // the grid line nearest a time
+const gridSpot = g => gridLineAt(g, g.preview_ms ?? (g.section_starts_ms || [])[Math.floor((g.section_starts_ms || []).length / 2)] ?? g.grid_ms);  // where the kick was measured
 function renderGrid(g) {
-  const ms = v => `${v > 0 ? "+" : ""}${(+v).toFixed(Math.abs(v) < 10 ? 1 : 0)} ms`;
   const n = g.agreeing ?? (g.sections || []).filter(x => x != null).length;  // the stretches that agreed with the reading
   const appr = g.approved != null;  // an approved fix stays visible (and can be taken back) whatever the check reads now
-  if (g.state === "unclear" && !appr) return `<div class="small dim">Couldn't tell: no steady kick to measure against the grid.</div>`;
-  if (g.state === "drift" && !appr) return `<div class="small"><span class="chip warn">BPM drifts</span> The kick moves ${ms(g.drift_ms)} against the grid from the start of the track to the end: ${DJ()}'s BPM looks slightly off. Moving the grid can't fix that; check the BPM in ${DJ()}.</div>`;
-  if (g.state === "on" && !appr) return `<div class="small"><span class="chip good">on the kicks</span> <span class="muted">the kick lands ${ms(g.offset_ms)} from the grid lines (${n} stretches measured).</span></div>`;
-  const stem = g.stem;
+  const fix = appr || g.state === "off", chip = (cls, text) => `<span class="chip ${cls}">${text}</span>`;
+  const say = appr && g.offset_ms == null ? [chip("warn", "fix approved"), `The check now reads ${g.state === "drift" ? `a BPM drift (${gridMs(g.drift_ms)} from start to end)` : "no steady kick"} on this grid, so it can't confirm the approved move: check it by ear, or take it back.`]
+    : fix ? [chip("warn", appr ? "fix approved" : `kick ${gridMs(g.offset_ms)}`), `The kick lands <b>${gridMs(g.offset_ms)}</b> ${g.offset_ms > 0 ? "after" : "before"} ${DJ()}'s grid lines, the same in ${n} stretches across the track.${g.lead_in ? ` That's the size of an MP3's lead-in (51.2 ms), what you get from a grid set on a stem file made without it, so the fix is set to exactly that.` : ""}`]
+    : g.state === "drift" ? [chip("warn", "BPM drifts"), `The kick moves ${gridMs(g.drift_ms)} against the grid from the start of the track to the end: ${DJ()}'s BPM looks slightly off. Moving the grid can't fix that; check the BPM in ${DJ()}.`]
+    : g.state === "on" ? [chip("good", "on the kicks"), `The kick lands ${gridMs(g.offset_ms)} from the grid lines (${n} stretches measured).`]
+    : [chip("", "couldn't tell"), "No steady kick to measure against the grid."];
+  const stem = fix ? g.stem : null;
   const stemNote = !stem ? "" : stem.matches === false
-    ? `<div class="warnbox small" style="margin:6px 0"><b>Its stem file is ${ms(stem.shift_ms)} off the track.</b> Traktor uses one grid for both, so they can't both be right: remake the stem first, then close and reopen this track to check again. <span class="mono dim">${esc(stem.stem.split(/[\\/]/).slice(-2).join("/"))}</span></div>`
+    ? `<div class="warnbox small" style="margin:0"><b>Its stem file is ${gridMs(stem.shift_ms)} off the track.</b> Traktor uses one grid for both, so they can't both be right: remake the stem first, then close and reopen this track to check again. <span class="mono dim">${esc(stem.stem.split(/[\\/]/).slice(-2).join("/"))}</span></div>`
     : stem.matches ? `<div class="small muted">Its stem file lines up with the track, so the moved grid fits both.</div>`
     : `<div class="small dim">Stem file: ${esc(stem.why || "not compared")}.</div>`;
-  const val = g.approved ?? g.suggested_ms;
-  return `<div class="small"><span class="chip warn">${appr ? "fix approved" : `kick ${ms(g.offset_ms)}`}</span>
-      ${g.offset_ms == null ? `The check now reads ${g.state === "drift" ? `a BPM drift (${ms(g.drift_ms)} from start to end)` : "no steady kick"} on this grid, so it can't confirm the approved move: check it by ear below, or take it back.`
-        : `The kick lands <b>${ms(g.offset_ms)}</b> ${g.offset_ms > 0 ? "after" : "before"} ${DJ()}'s grid lines, the same in ${n} stretches across the track.`}
-      ${g.lead_in ? `That's the size of an MP3's lead-in (51.2 ms), what you get from a grid set on a stem file made without it, so the fix is set to exactly that.` : ""}</div>
-    ${stemNote}
-    <div class="filters small" style="margin-top:6px;align-items:center">
-      <button type="button" class="mini" id="gr-now" data-tip="A few bars where the kick plays, looped, with a click on each of ${DJ()}'s grid lines as they are now">▶ Click on the grid now</button>
-      <button type="button" class="mini" id="gr-moved" data-tip="The same bars with the click on the moved grid lines: it should land on the kick">▶ Click on the moved grid</button>
-      <label class="inline">move it <input type="number" id="gr-shift" step="0.1" value="${esc(val)}" style="width:72px"> ms ${g.offset_ms > 0 ? "later" : "(negative: earlier)"}</label>
-      ${g.approved != null ? `<span class="chip good">✓ approved: ${ms(g.approved)}, not in ${DJ()} yet</span><button type="button" id="gr-write" class="primary">Write grid fixes to ${DJ()}…</button><button type="button" id="gr-unapprove">Take back</button>`
-        : `<button type="button" id="gr-approve" class="primary" data-tip="Your cues, loops and markers on this track move by the same amount, so they stay on the beat">Approve</button><button type="button" id="gr-ignore" data-tip="Leave this grid as it is: it won't be proposed again unless the grid changes">The grid is right</button>`}
-      <span id="gr-msg" class="muted"></span></div>`;
+  const spots = (g.section_starts_ms || []).map((t, i) => [t, (g.sections || [])[i]]);
+  const read = v => v == null ? "no clear kick" : `kick ${gridMs(v)}`;
+  const look = `<div class="gridpart small needwave" id="gr-lookbox" hidden>${spots.length ? `<select id="gr-at" aria-label="Where to look" data-tip="The stretches the check measured, with where it read the kick in each">${spots.map(([t, v]) =>
+      `<option value="${t}" ${t === g.preview_ms ? "selected" : ""}>${mmss(t / 1000)} · ${read(v)}</option>`).join("")}</select>` : ""}
+      <span class="muted say">White lines: ${DJ()}'s grid.${fix ? " <b>Yellow dashed</b>: the grid moved by the amount below." : ""} The kick's attack (red) should start on the line.</span></div>`;
+  const fixes = !fix ? "" : `<div class="gridpart small">
+      <button type="button" class="mini needwave" data-click="now" data-label="▶ Click on the grid now" data-tip="Four bars where the kick plays, looped, with a click on each of ${DJ()}'s grid lines as they are now">▶ Click on the grid now</button>
+      <button type="button" class="mini needwave" data-click="moved" data-label="▶ Click on the moved grid" data-tip="The same bars with the click on the moved grid lines: it should land on the kick">▶ Click on the moved grid</button>
+      <label class="inline">move it <input type="number" id="gr-shift" step="0.1" value="${esc(g.approved ?? g.suggested_ms)}" style="width:72px"> ms ${g.offset_ms > 0 ? "later" : "(negative: earlier)"}</label>
+      ${appr ? `<span class="chip good">✓ approved: ${gridMs(g.approved)}, not in ${DJ()} yet</span><button type="button" id="gr-write" class="primary">Write grid fixes to ${DJ()}…</button><button type="button" id="gr-unapprove">Take back</button>`
+        : `<button type="button" id="gr-approve" class="primary" data-tip="Your cues, loops and markers on this track move by the same amount, so they stay on the beat">Approve</button><button type="button" id="gr-ignore" data-tip="Leave this grid as it is: it won't be proposed again unless the grid changes">The grid is right</button>`}</div>`;
+  return `<div class="gridpart small"><b>Beat grid</b> ${say[0]} <span class="muted say">${say[1]}</span>
+      <button type="button" class="mini needwave" id="gr-look" aria-pressed="false" data-tip="Zooms the waveform in to two beats where the kick was measured, with the grid lines bright">Check it closely</button>
+      <span id="gr-msg" class="muted" role="status"></span></div>${look}${stemNote}${fixes}`;
 }
 async function loadGrid(t, g) {
-  const box = $("#gridbox"); if (!box) return;
-  try { g ??= await api("grid", { path: t.path }); } catch (e) { box.className = "small dim"; box.textContent = e.message; return; }
+  const box = $("#cuebox"), row = box?._gridRow; if (!row) return;
+  try { g ??= await api("grid", { path: t.path }); } catch (e) { row.innerHTML = `<div class="gridpart small"><b>Beat grid</b> <span class="dim">${esc(e.message)}</span></div>`; return; }
   if ($("#drawer").dataset.path !== t.path) return;
-  gridStop();  // approved, taken back or written: the section is drawn again, and its play button with it
-  const state = $("#gridstate");
-  if (state) state.innerHTML = g.approved != null ? `<span class="chip good">fix approved</span>` : g.state === "drift" ? `<span class="chip warn">BPM drifts</span>`
-    : g.state === "on" ? "on the kicks" : g.state === "unclear" ? "couldn't tell" : `<span class="chip warn">kick ${g.offset_ms > 0 ? "+" : ""}${(+g.offset_ms).toFixed(0)} ms</span>`;
-  box.className = ""; box.innerHTML = renderGrid(g) + gridWaveHTML(g);
-  const shift = () => +($("#gr-shift")?.value || 0), msg = m => { const e = $("#gr-msg"); if (e) e.textContent = m; };
-  gridWave(t.path, g, box, shift);
-  const after = async (d, text) => { await loadGrid(t, d); msg(text); S.tracks = {}; trayDraw(); if (S.page === "tracks") S.reloadTracks?.(); };
-  $("#gr-now")?.addEventListener("click", e => gridClick(t.path, g, 0, e.currentTarget));
-  $("#gr-moved")?.addEventListener("click", e => gridClick(t.path, g, shift(), e.currentTarget));  // the moved lines: the old ones + the shift
-  $("#gr-shift")?.addEventListener("change", () => { if (GRIDPLAY.btn?.id === "gr-moved") { const b = GRIDPLAY.btn; gridStop(); gridClick(t.path, g, shift(), b); } });
-  $("#gr-approve")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: shift() }), "Approved"); } catch (e) { msg(e.message); } });
-  $("#gr-unapprove")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: null }), "Taken back"); } catch (e) { msg(e.message); } });
-  $("#gr-ignore")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/ignore", { path: t.path, on: true }), "Marked as right"); } catch (e) { msg(e.message); } });
-  $("#gr-write")?.addEventListener("click", () => writeGrids(async () => { const top = $("#drawer").scrollTop; await openTrack(t.path); $("#drawer").scrollTop = top; S.tracks = {}; trayDraw(); if (S.page === "tracks") S.reloadTracks?.(); }));
+  box._grid = g; row.innerHTML = renderGrid(g);
+  const q = s => row.querySelector(s), shift = () => gridShift(box), msg = m => { const e = q("#gr-msg"); if (e) e.textContent = m; };
+  const after = async (d, text) => { await loadGrid(t, d); msg(text); S.tracks = {}; trayDraw(); reloadList(); };
+  const moved = () => { box._wave?.redraw(); if (CLICK.moved) deckClick(); };  // the dashed lines and the click follow the amount
+  q("#gr-look").onclick = () => gridLook(box, !box._look);
+  q("#gr-at")?.addEventListener("change", e => gridLook(box, true, +e.target.value));
+  row.querySelectorAll("[data-click]").forEach(b => b.onclick = () => gridHear(box, b.dataset.click === "moved"));
+  q("#gr-shift")?.addEventListener("input", moved);
+  q("#gr-approve")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: shift() }), "Approved"); } catch (e) { msg(e.message); } });
+  q("#gr-unapprove")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: null }), "Taken back"); } catch (e) { msg(e.message); } });
+  q("#gr-ignore")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/ignore", { path: t.path, on: true }), "Marked as right"); } catch (e) { msg(e.message); } });
+  q("#gr-write")?.addEventListener("click", () => writeGrids(async () => { S.tracks = {}; trayDraw(); await reopen(t.path, true); reloadList(); }));
+  if (!q("#gr-shift")) CLICK.moved = false;  // no fix any more: the click is on the grid as it is
+  moved(); deckClick(); gridLookUi(box); deckUi();
 }
-// A close look at a few beats: the waveform with Traktor's grid lines on it (and the moved ones, dashed), to check by eye
-const GRID_VIEW = { beats: 2 };  // beats on screen, kept from track to track
-function gridWaveHTML(g) {
-  const stretches = (g.section_starts_ms || []).map((t, i) => [t, (g.sections || [])[i]]);
-  const mmss = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
-  const read = v => v == null ? "no clear kick" : `kick ${v > 0 ? "+" : ""}${v.toFixed(1)} ms`;
-  return `<div class="filters small" style="margin-top:10px;align-items:center">
-      <button type="button" class="mini" id="gw-prev" data-tip="One bar earlier">‹ bar</button><button type="button" class="mini" id="gw-next" data-tip="One bar later">bar ›</button>
-      ${stretches.length ? `<select id="gw-at" aria-label="Where to look" data-tip="The stretches the check measured, with where it read the kick in each">${stretches.map(([t, v]) =>
-        `<option value="${t}" ${t === g.preview_ms ? "selected" : ""}>${mmss(t)} · ${read(v)}</option>`).join("")}</select>` : ""}
-      <span class="inline">show ${[1, 2, 4, 8].map(k => `<button type="button" class="mini ${k === GRID_VIEW.beats ? "on" : ""}" data-gwbeats="${k}">${k === 4 ? "1 bar" : k === 8 ? "2 bars" : `${k} beat${k > 1 ? "s" : ""}`}</button>`).join("")}</span>
-      <span id="gw-pos" class="muted mono"></span></div>
-    <div class="gridwave"><canvas id="gw-canvas" aria-label="Close-up of the waveform with the beat grid lines on it"></canvas></div>
-    <div class="small muted" style="margin-top:4px">White lines: ${DJ()}'s grid now (thicker on the bar). <b>Yellow dashed</b>: the grid moved by the amount above. The kick's attack (red, low) should start on the line.</div>`;
+// the close look: the panel's waveform at two beats, with bright grid lines (and the moved ones, dashed); off puts the view back
+function gridLook(box, on, ms) {
+  const w = box._wave, g = box._grid; if (!w || !g) return;
+  if (on) {
+    const beat = 60000 / g.bpm, at = ms != null ? gridLineAt(g, ms) : gridSpot(g);
+    box._look ??= { v0: w.st.v0, v1: w.st.v1 };
+    w.setView((at - beat / 4) / 1000, (at + 2.25 * beat) / 1000);
+    deckSeek(at / 1000, deckPlaying() || !!DECK.waiting, DECK.loop ? [at / 1000, (at + 16 * beat) / 1000] : null);  // Play starts here
+  } else { const { v0, v1 } = box._look; box._look = null; w.setView(v0, v1); }
+  gridLookUi(box);
 }
-function gridWave(path, g, box, shift) {
-  const cv = box.querySelector("#gw-canvas"); if (!cv) return;
-  const beat = 60000 / g.bpm, lineAt = ms => g.grid_ms + Math.round((ms - g.grid_ms) / beat) * beat;  // the grid line nearest a time
-  let at = lineAt(g.preview_ms ?? (g.section_starts_ms || [])[Math.floor((g.section_starts_ms || []).length / 2)] ?? g.grid_ms);
-  let data = null, seq = 0, timer = 0;
-  // the stretch on screen: from a quarter beat before a grid line to a quarter beat after the last one shown
-  const view = () => { const v0 = Math.max(0, at - beat / 4); return [v0, at + (GRID_VIEW.beats + 0.25) * beat]; };
-  function fetchWave() {
-    const [v0, v1] = view(), n = Math.round(cv.clientWidth * (window.devicePixelRatio || 1)), k = ++seq;
-    if (!n) return;
-    if (data && data.t0 <= v0 / 1000 + 1e-6 && data.t0 + data.sec >= v1 / 1000 - 1e-6 && data.n / data.sec >= n / ((v1 - v0) / 1000) * 0.7) return draw();
-    clearTimeout(timer);
-    timer = setTimeout(() => api("wave", { path, t0: (v0 / 1000).toFixed(4), t1: (v1 / 1000).toFixed(4), n })
-      .then(w => { if (k === seq) { data = decodeWave(w); draw(); } }).catch(e => { const p = box.querySelector("#gw-pos"); if (p) p.textContent = e.message; }), data ? 80 : 0);
-    draw();
-  }
-  function draw() {
-    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-    if (!W) return;
-    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    const gx = cv.getContext("2d"); gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, W, H);
-    const [v0, v1] = view(), X = ms => (ms - v0) / (v1 - v0) * W, TOP = 18, BOT = H - 16;
-    if (data) waveColumns(gx, data, v0 / 1000, v1 / 1000, TOP, BOT, W, 1);
-    else { gx.fillStyle = "rgba(255,255,255,.4)"; gx.font = "11px system-ui, sans-serif"; gx.fillText("Loading…", 8, H / 2); }
-    gx.font = "10px system-ui, sans-serif"; gx.textAlign = "left";
-    const k0 = Math.ceil((v0 - g.grid_ms) / beat) - 1, k1 = Math.floor((v1 - g.grid_ms) / beat) + 1, sh = shift();
-    for (let k = k0; k <= k1; k++) {
-      const t = g.grid_ms + k * beat, down = ((k % 4) + 4) % 4 === 0, x = Math.round(X(t));
-      gx.fillStyle = down ? "rgba(255,255,255,.95)" : "rgba(255,255,255,.7)"; gx.fillRect(x - (down ? 1 : 0), 4, down ? 2 : 1, H - 8);
-      gx.fillText(down ? `bar ${Math.floor(k / 4) + 1}` : `${((k % 4) + 4) % 4 + 1}`, x + 3, 13);
-      if (Math.abs(sh) >= 0.05) {
-        const m = X(t + sh);
-        gx.setLineDash([4, 3]); gx.strokeStyle = "#ffd23f"; gx.lineWidth = 1.5;
-        gx.beginPath(); gx.moveTo(m, TOP); gx.lineTo(m, H - 4); gx.stroke(); gx.setLineDash([]); gx.lineWidth = 1;
-      }
-    }
-    // a 10 ms ruler, to judge how far off a kick is
-    const r = X(v0 + 10) - X(v0), y = H - 6;
-    gx.fillStyle = "rgba(255,255,255,.7)"; gx.fillRect(W - 12 - r, y, r, 2); gx.fillRect(W - 12 - r, y - 3, 1, 5); gx.fillRect(W - 13, y - 3, 1, 5);
-    gx.textAlign = "right"; gx.fillText("10 ms", W - 16 - r, y + 3);
-    const p = box.querySelector("#gw-pos"); if (p) p.textContent = `${(at / 1000).toFixed(2)} s`;
-  }
-  const go = ms => { at = lineAt(Math.max(0, ms)); fetchWave(); };
-  box.querySelector("#gw-prev")?.addEventListener("click", () => go(at - 4 * beat));
-  box.querySelector("#gw-next")?.addEventListener("click", () => go(at + 4 * beat));
-  box.querySelector("#gw-at")?.addEventListener("change", e => go(+e.target.value));
-  box.querySelectorAll("[data-gwbeats]").forEach(b => b.addEventListener("click", () => {
-    GRID_VIEW.beats = +b.dataset.gwbeats; box.querySelectorAll("[data-gwbeats]").forEach(o => o.classList.toggle("on", o === b)); fetchWave();
-  }));
-  box.querySelector("#gr-shift")?.addEventListener("input", draw);
-  box._gwObs?.disconnect();  // the section is redrawn after approve / take back / write: drop the old canvas's watcher
-  box._gwObs = new ResizeObserver(() => fetchWave()); box._gwObs.observe(cv);
+function gridLookUi(box) {
+  const row = box._gridRow, b = row?.querySelector("#gr-look"); if (!b) return;
+  b.textContent = box._look ? "Done checking" : "Check it closely"; b.setAttribute("aria-pressed", String(!!box._look)); b.classList.toggle("on", !!box._look);
+  row.querySelector("#gr-lookbox").hidden = !box._look;
+  const f = box.querySelector("#dk-follow"); if (f) f.disabled = !!box._look;  // the close look stays put while it plays
+}
+// ▶ Click on the grid now / the moved grid: four bars looped in the deck. The other one while it plays only moves the click
+function gridHear(box, moved) {
+  const g = box._grid, beat = 60 / g.bpm, sel = box._look && box._gridRow.querySelector("#gr-at");
+  const a = (sel ? gridLineAt(g, +sel.value) : gridSpot(g)) / 1000, same = DECK.loop && Math.abs(DECK.loop[0] - a) < 0.01 && Math.abs(DECK.loop[1] - a - 16 * beat) < 0.01;
+  if (same && CLICK.on && CLICK.moved === moved) return deckToggle();  // its ⏸
+  CLICK.on = true; CLICK.moved = moved;
+  const tick = box.querySelector("#dk-click"); if (tick) tick.checked = true;
+  if (same) { deckClick(); deckUi(); } else deckSeek(a, true, [a, a + 16 * beat]);
+}
+// the panel's cue box: deck, waveform, the beat grid's row under it, the approve list
+function drawCues(c, box, t) {
+  box._c = c;
+  box.innerHTML = renderCues(c); drawWave(c, box);
+  const row = box._gridRow;
+  if (row) { const slot = box.querySelector("#gridslot"); row.classList.toggle("nowave", !slot); if (slot) slot.replaceWith(row); else box.append(row); }
+  if (SNAP) return;
+  bindApprove(c, box, t); deckAttach(c, box); gridLookUi(box);
+}
+// drawn again (the same cues, or just read): what you ticked, picked, typed and opened stays, and the scroll. Only what
+// differs from how it was drawn, as what's approved may be another now; a row that can't be ticked any more stays unticked
+function redrawCues(c, box, t, after) {
+  if (!after && !box.querySelector("#approve")) return drawCues(c, box, t);  // nothing ticked yet
+  const q = sel => [...box.querySelectorAll(sel)], KINDS = ["target", "slot", "as", "nm"];
+  const ticks = q("#approve input[data-key]").filter(i => i.checked !== i.defaultChecked).map(i => [i.dataset.key, i.checked]);
+  const was = e => e.options ? ([...e.options].find(o => o.defaultSelected) || e.options[0])?.value : e.defaultValue;
+  const vals = KINDS.flatMap(k => q(`#approve [data-${k}]`).filter(e => e.value !== was(e)).map(e => [k, e.dataset[k], e.value]));
+  const open = new Map(q("#approve details").map(d => [d.id, d.open])), shown = q("#approve [data-hand]:not([hidden])").map(e => e.dataset.hand), scroll = [];
+  for (let e = box; e; e = e.parentElement) scroll.push([e, e.scrollTop]);
+  drawCues(c, box, t);
+  const find = (k, v) => box.querySelector(`#approve [data-${k}="${CSS.escape(v)}"]`);
+  ticks.forEach(([k, on]) => { const i = find("key", k); if (i && !i.disabled) i.checked = on; });
+  vals.forEach(([k, key, v]) => { const e = find(k, key); if (e && (!e.options || [...e.options].some(o => o.value === v && !o.disabled))) e.value = v; });
+  q("#approve details").forEach(d => { if (open.has(d.id)) d.open = open.get(d.id); });
+  shown.forEach(k => { const e = find("hand", k); if (e) { e.hidden = false; const g = box.querySelector("#byhand"); if (g) g.hidden = false; } });  // moves you opened by hand stay open
+  scroll.forEach(([e, y]) => { e.scrollTop = y; });
+  after?.();
+  box.querySelector("#approve")?.dispatchEvent(new Event("change"));  // the pads, waveform and slot labels follow the ticks
 }
 // Write every approved grid fix into the chosen DJ app (= `grids apply`): a preview first, then the write, then Undo.
 async function writeGrids(onDone) {
@@ -160,7 +122,7 @@ async function writeGrids(onDone) {
   let d; try { d = await postJSON("/api/grid/write", { dry_run: true }); } catch (e) { return show(errBox(e), ""); }
   if (d.nothing_approved) return show(`<div>Nothing approved yet.</div>`, "");
   const running = d.traktor_running ? `<div class="warnbox"><b>Quit ${DJ()} first.</b> It would overwrite or clash with this.</div>` : "";
-  show(`${running}<div>${d.tracks} track${d.tracks === 1 ? "" : "s"}: grid moved${d.cues_moved ? `, with ${d.cues_moved} cues, loops and markers` : ""}.</div>${list(d.changes || [])}
+  show(`${running}<div>${d.tracks} track${d.tracks === 1 ? "" : "s"}: grid moved${d.cues_moved ? `, with ${d.cues_moved} cues, loops and markers` : ""}.</div>${changesTable(d) || list(d.changes || [])}
     ${(d.tempo_changes || []).length ? `<div class="warnbox"><b>${d.tempo_changes.length} track${d.tempo_changes.length === 1 ? "" : "s"} with tempo changes in ${DJ()}'s grid left alone</b> (the fix writes one steady tempo): ${esc(d.tempo_changes.join(", "))}</div>` : ""}
     ${(d.skipped || []).length ? `<div class="small"><b>Left alone:</b>${list(d.skipped)}</div>` : ""}
     <div class="note small">A backup of the collection${DJ() === "Rekordbox" ? " (master.db and the grid files)" : ""} is made first; Undo puts it back.</div>`,
@@ -210,15 +172,22 @@ function colourReview(t) {
     <button type="button" class="mini" data-cmark="keep" data-tip="Mark: keep your ${esc(r.your_colour)} always when you press Write on the Colours tab">Keep ${esc(r.your_colour)}</button></div>`;
 }
 let openSeq = 0;  // each openTrack call; a slower earlier call or its cue reply doesn't land over a newer one
-async function openTrack(path) {
-  const seq = ++openSeq;
+let openWant = null;  // the track the panel shows or is opening (null: closed)
+const panelPath = () => panelOpen() ? $("#drawer").dataset.path : null;
+async function openTrack(path, fresh = false) {  // fresh: the open track's cues are read again (they changed on the server)
+  const seq = ++openSeq; openWant = path;
+  if (fresh && panelPath() === path && $("#cuebox")) $("#cuebox")._stale = true;
   prepFor(path);
-  if (DECK.path && DECK.path !== path) { deckStopLoop(); DECK.audio.pause(); }
-  if ($("#drawer").dataset.path !== path) gridStop();  // the grid click loop belongs to the track it was started on
-  const all = await getTracks(), t = all.find(x => x.path === path);
-  if (!t || seq !== openSeq) return;
+  if (DECK.path && DECK.path !== path) deckStop();
+  const stay = () => { if (seq === openSeq) openWant = panelPath(); };  // it can't open: the panel stays as it is
+  const all = await getTracks().catch(e => { stay(); throw e; }), t = all.find(x => x.path === path);
+  if (!t) return stay();
+  if (seq !== openSeq) return;
   markOpen(path); hashTrack(path);
   const d = $("#drawer"), body = $("#drawer-body");
+  if (EDITS.has(path) && canEdit(t)) S.editing = path;  // fields changed and not saved: as you left them
+  // the same track again (✎ Edit, Hold, a colour): its cue box stays, with what's ticked in it and the zoom
+  const cuesFor = `${S.lib}|${S.libs?.app}`, kept = panelPath() === path && (b => b && b._for === cuesFor && !b._failed ? b : null)($("#cuebox"));
   const moods = ["aggressive", "happy", "party", "relaxed", "sad"].filter(m => t["mood_" + m] != null).map(m => ({ label: m, value: t["mood_" + m] }));
   const genreScores = [[t.genre, t.genre_score], [t.genre_2, t.genre_2_score], [t.genre_3, t.genre_3_score]].filter(g => g[0]).map(([g, s]) => ({ label: g, value: s }));
   const yourG = t.trained_genre || t.nearest_genre;  // your genre where one fits, else the closest of yours ("Mine only" uses it)
@@ -230,17 +199,17 @@ async function openTrack(path) {
       <dt>BPM</dt><dd>${ed(t, "bpm", fmt(t.mix_bpm))}${t.traktor_bpm != null ? ` <span class="dim small">${bpmAgree(t) ? `${DJ()} and ours agree` : `${DJ()} ${fmt(Math.round(t.traktor_bpm))} · ours ${fmt(t.bpm != null ? Math.round(t.bpm) : null)}`}</span>` : ""}${t.source_bpm ? ` <span class="dim small">· own tempo ${Math.round(t.source_bpm)}</span>` : ""}</dd>
       <dt>Key</dt><dd>${ed(t, "key", esc(t.mix_camelot || "–"))} <span class="dim small">${t.traktor_camelot && t.traktor_camelot === t.camelot && t.camelot === t.mix_camelot
         ? `${esc(t.key || "–")} · ${DJ()} and ours agree` : `${t.traktor_camelot ? `${DJ()} ${esc(t.traktor_camelot)} · ` : ""}ours ${esc(t.camelot || "–")} (${esc(t.key || "–")})`}</span></dd>
-      <dt>Colour</dt><dd>${ed(t, "colour", colour(colourOf(t), !t.traktor_color) + guessOk(t))}${colourNotes(t)}${t.kept ? ` <span class="chip">kept always</span>` : ""}${colourReview(t)}</dd>
+      <dt>Colour</dt><dd>${ed(t, "colour", colour(colourOf(t), !t.traktor_color) + guessOk(t) + (t.held_colour ? lock("Colour") : ""))}${colourNotes(t)}${t.kept ? ` <span class="chip">kept always</span>` : ""}${colourReview(t)}</dd>
       <dt>Genre</dt><dd>${ed(t, "genre", esc(t.my_genre || t.genre || "–") + (t.held_genre ? lock("Genre") : ""), all)}</dd>
       <dt>Hype</dt><dd>${ed(t, "hype", hypeBadge(t.hype))} <span class="dim small">${t.hype != null ? "of 10, " : ""}compared with your collection</span></dd>
       <dt>Loudness</dt><dd>${t.lufs != null ? `${fmt(t.lufs, 1)} ${term("lufs")}${t.loudness_range != null ? ` · range ${fmt(t.loudness_range, 1)} ${term("lu")}` : ""}` : "–"}</dd>
       <dt>Length</dt><dd>${mmss(t.duration_sec)}</dd>
+      ${t.scanned_at ? `<dt>Analysed</dt><dd>${esc(HISTORY.scanned(t.scanned_at) || t.scanned_at)}${!SNAP && S.lib === "native" ? ` <button class="mini" id="dr-again" data-tip="Listen to this track again: BPM, key, genre, mood, colour, hype and loudness. What you set by hand stays, and nothing is written to ${DJ()} or the file">Reanalyse</button>` : ""}</dd>` : ""}
       ${t.error ? `<dt>Note</dt><dd class="small">${esc(t.error)}</dd>` : ""}
     </dl>${t.type === "track" ? miniWheel(t.mix_camelot) : ""}</div>${editBar(t)}
-    ${t.type === "track" ? fold("mixes", "Mixes well with", `<div class="filters small"><label class="inline"><input type="checkbox" id="sg-same" checked ${SNAP ? "disabled" : ""}> same genre</label>
-      <label class="inline">BPM ± <input type="number" id="sg-tol" value="4" min="0" max="50" style="width:56px" ${SNAP ? "disabled" : ""}>%</label></div><div id="sugg">${skeleton("rows")}</div>`) : ""}
+    ${t.type === "track" ? fold("mixes", "Mixes well with", `<div class="filters small"><label class="inline"><input type="checkbox" id="sg-same" ${S.mixSame === false ? "" : "checked"} ${SNAP ? "disabled" : ""}> same genre</label>
+      <label class="inline">BPM ± <input type="number" id="sg-tol" value="${S.mixTol ?? 4}" min="0" max="50" style="width:56px" ${SNAP ? "disabled" : ""}>%</label></div><div class="mixwrap"><div class="mixbox"><div id="mixwheel" hidden></div><div id="sugg">${skeleton("rows")}</div></div></div>`) : ""}
     ${t.type === "track" ? `<div class="section"><h3>Cues and phrases</h3><div id="cuebox">${skeleton("panel")}</div></div>` : ""}
-    ${t.type === "track" && !SNAP ? fold("grid", "Beat grid", `<div id="gridbox" class="loading small">Checking where the kicks land…</div>`, `<span id="gridstate" class="hint"></span>`) : ""}
     ${genreScores.length || t.styles || yourG || t.tag_genre ? fold("genre", "Genre and style", `
       ${genreScores.length ? `<div class="sub">Genres</div>${bars(worded(genreScores), { max: Math.max(...genreScores.map(g => g.value || 0), 0.01) })}` : ""}
       ${t.styles ? `<div class="sub">Discogs styles</div>${bars(worded(parseScores(t.styles)))}` : ""}
@@ -261,6 +230,7 @@ async function openTrack(path) {
       hint([t.held_genre && "genre held", t.held_colour && "colour held"].filter(Boolean).join(" · "))) : ""}
     ${fold("file", "File", `<dl class="facts" style="margin:0">${t.album ? `<dt>Album</dt><dd>${esc(t.album)}</dd>` : ""}<dt>Path</dt><dd class="mono" style="word-break:break-all">${esc(t.path)}</dd></dl>`,
       hint(t.path.split(/[\\/]/).pop()))}`;
+  if (kept) $("#cuebox")?.replaceWith(kept);
   $("#dr-close").onclick = $("#dr-back").onclick = closeDrawer;  // ← is a phone's close (the panel fills the screen there)
   $("#dr-wide").onclick = () => {
     const wide = !drawerWide();
@@ -274,11 +244,12 @@ async function openTrack(path) {
   [["#dr-prev", -1], ["#dr-next", 1]].forEach(([q, dir]) => { $(q).onclick = e => panelStep(dir, !e.detail); });
   if (S.panelFocus) { $(S.panelFocus).focus({ preventScroll: true }); S.panelFocus = null; }
   body.querySelectorAll("[data-cguess]").forEach(acc => acc.onclick = async () => {
-    try { await acceptColours([t.path]); const top = d.scrollTop; await openTrack(t.path); d.scrollTop = top; S.page === "tracks" && S.redrawTracks?.(); }
+    try { await acceptColours([t.path]); await reopen(t.path); redrawList(); }
     catch (e) { acc.insertAdjacentHTML("afterend", ` <span class="small" style="color:var(--bad)">${esc(e.message)}</span>`); }
   });
-  $("#dr-edit")?.addEventListener("click", () => { S.editing = editing(t) ? null : t.path; if (S.editing) S.editMsg = null; reopen(t.path); });
+  $("#dr-edit")?.addEventListener("click", () => { const stop = editing(t); S.editing = stop ? null : t.path; if (stop) EDITS.delete(t.path); else S.editMsg = null; reopen(t.path); });
   bindEdit(t);
+  $("#dr-again")?.addEventListener("click", () => reanalyse([t]));
   body.querySelectorAll("[data-cuse]").forEach(b => b.onclick = async () => {  // as ✎ Edit's Save with only the colour
     b.disabled = true;
     try {
@@ -287,44 +258,85 @@ async function openTrack(path) {
       S.editMsg = { path: t.path, text: `Colour set to ${b.dataset.cuse} · ${tk}${r.traktor?.warning ? ` · ${r.traktor.warning}` : ""}`, undo: r.undo };
       S.tracks = {}; trayDraw(); SETUP = null;
       await reopen(t.path);
-      if (S.page === "tracks") { S.reloadTracks?.(); S.refreshRetrain?.(); }
+      reloadList();
+      if (S.page === "tracks") S.refreshRetrain?.();
+      if (S.page === "colours") S.reloadColours?.().catch(() => {});
     } catch (e) { b.disabled = false; b.parentElement.querySelector(".err")?.remove(); b.parentElement.insertAdjacentHTML("beforeend", ` <span class="small err" style="color:var(--bad)">${esc(e.message)}</span>`); }
   });
   body.querySelectorAll("[data-cmark]").forEach(b => b.onclick = async () => {
     const action = b.dataset.cmark || null;
     try {
       await postJSON("/api/colours/mark", { paths: [t.path], action });
-      colourMarked([t.path], action); if (S.page === "colours") S.colourMarked?.([t.path], action);
-      const top = d.scrollTop; await openTrack(t.path); d.scrollTop = top; S.page === "tracks" && S.redrawTracks?.();
+      colourMarked([t.path], action);
+      await reopen(t.path); redrawList();
     } catch (e) { b.parentElement.querySelector(".err")?.remove(); b.parentElement.insertAdjacentHTML("beforeend", ` <span class="small err" style="color:var(--bad)">${esc(e.message)}</span>`); }
   });
   body.querySelectorAll("[data-hold]").forEach(b => b.onclick = async () => {
     const k = b.dataset.hold;
-    try { await hold([t.path], k, !t["held_" + k]); const top = d.scrollTop; await openTrack(t.path); d.scrollTop = top; S.page === "tracks" && S.redrawTracks?.(); }
-    catch (e) { b.nextElementSibling?.remove(); b.insertAdjacentHTML("afterend", ` <span class="small" style="color:var(--bad)">${esc(e.message)}</span>`); }
+    try {
+      await hold([t.path], k, !t["held_" + k]);
+      if (k === "colour") { colourHeld(); reloadList(); if (S.page === "colours") S.reloadColours?.(); }
+      await reopen(t.path); redrawList();
+    } catch (e) { b.nextElementSibling?.remove(); b.insertAdjacentHTML("afterend", ` <span class="small" style="color:var(--bad)">${esc(e.message)}</span>`); }
   });
   const keepScroll = d.classList.contains("open") && d.dataset.path === t.path;
   d.dataset.path = t.path;
   d.classList.add("open"); d.setAttribute("aria-hidden", "false"); if (!keepScroll) d.scrollTop = 0;
   dockSync(); panelSteps();
   if (t.type !== "track") return;
-  if (!SNAP) loadGrid(t);
-  api("cues", { path: t.path }).then(c => { const b = $("#cuebox"); if (b && seq === openSeq) { b.className = ""; b.innerHTML = renderCues(c); drawWave(c, b); if (!SNAP) { bindApprove(c, b, t); deckAttach(c, b); deckPrefetch(); loadParts(c, b, t.path); } } })
-    .catch(e => { const b = $("#cuebox"); if (b && seq === openSeq) { b.className = ""; b.innerHTML = `<div class="dim small">${esc(e.message)}</div>`; } });
-  let sgSeq = 0;
+  const b = $("#cuebox"), prep = () => { if (!SNAP) { deckPrefetch(); loadParts(b._c, b, path); } };
+  if (!kept || b._stale) {
+    b._for = cuesFor; b._stale = false;
+    if (!SNAP) {
+      if (!b._gridRow) {
+        const row = b._gridRow = document.createElement("div"); row.className = "gridrow";
+        row.innerHTML = `<div class="gridpart small"><b>Beat grid</b> <span class="dim">Checking where the kicks land…</span></div>`;
+      }
+      loadGrid(t);
+    }
+    const ask = b._ask = (b._ask || 0) + 1, here = () => b.isConnected && b._ask === ask && openWant === path;
+    api("cues", { path }).then(c => { if (here()) { b.className = ""; redrawCues(c, b, t); prep(); } })
+      .catch(e => { if (here()) { b._failed = true; b.className = ""; b.innerHTML = `<div class="dim small">${esc(e.message)}</div>`; if (b._gridRow) { b._gridRow.classList.add("nowave"); b.append(b._gridRow); } } });
+  } else if (b._c) prep();  // another track's opening may have stopped them
+  let sgSeq = 0, mixKey = null, mixCounts = "";  // mixKey: the one key the list is narrowed to
+  const own = wheelKey(t.mix_camelot), wheel = $("#mixwheel");
+  const pickKey = k => { mixKey = k; load(); };
+  // the full wheel, locked to the track's key; drawn again only when its counts changed, so the focus stays on it
+  const drawWheel = keys => {
+    if (!own || !keys) { wheel.hidden = true; return 0; }
+    const n = {}; for (const [k, v] of Object.entries(keys)) { const w = wheelKey(k); if (w) n[w] = (n[w] || 0) + v; }
+    const all = wheelSum(n, camelotNeighbours(own)), was = JSON.stringify(n);
+    if (was !== mixCounts) {
+      const at = wheel.contains(document.activeElement) ? document.activeElement.dataset.wheel : null;
+      wheel.innerHTML = wheelSvg(n, `Tracks in each key: ${own} and the keys that work with it are outlined. ← → go round, ↑ ↓ change ring`, at || own) + wheelScale("tracks") + `<div class="small muted wheel-note">${wheelLegend()}<br>Click one to list just that key.</div>`;
+      mixCounts = was; if (at) wheel.querySelector(`[data-wheel="${at}"]`).focus({ preventScroll: true });
+    }
+    wheel.hidden = false;
+    wheelLock(wheel.querySelector("svg"), own, { sel: mixKey, big: mixKey || own, small: mixKey ? plural(n[mixKey] || 0, "track") : `${all} mix with it`, mid: mixKey ? "Show all" : "" });
+    return all;
+  };
+  wheel.onclick = e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (e.target.closest(".mid.can")) return pickKey(null);
+    const a = e.target.closest("[data-wheel]"); if (!a) return;
+    e.preventDefault();
+    const k = a.dataset.wheel; if (wheelWorks(own).includes(k)) pickKey(k === mixKey ? null : k);  // the same key again: all of them
+  };
   const load = async () => {
     const box = $("#sugg"), k = ++sgSeq;
     const fresh = () => k === sgSeq && box.isConnected && d.dataset.path === t.path;  // a slower earlier reply, or another track's, doesn't land here
     try {
-      const tol = Math.min(Math.max(+$("#sg-tol").value || 4, 0), 50); $("#sg-tol").value = tol;
-      const r = await api("suggest", { lib: S.lib, path: t.path, same_genre: $("#sg-same").checked ? 1 : 0, tolerance: tol });
+      const v = $("#sg-tol").value, tol = Math.min(Math.max(v === "" ? 4 : +v, 0), 50);  // 0 is a range too
+      $("#sg-tol").value = S.mixTol = tol; S.mixSame = $("#sg-same").checked;  // the next track's too
+      const r = await api("suggest", { lib: S.lib, path: t.path, same_genre: $("#sg-same").checked ? 1 : 0, tolerance: tol, keys: 1, ...(mixKey ? { key: mixKey } : {}) });
       if (!fresh()) return;
       box.className = "";
-      box.innerHTML = `<div class="dim small" style="margin-bottom:6px">${esc(r.rule)} · ${r.matches} match${r.matches === 1 ? "" : "es"}</div>` + table([
+      const all = drawWheel(r.keys);
+      box.innerHTML = `<div class="dim small" style="margin-bottom:6px">${esc(r.rule)} · ${r.matches} match${r.matches === 1 ? "" : "es"}${mixKey ? ` · <button class="linkish" data-mixall>Show all ${all}</button>` : ""}</div>` + (r.tracks.length ? table([
         { h: "", f: s => sw(s.traktor_color || s.color, !s.traktor_color) }, { h: "Track", f: trackName },
         { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(s.camelot || "–") }, { h: "Genre", f: s => esc(s.genre || "–") },
-      ], r.tracks, { rowAttr: s => `class="click" data-path="${esc(s.path)}"` });
-      box.onclick = e => { const tr = e.target.closest("tr[data-path]"); if (tr) openTrack(tr.dataset.path); };
+      ], r.tracks, { rowAttr: s => `class="click" data-path="${esc(s.path)}"` }) : "");
+      box.onclick = e => { if (e.target.closest("[data-mixall]")) { pickKey(null); return; } const tr = e.target.closest("tr[data-path]"); if (tr) openTrack(tr.dataset.path); };
     } catch (e) { if (fresh()) { box.className = ""; box.innerHTML = errBox(e); } }
   };
   $("#sg-same").onchange = load; $("#sg-tol").onchange = load; load();
@@ -337,20 +349,22 @@ const canEdit = t => !SNAP && t.type === "track" && S.lib === "native";
 const editing = t => canEdit(t) && S.editing === t.path;
 const editNow = t => ({ colour: t.traktor_color || "", key: t.mix_camelot || "", genre: t.my_genre || t.genre || "",
   hype: t.hype != null ? String(t.hype) : "", bpm: t.mix_bpm != null ? String(t.mix_bpm) : "" });
-const reopen = async path => { const d = $("#drawer"), top = d.scrollTop; await openTrack(path); d.scrollTop = top; };
+const EDITS = new Map();  // path -> { field: what you typed }: changed in ✎ Edit and not saved, kept until you come back to the track
+// the open track's panel again after something changed it; not once another track is opening or it was closed
+const reopen = async (path, fresh = false) => { if (openWant !== path) return; const d = $("#drawer"), top = d.scrollTop; await openTrack(path, fresh); if (openWant === path) d.scrollTop = top; };
 // a fact as shown, or (editing) its field; a value set by hand says so, and while editing ↺ takes it back to the analysis
 function ed(t, f, shown, all = []) {
   const mine = (t.by_hand || {})[f] != null, mark = mine ? ` <span class="chip" data-tip="Set by hand: stays when the analysis runs again">by hand</span>` : "";
   if (!editing(t)) return shown + mark;
-  const v = editNow(t)[f];
-  const opts = (list, cur) => `${cur ? "" : `<option value="">–</option>`}${list.map(x => `<option${x === cur ? " selected" : ""}>${esc(x)}</option>`).join("")}`;
-  const reset = mine ? ` <button type="button" class="mini" data-clear="${f}" data-tip="Back to the analysis">↺</button>` : "";
-  if (f === "colour") return `<select data-ed="colour">${opts(COLOURS, v)}</select>`;
-  if (f === "key") return `<select data-ed="key">${opts(CAMELOTS, v)}</select>`;
-  if (f === "hype") return `<select data-ed="hype">${opts([...Array(10)].map((_, i) => String(i + 1)), v)}</select>${reset}`;
-  if (f === "bpm") return `<input data-ed="bpm" type="number" min="40" max="300" step="1" value="${esc(v)}" style="width:80px">${reset}`;
+  const now = editNow(t)[f], v = EDITS.get(t.path)?.[f] ?? now;
+  const opts = (list, cur) => `${now ? "" : `<option value="">–</option>`}${list.map(x => `<option${x === cur ? " selected" : ""}>${esc(x)}</option>`).join("")}`;
+  const reset = mine ? ` <button type="button" class="mini" data-clear="${f}" aria-label="${f === "bpm" ? "BPM" : f[0].toUpperCase() + f.slice(1)} back to the analysis" data-tip="Back to the analysis">↺</button>` : "";
+  if (f === "colour") return `<select data-ed="colour" id="ed-colour" aria-label="Colour">${now ? "" : `<option value="">–</option>`}${COLOURS.map(c => `<option data-sw="${c}"${c === v ? " selected" : ""}>${c}</option>`).join("")}</select>`;  // pickMenu draws it, with its swatches
+  if (f === "key") return `<select data-ed="key" aria-label="Key">${opts(CAMELOTS, v)}</select>`;
+  if (f === "hype") return `<select data-ed="hype" aria-label="Hype">${opts([...Array(10)].map((_, i) => String(i + 1)), v)}</select>${reset}`;
+  if (f === "bpm") return `<input data-ed="bpm" type="number" aria-label="BPM" min="40" max="300" step="1" value="${esc(v)}" style="width:80px">${reset}`;
   const genres = [...new Set(all.flatMap(x => [x.genre, x.genre_2, x.genre_3, x.my_genre]).filter(Boolean))].sort();
-  return `<input data-ed="genre" list="ed-genres" value="${esc(v)}" style="width:min(220px,100%)"><datalist id="ed-genres">${genres.map(g => `<option value="${esc(g)}">`).join("")}</datalist>${reset}`;
+  return `<input data-ed="genre" type="text" aria-label="Genre" list="ed-genres" value="${esc(v)}" style="width:min(220px,100%)"><datalist id="ed-genres">${genres.map(g => `<option value="${esc(g)}">`).join("")}</datalist>${reset}`;
 }
 // under the facts: Save / Cancel while editing, and after a save what was written and Undo
 function editBar(t) {
@@ -371,9 +385,13 @@ function bindEdit(t) {
   const changes = () => Object.fromEntries(fields().filter(([, x]) => x));
   const clears = () => fields().filter(([f, x]) => !x && f === "genre" && (t.by_hand || {}).genre != null).map(([f]) => f);  // an emptied hand-set genre goes back to the analysis
   const badBpm = () => { const b = changes().bpm; return b != null && !(+b >= 40 && +b <= 300); };
-  const check = () => { save.disabled = !(Object.keys(changes()).length || clears().length) || badBpm(); msg.textContent = badBpm() ? "BPM must be 40–300" : ""; };
+  const check = () => { if (!save.isConnected) return;  // a late answer: the panel shows another track's fields
+    const f = Object.fromEntries(fields()); if (Object.keys(f).length) EDITS.set(t.path, f); else EDITS.delete(t.path);
+    save.disabled = !(Object.keys(changes()).length || clears().length) || badBpm(); msg.textContent = badBpm() ? "BPM must be 40–300" : ""; };
   box.querySelectorAll("[data-ed]").forEach(e => e.addEventListener("input", check));
-  const send = async (body, done) => {
+  const col = box.querySelector("#ed-colour"); if (col) pickMenu(col);
+  if (save) check();  // edits kept from before
+  const send = async (body, done, only = null) => {  // only: the one field it changes (↺); the others' edits stay
     if (save) save.disabled = true;
     msg.textContent = "Saving…";
     try {
@@ -381,15 +399,19 @@ function bindEdit(t) {
       const tk = typeof d.traktor === "string" ? d.traktor : d.traktor?.changed ? `${DJ()}: ${d.traktor.changed_fields.join(", ")} written${d.traktor.key ? ` (${d.traktor.key})` : ""}` : `${DJ()} already had it`;
       S.editMsg = { path: t.path, text: `${done} · ${tk}${d.traktor?.warning ? ` · ${d.traktor.warning}` : ""}${d.traktor?.hype_comment_skipped ? ` · ${d.traktor.hype_comment_skipped}` : ""}`,
         undo: body.undo ? null : d.undo };
-      S.editing = null; S.tracks = {}; trayDraw(); SETUP = null;
+      const left = only && EDITS.get(t.path); if (left) delete left[only];
+      if (!left || !Object.keys(left).length) EDITS.delete(t.path);
+      if (S.editing === t.path) S.editing = null;
+      S.tracks = {}; trayDraw(); SETUP = null;
       await reopen(t.path);
-      if (S.page === "tracks") { S.reloadTracks?.(); S.refreshRetrain?.(); }
+      reloadList();
+      if (S.page === "tracks") S.refreshRetrain?.();
       if (S.page === "colours") S.reloadColours?.().catch(() => {});
-    } catch (e) { msg.textContent = e.message; if (save) check(); }
+    } catch (e) { if (save) check(); msg.textContent = e.message; if (!msg.isConnected) toast(`<b>${esc(t.title || t.filename)}</b> wasn't saved: ${esc(e.message)}`); }  // after check(), which clears it; on another track by now: a toast
   };
   if (save) save.onclick = () => send({ changes: changes(), clear: clears() }, "Saved");
-  box.querySelector("#ed-cancel")?.addEventListener("click", () => { S.editing = null; reopen(t.path); });
-  box.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => send({ changes: {}, clear: [b.dataset.clear] }, `${b.dataset.clear === "bpm" ? "BPM" : b.dataset.clear[0].toUpperCase() + b.dataset.clear.slice(1)} back to the analysis`));
+  box.querySelector("#ed-cancel")?.addEventListener("click", () => { S.editing = null; EDITS.delete(t.path); reopen(t.path); });
+  box.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => send({ changes: {}, clear: [b.dataset.clear] }, `${b.dataset.clear === "bpm" ? "BPM" : b.dataset.clear[0].toUpperCase() + b.dataset.clear.slice(1)} back to the analysis`, b.dataset.clear));
   box.querySelector("#ed-undo")?.addEventListener("click", () => send({ ...S.editMsg.undo, undo: true }, "Undone"));
 }
 
@@ -405,11 +427,16 @@ function loopPads(c) {
 // What plays in each loop idea, separated on the server (~8 s the first time per track); updates the buttons in place
 function loadParts(c, b, path) {
   if (!c.parts_pending || SNAP) return;
-  api("cues/parts", { path }, { signal: prepFor(path) }).then(r => {
+  const signal = prepFor(path); if (b._parts === signal) return;  // asked already, and not stopped since
+  b._parts = signal;
+  api("cues/parts", { path }, { signal }).then(r => {
     if (!b.isConnected || $("#drawer")?.dataset.path !== path) return;
-    c.loop_ideas = r.loop_ideas; c.parts_pending = false;
-    const row = b.querySelector("#loop-pads"); if (row) row.outerHTML = loopPads(c);
-  }).catch(e => { if (aborted(e)) return;  // left the track: it asks again when you come back
+    for (const x of new Set([c, b._c || c])) { x.loop_ideas = r.loop_ideas; x.parts_pending = false; }  // b._c: read again meanwhile
+    const row = b.querySelector("#loop-pads"), now = document.createElement("template"); now.innerHTML = loopPads(c);
+    const pads = now.content.firstElementChild;
+    if (row && pads) { row.className = pads.className; row.replaceChildren(...pads.childNodes); deckUi(); } else row?.remove();  // in the same row: the hover is bound to it
+  }).catch(e => { if (b._parts === signal) b._parts = null;
+    if (aborted(e)) return;  // left the track: it asks again when you come back
     const w = b.querySelector("#parts-wait"); if (w) { w.classList.add("failed"); w.textContent = `Couldn't listen for vocals: ${e.message}`; }
     b.querySelector("#loop-pads")?.classList.remove("listening"); });
 }
@@ -437,6 +464,7 @@ function renderCues(c) {
       <label class="vol small" data-tip="Playback volume (here only: not the track or ${DJ()})">Vol <input type="range" id="dk-vol" min="0" max="100" step="1" value="${Math.round(deckVolume() * 100)}"></label>
       ${deckViewBpm() ? `<label class="inline small" data-tip="Hear the track as the ${deckViewBpm()} BPM tempo view does: stretched with key lock by Rubber Band, the same way its scan heard it. A few seconds the first time for a track, started when you open it"><input type="checkbox" id="dk-stretch" ${deckBpm() ? "checked" : ""}> at ${deckViewBpm()} BPM</label><span class="small dim parts-wait" id="dk-stretching" hidden data-tip="Rubber Band stretches the track in pieces on every core: a few seconds, once per track (the last few are kept)">Stretching to ${deckViewBpm()} BPM…</span>` : ""}
       <label class="inline small"><input type="checkbox" id="dk-follow" checked> follow when zoomed</label>
+      <label class="inline small" data-tip="A click on every beat of ${DJ()}'s grid while it plays (higher on the first beat of the bar), with the music turned down: each click should land on the kick"><input type="checkbox" id="dk-click" ${CLICK.on ? "checked" : ""}> click on the beat</label>
       <button id="dk-cue" data-tip="Set a cue where the playhead is, on the nearest beat (C): it's ticked under New cues; Approve ticked keeps it, Write to ${DJ()} writes it">+ Cue</button>
       <button id="dk-rescan" data-tip="Measure this track's audio again and re-read its beat grid and cues from ${DJ()} (${DJ()} saves them when it quits)">Rescan track</button></div>
     <div class="pads"><span class="small muted">${c.approved_view ? "Yours, with approved:" : "Yours:"}</span><span id="your-pads" style="display:contents">${yourPads(c, null)}</span>
@@ -445,6 +473,7 @@ function renderCues(c) {
   return `${deck}<div class="filters" style="margin:0 0 6px"><button data-zoom="in" data-tip="Zoom in, down to a single beat (or pinch / ctrl+scroll on the waveform, double-click)">+</button><button data-zoom="out" data-tip="Zoom out (shift+double-click)">−</button><button data-zoom="fit">Fit</button>
     <span class="small muted" id="wavezoom"></span><span class="small dim" id="wavemove" hidden>drag or scroll sideways to move</span></div>
     <div class="wavewrap"><div class="wavehl" id="wavehl"></div><div class="wavebeat" id="wavebeat"></div><div class="playhead" id="ph"></div><div class="playhead ov" id="phov"></div><canvas id="wave" aria-label="Waveform with your cues (white, top) and suggested cues (blue, bottom)"></canvas></div>
+    ${SNAP ? "" : `<div id="gridslot"></div>`}
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${SNAP ? "" : helpFold("keys", "Keys", `<div class="small dim">Space play/pause · 1–8 your cues · C cue here · ←/→ 1 bar · shift+←/→ 8 bars · click the waveform to jump</div>`)}
     ${helpFold("legend", "Legend", `<div class="legend" style="margin-top:0"><span><i style="background:var(--text)"></i>your cues (numbered, top; loops shaded over their length, fades and load named)</span><span><i style="background:#6fb4ff"></i>suggested (named, bottom)</span>
     <span><i style="background:#f08a24;opacity:.6"></i>loop ideas (L1 = most like yours)</span>${(c.corrections || []).some(f => !fixSettled(c, f)) ? `<span><i style="background:#ffd23f"></i>proposed correction</span>` : ""}<span><i style="background:#ffd23f"></i>your cue moved (ticked or approved; grey = where it was)</span><span>colour: <i style="background:#ff5a4f"></i>lows · <i style="background:#5fe36b"></i>mids · <i style="background:#5aa8ff"></i>highs · grid: beat, bar, every 4 bars, 8-bar phrase, 32 bars</span></div>`)}</div>
@@ -475,6 +504,7 @@ function shownCues(c, box) {
 const pickedMove = (box, f) => box._movesPath === box._view?.path && box._moves?.get(moveKey(f.hotcue, f.from_ms)) != null;
 const CUE_KIND = { cue: "Cue", loop: "Loop", "fade-in": "Fade in", "fade-out": "Fade out", load: "Load" };
 const cueKind = y => y.type === "loop" && y.bars ? `Loop ${y.bars} bar${y.bars === 1 ? "" : "s"}` : CUE_KIND[y.type] || y.type;
+const cueName = y => y.name && !/^(Cue|n\.n\.)\s*\d*$/.test(y.name) ? y.name : "";  // not the DJ app's own "n.n." or "Cue 3"
 const renumOn = c => RENUM.has(c.path) ? RENUM.get(c.path) : !!c.approved?.renumber;
 // a cue of yours that's moved off its spot (approved, or ticked in the panel), which frees the spot for a new cue
 const movedAway = (c, ms) => c._movedAway ? c._movedAway.some(m => Math.abs(m - ms) < 1) : (c.approved?.move || []).some(m => Math.abs(m.from_ms - ms) < 1);
@@ -545,7 +575,7 @@ function approveItems(c) {
     const optLabel = o => { const d = o.to_bar - y.from_bar;
       return `${d ? `bar ${o.to_bar} (${d > 0 ? "+" : ""}${d})` : `bar ${o.to_bar}, onto the downbeat`} · ${o.to_time}${o.score != null ? ` · scores ${o.score}` : ""}${o.name ? ` · suggested: ${o.name}` : ""}${o.phrase_grid ? " · on the 8-bar grid" : ""}${proposed(o) ? " · ★ proposed" : ""}`; };
     const select = `<select class="target" aria-label="Where the cue goes" data-target="${esc(key)}">${opts.map(o => `<option value="${o.to_ms}" ${Math.abs(o.to_ms - chosen) < 1 ? "selected" : ""}>${esc(optLabel(o))}</option>`).join("")}</select>`;
-    const label = `<span class="move">Cue ${y.hotcue + 1}${y.name ? ` <span class="small dim">${esc(y.name)}</span>` : ""}: bar ${y.from_bar} →</span> ${select}
+    const label = `<span class="move">Cue ${y.hotcue + 1}${cueName(y) ? ` <span class="small dim">${esc(y.name)}</span>` : ""}: bar ${y.from_bar} →</span> ${select}
       <div class="why">${pend.length ? `Scores ${y.score_here} at your spot; ★ = what the model proposes.` : `Scores ${y.score_here} at your spot.`} Pick any bar the model found (a higher score is more like where you put cues) and listen before ticking: some off-grid cues are on purpose.</div>`;
     items.push({ key, kind: "move", cue: y, opts, fixes: fx, ignored: !pend.length && fx.length > 0, group: pend.length ? "fix" : fx.length ? "ignored" : "other",
       label, tip: `The model never saw your cues on this track. About half of your off-grid cues are on purpose, so only tick a move if it was a slip.`,
@@ -555,7 +585,7 @@ function approveItems(c) {
     const to = `<span data-renum="${y.hotcue}"></span>`;  // " → 3" once the ticked or approved cues push it to another slot (showSlots fills it)
     const what = y.hotcue >= 0 ? (y.type === "cue" ? `Cue ${y.hotcue + 1}${to}` : `${esc(cueKind(y))} (slot ${y.hotcue + 1}${to})`) : esc(cueKind(y));
     items.push({ key: delKey({ ...y, status: "yours" }), kind: "remove",
-      label: `<b>${what}</b>${y.name && !/^(Cue|n\.n\.)\s*\d*$/.test(y.name) ? ` <span class="small dim">${esc(y.name)}</span>` : ""} · ${clock(y.ms / 1000)} · ${barLabel(c, Math.round((y.ms / 1000 - c.first_bar_s) / c.bar_seconds)).text}`,
+      label: `<b>${what}</b>${cueName(y) ? ` <span class="small dim">${esc(y.name)}</span>` : ""} · ${clock(y.ms / 1000)} · ${barLabel(c, Math.round((y.ms / 1000 - c.first_bar_s) / c.bar_seconds)).text}`,
       data: { ms: y.ms, hotcue: y.hotcue, type: y.type, name: y.name || "", len_ms: y.type === "loop" && y.bars ? y.bars * c.bar_seconds * 1000 : 0 } });
   });
   // cues you set by hand (+ Cue), and approved cues the lists above no longer offer
@@ -623,9 +653,9 @@ function approveBox(c) {
     <div id="approve">
       ${approved.length ? `<div class="apgroup"><h4 style="color:var(--good)">✓ Approved · not in ${DJ()} yet <span class="small muted" style="font-weight:400">· untick and press Approve ticked to take one back</span></h4>${approved.map(row).join("")}</div>` : ""}
       ${fixes.length ? `<div class="apgroup"><h4>Corrections to your cues <button class="mini" id="ap-fixall" type="button">Tick all corrections</button></h4><div class="fixbox" id="fixes">${fixes.map(row).join("")}</div></div>` : ""}
-      ${ignoredFixes.length ? `<details class="apgroup"><summary class="small muted">${ignoredFixes.length} ignored correction${ignoredFixes.length > 1 ? "s" : ""} · show</summary><div class="fixbox">${ignoredFixes.map(row).join("")}</div></details>` : ""}
+      ${ignoredFixes.length ? `<details class="apgroup" id="ignbox"><summary class="small muted">${ignoredFixes.length} ignored correction${ignoredFixes.length > 1 ? "s" : ""} · show</summary><div class="fixbox">${ignoredFixes.map(row).join("")}</div></details>` : ""}
       ${others.length ? `<div class="apgroup" id="byhand" hidden><h4>Your cues moved by hand</h4><div class="fixbox">${others.map(it => `<div data-hand="${esc(it.key)}" hidden>${row(it)}</div>`).join("")}</div></div>` : ""}
-      ${cues_.length || more.length ? `<div class="apgroup"><h4>New cues <span class="small muted" style="font-weight:400">· ${c.free_slots > 0 ? `${c.free_slots} free hot-cue slot${c.free_slots > 1 ? "s" : ""}` : `<b style="color:var(--warn)">all 8 hot-cue slots are used</b>: free one in ${DJ()} first, or use a correction to move a cue`}</span></h4>${cues_.map(row).join("")}${more.length ? `<details class="apgroup"${newCues ? "" : " open"}><summary class="small muted">${more.length} more place${more.length > 1 ? "s" : ""} for a new cue (lower scores than the picks above)</summary>${more.map(row).join("")}</details>` : ""}</div>` : ""}
+      ${cues_.length || more.length ? `<div class="apgroup"><h4>New cues <span class="small muted" style="font-weight:400">· ${c.free_slots > 0 ? `${c.free_slots} free hot-cue slot${c.free_slots > 1 ? "s" : ""}` : `<b style="color:var(--warn)">all 8 hot-cue slots are used</b>: free one in ${DJ()} first, or use a correction to move a cue`}</span></h4>${cues_.map(row).join("")}${more.length ? `<details class="apgroup" id="morebox"${newCues ? "" : " open"}><summary class="small muted">${more.length} more place${more.length > 1 ? "s" : ""} for a new cue (lower scores than the picks above)</summary>${more.map(row).join("")}</details>` : ""}</div>` : ""}
       ${loops.length ? `<div class="apgroup"><h4>Loops ${SNAP ? "" : `<span class="small muted" style="font-weight:400">· save as WAV sample to <select id="smp-folder" style="font-size:12px;padding:1px 4px"></select> <button class="mini" type="button" id="smp-open" data-tip="Open this folder">Open folder</button></span>`}
         <label class="inline small" style="font-weight:400;margin-left:8px" data-tip="Fade the loop's last 5 ms into the audio just before its start, so a sound ringing over the end isn't cut off with a click. Changes the loop pads and saved samples; off = the track's exact samples"><input type="checkbox" id="smooth-loops" ${smoothLoops() ? "checked" : ""}> smooth loop point</label></h4>${loops.map(row).join("")}</div>` : ""}
       ${dels.length ? `<details class="apgroup" id="delbox"><summary class="small muted">Delete your cues · ${dels.length} · or press ✕ next to a pad above</summary><div class="small dim" style="margin:2px 0 4px">Your cues after it in slots 1–7 slide back to close the gap; slot 8 keeps its cue.</div>${dels.map(row).join("")}</details>` : ""}
@@ -662,7 +692,7 @@ async function writeToTraktor(onDone) {
     const what = [d.cues_added && `<b>${d.cues_added}</b> new cue${d.cues_added > 1 ? "s" : ""}`, d.cues_moved && `<b>${d.cues_moved}</b> correction${d.cues_moved > 1 ? "s" : ""}`, d.cues_renumbered && `<b>${d.cues_renumbered}</b> cue${d.cues_renumbered > 1 ? "s" : ""} renumbered to stay in time order`,
       d.cues_deleted && `<b>${d.cues_deleted}</b> deleted`].filter(Boolean).join(" and ");
     const running = d.traktor_running ? `<div class="err" style="margin:8px 0">${DJ()} is open. Quit ${DJ()} first: it saves its collection when it closes and would undo these changes. Then press Check again.</div>` : "";
-    show(`${d.changed ? `<div>${what} on <b>${d.tracks}</b> track${d.tracks > 1 ? "s" : ""}:</div>${list(d.changes || [])}` : `<div>${d.nothing_approved ? "Nothing approved yet: tick cues in a track's panel and press Approve ticked." : `Nothing to write: everything approved is already in ${DJ()} or can't be placed.`}</div>`}
+    show(`${d.changed ? `<div>${what} on <b>${d.tracks}</b> track${d.tracks > 1 ? "s" : ""}:</div>${changesTable(d) || list(d.changes || [])}` : `<div>${d.nothing_approved ? "Nothing approved yet: tick cues in a track's panel and press Approve ticked." : `Nothing to write: everything approved is already in ${DJ()} or can't be placed.`}</div>`}
       ${(d.skipped || []).length ? `<div class="small" style="margin-top:6px"><b>Won't be written</b> (approve these again after freeing a hot-cue slot in ${DJ()}):</div>${list(d.skipped)}` : ""}
       ${running}
       <div class="note">A backup of ${DJ() === "Rekordbox" ? "master.db" : "collection.nml"} is made first; Undo here puts it back. Your own cues are only moved where you approved a correction, and only deleted where you approved that.</div>`,
@@ -697,31 +727,34 @@ const showBtn = (file, fm) => `<button class="mini" type="button" data-reveal="$
 function bindApprove(c, box, t) {
   const items = approveItems(c);
   const send = postJSON;
-  const refresh = async (d, msgText) => {  // draw the panel again and update the track list's counts
+  const refresh = async (d, msgText, keep = true) => {  // draw the panel again and update the track list's counts; keep: what's ticked and not approved stays
     for (const list of Object.values(S.tracks)) for (const x of list) if (x.path === t.path) {
       if ("corrections" in d) { if (d.corrections) x.corrections = d.corrections; else delete x.corrections; }
     }
     const fresh = await api("cues", { path: t.path });
     for (const list of Object.values(S.tracks)) for (const x of list) if (x.path === t.path) {  // the list's approved chip
       const ap = fresh.approved; if (ap) x.cues_approved = { add: ap.add.length, move: ap.move.length, remove: (ap.remove || []).length, renumber: ap.renumber ? 1 : 0 }; else delete x.cues_approved;
+      delete x.cues_wait;  // just approved: on the grid it has now
     }
-    trayDraw();
-    if (!box.isConnected || $("#drawer").dataset.path !== t.path) { if (S.page === "tracks") S.redrawTracks?.(); return; }  // approved, then moved on: the open track's panel stays
-    box.innerHTML = renderCues(fresh); drawWave(fresh, box); bindApprove(fresh, box, t); deckAttach(fresh, box);
+    navCounts();  // the tray, and the Tracks tab's dot
+    if (!box.isConnected || $("#drawer").dataset.path !== t.path) { redrawList(); return; }  // approved, then moved on: the open track's panel stays
+    if (keep) redrawCues(fresh, box, t); else drawCues(fresh, box, t);
     const msg = box.querySelector("#ap-msg"); if (msg && msgText) msg.textContent = msgText;
-    if (S.page === "tracks") S.redrawTracks?.();
+    redrawList();
   };
   const save = async plan => { const d = await send("/api/cues/approve", { path: t.path, plan }); RENUM.delete(t.path);  // the button follows what's saved now (not after an ignore or a rescan: those keep it as pressed)
-    await refresh(d, d.approved ? `${d.approved} approved` : "Approval cleared"); };
+    await refresh(d, d.approved ? `${d.approved} approved` : "Approval cleared", false); };
   box.querySelectorAll("[data-ignore]").forEach(b => b.addEventListener("click", async e => {
     e.preventDefault(); e.stopPropagation();
     const it = items.find(i => i.key === b.dataset.ignore);
-    try { let d; for (const fix of it.fixes) d = await send("/api/cues/ignore", { path: t.path, fix, on: !it.ignored }); await refresh(d, it.ignored ? "Correction restored" : "Correction ignored"); }
+    try { let d; for (const fix of it.fixes) d = await send("/api/cues/ignore", { path: t.path, fix, on: !it.ignored });
+      const cb = box.querySelector(`#approve input[data-key="${CSS.escape(it.key)}"]`); if (cb && !it.ignored) cb.checked = cb.defaultChecked;  // its cue stays put: the move isn't ticked any more
+      await refresh(d, it.ignored ? "Correction restored" : "Correction ignored"); }
     catch (err) { b.textContent = err.message; }
   }));
   box.querySelector("#dk-rescan")?.addEventListener("click", async e => {
     const b = e.currentTarget; b.disabled = true; b.textContent = b.dataset.busy || "Rescanning…";
-    try { const d = await send("/api/cues/rescan", { path: t.path }); box._view = null; WAVE_DETAIL.delete(t.path); await refresh(d, "Track rescanned"); }
+    try { const d = await send("/api/cues/rescan", { path: t.path }); WAVE_DETAIL.delete(t.path); await refresh(d, "Track rescanned"); }
     catch (err) { b.disabled = false; b.textContent = err.message; }
   });
   const go = async plan => { try { await save(plan); } catch (e) { const m = box.querySelector("#ap-msg"); if (m) m.textContent = e.message; } };
@@ -738,9 +771,9 @@ function bindApprove(c, box, t) {
     const tgt = box.querySelector(`select[data-target="${CSS.escape(k)}"]`); if (!tgt) return;
     tgt.closest("details")?.setAttribute("open", "");
     const o = [...tgt.options].find(o => Math.abs(+o.value - +s.dataset.useas) < 1); if (o) tgt.value = o.value;
-    tgt.dispatchEvent(new Event("change"));
     const add = box.querySelector(`#approve input[data-key="${CSS.escape(s.dataset.add)}"]`); if (add) add.checked = false;  // moved there, not added
-    tgt.closest("label")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    tgt.dispatchEvent(new Event("change", { bubbles: true }));  // the waveform, pads and slots too; it may draw the list again
+    box.querySelector(`select[data-target="${CSS.escape(k)}"]`)?.closest("label")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
   box.querySelectorAll("select[data-target]").forEach(s => s.addEventListener("change", () => {  // picking a bar ticks the move
     const k = CSS.escape(s.dataset.target), cb = box.querySelector(`#approve input[data-key="${k}"]`), pl = box.querySelector(`[data-there="${k}"]`);
@@ -762,10 +795,9 @@ function bindApprove(c, box, t) {
     box._wave?.redraw();
   };
   box.querySelector("#approve")?.addEventListener("change", () => syncMoves(true));
-  let slotAsk = 0;
   const showSlots = () => {  // "auto" names its slot: the server's resolve() on what's ticked, the same as apply writes it
     const sels = [...box.querySelectorAll("#approve select.slot")];
-    const plan = ticked(), n = ++slotAsk, label = (s, text) => { s.options[0].textContent = text; };
+    const plan = ticked(), n = box._slotAsk = (box._slotAsk || 0) + 1, label = (s, text) => { s.options[0].textContent = text; };
     c._delTicked = plan.remove;  // a cue ticked for deletion can't be moved or corrected: untick its move
     let unticked = false;
     items.filter(i => i.kind === "move").forEach(i => { const cb = box.querySelector(`#approve input[data-key="${CSS.escape(i.key)}"]`); if (!cb) return;
@@ -784,7 +816,7 @@ function bindApprove(c, box, t) {
     pads();
     if (!(plan.add.length || plan.remove.length || plan.renumber) || SNAP) return sels.forEach(s => label(s, "slot: auto"));  // a deletion slides the cues after it back
     send("/api/cues/slots", { path: t.path, plan }).then(r => {
-      if (n !== slotAsk || !box.isConnected) return;
+      if (n !== box._slotAsk || !box.isConnected) return;  // asked again since, maybe by a newer drawing of the list
       if (box._pending) {
         box._pending.adds.forEach(a => { const got = r.new.find(g => Math.abs(g.ms - a.ms) < 1); a.hotcue = got ? got.slot : -1; a.nofit = !got; });
         box._pending.slots = { new: r.new, up: new Map(r.moved_up.map(m => [m.was, m.to])) };  // every cue's slot after this, approved ones too
@@ -817,30 +849,21 @@ function bindApprove(c, box, t) {
     if (cb.checked) { const d = cb.closest("details"); if (d) d.open = true; }
     cb.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const redraw = after => {  // draw the panel again from c, keeping what's ticked, picked, typed and open, and the scroll
-    const q = sel => [...box.querySelectorAll(sel)];
-    const ticks = new Map(q("#approve input[data-key]").map(i => [i.dataset.key, i.checked]));
-    const vals = q("#approve [data-target], #approve [data-slot], #approve [data-as], #approve [data-nm]").map(e => [e.dataset.target ?? e.dataset.slot ?? e.dataset.as ?? e.dataset.nm, e.className, e.value]);
-    const open = q("#approve details").map(d => d.open), scroll = [], shown = q("#approve [data-hand]:not([hidden])").map(e => e.dataset.hand);
-    for (let e = box; e; e = e.parentElement) scroll.push([e, e.scrollTop]);
-    box.innerHTML = renderCues(c); drawWave(c, box); bindApprove(c, box, t); deckAttach(c, box);
-    q("#approve input[data-key]").forEach(i => { if (ticks.has(i.dataset.key)) i.checked = ticks.get(i.dataset.key); });
-    vals.forEach(([k, cls, v]) => { const e = q(`#approve .${cls.split(" ")[0]}`).find(e => (e.dataset.target ?? e.dataset.slot ?? e.dataset.as ?? e.dataset.nm) === k); if (e) e.value = v; });
-    const ds = q("#approve details"); if (ds.length === open.length) ds.forEach((d, k) => { d.open = open[k]; });
-    shown.forEach(k => { const e = box.querySelector(`[data-hand="${CSS.escape(k)}"]`); if (e) { e.hidden = false; const g = box.querySelector("#byhand"); if (g) g.hidden = false; } });  // moves you opened by hand stay open
-    scroll.forEach(([e, y]) => { e.scrollTop = y; });
-    after?.();
-    box.querySelector("#approve")?.dispatchEvent(new Event("change"));  // the pads, waveform and slot labels follow the ticks
+  const redraw = after => redrawCues(c, box, t, after);
+  const tickAdd = ms => {  // tick the new cue on this beat: one set by hand, else a suggestion, or a loop idea as a cue point. False: there's none to tick
+    const near = approveItems(c).filter(i => i.kind === "add" && Math.abs(i.data.ms - ms) < 1).sort((a, b) => !!b.hand - !!a.hand);
+    const cb = near.map(i => box.querySelector(`#approve input[data-key="${CSS.escape(i.key)}"]`)).find(cb => cb && !cb.disabled);
+    if (!cb) return false;
+    const as = box.querySelector(`select[data-as="${CSS.escape(cb.dataset.key)}"]`); if (as) as.value = "cue";
+    cb.checked = true; cb.closest("details")?.setAttribute("open", ""); cb.closest("label")?.scrollIntoView({ block: "nearest" });
+    return true;
   };
   box.querySelector("#dk-cue")?.addEventListener("click", () => {  // + Cue: a cue of yours at the playhead, on the nearest beat of Traktor's grid, ticked
     const beat = 60000 / c.bpm, ms = +(c.grid_ms + Math.round((deckTime() * 1000 - c.grid_ms) / beat) * beat).toFixed(3), msg = m => { const e = box.querySelector("#ap-msg"); if (e) e.textContent = m; };
     if (ms < 0) return;
     const y = shownCues(c, box).find(y => !y.del && Math.abs(y.ms - ms) < 1);  // as moved: a cue moved off this beat leaves it free
     if (y) return msg(`Your ${cueKind(y).toLowerCase()}${y.hotcue >= 0 ? " " + (y.hotcue + 1) : ""} is already on this beat`);
-    const tick = () => { const cb = box.querySelector(`#approve input[data-key="h${ms}"]`) || items.map(i => i.kind === "add" && Math.abs(i.data.ms - ms) < 1 && box.querySelector(`#approve input[data-key="${CSS.escape(i.key)}"]`)).find(Boolean);
-      if (!cb || cb.disabled) return;
-      cb.checked = true; cb.closest("details")?.setAttribute("open", ""); cb.closest("label")?.scrollIntoView({ block: "nearest" });
-      msg(`Cue set at ${clock(ms / 1000)}: ticked under New cues, press Approve ticked to keep it`); };
+    const tick = () => { if (tickAdd(ms)) msg(`Cue set at ${clock(ms / 1000)}: ticked under New cues, press Approve ticked to keep it`); };
     if (!items.some(i => i.kind === "add" && Math.abs(i.data.ms - ms) < 1)) { HAND.set(c.path, [...(HAND.get(c.path) || []), { ms, name: "Cue" }]); redraw(tick); }
     else { tick(); box.querySelector("#approve")?.dispatchEvent(new Event("change")); }  // a suggestion is already on this beat: tick that one
   });
@@ -850,8 +873,11 @@ function bindApprove(c, box, t) {
     const other = shownCues(c, box).find(o => !o.del && Math.abs(o.ms - ms) < 1);
     if (other) return msg(`Your ${cueKind(other).toLowerCase()}${other.hotcue >= 0 ? " " + (other.hotcue + 1) : ""} is already on that beat`);
     if (y.hand) {
-      HAND.set(c.path, (HAND.get(c.path) || []).map(h => Math.abs(h.ms - y.ms) < 1 ? { ...h, ms } : h));
-      return redraw(() => { const cb = box.querySelector(`#approve input[data-key="h${ms}"]`); if (cb && !cb.disabled) cb.checked = true; });
+      const on = items.filter(i => i.kind === "add" && !i.hand && Math.abs(i.data.ms - ms) < 1), mine = HAND.get(c.path) || [];  // a suggestion there: that one's ticked instead
+      if (on.length && on.every(i => i.disabled)) return msg("Nothing can be added on that beat");
+      HAND.set(c.path, on.length ? mine.filter(h => Math.abs(h.ms - y.ms) >= 1) : mine.map(h => Math.abs(h.ms - y.ms) < 1 ? { ...h, ms } : h));
+      redraw(() => tickAdd(ms));
+      return on.length ? msg(`A suggestion is on that beat: ticked instead of your cue`) : undefined;
     }
     const orig = y.status === "moved" ? y.from_ms : y.ms, key = `m${y.was_hotcue ?? y.hotcue}:${orig}`;
     if (!items.some(i => i.key === key)) return msg("That one can't be moved by dragging; use its slot's list under Your cues moved by hand");
@@ -929,7 +955,7 @@ function bindApprove(c, box, t) {
     ap.addEventListener("change", () => { const k = at; at = null; show(k); });  // a new bar picked while hovering
     // "move my cue here…": a menu of its own, since an open <select> tells the page nothing about the option under the mouse
     const light = spans => { at = undefined; box._hover = spans; box._hoverPath = c.path; box._wave?.redraw(); };
-    document.querySelectorAll(".usemenu").forEach(m => m.remove());
+    closeMenus();
     let menu = null;
     const close = () => { if (!menu) return; menu.remove(); menu = null; light([]); removeEventListener("keydown", esc_); document.removeEventListener("mousedown", out); removeEventListener("scroll", scr, true); };
     const scr = e => { if (menu && !menu.contains(e.target)) close(); };  // it stays put while the page moves
@@ -939,9 +965,9 @@ function bindApprove(c, box, t) {
       e.preventDefault(); e.stopPropagation();
       const was = menu?._for === b; close(); if (was) return;
       const here = +b.dataset.useas / 1000, bar = c.bar_seconds;
-      menu = document.createElement("div"); menu.className = "usemenu"; menu._for = b;
+      menu = document.createElement("div"); menu.className = "usemenu inpanel"; menu._for = b;
       menu.innerHTML = b.dataset.mine.split(" ").map(k => items.find(i => i.key === k)).filter(Boolean).map(m =>
-        `<div data-k="${esc(m.key)}">Cue ${m.cue.hotcue + 1}${m.cue.name ? ` (${esc(m.cue.name)})` : ""} · bar ${m.cue.from_bar}</div>`).join("");
+        `<div data-k="${esc(m.key)}">Cue ${m.cue.hotcue + 1}${cueName(m.cue) ? ` (${esc(m.cue.name)})` : ""} · bar ${m.cue.from_bar}</div>`).join("");
       document.body.append(menu);
       const r = b.getBoundingClientRect(), h = menu.offsetHeight;
       menu.style.left = `${Math.min(r.left, innerWidth - menu.offsetWidth - 8)}px`;
@@ -960,7 +986,7 @@ function bindApprove(c, box, t) {
       e.preventDefault(); sel.focus();  // no native list: it can't report the option under the mouse
       const was = menu?._for === sel; close(); if (was) return;
       const it = items.find(i => i.key === sel.dataset.target), bar = c.bar_seconds, from = it.data.from_ms / 1000;
-      menu = document.createElement("div"); menu.className = "usemenu"; menu._for = sel;
+      menu = document.createElement("div"); menu.className = "usemenu inpanel"; menu._for = sel;
       menu.innerHTML = [...sel.options].map((o, k) => `<div data-i="${k}"${o.selected ? ' class="on"' : ""}>${esc(o.textContent)}</div>`).join("");
       document.body.append(menu);
       const r = sel.getBoundingClientRect(), h = menu.offsetHeight;
@@ -980,7 +1006,7 @@ function bindApprove(c, box, t) {
       addEventListener("keydown", esc_); document.addEventListener("mousedown", out); addEventListener("scroll", scr, true);
     }));
   }
-  box.querySelector("#ap-write")?.addEventListener("click", () => writeToTraktor(async () => { S.tracks = {}; trayDraw(); await refresh({}, ""); if (S.page === "tracks") S.reloadTracks?.(); }));
+  box.querySelector("#ap-write")?.addEventListener("click", () => writeToTraktor(async () => { S.tracks = {}; trayDraw(); await refresh({}, ""); reloadList(); }));
   box.querySelector("#ap-all")?.addEventListener("click", () => box.querySelectorAll('#approve input[data-key^="a"]:not(:disabled):not([data-more])').forEach(i => { i.checked = true; }) || showSlots());
   const sel = box.querySelector("#smp-folder");
   if (sel) {

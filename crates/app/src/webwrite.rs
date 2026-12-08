@@ -121,7 +121,8 @@ fn exit_as_value(e: Error) -> Error {
     }
 }
 
-fn running_now() -> Result<bool, Error> {
+/// The chosen DJ app is open, as far as this process can tell.
+pub(super) fn running_now() -> Result<bool, Error> {
     Ok(if tk::app()? == "rekordbox" { rbsync::running() } else { tk::running_state() } == Some(true))
 }
 
@@ -187,8 +188,8 @@ pub(super) fn resolve(p: &Path) -> Result<PathBuf, Error> {
     Ok(PathBuf::from(library::pathpy::resolve(&p.to_string_lossy())?))
 }
 
-/// web.mix_audio(dirs, ident): the recording a saved mix analysis was made from (only the file that analysis names,
-/// and only while it's still there), as its str().
+/// web.mix_audio(dirs, ident): the recording a saved mix analysis was made from (only the file that analysis names, where it
+/// says or moved to the DJ app's Recordings folder), as its str().
 pub(super) fn mix_audio_of(dirs: &[PathBuf], ident: &str) -> Result<String, Error> {
     let data = wr::json_in(&wr::saved_path(dirs, ident)?)?;
     let rec = match &data {
@@ -200,10 +201,17 @@ pub(super) fn mix_audio_of(dirs: &[PathBuf], ident: &str) -> Result<String, Erro
     };
     let Some(rec) = rec else { return value_err("not a mix analysis") };
     let suf = wr::path_suffix(wr::path_name(&rec)).to_lowercase();
-    if !crate::media::AUDIO_EXTS.contains(&suf.as_str()) || !Path::new(&rec).is_file() {
-        return value_err(format!("the recording isn't at {rec} any more: use Reanalyse… to point to where it is now"));
+    let folders = wr::recording_folders().unwrap_or_default();
+    if crate::media::AUDIO_EXTS.contains(&suf.as_str())
+        && let Some(at) = mixcopies::recording_at(&rec, &folders)
+    {
+        return Ok(at.display().to_string());
     }
-    Ok(rec)
+    if webmedia::was_dropped(&rec) {
+        let to = folders.first().cloned().unwrap_or_else(|| "your DJ app's Recordings folder".into());
+        return value_err(format!("{} was dropped on this page, so the recording wasn't kept: put it in {to}", wr::path_name(&rec)));
+    }
+    value_err(format!("the recording isn't at {rec} any more: use Reanalyse… to point to where it is now"))
 }
 
 /// POST /api/standalone/reveal: web.reveal_piece(dirs, id, file).
@@ -738,26 +746,55 @@ if ($env:TA_PICK_FOLDER) {
 } else {
   $d = New-Object System.Windows.Forms.OpenFileDialog
   $d.Title = $env:TA_PICK_TITLE
-  $d.Filter = "Traktor collection (collection.nml)|collection.nml|All files (*.*)|*.*"
+  $d.Filter = $env:TA_PICK_FILTER
   if ($env:TA_PICK_DIR) { $d.InitialDirectory = $env:TA_PICK_DIR }
   if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }
 }
 "#;
 
+/// What a dialog is to choose.
+#[derive(Clone, Copy, PartialEq)]
+enum Pick {
+    Folder,
+    Audio,
+    /// Traktor's collection.nml
+    Nml,
+    /// Rekordbox's master.db
+    Db,
+}
+
+impl Pick {
+    /// The files a dialog lists: its label and patterns. None for a folder.
+    fn files(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Pick::Folder => None,
+            Pick::Audio => Some(("Audio", "*.wav *.flac *.mp3 *.aiff *.aif *.m4a *.ogg *.opus")),
+            Pick::Nml => Some(("Traktor collection (collection.nml)", "collection.nml")),
+            Pick::Db => Some(("Rekordbox database (master.db)", "master.db")),
+        }
+    }
+
+    /// The same for Windows' dialog, which can show every file too.
+    fn windows_filter(self) -> String {
+        self.files().map_or(String::new(), |(label, globs)| format!("{label}|{}|All files (*.*)|*.*", globs.replace(' ', ";")))
+    }
+}
+
 /// web._pick_command(start, folder, title): the system's own open-file (or choose-folder) dialog; None where there's
 /// none (a container, Linux without zenity/kdialog).
-fn pick_command(start: Option<&Path>, folder: bool, title: &str) -> Option<std::process::Command> {
+fn pick_command(start: Option<&Path>, kind: Pick, title: &str) -> Option<std::process::Command> {
     if std::env::var("TRACK_ANALYZER_CONTAINER").as_deref() == Ok("1") {
         return None;
     }
     let st = start.map(|p| p.display().to_string());
     let env = |c: &mut std::process::Command| {
-        c.env("TA_PICK_TITLE", title).env("TA_PICK_DIR", st.clone().unwrap_or_default()).env("TA_PICK_FOLDER", if folder { "1" } else { "" });
+        c.env("TA_PICK_TITLE", title).env("TA_PICK_DIR", st.clone().unwrap_or_default()).env("TA_PICK_FOLDER", if kind == Pick::Folder { "1" } else { "" })
+            .env("TA_PICK_FILTER", kind.windows_filter());
     };
     let path = std::env::var("PATH").unwrap_or_default();
     let mut c = if cfg!(target_os = "macos") {
         let where_ = match &st { Some(p) if !p.contains('"') => format!(" default location (POSIX file \"{p}\")"), _ => String::new() };
-        let what = if folder { "folder" } else { "file" };
+        let what = match kind { Pick::Folder => "folder", Pick::Audio => "file of type {\"public.audio\"}", _ => "file" };
         let mut c = std::process::Command::new("osascript");
         c.arg("-e").arg(format!("POSIX path of (choose {what} with prompt \"{title}\"{where_})"));
         c
@@ -768,7 +805,7 @@ fn pick_command(start: Option<&Path>, folder: bool, title: &str) -> Option<std::
     } else if library::clipcore::which_in("zenity", &path).is_some() {
         let mut c = std::process::Command::new("zenity");
         c.arg("--file-selection").arg(format!("--title={title}"));
-        c.arg(if folder { "--directory" } else { "--file-filter=collection.nml | *.nml" });
+        c.arg(kind.files().map_or("--directory".into(), |(label, globs)| format!("--file-filter={label} | {globs}")));
         if let Some(p) = &st {
             c.arg(format!("--filename={p}/"));
         }
@@ -777,11 +814,10 @@ fn pick_command(start: Option<&Path>, folder: bool, title: &str) -> Option<std::
         let home = std::env::var("HOME").unwrap_or_default();
         let mut c = std::process::Command::new("kdialog");
         c.args(["--title", title]);
-        if folder {
-            c.args(["--getexistingdirectory", st.as_deref().unwrap_or(&home)]);
-        } else {
-            c.args(["--getopenfilename", st.as_deref().unwrap_or(&home), "*.nml"]);
-        }
+        match kind.files() {
+            None => c.args(["--getexistingdirectory", st.as_deref().unwrap_or(&home)]),
+            Some((_, globs)) => c.args(["--getopenfilename", st.as_deref().unwrap_or(&home), globs]),
+        };
         c
     } else {
         return None;
@@ -801,11 +837,21 @@ fn pick_start() -> Result<Option<PathBuf>, Error> {
     Ok(dirs.iter().map(|d| d.join("Native Instruments")).find(|d| d.is_dir()).or_else(|| dirs.iter().find(|d| d.is_dir()).cloned()))
 }
 
+/// An audio file, or a folder, from the system's dialog (the Mixes tab).
+pub(super) fn pick_audio(start: PathBuf, title: &str) -> Result<Option<String>, Error> {
+    pick(Pick::Audio, Some(start), title, "the file")
+}
+
+pub(super) fn pick_folder(start: PathBuf, title: &str) -> Result<Option<String>, Error> {
+    pick(Pick::Folder, Some(start), title, "the folder")
+}
+
 /// web.pick_file(folder, start, title, what): the path chosen in the system's dialog, None when cancelled.
-fn pick_file(folder: bool, start: Option<PathBuf>, title: &str, what: &str) -> Result<Option<String>, Error> {
+fn pick(of: Pick, start: Option<PathBuf>, title: &str, what: &str) -> Result<Option<String>, Error> {
+    let folder = of == Pick::Folder;
     let start = if folder || start.is_some() { start } else { pick_start()? };
     let kind = if folder { "folder" } else { "file" };
-    let Some(mut c) = pick_command(start.as_deref(), folder, title) else {
+    let Some(mut c) = pick_command(start.as_deref(), of, title) else {
         return value_err(format!("No {kind} dialog here: paste the path of {what} instead."));
     };
     let out = match c.stdin(std::process::Stdio::null()).output() {
@@ -831,7 +877,7 @@ pub fn set_collection(_: &Ctx, b: &Body) -> J {
     let path = if get(b, "auto").is_some_and(|v| v.truthy()) {
         None
     } else if get(b, "browse").is_some_and(|v| v.truthy()) {
-        match pick_file(false, None, PICK_TITLE, "collection.nml")? {
+        match pick(Pick::Nml, None, PICK_TITLE, "collection.nml")? {
             Some(p) => Some(p),
             None => return Ok(obj(vec![("cancelled", Json::Bool(true))])),
         }
@@ -865,7 +911,7 @@ pub fn set_rekordbox_database(_: &Ctx, b: &Body) -> J {
     } else if get(b, "browse").is_some_and(|v| v.truthy()) {
         let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
         let start = library::find::default_dirs()?.into_iter().map(PathBuf::from).find(|d| d.is_dir()).unwrap_or(home);
-        match pick_file(false, Some(start), "Choose Rekordbox's database (master.db)", "master.db")? {
+        match pick(Pick::Db, Some(start), "Choose Rekordbox's database (master.db)", "master.db")? {
             Some(p) => Some(p),
             None => return Ok(obj(vec![("cancelled", Json::Bool(true))])),
         }
@@ -902,7 +948,7 @@ pub fn genre_browse(_: &Ctx, _: &Body) -> J {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let start = if !last.is_empty() && Path::new(&last).is_dir() { PathBuf::from(&last) }
         else if home.join("Music").is_dir() { home.join("Music") } else { home };
-    match pick_file(true, Some(start), "Choose the folder with your example tracks (one subfolder per genre)",
+    match pick(Pick::Folder, Some(start), "Choose the folder with your example tracks (one subfolder per genre)",
                     "the folder with your example tracks")? {
         None => Ok(obj(vec![("cancelled", Json::Bool(true))])),
         Some(p) => Ok(obj(vec![("path", s(p))])),
@@ -1216,7 +1262,20 @@ mod tests {
         let r = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", check])
             .env("TA_SCRIPT", PS_PICK).output().unwrap();
         assert!(r.status.success(), "{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
-        assert!(pick_command(None, false, PICK_TITLE).is_some());
+        assert!(pick_command(None, Pick::Nml, PICK_TITLE).is_some());
+    }
+
+    #[test]
+    fn a_dialog_lists_the_files_it_is_for() {
+        assert_eq!(Pick::Db.windows_filter(), "Rekordbox database (master.db)|master.db|All files (*.*)|*.*");
+        assert_eq!(Pick::Nml.windows_filter(), "Traktor collection (collection.nml)|collection.nml|All files (*.*)|*.*");
+        assert!(Pick::Audio.windows_filter().starts_with("Audio|*.wav;*.flac;"));
+        assert_eq!(Pick::Db.files().map(|x| x.1), Some("master.db")); // Linux's dialogs
+        assert!(Pick::Folder.files().is_none());
+        if let Some(c) = pick_command(None, Pick::Db, "x") {
+            let filter = c.get_envs().find(|(k, _)| *k == "TA_PICK_FILTER").and_then(|(_, v)| v?.to_str());
+            assert!(filter.is_some_and(|f| f.contains("master.db") && !f.contains("nml")), "{filter:?}");
+        }
     }
 
     #[test]

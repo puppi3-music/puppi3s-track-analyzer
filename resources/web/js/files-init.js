@@ -2,6 +2,7 @@
 async function pageFiles(main, id) {
   const me = S.routeId, L = await getLogs(true);
   if (me !== S.routeId) return;
+  MIX_ID = null;  // the Mixes page's: nothing of that mix is to be played or exported here
   const gone = id && !L.files.some(f => f.id === id);  // a link to a file that was deleted or moved
   if (gone) id = null;
   main.innerHTML = `<div class="split">
@@ -9,12 +10,12 @@ async function pageFiles(main, id) {
       ${L.files.map(f => `<a href="#files/${encodeURIComponent(f.id)}" class="${f.id === id ? "on" : ""}"><div>${esc(f.name)}</div><div class="k">${esc(f.kind)} · ${ago(f.modified)}</div></a>`).join("") || `<div class="dim" style="padding:10px">No JSON files yet. Mixes you analyse on the Mixes tab are saved here.</div>`}
       <div style="padding:10px"><div class="drop" id="drop">Drop a JSON file here or <a href="#" id="pick">open one</a><input type="file" id="file" accept=".json,.txt" hidden></div></div>
     </div><div id="fview">${id ? `${skeleton("cards")}` : `<div class="card dim">${gone ? "That file is no longer in the folder (deleted or moved). " : ""}Pick a file. Mix analyses also open nicely in the Mixes tab.</div>`}</div></div>`;
-  const show = d => { $("#fview").innerHTML = d && d.type === "dj_mix" ? renderMix(d) : `<div class="card tree">${tree(d)}</div>`; };
+  const show = (d, of = null) => { const mix = d && d.type === "dj_mix"; MIX_ID = mix ? of : null; $("#fview").innerHTML = mix ? renderMix(d) : `<div class="card tree">${tree(d)}</div>`; };  // of: its id, unless it's opened from disk
   let shownDrop = false;  // a file dropped while the picked one loads stays on screen
   dropZone($("#drop"), $("#file"), $("#pick"), d => { shownDrop = true; main.querySelectorAll(".list a.on").forEach(a => a.classList.remove("on")); show(d); },
     SNAP ? null : mixDialog);  // a recording dropped here: analyse it, as on the Mixes tab
   if (id) {
-    try { const d = await api("saved-file", { id }); if (me === S.routeId && !shownDrop) show(d); }
+    try { const d = await api("saved-file", { id }); if (me === S.routeId && !shownDrop) show(d, id); }
     catch (e) { if (me === S.routeId && !shownDrop) $("#fview").innerHTML = errBox(e); }
   }
 }

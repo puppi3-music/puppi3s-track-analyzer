@@ -68,6 +68,30 @@ pub fn shifted_colour(yours: Option<i64>, view: Option<f64>, native: Option<f64>
     Ok(Some((x.round_ties_even() as i64).clamp(1, COLOR_NAMES.len() as i64)))
 }
 
+/// Fewer tracks than this get no `stretch_line`: it would fit their own shifts and cancel them.
+pub const LINE_TRACKS: usize = 30;
+
+/// The line (base, slope) through a view's colour shifts by native position, from (view, native) positions: what the
+/// stretch does to every track (the model keeps only 65-70 % of the colour scale on stretched audio, so reds come out
+/// prettier and magentas harder). None for too few tracks.
+pub fn stretch_line(positions: &[(f64, f64)]) -> Option<(f64, f64)> {
+    if positions.len() < LINE_TRACKS {
+        return None;
+    }
+    let native: Vec<f64> = positions.iter().map(|p| p.1).collect();
+    let shift: Vec<f64> = positions.iter().map(|p| p.0 - p.1).collect();
+    let (mn, ms) = (np_mean(&native), np_mean(&shift));
+    let var: f64 = native.iter().map(|n| (n - mn).powi(2)).sum();
+    let cov: f64 = native.iter().zip(&shift).map(|(n, s)| (n - mn) * (s - ms)).sum();
+    let slope = if var > 1e-9 { cov / var } else { 0.0 };
+    Some((ms - slope * mn, slope))
+}
+
+/// A view position without what the stretch does to every track there (`stretch_line`), kept on the scale.
+pub fn straightened(view: f64, native: f64, (base, slope): (f64, f64)) -> f64 {
+    (view - (base + slope * native)).clamp(1.0, COLOR_NAMES.len() as f64)
+}
+
 /// One view row joined with its native row, as `compare_rows` reads them (genres_multi = `multi_genre` of the row,
 /// None when its genre is empty).
 #[derive(Clone, Debug)]
@@ -86,6 +110,8 @@ pub struct Joined {
     pub native_genres_multi: Option<String>,
     pub traktor_color: Option<String>,
     pub native_hype: Option<i64>,
+    /// its colour is held (collection.held("colour")): a view leaves it as it is
+    pub colour_held: bool,
 }
 
 /// A `compare_rows` dict.
@@ -104,6 +130,7 @@ pub struct Compared {
     pub your_colour: Option<String>,
     pub colour_shift: Option<f64>,
     pub colour_at_bpm: Option<String>,
+    pub colour_held: bool,
     pub native_hype: Option<i64>,
     pub hype: Option<i64>,
 }
@@ -125,7 +152,10 @@ pub fn compare(bpm: f64, rows: &[Joined]) -> Result<Vec<Compared>, String> {
             (Some(a), Some(b)) => Some(a - b),
             _ => None,
         };
-        let at = shifted_colour(yours, r.color_position, r.native_color_position)?;
+        // a held colour stays yours, as in the view loaded and the Tracks tab; the shift is still what it sounds like
+        let at = if r.colour_held { yours.filter(|_| shift.is_some()) } else {
+            shifted_colour(yours, r.color_position, r.native_color_position)?
+        };
         out.push(Compared {
             path: r.path.clone(),
             artist: r.artist.clone(),
@@ -140,6 +170,7 @@ pub fn compare(bpm: f64, rows: &[Joined]) -> Result<Vec<Compared>, String> {
             your_colour: r.traktor_color.clone(),
             colour_shift: shift.map(|s| py_round(s, 2)),
             colour_at_bpm: at.map(|a| COLOR_NAMES[a as usize - 1].to_string()),
+            colour_held: r.colour_held,
             native_hype: r.native_hype,
             hype: r.hype,
         });
@@ -220,17 +251,13 @@ fn hype_str(h: Option<i64>) -> String {
     }
 }
 
-fn none_str(s: &Option<String>) -> &str {
-    s.as_deref().unwrap_or("None")
-}
-
 fn brief(r: &Compared) -> Brief {
     let name = if truthy(&r.title) { r.title.as_deref() } else { r.filename.as_deref() };
-    let track = format!("{} - {}", r.artist.as_deref().unwrap_or(""), name.unwrap_or("None"));
+    let track = format!("{} - {}", r.artist.as_deref().unwrap_or(""), name.unwrap_or(""));
     Brief {
         track: track.trim_matches([' ', '-']).to_string(),
         bpm: r.source_bpm,
-        genres: format!("{} → {}", none_str(&r.native_genres), none_str(&r.genres)),
+        genres: format!("{} → {}", or_dash(&r.native_genres), or_dash(&r.genres)),
         colour: r.colour_shift.map(|s| format!("{} → {} ({s:+.2})", or_dash(&r.your_colour), or_dash(&r.colour_at_bpm))),
         hype: format!("{} → {}", hype_str(r.native_hype), hype_str(r.hype)),
     }
@@ -269,8 +296,14 @@ pub fn report(rows: &[Compared], limit: usize) -> Result<Option<Report>, String>
         v.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal));
         v.into_iter().take(limit).map(brief).collect()
     };
-    let all: Vec<&Compared> = rows.iter().collect();
-    let h = |x: Option<i64>| x.unwrap_or(0);
+    // fixed bars, so a list can be empty: a track that moves the other way (or not at all) isn't there to fill it, and
+    // one whose hype isn't known at both tempos hasn't risen; a held colour doesn't turn
+    let turned = |harder: bool| -> Vec<&Compared> {
+        shifts.iter().copied().filter(|r| !r.colour_held && r.colour_shift.is_some_and(|s| if harder { s < 0.0 } else { s > 0.0 })).collect()
+    };
+    let rise = |r: &Compared| r.hype.unwrap_or(0) - r.native_hype.unwrap_or(0);
+    let hyped: Vec<&Compared> = rows.iter().filter(|r| r.hype.is_some()).collect();
+    let risen: Vec<&Compared> = hyped.iter().copied().filter(|r| r.native_hype.is_some() && rise(r) > 0).collect();
     let min = pct.iter().copied().fold(f64::INFINITY, |a, b| if b < a { b } else { a });
     let max = pct.iter().copied().fold(f64::NEG_INFINITY, |a, b| if b > a { b } else { a });
     let shift_vals: Vec<f64> = shifts.iter().map(|r| r.colour_shift.unwrap()).collect();
@@ -289,10 +322,10 @@ pub fn report(rows: &[Compared], limit: usize) -> Result<Option<Report>, String>
         colours_native: counter(coloured.iter().map(|r| r.your_colour.clone().unwrap())),
         colours_at_bpm: counter(coloured.iter().map(|r| r.colour_at_bpm.clone().unwrap())),
         by_your_colour: by,
-        hardest_turns: top(shifts.clone(), &|r| r.colour_shift.unwrap()),
-        prettiest_turns: top(shifts.clone(), &|r| -r.colour_shift.unwrap()),
-        most_hype: top(all.clone(), &|r| -(h(r.hype) as f64)),
-        hype_risers: top(all, &|r| -((h(r.hype) - h(r.native_hype)) as f64)),
+        hardest_turns: top(turned(true), &|r| r.colour_shift.unwrap()),
+        prettiest_turns: top(turned(false), &|r| -r.colour_shift.unwrap()),
+        most_hype: top(hyped, &|r| -(r.hype.unwrap_or(0) as f64)),
+        hype_risers: top(risen, &|r| -(rise(r) as f64)),
     }))
 }
 
@@ -351,7 +384,7 @@ pub fn report_text(bpm: f64, d: &Report) -> String {
     }
     if let Some(m) = d.colour_mean_shift {
         lines.push(String::new());
-        lines.push("Colour (your colour, moved by the model's shift; - = harder, + = prettier)".into());
+        lines.push("Colour (your colour, moved by the track's shift next to the rest of your collection's; - = harder, + = prettier)".into());
         lines.push(format!("  average shift {m:+.2} colours; {} of {} coloured tracks land on another colour",
                            d.colour_changed, d.colours_coloured_tracks));
         lines.push(format!("  normally: {}", counts(&d.colours_native, Some(&COLOR_NAMES))));
@@ -361,11 +394,14 @@ pub fn report_text(bpm: f64, d: &Report) -> String {
             lines.push(format!("    {} ({:3})  shift {:+.2}  → {}", pad(&c.name, None, 8), c.tracks, c.mean_shift, now.join(", ")));
         }
     }
-    let titles = [(&d.hardest_turns, "Turn hardest".to_string()), (&d.prettiest_turns, "Stay prettiest / turn prettier".into()),
+    let titles = [(&d.hardest_turns, "Turn hardest".to_string()), (&d.prettiest_turns, "Turn prettiest".into()),
                   (&d.most_hype, format!("Most hype at {g}")), (&d.hype_risers, "Biggest hype risers".into())];
     for (list, title) in titles {
         lines.push(String::new());
         lines.push(title);
+        if list.is_empty() {
+            lines.push("  none".into());
+        }
         for r in list.iter() {
             let bpm = match r.bpm { Some(b) if b != 0 => format!("{b:>6}"), _ => " ".repeat(6) };
             lines.push(format!("  {} {bpm}  {} hype {} {}", pad(&r.track, Some(46), 46),
@@ -391,6 +427,22 @@ mod tests {
         assert_eq!(format!("{:+.0}", -0.4), "-0");
         assert_eq!(py_round(0.125, 2), 0.12);
         assert_eq!(py_round(2.675, 2), 2.67);
+    }
+
+    /// The whole collection pulled to the middle moves nothing; a track that moves more than the rest still does.
+    #[test]
+    fn the_stretchs_own_shift_is_taken_out() {
+        let mut p: Vec<(f64, f64)> = (0..61).map(|i| 1.5 + i as f64 / 12.0).map(|n| (n - 0.35 * n + 1.11, n)).collect();
+        let l = stretch_line(&p).unwrap();
+        assert!((l.0 - 1.11).abs() < 1e-9 && (l.1 + 0.35).abs() < 1e-9, "{l:?}");
+        assert!(p.iter().all(|(v, n)| (straightened(*v, *n, l) - n).abs() < 1e-9));
+        p[30].0 -= 2.0; // the Green in the middle turns two colours harder
+        let l = stretch_line(&p).unwrap();
+        let shift = |i: usize| straightened(p[i].0, p[i].1, l) - p[i].1;
+        assert!((-2.0..-1.9).contains(&shift(30)) && shift(0).abs() < 0.05 && shift(60).abs() < 0.05, "{l:?}");
+        assert_eq!((straightened(1.0, 1.2, (0.69, 0.0)), straightened(7.0, 6.9, (-1.0, 0.0))), (1.0, 7.0)); // on the scale
+        assert_eq!(stretch_line(&p[..LINE_TRACKS - 1]), None);
+        assert_eq!(stretch_line(&vec![(3.0, 4.0); LINE_TRACKS]), Some((-1.0, 0.0))); // one native position: no slope to fit
     }
 
     #[test]
@@ -628,12 +680,57 @@ mod tests_e2 {
             color_position: Some(2.0 + i as f64 / 3.0), native_color_position: Some(2.5), hype: Some(3 + i as i64),
             native_genre: Some(["House", "Techno"][i % 2].into()), native_genres_multi: None,
             traktor_color: [Some("Red"), Some("Blue"), None][i % 3].map(String::from), native_hype: Some(3 + i as i64),
+            colour_held: false,
         }).collect();
         let c = compare(145.0, &rows).unwrap();
         let r = report(&c, 0).unwrap().unwrap();
         assert!(r.genre_flips.is_empty() && r.hardest_turns.is_empty());
         assert_eq!(r.tracks, 6);
         assert_eq!(report(&c, 2).unwrap().unwrap().hardest_turns.len(), 2);
+    }
+
+    fn joined(title: &str, shift: Option<f64>, hype: Option<i64>, native_hype: Option<i64>) -> Joined {
+        Joined { path: format!("/m/{title}.mp3"), artist: Some("A".into()), title: Some(title.into()), filename: None,
+                 source_bpm: Some(130.0), genre: None, genres_multi: None, color_position: shift.map(|s| 4.0 + s),
+                 native_color_position: shift.map(|_| 4.0), hype, native_genre: Some("House".into()),
+                 native_genres_multi: Some("House".into()), traktor_color: Some("Green".into()), native_hype, colour_held: false }
+    }
+
+    /// A held colour doesn't move (as the view loaded and the Tracks tab show it); its shift is still what's heard.
+    #[test]
+    fn a_held_colour_stays_yours() {
+        let moved = joined("moved", Some(-2.0), None, None);
+        let held = Joined { colour_held: true, ..joined("held", Some(-2.0), None, None) };
+        let unheard = Joined { colour_held: true, ..joined("unheard", None, None, None) };
+        let c = compare(145.0, &[moved, held, unheard]).unwrap();
+        let at: Vec<_> = c.iter().map(|r| r.colour_at_bpm.as_deref()).collect();
+        assert_eq!(at, [Some(COLOR_NAMES[1]), Some("Green"), None]);
+        assert_eq!(c[1].colour_shift, Some(-2.0));
+        let r = report(&c, 25).unwrap().unwrap();
+        assert_eq!((r.colour_changed, r.colours_coloured_tracks), (1, 2));
+        // nor is it listed as turning either way ("Green → Green (-2.00)")
+        assert_eq!(r.hardest_turns.iter().map(|b| b.track.as_str()).collect::<Vec<_>>(), ["A - moved"]);
+        let up = Joined { colour_held: true, ..joined("held", Some(2.0), None, None) };
+        assert!(report(&compare(145.0, &[up]).unwrap(), 25).unwrap().unwrap().prettiest_turns.is_empty());
+    }
+
+    /// The lists only hold tracks that moved their way (they were filled up to the limit with the rest), and a hype
+    /// that isn't known isn't 0.
+    #[test]
+    fn lists_have_fixed_bars() {
+        let rows = [joined("harder", Some(-0.5), Some(6), Some(4)), joined("same", Some(0.0), Some(5), Some(5)),
+                    joined("prettier", Some(0.5), Some(2), Some(9)), joined("no view hype", None, None, Some(3)),
+                    joined("no own hype", None, Some(9), None)];
+        let r = report(&compare(145.0, &rows).unwrap(), 25).unwrap().unwrap();
+        let names = |l: &[Brief]| l.iter().map(|b| b.track.trim_start_matches("A - ").to_string()).collect::<Vec<_>>();
+        assert_eq!(names(&r.hardest_turns), ["harder"]);
+        assert_eq!(names(&r.prettiest_turns), ["prettier"]);
+        assert_eq!(names(&r.hype_risers), ["harder"]);
+        assert_eq!(names(&r.most_hype), ["no own hype", "harder", "same", "prettier"]);
+        assert_eq!(r.hardest_turns[0].genres, "House → -"); // was "House → None"
+        let none = report(&compare(145.0, &rows[1..2]).unwrap(), 25).unwrap().unwrap();
+        assert!(none.hardest_turns.is_empty() && none.prettiest_turns.is_empty() && none.hype_risers.is_empty());
+        assert!(report_text(145.0, &none).contains("Biggest hype risers\n  none"));
     }
 
     const NML: &str = concat!(r#"<NML><COLLECTION ENTRIES="1"><ENTRY MODIFIED_DATE="2026/1/1" MODIFIED_TIME="5" TITLE="t">"#,

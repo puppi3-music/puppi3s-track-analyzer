@@ -27,7 +27,7 @@ function sortMixes(mixes, by) {  // a copy; ties (and mixes without a date or le
 }
 // A mix in the list as a thin strip, start to end (docs/UX.md A8): height = hype, colour = the track's; without a
 // tracklist, the loudness in grey. f.strip comes with /api/saved: { at, end, hype, colour } or { at, end, lufs }.
-const stripColour = c => c ? S.libs?.colours?.[Math.abs(c) - 1] || "" : "";
+const stripColour = c => typeof c === "string" ? c : c ? S.libs?.colours?.[Math.abs(c) - 1] || "" : "";
 function mixStrip(f) {
   const p = f.strip; if (!p?.at?.length) return "";
   const v = p.hype ? p.hype.map(h => h == null ? null : h * 10) : (() => {
@@ -54,6 +54,23 @@ const stripWords = f => {  // what the strip shows, in words: the row's tip, and
 let MIX_TICKS = [], MIX_FOCUS = null;  // MIX_FOCUS: the tick to focus when the page is drawn again
 const mixLink = id => `#mixes/${encodeURIComponent(id)}`;
 const comparing = id => (id || "").match(/^~compare\/(\d+\/[^/]+)\/(\d+\/[^/]+)$/)?.slice(1) || null;
+// The palette's way in: the mix, at track n's row of its tracklist (mixGo, once it's drawn)
+let MIX_GO = null;
+function openMix(id, n) {
+  const h = mixLink(id);
+  MIX_GO = n == null ? null : { id, n }; MIX_TAP = id;
+  if (location.hash === h) route(); else location.hash = h;
+}
+function mixGo() {
+  const go = MIX_GO; MIX_GO = null;
+  const tr = go?.id === MIX_ID && go && document.querySelector(`#mix tr[data-mixn="${CSS.escape(String(go.n))}"]`); if (!tr) return;
+  setupFolds(); tr.closest(".card").classList.remove("folded");  // also when you've folded the tracklist (that choice is kept)
+  tr.classList.add("found"); tr.tabIndex = -1; tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "center" });
+}
+function mixTapped(id) {
+  if (MIX_TAP === id && PHONE.matches) $("#mix").scrollIntoView({ block: "start" });
+  MIX_TAP = null;
+}
 function tickMix(id, on) {
   const was = MIX_TICKS.length;
   MIX_TICKS = MIX_TICKS.filter(x => x !== id);
@@ -67,37 +84,65 @@ function tickHint() {
   document.querySelectorAll("[data-mixtick]").forEach(x => { x.checked = MIX_TICKS.includes(x.dataset.mixtick); });
   const h = $("#mx-hint"); if (h) h.textContent = MIX_TICKS.length === 1 ? "Tick one more to see the two side by side." : "";
 }
+let MIX_LIST = null;  // the list on the Mixes page: { files (its rows), ids (what's beside it), draw(L) }
+let MIX_TAP = null;  // the mix tapped in it on a phone, scrolled to once it's drawn: the list is above it there
+// An analysis ended: the list shows it. What's being looked at stays, unless it was that mix
+async function refreshMixes() {
+  if (S.page !== "mixes") return;
+  const me = S.routeId, M = MIX_LIST; if (!M) return;
+  let L; try { L = await getLogs(true); } catch (e) { return; }
+  if (me !== S.routeId || M !== MIX_LIST) return;
+  const what = MIXRUN.redraw(M.files, L.files, M.ids);
+  if (what === "page") route(); else if (what === "list") M.draw(L);
+}
 async function pageMixes(main, id) {
-  const me = S.routeId, L = await getLogs(true), byAnalysed = L.files.filter(f => f.kind === "mix"), sort = mixSort(), mixes = sortMixes(byAnalysed, sort);
+  MIX_LIST = null;
+  const me = S.routeId, first = await getLogs(true);
   if (me !== S.routeId) return;
-  let pair = comparing(id);
+  let mixes = sortMixes(first.files.filter(f => f.kind === "mix"), mixSort()), pair = comparing(id);
   if (pair && (pair[0] === pair[1] || !pair.every(x => mixes.some(f => f.id === x)))) pair = null;  // one was deleted
   MIX_TICKS = pair || (MIX_TICKS.length === 2 ? [] : MIX_TICKS.filter(x => mixes.some(f => f.id === x)));
-  MIX_PAIR = null;
+  MIX_PAIR = null; MIX_ID = null;
   if (!pair && (!id || id !== "~all" && !mixes.some(f => f.id === id)) && mixes.length) id = mixes[0].id;  // also a link to a deleted one
-  const all = id === "~all", sets = new Set(mixes.map(f => f.recording || f.id)).size;  // the overview counts each recording once
-  const seen = new Set(), older = new Set(byAnalysed.filter(f => f.recording && (seen.has(f.recording) || !seen.add(f.recording))).map(f => f.id));  // newest first: a later save of the same recording
+  const all = id === "~all";
   main.innerHTML = `<div class="split">
-    <div class="card list" id="drop" style="padding:8px"><div class="filters" style="padding:4px 10px 8px;margin:0"><h3 style="margin:0">Mixes</h3><div class="spacer"></div>
+    <div class="card list" id="drop" style="padding:8px"></div><div id="mix">${id ? skeleton("cards") : empty("No mix analysed yet",
+      `Analyse a recorded DJ mix to see its genre, mood, a loudness timeline, a tracklist check against ${DJ()}'s history and clip ideas.
+      ${SNAP ? "" : `<div style="margin:12px 0"><button class="primary" id="mx-new2">Analyse a mix…</button></div>`}`)}</div></div>`;
+  $("#mx-new2")?.addEventListener("click", () => mixDialog());
+  let shownDrop = false;
+  const drawList = L => {
+    const byAnalysed = L.files.filter(f => f.kind === "mix"), sort = mixSort(), box = $("#drop"), y = box.scrollTop;
+    mixes = sortMixes(byAnalysed, sort);
+    MIX_LIST.files = L.files;
+    const sets = new Set(mixes.map(f => f.recording || f.id)).size;  // the overview counts each recording once
+    const seen = new Set(), older = new Set(byAnalysed.filter(f => f.recording && (seen.has(f.recording) || !seen.add(f.recording))).map(f => f.id));  // newest first: a later save of the same recording
+    box.innerHTML = `<div class="filters" style="padding:4px 10px 8px;margin:0"><h3 style="margin:0">Mixes</h3><div class="spacer"></div>
         ${sets > 1 ? `<button id="mx-all" class="${all ? "on" : ""}" data-tip="What your mixes add up to: keys to check, mood as played, your sets by fifth">All ${sets} mixes</button>` : ""}
         ${SNAP ? "" : `<button class="primary" id="mx-new">Analyse a mix…</button>`}</div>
       ${mixes.length > 1 ? `<label class="inline small" style="padding:0 10px 6px">Sort <select id="mx-sort">${Object.entries(MIX_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? " selected" : ""}>${v}</option>`).join("")}</select></label>` : ""}
       <div class="small muted" id="mx-hint" role="status"></div>
-      ${mixes.map(f => `<div class="mixrow"><a href="${mixLink(f.id)}" class="${f.id === id || pair?.includes(f.id) ? "on" : ""}" ${f.strip ? `data-tip="${esc(stripWords(f))}"` : ""}><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div>${mixStrip(f)}${f.strip ? `<span class="vh">${esc(stripWords(f))}</span>` : ""}</a>${mixes.length > 1 ? `<label class="mixtick" data-tip="Tick two mixes to see them side by side"><input type="checkbox" data-mixtick="${esc(f.id)}" aria-label="Compare ${esc(mixTitle(f))}" ${MIX_TICKS.includes(f.id) ? "checked" : ""}></label>` : ""}</div>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`}
-      <div class="small dim" style="padding:10px">Saved in ${L.folders.map(f => `<span class="mono" title="${esc(f)}">${esc(baseName(f))}/</span>`).join(", ")}${SNAP ? "" : ` · <a href="#" id="pick" style="display:inline;padding:0">Open a saved result…</a>`}<input type="file" id="file" accept=".json,.txt" hidden></div>
-    </div><div id="mix">${id ? skeleton("cards") : empty("No mix analysed yet",
-      `Analyse a recorded DJ mix to see its genre, mood, a loudness timeline, a tracklist check against ${DJ()}'s history and clip ideas.
-      ${SNAP ? "" : `<div style="margin:12px 0"><button class="primary" id="mx-new2">Analyse a mix…</button></div>`}`)}</div></div>`;
-  $("#mx-new")?.addEventListener("click", () => mixDialog());
-  $("#mx-sort")?.addEventListener("change", e => { try { localStorage.setItem("ta-mix-sort", e.target.value); } catch (err) {} route(); });
-  $("#mx-all")?.addEventListener("click", () => { location.hash = all && mixes.length ? `#mixes/${encodeURIComponent(mixes[0].id)}` : "#mixes/~all"; });
-  $("#mx-new2")?.addEventListener("click", () => mixDialog());
-  main.querySelectorAll("[data-mixtick]").forEach(x => x.onchange = () => tickMix(x.dataset.mixtick, x.checked));
-  tickHint();
+      ${mixes.map(f => `<div class="mixrow"><a href="${mixLink(f.id)}" class="${!shownDrop && (f.id === id || pair?.includes(f.id)) ? "on" : ""}" ${f.strip ? `data-tip="${esc(stripWords(f))}"` : ""}><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div>${mixStrip(f)}${f.strip ? `<span class="vh">${esc(stripWords(f))}</span>` : ""}</a>${mixes.length > 1 ? `<label class="mixtick" data-tip="Tick two mixes to see them side by side"><input type="checkbox" data-mixtick="${esc(f.id)}" aria-label="Compare ${esc(mixTitle(f))}" ${MIX_TICKS.includes(f.id) ? "checked" : ""}></label>` : ""}</div>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`}
+      <div class="small dim" style="padding:10px">Saved in ${L.folders.map(f => `<span class="mono" title="${esc(f)}">${esc(baseName(f))}/</span>`).join(", ")}${SNAP ? "" : ` · <a href="#" id="pick" style="display:inline;padding:0">Open a saved result…</a>`}<input type="file" id="file" accept=".json,.txt" hidden></div>`;
+    $("#mx-new")?.addEventListener("click", () => mixDialog());
+    $("#mx-sort")?.addEventListener("change", e => { try { localStorage.setItem("ta-mix-sort", e.target.value); } catch (err) {} route(); });
+    $("#mx-all")?.addEventListener("click", () => { MIX_TAP = all ? null : "~all"; location.hash = all && mixes.length ? `#mixes/${encodeURIComponent(mixes[0].id)}` : "#mixes/~all"; });
+    box.querySelectorAll(".mixrow a").forEach((a, i) => a.onclick = () => {
+      MIX_TAP = mixes[i].id;
+      if (a.getAttribute("href") === location.hash) mixTapped(mixes[i].id);  // it's open already
+    });
+    box.querySelectorAll("[data-mixtick]").forEach(x => x.onchange = () => tickMix(x.dataset.mixtick, x.checked));
+    tickHint();
+    dropZone(box, $("#file"), $("#pick"), data => {
+      shownDrop = true; MIX_ID = null; MIX_LIST.ids = null;  // not a saved analysis: nothing of another mix's to play or export
+      box.querySelectorAll(".mixrow a.on").forEach(a => a.classList.remove("on"));
+      $("#mix").innerHTML = data.type === "dj_mix" ? renderMix(data) : `<div class="card tree">${tree(data)}</div>`;
+    }, SNAP ? null : mixDialog);  // a recording dropped on the list: analyse it
+    box.scrollTop = y;
+  };
+  MIX_LIST = { files: first.files, ids: pair || [id], draw: drawList };
+  drawList(first);
   if (MIX_FOCUS) { [...main.querySelectorAll("[data-mixtick]")].find(x => x.dataset.mixtick === MIX_FOCUS)?.focus({ preventScroll: true }); MIX_FOCUS = null; }
-  let shownDrop = false;
-  dropZone($("#drop"), $("#file"), $("#pick"), data => { shownDrop = true; $("#mix").innerHTML = data.type === "dj_mix" ? renderMix(data) : `<div class="card tree">${tree(data)}</div>`; },
-    SNAP ? null : mixDialog);  // a recording dropped on the list: analyse it
   if (id) {
     const me = S.routeId;  // a newer click wins over a slower earlier answer
     if (pair) {
@@ -114,8 +159,8 @@ async function pageMixes(main, id) {
     catch (e) { if (me === S.routeId && !shownDrop) $("#mix").innerHTML = errBox(e); }
     const f = mixes.find(x => x.id === id), head = $("#mix .page-head");
     if (f && head && !SNAP && me === S.routeId && !shownDrop) {
-      head.insertAdjacentHTML("beforeend", `<div class="head-btns">${f.recording ? `<button id="mx-again" data-tip="Analyse ${esc(f.recording)} again with today's models and options: ${f.name === f.recording.replace(/\.[^.]+$/, "") + ".json" ? "the new result replaces this one" : "the new result is saved as well, and this one shows as an older copy"}">Reanalyse…</button>` : ""}<button id="mx-del" data-tip="Moves ${esc(f.name)} to ${esc(baseName(f.folder))}/deleted/: gone from this list, and you can move it back">Delete…</button></div>`);
-      $("#mx-again")?.addEventListener("click", () => mixDialog(null, id, { separated: Object.values(d?.standalone?.measured_with || {}).includes("separated") }));
+      head.insertAdjacentHTML("beforeend", `<div class="head-btns">${d?.type === "dj_mix" ? peakBtn() : ""}${d?.copies ? `<button data-mixtrans="${esc(id)}" data-tip="Makes a WAV, FLAC or MP3 of the recording, ready to upload">Transcode…</button>` : ""}${f.recording ? `<button id="mx-again" data-tip="Analyse ${esc(f.recording)} again with today's models and options: ${f.name === f.recording.replace(/\.[^.]+$/, "") + ".json" ? "the new result replaces this one" : "the new result is saved as well, and this one shows as an older copy"}">Reanalyse…</button>` : ""}<button id="mx-del" data-tip="Moves ${esc(f.name)} to ${esc(baseName(f.folder))}/deleted/: gone from this list, and you can move it back">Delete…</button></div>`);
+      $("#mx-again")?.addEventListener("click", () => mixDialog(null, id, MIXRUN.was(d)));
       $("#mx-del").onclick = async () => {
         if (!confirm(`Delete this analysis of ${mixTitle(f)}?\n\n${f.name} moves to ${f.folder}${/\\/.test(f.folder) ? "\\" : "/"}deleted. The recording itself isn't touched.`)) return;
         try { await postJSON("/api/saved-file/delete", { id }); } catch (e) { $("#mix").insertAdjacentHTML("afterbegin", errBox(e)); return; }
@@ -125,11 +170,12 @@ async function pageMixes(main, id) {
         if (location.hash === to) route(); else location.hash = to;
       };
     }
+    if (me === S.routeId && !shownDrop) { mixTapped(id); mixGo(); }
   }
 }
 // Pick one of Traktor's recordings and analyse it as a job; the result is saved where the Mixes tab looks.
 // again: the id of a saved analysis, whose recording comes ticked (Reanalyse on a mix's page);
-// was.separated: that analysis separated tracks without a stem file, so the option comes ticked again
+// was: what that analysis was made with (MIXRUN.was), so its options come as they were
 async function mixDialog(file, again, was = {}) {
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.appendChild(dlg);
   dlg.addEventListener("close", () => dlg.remove());
@@ -138,7 +184,8 @@ async function mixDialog(file, again, was = {}) {
   try { R = await api("recordings"); } catch (e) { dlg.innerHTML = `<h3>Analyse a mix</h3>${errBox(e)}<div class="filters" style="margin-top:12px"><button data-close>Close</button></div>`; dlg.querySelector("[data-close]").onclick = () => dlg.close(); return; }
   const recs = R.recordings, mine = again ? recs.findIndex(r => r.saved.includes(again)) : -1,
     first = again ? mine : recs.findIndex(r => !r.saved.length);
-  const gone = again && mine < 0 ? (LOGS?.files || []).find(x => x.id === again)?.recording : "";  // not in Traktor's Recordings folder
+  const rec = again && (LOGS?.files || []).find(x => x.id === again)?.recording || "", noExt = n => n.replace(/\.[^.]+$/, "");
+  const gone = mine < 0 ? rec : "";  // not in Traktor's Recordings folder
   dlg.innerHTML = `<h3>${again ? "Analyse again" : "Analyse a mix"}</h3>
     ${gone ? `<div class="note">${esc(gone)} isn't in Traktor's Recordings folder: drop it below or choose its file to analyse it again.</div>` : ""}
     <div class="small muted" title="${esc(R.folders.join("\n"))}">${R.folders.length ? "Traktor's recordings longer than 12 minutes" : "No Traktor Recordings folder found: drop your mix below or choose its file"}; tick several to analyse them one after another${recs.some(r => !r.saved.length) ? ` · <a href="#" id="mx-new-all">tick all not analysed yet</a>` : ""}</div>
@@ -150,8 +197,8 @@ async function mixDialog(file, again, was = {}) {
       <div id="mx-startrow" style="margin:2px 0 4px 22px"><label class="inline" style="white-space:normal;flex-wrap:wrap">Started at <input type="datetime-local" step="1" id="mx-start"> <span class="dim small">only for a recording whose name doesn't say (Traktor's do)</span></label></div>
       <div id="mx-sarow" style="margin:2px 0 4px 0"><label class="inline" style="white-space:normal"><input type="checkbox" id="mx-sa" checked> Find possible sub-mixes: long blends where both tracks play near full level, to post as their own track</label><br>
         <div class="inline" style="flex-wrap:wrap;gap:4px 12px;margin:2px 0 2px 22px" id="mx-sast"><span>How you mix:</span>
-          <label class="inline" style="white-space:normal"><input type="radio" name="mx-sast" value="blend" checked> I blend most of the time <span class="dim small">(a track counts as playing up to 12 dB below full level)</span></label>
-          <label class="inline" style="white-space:normal"><input type="radio" name="mx-sast" value="clean"> Clean changes <span class="dim small">(up to 6 dB: only blends with both tracks near full level)</span></label></div>
+          <label class="inline" style="white-space:normal"><input type="radio" name="mx-sast" value="blend"${was.clean ? "" : " checked"}> I blend most of the time <span class="dim small">(a track counts as playing up to 12 dB below full level)</span></label>
+          <label class="inline" style="white-space:normal"><input type="radio" name="mx-sast" value="clean"${was.clean ? " checked" : ""}> Clean changes <span class="dim small">(up to 6 dB: only blends with both tracks near full level)</span></label></div>
         <label class="inline" style="white-space:normal;margin-left:22px"><input type="checkbox" id="mx-sas"${was.separated ? " checked" : ""}> Separate tracks without a stem file <span class="dim small">(slow: a few minutes per track; without it they're measured whole)</span></label><br>
         <label class="inline" style="white-space:normal;margin-left:22px"><input type="checkbox" id="mx-sar" checked> Also solo reworks <span class="dim small">(one track alone, played changed: EQ, stems, re-arranged)</span></label></div>
       <label class="inline" style="white-space:normal"><input type="checkbox" id="mx-hl" checked> Suggest clips for social media: the 2 best 40-second stretches, where a drop lands after a build</label></div>
@@ -159,6 +206,10 @@ async function mixDialog(file, again, was = {}) {
     <div class="filters" style="margin-top:12px"><button class="primary" id="mx-go">Analyse</button><button data-close>Close</button><span class="small" id="mx-msg"></span></div>`;
   dlg.querySelector("[data-close]").onclick = () => dlg.close();
   let dropped = null;  // a File from the drop zone (the browser gives its contents, never its path)
+  // Closed while it's copied over: stop. `copied`: where a copy is that no job has taken yet, deleted again
+  let copied = "";
+  const stop = new AbortController(), dropCopy = () => { if (copied) postJSON("/api/mix-upload/discard", { path: copied }).catch(() => {}); copied = ""; };
+  dlg.addEventListener("close", () => { stop.abort(); dropCopy(); });
   const zone = $("#mx-drop"), input = $("#mx-file"), zoneText = zone.innerHTML;
   const choose = f => {
     if (!f) return;
@@ -179,6 +230,9 @@ async function mixDialog(file, again, was = {}) {
     const n = dropped ? 1 : picked().length;
     $("#mx-go").textContent = n > 1 ? `Analyse ${n} mixes` : "Analyse"; $("#mx-go").disabled = !n;
     $("#mx-startrow").hidden = n !== 1 || !$("#mx-tl").checked;  // one start time is for one recording
+    const own = !!was.start && n === 1 && (dropped ? noExt(dropped.name) === noExt(rec) : mine >= 0 && picked()[0] === recs[mine].path);
+    const box = $("#mx-start");  // when the analysis says it started, unless you type another; not for another recording
+    if (own && !box.value) box.value = was.start; else if (!own && box.value && box.value === was.start) box.value = "";
     $("#mx-sarow").hidden = !$("#mx-tl").checked;  // the pieces are found from the tracklist
     $("#mx-sas").disabled = $("#mx-sar").disabled = !$("#mx-sa").checked;
     dlg.querySelectorAll("input[name=mx-sast]").forEach(r => { r.disabled = !$("#mx-sa").checked; });
@@ -203,12 +257,11 @@ async function mixDialog(file, again, was = {}) {
     let file = files[0] || "";
     if (dropped) {
       try {
-        file = (await postJSON("/api/recordings/find", { name: dropped.name, size: dropped.size })).path
-          || await uploadMix(dropped, pct => { msg.textContent = `Copying it over… ${pct}%`; });
+        file = (await postJSON("/api/recordings/find", { name: dropped.name, size: dropped.size })).path;
+        if (!file && dlg.open) file = copied = await uploadMix(dropped, pct => { msg.textContent = `Copying it over… ${pct}%`; }, stop.signal);
       } catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+      if (!dlg.open) return dropCopy();  // closed meanwhile: nothing to analyse
     }
-    const running = () => { if (JOB.job?.action === "analyze_mix" && JOB.job.running) dlg.close(); };  // the bar at the top shows it from here
-    JOB.listeners.add(running); dlg.addEventListener("close", () => JOB.listeners.delete(running));
     let j;
     const queued = jobRunning() && JOB.job.action === "analyze_mix";  // goes after the one running: no waiting here
     const start = $("#mx-startrow").hidden ? "" : $("#mx-start").value;
@@ -216,13 +269,15 @@ async function mixDialog(file, again, was = {}) {
       standalone: $("#mx-sa").checked, standalone_separate: $("#mx-sa").checked && $("#mx-sas").checked,
       standalone_solo: $("#mx-sar").checked, standalone_style: dlg.querySelector("input[name=mx-sast]:checked")?.value || "blend" };
     if (queued) {
-      try { await postJSON("/api/jobs/start", { action: "analyze_mix", options: opts }); await jobPoll(); dlg.close(); }
+      try { await postJSON("/api/jobs/start", { action: "analyze_mix", options: opts }); copied = ""; await jobPoll(); dlg.close(); }
       catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
       return;
     }
-    try { j = await startJob("analyze_mix", opts); }
+    const ran = closeOnRun(dlg);
+    try { j = await startJob("analyze_mix", opts, false, id => { copied = ""; ran(id); }); }
     catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
     if (j.error) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(j.error)}</span>`; return; }  // shown here if it failed at once
+    dlg.close();  // one that was done before it was seen running
     if (S.page !== "mixes") return;
     const stem = n => n.replace(/\.[^.]+$/, ""), name = stem(baseName(file)), L = await getLogs(true);
     if (S.page !== "mixes") return;  // went to another tab while the list loaded
@@ -232,9 +287,11 @@ async function mixDialog(file, again, was = {}) {
 }
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".flac", ".aiff", ".aif", ".m4a", ".ogg", ".opus", ".wma"]);  // = analysis.AUDIO_EXTS
 // A mix that isn't one of Traktor's recordings, copied to the server for the analysis (XHR: fetch reports no upload progress).
-function uploadMix(file, onPct) {
+function uploadMix(file, onPct, signal) {
   return new Promise((ok, fail) => {
     const x = new XMLHttpRequest();
+    signal.addEventListener("abort", () => x.abort());
+    x.onabort = () => fail(new Error("The upload was stopped"));
     x.open("POST", `/api/mix-upload?name=${encodeURIComponent(file.name)}`);
     x.setRequestHeader("X-Track-Analyzer", "upload");
     x.upload.onprogress = e => e.lengthComputable && onPct(Math.round(e.loaded / e.total * 100));
@@ -307,12 +364,15 @@ function trackSelStrength(d, sel) {
   return { value, strength: toMax(value) };
 }
 const mixView = () => { try { return localStorage.getItem("ta-mix-view") || "hype"; } catch (e) { return "hype"; } };
-// Draw the mix again in place: the open folds (Table, Raw JSON) stay open, and the clicked element's tip goes
+// Draw the mix again in place: its buttons (pageMixes adds them) and the sub-mixes (edges moved, names and link picked, a
+// preview playing) stay the same elements, the other folds stay open or closed, and the clicked element's tip goes
 function redrawMix(b) {
   const box = b.closest("#mix, #fview"); if (!box) return;
-  const open = [...box.querySelectorAll("details")].map(x => x.open);
+  const open = [...box.querySelectorAll("details")].map(x => x.open), btns = box.querySelector(".head-btns"), sa = box.querySelector("#sa");
   box.innerHTML = MIX_PAIR ? renderPair() : renderMix(MIX_SHOWN);
-  box.querySelectorAll("details").forEach((x, i) => { if (open[i]) x.open = true; });
+  if (btns) box.querySelector(".page-head")?.append(btns);
+  if (sa) box.querySelector("#sa")?.replaceWith(sa);
+  box.querySelectorAll("details").forEach((x, i) => { x.open = open[i] ?? x.open; });
   if (b.dataset.mixview) box.querySelector(`[data-mixview="${b.dataset.mixview}"]`)?.focus();
   tip.style.display = "none";
 }
@@ -478,7 +538,7 @@ function saStrip(c, nameA, nameB, near, others = []) {  // others: titles of c.o
   const y = db => ((SA_TOP - Math.max(SA_LOW, Math.min(SA_TOP, db ?? SA_LOW))) / (SA_TOP - SA_LOW) * H).toFixed(1);
   const line = k => c.bars.map((b, i) => `${i ? "L" : "M"}${x(b[0] + L / 2)} ${y(b[k])}`).join("");
   const run = n ? `<rect x="${x(a)}" width="${x(a + n * L) - x(a)}" y="0" height="${H}" fill="var(--accent-soft)"/>` : "";
-  return `<div class="sa-strip" data-sa-strip="${esc(c.at)}" data-t0="${t0}" data-t1="${t1}" data-tip="Click to hear the mix from there">
+  return `<div class="sa-strip" ${saLive() ? `data-sa-strip="${esc(c.at)}" data-t0="${t0}" data-t1="${t1}" data-tip="Click to hear the mix from there"` : ""}>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Level of both tracks per bar">${run}
       <line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line-strong)" vector-effect="non-scaling-stroke"/>
       <line x1="0" x2="${W}" y1="${y(-near)}" y2="${y(-near)}" stroke="var(--text-3)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
@@ -492,6 +552,7 @@ function saStrip(c, nameA, nameB, near, others = []) {  // others: titles of c.o
 }
 const clockS = t => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
 function saPlayer(c) {  // ▶ from a few bars before the run; jumps into it; stops at the piece's end (but "After the end")
+  if (!saLive()) return "";
   const [a, n, L] = saRun(c);
   const jump = (label, t, tip, on) => `<button class="small" data-sa-play="${esc(c.at)}" data-t="${Math.max(0, t).toFixed(1)}"${on ? ' data-on="1"' : ""} data-tip="${esc(tip)}">${label}</button>`;
   return `<div class="filters sa-player" data-sa-player="${esc(c.at)}" style="margin:6px 0">
@@ -504,6 +565,7 @@ function saPlayer(c) {  // ▶ from a few bars before the run; jumps into it; st
 }
 let SA_NAMES = null;  // [track title by number, near dB] of the panel on screen, to redraw a piece's strip
 function saExportRow(c) {  // move the piece's edges in 8-bar steps, fades on/off, export as WAV beside the recording
+  if (!saLive()) return "";
   const step = (k, d, tip) => `<button class="small" data-sa-adj="${esc(c.at)}" data-k="${k}" data-d="${d}" data-tip="${esc(tip)}">${d < 0 ? "−" : "+"}${Math.abs(d)}</button>`;
   const here = (k, label) => `<button class="small" data-sa-here="${esc(c.at)}" data-k="${k}" data-tip="${esc(`Move the ${k === "lead" ? "start" : "end"} to the bar nearest where the preview is (play or click the strip first)`)}">${label}</button>`;
   return `<div class="filters" style="margin:8px 0 0">
@@ -559,7 +621,8 @@ async function saExport(b) {
   } catch (err) { out.style.color = "var(--bad)"; out.textContent = err.message; }
   finally { b.disabled = false; }
 }
-let MIX_ID = null;  // the saved analysis on screen
+let MIX_ID = null;  // the saved analysis on screen; null: none, or a file opened from disk
+const saLive = () => !SNAP && !!MIX_ID;  // whether the sub-mixes can be heard and exported: the server finds the recording by MIX_ID
 const SAP = { audio: null, id: null, at: null, raf: 0 };  // the preview player: the mix recording of the mix on screen
 function saAudio() {
   if (SAP.audio) return SAP.audio;
@@ -643,7 +706,6 @@ function standalonePanel(d) {
   const bySolo = Object.fromEntries((sa.solos || []).map(c => [c.at, c]));
   const soloPicks = (sa.solo_picks || []).map(at => bySolo[at]).filter(Boolean), soloShorts = (sa.solo_shorts || []).map(at => bySolo[at]).filter(Boolean);
   SA_SHOWN = picks.concat(shorts, soloPicks, soloShorts); SA_NAMES = [title, near];
-  for (const k in SA_ADJ) delete SA_ADJ[k];  // a fresh panel shows the runs as found
   const how = Object.entries(sa.measured_with || {}), whole = how.filter(([, h]) => h === "whole").map(([n]) => title(+n));
   const skipped = sa.changes.filter(c => c.status !== "measured"), miss = sa.closest_miss && byAt[sa.closest_miss];
   SA_MISS = miss || null;
@@ -704,8 +766,7 @@ document.addEventListener("click", e => {
 });
 // The pieces on the main timeline: segments that overlap one, click to go to it
 function saTimelineRow(d, tl) {
-  const sa = d.standalone, all = [...(sa?.changes || []), ...(sa?.solos || [])];
-  const picks = [...(sa?.picks || []), ...(sa?.shorts || []), ...(sa?.solo_picks || []), ...(sa?.solo_shorts || [])].map(at => all.find(c => c.at === at)).filter(Boolean);
+  const picks = MIXRUN.pieces(d);
   if (!picks.length) return "";
   const runs = picks.map(c => [toSec(c.run.from), toSec(c.run.to), c.at]);
   return `<div class="tl-clips tl-sa">${tl.map(s => { const r = runs.find(([a, b]) => toSec(s.start) < b && toSec(s.end) > a);
@@ -717,6 +778,193 @@ document.addEventListener("click", e => {
   const box = b.closest(".copybox").querySelector("textarea");
   navigator.clipboard.writeText(box.value).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); });
 });
+// A recording's highest peak and whether it clips (d.peak); a mix analysed before that was measured has none
+const peakDb = p => { const v = p.true_db ?? p.db; return v == null ? "–" : `${v > 0 && p.true_db != null ? "+" : ""}${v.toFixed(1)} dB`; };  // the true peak, once measured
+const UPLOAD_PEAK = -1;  // the highest true peak streaming guides recommend, in dB
+const peakClips = p => p.clipping?.length ? `<span class="chip bad">clips in ${p.clipping.length} ${p.clipping.length === 1 ? "place" : "places"}</span>` : "no clipping";
+// Its transcoded files (d.copies, mixcopies.rs): their levels, in brackets after the recording's; more of them in the tip
+const copyFiles = d => d.copies?.files || [], dbSign = v => `${v > 0 ? "+" : ""}${v.toFixed(1)}`;
+function inCopy(d, k) {
+  const l = MIXPAIR.copies(d).filter(f => f[k] != null); if (!l.length) return "";
+  return ` <span class="muted" tabindex="0" data-tip="${esc(`Transcoded:\n${l.map(f => `${f.label} ${dbSign(f[k])} ${k === "lufs" ? "LUFS" : "dB"}`).join("\n")}`)}">(${dbSign(l[0][k])})</span>`;
+}
+function copyCell(d, links) {
+  const l = MIXPAIR.copies(d), row = f => `<div><span data-tip="${esc(f.file)}" tabindex="0">${esc(f.label)}</span> ${f.lufs != null ? `${dbSign(f.lufs)} LUFS${f.true_db == null ? "" : `, peak ${dbSign(f.true_db)} dB`}${f.gone ? ` <span class="muted">(not found now)</span>` : ""}` : `<span class="muted">${f.gone ? "not found" : "not measured yet"}</span>`}</div>`;
+  return l.map(row).join("") + (links && saLive() ? `<a href="#" data-mixcopies class="small">${l.length ? "Change…" : "Choose a file…"}</a>` : l.length ? "" : "–");
+}
+function uploadCell(d, links) {  // a line per file
+  const u = MIXPAIR.upload(d, UPLOAD_PEAK), v = d.peak?.true_db, line = (f, say) => `<div class="upl">${esc(f.label)} ${say}</div>`;
+  const asks = f => links && saLive() && MIXPAIR.again(d, f, UPLOAD_PEAK);
+  const lines = [...u.ready.map(f => line(f, `<span class="chip good">ready</span>`)), ...u.over.map(f => line(f, `<span class="chip warn">peak ${(f.true_db - UPLOAD_PEAK).toFixed(1)} dB too high</span>${asks(f) ? ` <a href="#" class="small" data-mixlower="${esc(f.file)}">Lower it…</a>` : ""}`))].join("");
+  if (lines) return `${lines}${u.ready.length || u.over.some(asks) ? "" : `<div class="small muted">Transcode it again with lower peaks</div>`}`;
+  const own = v == null ? "" : v > UPLOAD_PEAK ? `turn it down ${(v - UPLOAD_PEAK).toFixed(1)} dB` : "fine as it is";
+  return [own, u.unknown.length ? `${u.unknown.map(f => esc(f.label)).join(" and ")} not measured yet` : ""].filter(Boolean).join("; ") || "–";
+}
+// What mixes lack that a full analysis isn't needed for (the list's `peak` and `unmeasured`; undefined: an app from before them). The
+// button shows only where a mix shown lacks something; it does those, or all that lack something.
+const lacks = f => f.kind === "mix" && (f.peak === false || f.unmeasured > 0), mixesLacking = () => (LOGS?.files || []).filter(lacks).map(f => f.id);
+const mixesGone = () => (LOGS?.files || []).filter(f => f.kind === "mix" && f.peak === "gone" && !lacks(f)).map(f => f.id);  // its recording isn't there
+const mixesShown = () => MIX_PAIR ? MIX_PAIR.map(x => x.f.id) : MIX_ID && MIX_ID !== "~all" ? [MIX_ID] : [];
+function peakBtn() {
+  const l = mixesLacking(), here = mixesShown(), mine = l.filter(x => here.includes(x)).length, more = l.length - mine; if (SNAP || !mine) return "";
+  const tip = `Measures what ${here.length > 1 ? "these two mixes don't" : "this mix doesn't"} have yet: the peak level, how often it's at the limit, and its transcoded files' levels. Less than a minute, not a full analysis.${more ? ` You can do the ${more} other${more === 1 ? " mix" : " mixes"} that lack${more === 1 ? "s" : ""} something too.` : ""}`;
+  return `<button data-mixpeaks aria-haspopup="menu" data-tip="${esc(tip)}">Fill in what's missing</button>`;
+}
+function peakNote(p) {
+  const n = p?.clipping?.length; if (!n) return "";
+  const l = MIXPAIR.places(p);
+  return `<div class="note" style="margin-bottom:12px"><b>This recording clips (distorts)</b>${n > l.length ? `, worst` : ""} at ${l.map(esc).join(", ")}: it's too loud there, and the sound is cut off. Recording a little quieter next time avoids it.</div>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-mixpeaks]"); if (!b) return;
+  if (jobRunning()) return toast(`Wait for <b>${esc(JOB.job.label)}</b> to finish first.`);
+  const here = mixesShown();
+  try { await getLogs(true); } catch (err) { return toast(esc(err.message)); }  // a drive may have been connected since the list was read
+  const l = mixesLacking(), mine = l.filter(x => here.includes(x)), n = l.length, mixes = k => `${k} ${k === 1 ? "mix" : "mixes"}`;
+  if (mine.length && n === mine.length) return fillMixes(mine);
+  if (mine.length) return smallMenu(b, [[here.length < 2 ? "Just this mix" : mine.length < 2 ? "The one here that lacks something" : "Just these two mixes", () => fillMixes(mine)], [`All ${mixes(n)} with something missing`, () => fillMixes(l)]]);
+  const gone = mixesGone().filter(x => !here.length || here.includes(x)).length, why = gone ? `Nothing to measure now: ${here.length > 1 && gone > 1 ? "the recordings weren't" : "the recording wasn't"} found. If it's on another drive, connect it and try again.` : `Nothing is missing ${here.length ? "here" : "now"}.`;
+  toast(n ? `${why} ${n === 1 ? "1 other mix lacks" : `${n} other mixes lack`} something.` : why, n ? [[n === 1 ? "Fill it in" : `Fill in all ${n}`, () => fillMixes(l)]] : []);
+});
+async function fillMixes(ids) {
+  try { if ((await startJob("mix_peaks", { ids })).error) return; } catch (err) { return toast(esc(err.message)); }  // a job that failed: the job bar says why
+  await getLogs(true);
+  const left = mixesLacking().filter(x => ids.includes(x)).length;
+  if (left) toast(`${left === 1 ? "1 mix" : `${left} mixes`} couldn't be measured in full.`);
+  if (S.page === "mixes") route();
+}
+// What the transcode dialogs' boxes take: [from, to, what it is]
+const TC_NUM = { lufs: [-70, -5, "The loudness"], ceiling: [-8, 0, "The highest peak"], mp3_lufs: [-70, -5, "The MP3's loudness"], mp3_ceiling: [-8, 0, "The MP3's highest peak"], silence: [-120, -20, "What counts as silence"] };
+const tcNum = (k, v, unit, label) => `<span class="nowrap"><input type="text" class="tcnum" id="tc-${k}" value="${v}" aria-label="${label}"> ${unit}</span>`;
+const tcVal = t => { t = t.trim().replace("−", "-").replace(",", "."); return t ? +t : NaN; };  // a real minus, a decimal comma
+// The boxes' numbers into opts, or what's wrong with one
+function tcRead(dlg, keys, opts) {
+  for (const k of keys) {
+    const el = dlg.querySelector(`#tc-${k}`), [lo, hi, what] = TC_NUM[k], v = tcVal(el.value);
+    if (!(v >= lo && v <= hi)) { el.focus(); return `${what}: a number from ${lo} to ${hi}.`; }
+    opts[k] = v;
+  }
+}
+// The job, from either dialog; an MP3 that came out too high is asked about
+async function tcRun(dlg, id, opts) {
+  const go = dlg.querySelector("#tc-go"), msg = dlg.querySelector("#tc-msg"), say = m => { go.disabled = false; msg.innerHTML = `<span class="err">${esc(m)}</span>`; };
+  go.disabled = true; msg.textContent = "Starting…";
+  let j; try { j = await startJob("mix_transcode", { ...opts, ids: [id] }, false, closeOnRun(dlg)); } catch (e) { return say(e.message); }
+  if (dlg.isConnected) { if (j.error) return say(j.error); dlg.close(); }
+  if (j.error) return;  // the job bar says why
+  LOGS = null;
+  if (j.result?.kept?.length) toast(`✓ Made ${j.result.made.map(x => `<b>${esc(baseName(x))}</b>`).join(" and ")}. ${j.result.kept.map(x => esc(baseName(x))).join(" and ")} stayed as ${j.result.kept.length === 1 ? "it was" : "they were"}.`, [], true);
+  if (S.page === "mixes" || S.page === "files") route();
+  if (j.result?.over?.length && !document.querySelector("dialog[open]")) lowerDialog(id, j.result.over[0]);  // in the middle of something else: the mix's Lower it… is there for it
+}
+// Make an MP3 again whose peak came out too high? With what's recommended for it
+async function lowerDialog(id, file) {
+  let d; try { d = await api("saved-file", { id }); } catch (e) { return toast(esc(e.message)); }
+  const f = copyFiles(d).find(x => x.file === file), o = f && MIXPAIR.again(d, f, UPLOAD_PEAK); if (!o) return;
+  const dlg = document.createElement("dialog"); dlg.className = "write trans"; document.body.appendChild(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.innerHTML = `<h3>Lower the MP3's peak?</h3>
+    <p>${esc(baseName(f.file))} came out at <b>${dbSign(f.true_db)} dB</b>, ${(f.true_db - o.ceiling).toFixed(1)} dB over ${o.ceiling}&nbsp;dB. MP3s run a little hot, and a streaming site converting it again can make it distort.</p>
+    <p><b>Recommended:</b> ${tcNum("mp3_lufs", o.mp3_lufs, "LUFS", "How loud, in LUFS")}, peaks up to ${tcNum("mp3_ceiling", o.mp3_ceiling, "dB", "The highest peak before it's an MP3, in dB")}</p>
+    <div class="small muted">Makes it again from the recording and replaces this MP3. Your other files stay as they are.</div>
+    <div class="filters" style="margin-top:12px"><button class="primary" id="tc-go">Lower it</button><button data-close>Keep it as it is</button><span class="small" id="tc-msg" role="status"></span></div>`;
+  dlg.querySelector("[data-close]").onclick = () => dlg.close();
+  dlg.querySelector("#tc-go").onclick = () => {
+    const opts = { ...o }, wrong = tcRead(dlg, ["mp3_lufs", "mp3_ceiling"], opts);
+    if (wrong) dlg.querySelector("#tc-msg").innerHTML = `<span class="err">${esc(wrong)}</span>`; else tcRun(dlg, id, opts);
+  };
+  dlg.showModal(); dlg.querySelector("#tc-go").focus();
+}
+// A mix's files to upload, made from its recording as a job (transcode.rs). Its defaults are the command's, but for the MP3's own levels: its peaks
+// this much lower than the rest's, as an MP3's come out higher
+const MP3_LESS = 0.4;
+async function transcodeDialog(id) {
+  let d; try { d = await api("saved-file", { id }); } catch (e) { return toast(esc(e.message)); }
+  if (d.copies?.dropped) return toast(`${esc(baseName(d.file))} was dropped on this page, so the recording wasn't kept. Put it in ${DJ()}'s Recordings folder and try again.`);
+  if (!d.copies?.there) return toast(`The recording wasn't found: ${esc(d.file)}. If it's on another drive, connect it and try again.`);
+  const C = d.copies, dlg = document.createElement("dialog"); dlg.className = "write trans"; document.body.appendChild(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.innerHTML = `<h3>Transcode ${esc(mixTitle({ recording: baseName(d.file) }))}</h3>
+    <div class="small muted">Makes files to upload from ${esc(baseName(d.file))}. The recording itself isn't touched.</div>
+    <div class="tc"><span>Make</span><div class="row"><label class="inline"><input type="checkbox" name="tc-f" value="wav"> WAV</label><label class="inline"><input type="checkbox" name="tc-f" value="flac" checked> FLAC</label><span class="mp3"><label class="inline"><input type="checkbox" name="tc-f" value="mp3" checked> MP3</label>
+        <span>at</span> <select id="tc-bitrate" aria-label="The MP3's bitrate">${[320, 256, 192, 128].map(k => `<option value="${k}">${k} kbps</option>`).join("")}</select></span></div>
+      <label for="tc-to">In</label><div class="row"><input type="text" id="tc-to" value="${esc(C.folder)}">${C.can_browse ? `<button id="tc-browse">Browse…</button>` : ""}</div>
+      <span>Loudness</span><div><label class="inline"><input type="checkbox" id="tc-loud" checked> Set it to</label> ${tcNum("lufs", -14, "LUFS", "How loud, in LUFS")}, peaks up to ${tcNum("ceiling", -1, "dB", "The highest peak, in dB")}
+        <div class="own"><label class="inline"><input type="checkbox" id="tc-own" checked> Different for the MP3:</label> ${tcNum("mp3_lufs", -14, "LUFS", "How loud the MP3 is, in LUFS")}, peaks up to ${tcNum("mp3_ceiling", -1 - MP3_LESS, "dB", "The MP3's highest peak, in dB")}</div>
+        <label class="inline block"><input type="checkbox" id="tc-limit" checked> Limit the loudest peaks to get there <span class="dim small">(off: the whole mix is turned down instead)</span></label></div>
+      <span>Silence</span><div><label class="inline"><input type="checkbox" id="tc-trim" checked> Cut it off the start and end</label>, quieter than ${tcNum("silence", -60, "dB", "What counts as silence, in dB")}</div></div>
+    <div id="tc-plan" class="note" role="status"></div>
+    <label class="inline" id="tc-reprow" hidden><input type="checkbox" id="tc-replace"> Replace what's there already <span class="dim small">(for good)</span></label>
+    <div class="filters" style="margin-top:12px"><button class="primary" id="tc-go">Transcode</button><button data-close>Close</button><span class="small" id="tc-msg" role="status"></span></div>`;
+  dlg.querySelector("[data-close]").onclick = () => dlg.close();
+  const el = k => dlg.querySelector(`#tc-${k}`), formats = () => [...dlg.querySelectorAll("[name=tc-f]:checked")].map(x => x.value);
+  let asked = 0, plan = null;
+  const draw = () => {
+    const f = formats(), there = plan?.files?.filter(x => x.exists) || [], fresh = plan?.files?.filter(x => !x.exists) || [], rep = el("replace").checked, names = l => l.map(x => `<b>${esc(x.name)}</b>`).join(" and ");
+    el("bitrate").disabled = !f.includes("mp3"); el("limit").disabled = el("lufs").disabled = el("ceiling").disabled = !el("loud").checked; el("own").disabled = !el("loud").checked || !f.includes("mp3"); el("mp3_lufs").disabled = el("mp3_ceiling").disabled = el("own").disabled || !el("own").checked; el("silence").disabled = !el("trim").checked;
+    el("reprow").hidden = !there.length;
+    el("plan").innerHTML = !f.length ? "Tick at least one format." : plan?.error ? `<span class="err">${esc(plan.error)}</span>` : [fresh.length ? `Makes ${names(fresh)}.` : "", there.length ? `${names(there)} ${there.length === 1 ? "is" : "are"} already there${rep ? ": replaced." : `, and ${there.length === 1 ? "stays as it is" : "stay as they are"}.`}` : ""].filter(Boolean).join(" ");
+    el("go").disabled = !f.length || !!plan?.error || !!plan?.files && !fresh.length && !rep;
+  };
+  const look = async () => {  // what's there already
+    const n = ++asked, f = formats(); if (!f.length) { plan = null; return draw(); }
+    let p; try { p = await postJSON("/api/mix-copies", { id, do: "plan", formats: f.join(","), folder: el("to").value.trim() }); } catch (e) { p = { error: e.message }; }
+    if (n === asked && dlg.isConnected) { plan = p; draw(); }
+  };
+  let typing = 0;
+  el("to").oninput = () => { clearTimeout(typing); typing = setTimeout(look, 300); };
+  dlg.querySelectorAll("[name=tc-f]").forEach(x => x.onchange = look);
+  for (const k of ["loud", "own", "trim", "replace"]) el(k).onchange = draw;
+  for (const [k, less] of [["lufs", 0], ["ceiling", MP3_LESS]]) {  // the MP3's go along with the rest's, until they're typed in
+    const own = el(`mp3_${k}`); let typed = false;
+    own.oninput = () => { typed = true; };
+    el(k).addEventListener("input", () => { const v = tcVal(el(k).value); if (!typed && !isNaN(v)) own.value = Math.max(TC_NUM[k][0], Math.round((v - less) * 100) / 100); });
+  }
+  el("browse")?.addEventListener("click", async e => {
+    const b = e.currentTarget, was = b.textContent; b.disabled = true; b.textContent = "Waiting…";
+    try { const r = await postJSON("/api/mix-copies", { id, do: "folder", folder: el("to").value.trim() }); if (r.path) { el("to").value = r.path; look(); } } catch (err) { el("msg").innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+    b.disabled = false; b.textContent = was;
+  });
+  el("go").onclick = () => {
+    const f = formats(), loud = el("loud").checked, own = loud && f.includes("mp3") && el("own").checked;
+    const opts = { formats: f.join(","), to: el("to").value.trim(), bitrate: +el("bitrate").value, no_loudness: !loud, no_limit: !el("limit").checked, no_trim: !el("trim").checked, replace: !el("reprow").hidden && el("replace").checked };
+    const wrong = tcRead(dlg, [...(loud ? ["lufs", "ceiling"] : []), ...(own ? ["mp3_lufs", "mp3_ceiling"] : []), ...(el("trim").checked ? ["silence"] : [])], opts);
+    if (wrong) el("msg").innerHTML = `<span class="err">${esc(wrong)}</span>`; else tcRun(dlg, id, opts);
+  };
+  draw(); dlg.showModal(); look();
+}
+// Which files are a mix's transcoded ones
+async function copiesDialog(id) {
+  let d; try { d = await api("saved-file", { id }); } catch (e) { return toast(esc(e.message)); }
+  let C = d.copies, changed = false; if (!C) return;
+  const dlg = document.createElement("dialog"); dlg.className = "write trans"; document.body.appendChild(dlg);
+  dlg.addEventListener("close", () => { dlg.remove(); if (changed) { LOGS = null; if (S.page === "mixes" || S.page === "files") route(); } });
+  const send = async (b, body) => {
+    const was = b.textContent; b.disabled = true; if (body.browse) b.textContent = "Waiting for the file dialog…";
+    try { const r = await postJSON("/api/mix-copies", { id, ...body }); if (r.files) { C = r; changed = true; return draw(); } } catch (e) { dlg.querySelector("#cp-msg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    b.disabled = false; b.textContent = was;
+  };
+  const draw = () => {
+    const l = MIXPAIR.copies({ copies: C });
+    dlg.innerHTML = `<h3>Transcoded files</h3><div class="small muted">What you made of ${esc(baseName(d.file))} to upload. A FLAC or MP3 of the same name beside it is found by itself.</div>
+      <div class="cp">${l.map((f, i) => `<div><span class="p"><b>${esc(f.kind)}</b> ${esc(f.file)}${f.gone ? ` <span class="err">not found</span>` : ""}</span><button data-cp="${i}" data-tip="Not this mix's: take it off the list. The file itself stays." aria-label="Take ${esc(baseName(f.file))} off the list">✕</button></div>`).join("") || `<div class="dim small">None yet.</div>`}</div>
+      <div class="filters" style="margin-top:8px">${C.can_browse ? `<button id="cp-browse">Choose a file…</button>` : ""}<input type="text" id="cp-path" aria-label="The file's path" placeholder="${C.can_browse ? "or paste its path" : "paste the file's path"}"><button id="cp-use">Add</button></div>
+      ${l.some(f => f.lufs == null && !f.gone) ? `<div class="note">Fill in what's missing measures the ones not measured yet.</div>` : ""}
+      <div class="filters" style="margin-top:12px"><button data-close>Close</button><span class="small" id="cp-msg" role="status"></span></div>`;
+    dlg.querySelector("[data-close]").onclick = () => dlg.close();
+    dlg.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => send(b, { do: "forget", file: l[+b.dataset.cp].file }));
+    dlg.querySelector("#cp-browse")?.addEventListener("click", e => send(e.currentTarget, { do: "choose", browse: true }));
+    const path = dlg.querySelector("#cp-path"), use = dlg.querySelector("#cp-use");
+    use.onclick = () => send(use, { do: "choose", path: path.value });
+    path.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); use.click(); } };
+  };
+  draw(); dlg.showModal();
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-mixcopies]"), t = e.target.closest("[data-mixtrans]"), l = e.target.closest("[data-mixlower]");
+  if (l) { e.preventDefault(); if (MIX_ID) lowerDialog(MIX_ID, l.dataset.mixlower); return; }
+  if (a) { e.preventDefault(); if (MIX_ID) copiesDialog(MIX_ID); } else if (t) transcodeDialog(t.dataset.mixtrans);
+});
 // One segment of a mix's timeline. view: "hype" or "loudness" (from lo to hi LUFS); fade: a style that fades it (a genre,
 // style or mood picked, solid = one is), picked: that one's line in the tip; grow: its width, against the others'
 function mixBar(s, pl, { view, lo, hi, fade = "", solid = false, picked = "", grow }) {
@@ -724,9 +972,38 @@ function mixBar(s, pl, { view, lo, hi, fade = "", solid = false, picked = "", gr
   const none = view === "hype" && pl.hype == null, height = view === "hype" ? pl.hype * 10 : ((s.lufs ?? lo) - lo) / (hi - lo || 1) * 100;
   return `<div class="seg ${none ? "none" : pl.guessed && !solid ? "pred" : ""}" style="${none ? "" : `height:${height}%;${pl.colour ? `background:var(--c-${pl.colour.toLowerCase()});` : ""}`}${fade}${grow ? `flex-grow:${grow};` : ""}" data-tip="${esc(tip)}"></div>`;
 }
-// Two mixes' timelines under each other, on one time axis (A8)
+// A mix's numbers, for one (renderMix, whose genre and mood have their own cards) and for two side by side: [label, cell,
+// what of `diffs` it shows, its tip]. xs: [{ d: the analysis, n: MIXPAIR.sums, sums: stripSums, tracks }]
+function mixFacts(xs, diffs, moods) {
+  const one = !diffs, most = (l, k, n = 2) => (l || []).slice(0, n).map(g => esc(g[k])).join(", ") || "–";
+  const keys = k => k ? [`${k.close} of ${k.all} changes in key`, ...(k.two ? [`${k.two} two steps away`] : []), ...(k.clash ? [`${k.clash} ${k.clash === 1 ? "clashes" : "clash"}`] : [])].join(", ") : "–";
+  return [["Length", x => esc(x.d.duration || "–")], ["Tracks", x => x.tracks.length || "–"],
+    [term("hype", "Hype"), x => x.sums ? `${x.sums.mean.toFixed(1)} on average, highest ${x.sums.top.toFixed(1)} at ${clockS(x.sums.at)}` : "–", "hype"],
+    ["Colours", x => x.sums?.colours.length ? `Mostly ${x.sums.colours.map(c => `${sw(c)} ${esc(c)}`).join(" and ")}` : "–"],
+    ...(one ? [] : [["Genre", x => most(x.d.dj_genre, "genre"), "genre"]]),
+    ...(one || diffs.some(x => x.key === "bpm") ? [["Tempo", x => x.n.bpm ? `${Math.round(x.n.bpm)} BPM` : "–", "bpm"]] : []),
+    ...(one ? [] : [["Mood", x => moods.map(m => `${esc(m)} ${pct(x.n.mood[m])}`).join(", ") || "–", ...(moods.filter(m => diffs.some(x => x.key === m)).slice(0, 1))]]),
+    ["Vocals", x => x.n.vocals == null ? "–" : `${pct(x.n.vocals)} of the mix`, "vocals"],
+    ...(xs.some(x => x.tracks.length) ? [["Keys", x => keys(x.n.keys), "inKey", "Each change of track, key to key as heard. In key: the same key or one step on the Camelot wheel."],
+      ["A new track", x => x.n.pace ? `every ${clockS(x.n.pace.usual)} or so (from ${clockS(x.n.pace.min)} to ${clockS(x.n.pace.max)})` : "–", "pace", "How long after one track starts the next one does: the middle value, the shortest and the longest."]] : []),
+    ["Loudness", x => x.n.lufs == null ? "–" : `${x.n.lufs.toFixed(1)} ${term("lufs")}${inCopy(x.d, "lufs")}`, "lufs"],
+    [term("peak"), x => `${x.d.peak ? peakDb(x.d.peak) : "not measured"}${inCopy(x.d, "true_db")}${x.d.peak ? `, ${peakClips(x.d.peak)}` : ""}`, "clips"],
+    ...(xs.some(x => one ? x.d.copies && saLive() || copyFiles(x.d).length : copyFiles(x.d).length) ? [["Transcoded", x => copyCell(x.d, one), "", "The files you made of the recording to upload: the FLAC and MP3 of the same name beside it, what Transcode… made, and any you choose. Their loudness and highest peak."]] : []),
+    ...(xs.some(x => x.d.peak?.true_db != null || copyFiles(x.d).length) ? [["Before uploading", x => uploadCell(x.d, one), "", `Streaming sites convert what you upload, and peaks over ${UPLOAD_PEAK} dB can distort then. Transcode… makes a file that's ready, or turn the finished recording down this much in your editor.`]] : []),
+    ...(xs.some(x => x.d.peak?.at_limit != null) ? [["At the limit", x => x.d.peak?.at_limit == null ? "–" : `${pct(x.d.peak.at_limit)} of the mix`, "limit", "How much of the mix, second by second, reaches the highest level a file can hold. A limiter keeps it from clipping there, but the more it has to, the less punch the kicks have: turn the master down a little to give it room."]] : [])];
+}
+const factLabel = ([l, , , tip]) => tip ? `<span class="term" tabindex="0" data-tip="${esc(tip)}">${l}</span>` : l;
+// One mix's numbers in a card
+function mixNums(d, plays) {
+  const tl = d.timeline || [], end = tl.length ? toSec(tl.at(-1).end) : 0, r1 = h => h == null ? null : Math.round(h * 10) / 10;
+  const x = { d, tracks: d.tracklist?.tracks || [], sums: plays.some(p => p.hype != null) ? stripSums({ at: tl.map(s => toSec(s.start)), end, hype: plays.map(p => r1(p.hype)), colour: plays.map(p => p.colour) }) : null };
+  x.n = MIXPAIR.sums(d, x.sums?.mean);
+  const rows = mixFacts([x]).map(r => [factLabel(r), r[1](x)]).filter(r => r[1] !== "–");
+  return `<div class="card" data-foldable><h3>In numbers</h3><dl class="nums">${rows.map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join("")}</dl></div>`;
+}
+// Two mixes' timelines under each other, on one time axis (A8), what differs, their numbers and tracklists (mixpair.js)
 function renderPair() {
-  const two = MIX_PAIR.map(x => ({ ...x, tl: x.d.timeline || [], plays: segmentPlays(x.d), name: mixTitle(x.f), sums: stripSums(x.f.strip) }));
+  const two = MIX_PAIR.map(x => ({ ...x, tl: x.d.timeline || [], plays: segmentPlays(x.d), name: mixTitle(x.f), sums: stripSums(x.f.strip), tracks: x.d.tracklist?.tracks || [] }));
   for (const x of two) x.end = x.tl.length ? toSec(x.tl.at(-1).end) : secs(x.d.duration);
   const canHype = two.some(x => x.plays.some(p => p.hype != null)), view = canHype ? mixView() : "loudness";
   const lufs = two.flatMap(x => x.tl.map(s => s.lufs ?? -40)), lo = Math.min(...lufs) - 2, hi = Math.max(...lufs), end = Math.max(...two.map(x => x.end), 1);
@@ -735,29 +1012,64 @@ function renderPair() {
       ${!x.tl.length ? `<div class="dim small">This analysis has no timeline: analyse the mix again.</div>`
         : `<div class="timeline" style="width:${(x.end / end * 100).toFixed(2)}%">${x.tl.map((s, i) => mixBar(s, x.plays[i], { view, lo, hi, grow: Math.max(1, toSec(s.end) - toSec(s.start)) })).join("")}</div>
         ${view === "hype" && !x.plays.some(p => p.hype != null) ? `<div class="dim small">No hype: nothing of its tracklist is in your library. Loudness shows both.</div>` : ""}`}</div>`;
-  const most = (l, k, n = 2) => (l || []).slice(0, n).map(g => esc(g[k])).join(", ") || "–";
-  const moods = d => Object.entries(d.mood || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${esc(k)} ${pct(v)}`).join(", ") || "–";
-  const facts = [["Length", x => esc(x.d.duration || "–")], ["Tracks", x => x.d.tracklist?.tracks?.length ?? "–"],
-    [term("hype", "Hype"), x => x.sums ? `${x.sums.mean.toFixed(1)} on average, highest ${x.sums.top.toFixed(1)} at ${clockS(x.sums.at)}` : "–"],
-    ["Colours", x => x.sums?.colours.length ? `Mostly ${x.sums.colours.map(c => `${sw(c)} ${esc(c)}`).join(" and ")}` : "–"],
-    ["Genre", x => most(x.d.dj_genre, "genre")], ["Mood", x => moods(x.d)], ["Loudness", x => x.d.loudness?.integrated_lufs == null ? "–" : `${fmt(x.d.loudness.integrated_lufs, 1)} ${term("lufs")}`]];
+  for (const x of two) x.n = MIXPAIR.sums(x.d, x.sums?.mean);
+  const [a, b] = two, diffs = MIXPAIR.differs(a.n, b.n), said = MIXPAIR.words(diffs, pairNames(two)), moods = MIXPAIR.moods(a.n, b.n);
+  const facts = mixFacts(two, diffs, moods);
+  const label = r => diffs.some(x => x.key === r[2]) ? `<b>${factLabel(r)}</b>` : `<span class="muted">${factLabel(r)}</span>`;
+
   return `<div class="page-head"><div><h2>Two mixes side by side</h2><div class="muted">Untick one in the list to go back to the other.</div></div></div>
+    <div class="card"><h3>What differs</h3>${said.map(w => `<div><b>${esc(w.name)}</b> ${esc(w.text)}</div>`).join("") || `<div>Not much: nothing measured in both is far apart.</div>`}</div>
     <div class="card"><div class="filters" style="margin-bottom:2px"><h3 style="margin:0">Timelines</h3><div class="spacer"></div>
         ${canHype ? `<div class="seg-toggle"><button data-mixview="hype" class="${view === "hype" ? "on" : ""}">Hype</button><button data-mixview="loudness" class="${view === "loudness" ? "on" : ""}">Loudness</button></div>` : ""}</div>
       ${two.map(row).join("")}
       ${tlAxis(marks, clockS(end))}
       <div class="legend"><span>height = ${view === "hype" ? `${term("hype")} 1-10` : "loudness"}${two.some(x => x.plays.some(p => p.colour)) ? ` · colour = your ${DJ()} colour of the track playing longest${two.some(x => x.plays.some(p => p.guessed)) ? " (faded: the model's guess)" : ""}` : ""}</span>${view === "hype" && two.some(x => x.plays.some(p => p.hype == null)) ? `<span><i style="background:var(--line-strong)"></i>track not in your library</span>` : ""}</div></div>
-    <div class="card"><h3>In numbers</h3>${table([{ h: "", f: r => `<span class="muted">${r[0]}</span>` }, ...two.map(x => ({ h: esc(x.name), f: r => r[1](x) }))], facts)}</div>`;
+    <div class="card pair-nums"><h3>In numbers</h3>${table([{ h: "", f: label }, ...two.map(x => ({ h: x.name, f: r => r[1](x) }))], facts)}${facts.some(r => diffs.some(x => x.key === r[2])) ? `<div class="note">Bold: what differs most.</div>` : ""}${peakBtn()}</div>
+    ${two.some(x => x.tracks.length) ? pairTracks(two) : ""}`;
 }
+// The two mixes' names in a sentence: the day, with the time when it's the same one (and the year when that differs)
+function pairNames(two) {
+  const t = two.map(x => recDate(x.f.recording)), full = two.map(x => x.name);
+  if (full[0] === full[1]) return ["The first", "The second"];  // the same recording analysed twice
+  if (!t[0] || !t[1]) return full;
+  const o = { day: "numeric", month: "short", ...(t[0].getFullYear() !== t[1].getFullYear() ? { year: "numeric" } : {}) };
+  return t.map(x => x.toLocaleString(undefined, t[0].toDateString() === t[1].toDateString() ? { ...o, hour: "2-digit", minute: "2-digit" } : o));
+}
+// Their tracklists next to each other, the tracks in both marked: "also at" goes to it in the other
+function pairTracks(two) {
+  const both = MIXPAIR.shared(two[0].tracks, two[1].tracks), twin = [new Map(both), new Map(both.map(([i, j]) => [j, i]))];
+  const key = t => { const k = tKey(t); if (!k) return "–";
+    const tip = [t.transition ? `From the track before, key to key as heard: ${t.transition}` : "", t.heard_camelot && t.camelot && t.heard_camelot !== t.camelot ? `Its own key is ${t.camelot}` : ""].filter(Boolean).join("\n");
+    return `<span class="chip ${t.transition === "clash" ? "bad" : t.transition === "two steps" ? "warn" : t.transition ? "good" : ""}" ${tip ? `data-tip="${esc(tip)}"` : ""}>${esc(k)}</span>`; };
+  const side = (x, s) => { const lib = x.d.library || {}, rows = x.tracks.map((t, i) => ({ t, i, at: twin[s].get(i) }));
+    return `<div><div class="pair-h"><a href="${mixLink(x.f.id)}">${esc(x.name)}</a></div>${!rows.length ? `<div class="dim small">This mix has no tracklist.</div>`
+      : table([{ h: "Start", f: r => esc(r.t.start) },
+        { h: "Track", f: r => trackName(r.t, false, false) + (r.at == null ? "" : `<button class="chip" data-pairgo="${1 - s}/${r.at}" data-tip="Go to it in the other mix">in both · there at ${esc(two[1 - s].tracks[r.at].start)}</button>`) },
+        { h: "Hype", r: 1, f: r => lib[r.t.n] ? `<span class="nowrap">${sw(lib[r.t.n].colour, lib[r.t.n].guessed)} ${lib[r.t.n].hype ?? "–"}</span>` : "–" }, { h: "Key", f: r => key(r.t) }], rows,
+        { rowAttr: r => `data-pairrow="${s}/${r.i}" ${r.at == null ? "" : `class="both"`}` })}</div>`; };
+  const n = both.length, lists = two.every(x => x.tracks.length);
+  return `<div class="card"><h3>Tracklists ${lists ? `<span class="dim small">${n ? `(${n} ${n === 1 ? "track" : "tracks"} in both, marked)` : "(no track in both)"}</span>` : ""}</h3>
+    <div class="pair-lists">${two.map(side).join("")}</div><div class="note">Key as heard in the mix: green = in key with the track before, yellow = two steps away, red = a clash, grey = not known.</div></div>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-pairgo]"), tr = b && document.querySelector(`[data-pairrow="${b.dataset.pairgo}"]`); if (!tr) return;
+  document.querySelectorAll("#mix tr.found").forEach(x => x.classList.remove("found"));
+  tr.classList.add("found"); tr.tabIndex = -1; tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "center" });
+  tip.style.display = "none";
+});
 function renderMix(d) {
   const tl = d.timeline || [], tlist = d.tracklist, hl = d.highlights || [];
   const lufs = tl.map(s => s.lufs ?? -40), lo = Math.min(...lufs) - 2, hi = Math.max(...lufs);
   const hlSecs = hl.map(h => [toSec(h.start), toSec(h.end)]);
   const segHl = s => hlSecs.some(([a, b]) => toSec(s.start) < b && toSec(s.end) > a);
+  const clipSecs = (d.peak?.clipping || []).map(c => [toSec(c.start), toSec(c.end)]), segClips = s => clipSecs.some(([a, b]) => toSec(s.start) <= b && toSec(s.end) > a);
   const everyX = Math.ceil(tl.length / 10);
   const segLength = s => { const n = Math.round(toSec(s.end) - toSec(s.start)); return n % 60 ? `${n}-second` : `${n / 60}-minute`; };
   const kl = tlist?.keylock;
-  if (MIX_SHOWN !== d) MIX_SEL = null;
+  if (MIX_SHOWN !== d) {
+    MIX_SEL = null;
+    for (const k in SA_ADJ) delete SA_ADJ[k];  // another mix: its sub-mixes as found
+  }
   MIX_SHOWN = d; MIX_PAIR = null;
   const sel = MIX_SEL, isOn = (kind, label) => !!sel && sel.kind === kind && sel.label === label;
   const genreBars = (d.dj_genre || []).map(g => ({ label: g.genre, value: g.score, sel: { kind: "genre", label: g.genre }, on: isOn("genre", g.genre) }));
@@ -772,6 +1084,8 @@ function renderMix(d) {
     picked: str?.[i] != null && sel.kind !== "genre" ? `${selName}: ${sel.kind === "mood" ? pct(s.mood[sel.label]) : `${Math.round(str[i] * 100)}% of its strongest segment`}` : "" });
   return `
     <div class="page-head"><div><h2>${esc(mixTitle({ recording: baseName(d.file) }))}</h2><div class="muted">${recDate(d.file) ? `${esc(baseName(d.file))} · ` : ""}${esc(d.duration)} · ${fmt(d.loudness?.integrated_lufs, 1)} ${term("lufs")}${SIMPLE() ? "" : ` · range ${fmt(d.loudness?.loudness_range_lu, 1)} ${term("lu")}`}${d.analysed_at ? ` · analysed ${esc(new Date(d.analysed_at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))}` : ""}${d.analysis_seconds ? (d.analysed_at ? ` (took ${Math.round(d.analysis_seconds)} s)` : ` · analysed in ${Math.round(d.analysis_seconds)} s`) : ""}</div></div></div>
+    ${peakNote(d.peak)}
+    ${mixNums(d, plays)}
     ${d.tracklist_skipped ? `<div class="note" style="margin-bottom:12px"><b>No tracklist check.</b> ${skippedNote(d)}</div>` : ""}
     <div class="grid">
       <div class="card"><h3>Genre of the mix</h3>${SIMPLE() ? scoreSentence(genreBars) : ""}${bars(worded(genreBars))}
@@ -780,7 +1094,7 @@ function renderMix(d) {
         ${d.dj_genre_uncorrected ? `<div class="note">As heard, without the psy limit: ${d.dj_genre_uncorrected.map(g => `${esc(g.genre)} ${g.score}`).join(", ")} (sped up, the models hear psy in most music)</div>` : ""}`)}</div>
       <div class="card"><h3>Mood</h3>${bars(Object.entries(d.mood || {}).map(([k, v]) => ({ label: k, value: v, ...(segMood ? { sel: { kind: "mood", label: k }, on: isOn("mood", k) } : {}) })), { max: 1, fmtVal: pct })}
         ${tl.length && !segMood ? `<div class="note">Analyse the mix again to see its moods along the timeline.</div>` : ""}
-        <div class="note">vocals ${pct(d.vocal_share)} of the mix${SIMPLE() ? "" : ` · approachability ${fmt(d.approachability)}`}</div>
+        ${SIMPLE() ? "" : `<div class="note">approachability ${fmt(d.approachability)}</div>`}
         ${SIMPLE() ? measured(`<div class="note">approachability ${fmt(d.approachability)} · loudness range ${fmt(d.loudness?.loudness_range_lu, 1)} ${term("lu")}</div>`) : ""}</div>
       <div class="card"><h3>Styles</h3>${bars(worded((d.discogs_styles_limited || d.discogs_styles || []).map(s => ({ label: s.style, value: s.score, sel: { kind: "style", label: s.style }, on: isOn("style", s.style) }))))}
         ${d.mixing ? `<div class="note">What the mixing (effects, stems, overlap) added: ${[...(d.mixing.up || []), ...(d.mixing.down || [])].map(esc).join(", ") || "nothing notable"}</div>` : ""}
@@ -796,11 +1110,12 @@ function renderMix(d) {
       ${str ? `<div class="tl-clips tl-sel">${tl.map((s, i) => `<span style="opacity:${str[i] ?? 0}"></span>`).join("")}</div>` : ""}
       ${hl.length ? `<div class="tl-clips">${tl.map(s => `<span class="${segHl(s) ? "on" : ""}"></span>`).join("")}</div>` : ""}
       ${saTimelineRow(d, tl)}
+      ${clipSecs.length ? `<div class="tl-clips tl-peak">${tl.map(s => `<span class="${segClips(s) ? "on" : ""}"></span>`).join("")}</div>` : ""}
       ${tlAxis(tl.flatMap((s, i) => i % everyX ? [] : [[i / tl.length, s.start]]), tl[tl.length - 1].end)}
       <div class="legend">${sel ? `<span><i style="background:var(--accent)"></i>${esc(selName)}: ${sel.kind === "genre" ? "the segment's genre" : sel.kind === "mood" ? "brighter = more of the segment sounds it, against the most" : "brighter = higher among the segment's top 3 styles, against the highest"}${str.every(v => !v) ? " (in no segment)" : ""}</span>` : ""}
         ${view === "hype" || plays.some(x => x.colour) ? `<span>height = ${view === "hype" ? `${term("hype")} 1-10` : "loudness"}${plays.some(x => x.colour) ? ` · colour = your ${DJ()} colour of the track playing longest${plays.some(x => x.guessed) ? " (faded: the model's guess)" : ""}` : ""}</span>` : ""}
         ${view === "hype" && plays.some(x => x.hype == null) ? `<span><i style="background:var(--line-strong)"></i>track not in your library</span>` : ""}
-        ${hl.length ? `<span><i style="background:var(--text)"></i>contains a video clip suggestion</span>` : ""}${d.standalone?.picks?.length ? `<span><i style="background:var(--good)"></i>standalone piece (click to go to it)</span>` : ""}${canHype || d.tracklist ? "" : `<span>${d.tracklist_skipped ? "No tracklist check (see above), so no hype or colours of what you played." : "Analyse it with the tracklist check to see the hype and colours of what you played."}</span>`}</div>
+        ${hl.length ? `<span><i style="background:var(--text)"></i>contains a video clip suggestion</span>` : ""}${clipSecs.length ? `<span><i style="background:var(--bad)"></i>the recording distorts</span>` : ""}${MIXRUN.pieces(d).length ? `<span><i style="background:var(--good)"></i>possible sub-mix (click to go to it)</span>` : ""}${canHype || d.tracklist ? "" : `<span>${d.tracklist_skipped ? "No tracklist check (see above), so no hype or colours of what you played." : "Analyse it with the tracklist check to see the hype and colours of what you played."}</span>`}</div>
       <details style="margin-top:10px"><summary class="small muted">Table</summary>${table([{ h: "Time", f: s => `${esc(s.start)}–${esc(s.end)}` }, { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(s.camelot || "–") },
         { h: "LUFS", r: 1, f: s => fmt(s.lufs, 1) }, ...(canHype ? [{ h: "Hype", r: 1, f: s => { const pl = plays[tl.indexOf(s)]; return pl.hype == null ? "–" : `${sw(pl.colour, pl.guessed)} ${fmt(pl.hype, 1)}`; } }] : []), { h: "Genre", f: s => esc(s.dj_genre || "–") }, { h: "Styles", f: s => `<span class="small">${esc((s.styles || []).join(", "))}</span>` }, { h: "Tracks", f: s => `<span class="small">${esc((s.tracks || []).join(" · "))}</span>` }], tl)}</details></div>` : ""}
     ${tlist ? `<div class="card" data-foldable><h3>Tracklist check <span class="dim small">against ${DJ()}'s history</span></h3>
@@ -820,12 +1135,11 @@ function renderMix(d) {
         { h: "Genre", f: t => `${esc(t.library_genre || "–")}${t.genre && t.genre !== t.library_genre ? ` → <b>${esc(t.genre)}</b>` : ""}${t.genre_uncorrected && t.genre_uncorrected !== t.genre ? `<div class="dim small">ungated ${esc(t.genre_uncorrected)}</div>` : ""}${SIMPLE() && mixingOf(t) ? `<details class="cellfold"><summary class="small muted">Mixing</summary><span class="small">${mixingOf(t)}</span></details>` : ""}` },
         ...(SIMPLE() ? [] : [{ h: "Mixing", f: t => t.mixing ? `<div class="small" style="min-width:150px">${mixingOf(t)}</div>` : "" }]),
         { h: "Judged on", f: t => `<span class="small dim">${esc(t.judged_on || t.note || "")}</span>` }], tlist.tracks || [],
-        { rowAttr: (t, i) => { const k = trackStr?.strength[i]; if (k == null) return ""; const v = trackStr.value[i];
-          return k < 0.5 ? `style="opacity:.45"` : `style="background:color-mix(in srgb, var(--accent) ${Math.round(k ** 2 * 35)}%, transparent)" data-tip="${esc(`${selName}: ${sel.kind === "genre" ? "its genre as heard" : sel.kind === "mood" ? `${pct(v)} over its stretch of the mix` : `${fmt(v, 2)} over its stretch of the mix`}`)}"`; } })}</div>` : ""}
+        { rowAttr: (t, i) => { const n = `data-mixn="${esc(t.n)}" `, k = trackStr?.strength[i]; if (k == null) return n; const v = trackStr.value[i];
+          return n + (k < 0.5 ? `style="opacity:.45"` : `style="background:color-mix(in srgb, var(--accent) ${Math.round(k ** 2 * 35)}%, transparent)" data-tip="${esc(`${selName}: ${sel.kind === "genre" ? "its genre as heard" : sel.kind === "mood" ? `${pct(v)} over its stretch of the mix` : `${fmt(v, 2)} over its stretch of the mix`}`)}"`); } })}</div>` : ""}
     ${details("mix", [...(hl.length ? ["Video clip suggestions"] : []), ...(d.standalone ? ["Possible sub-mixes"] : []), "Raw JSON"],
       `${hl.length ? `<div class="card" data-foldable><h3>Video clip suggestions</h3>${table([{ h: "Rank", r: 1, f: h => h.rank }, { h: "Mix time", f: h => `${esc(h.start)}–${esc(h.end)}` },
-        { h: "Video time", f: h => esc(h.video || "–") }, { h: "LUFS", r: 1, f: h => fmt(h.lufs, 1) }, { h: "Rise", r: 1, f: h => `${fmt(h.rise_lu, 1)} LU` }, ...(hl.some(h => h.energy != null) ? [{ h: "Energy", r: 1, f: h => pct(h.energy) }] : []), { h: "Track(s)", f: heardCell }], hl)}
-      <div class="note">Make previews: <span class="mono">clips &lt;this.json&gt; --video &lt;final.mp4&gt;</span></div></div>` : ""}
+        { h: "Video time", f: h => esc(h.video || "–") }, { h: "LUFS", r: 1, f: h => fmt(h.lufs, 1) }, { h: "Rise", r: 1, f: h => `${fmt(h.rise_lu, 1)} LU` }, ...(hl.some(h => h.energy != null) ? [{ h: "Energy", r: 1, f: h => pct(h.energy) }] : []), { h: "Track(s)", f: heardCell }], hl)}</div>` : ""}
     ${standalonePanel(d)}
     <details class="card"><summary class="muted">Raw JSON</summary><div class="tree" style="margin-top:8px">${tree(d)}</div></details>`)}`;
 }

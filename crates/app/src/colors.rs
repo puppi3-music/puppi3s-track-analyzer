@@ -15,7 +15,8 @@ const MOODS: [&str; 5] = ["aggressive", "happy", "party", "relaxed", "sad"];
 const VOICE_FEATURES: [&str; 2] = ["vocals", "vocal_share"];
 const INSTRUMENT_MODEL: &str = "mtg_jamendo_instrument-discogs-effnet-1";
 const VOICE_MODEL: &str = "voice_instrumental-discogs-effnet-1";
-const VIEW_STRETCH: &str = "r2c6cf";
+/// How a view's audio is stretched (webmedia::stretch_analysis), in its cache version: another stretch, another scan.
+const VIEW_STRETCH: &str = "r2c6cf-rms";
 const PSY_STYLES: [&str; 2] = ["Electronic---Psy-Trance", "Electronic---Goa Trance"];
 const PSY_GATE: f64 = 1.5;
 const NCOL: usize = 7;
@@ -204,6 +205,15 @@ impl Cache {
         let v = self.version.clone();
         let Some((_d, e, s)) = store::emb_get(self.con()?, p, &v, &mut len).map_err(un)? else { return Ok(None) };
         Ok(Some((f32v(&e)?, f32v(&s)?)))
+    }
+
+    /// `p`'s analysis is all there: emb and, unless it's as long as a mix (which gets none), deep. A scan stopped between
+    /// the two leaves emb alone, which gives no colour (docs/notes/bugs.md).
+    pub(super) fn whole(&mut self, p: &str) -> Result<bool, Error> {
+        let mut len = self.length(p);
+        let v = self.version.clone();
+        let Some((d, _, _)) = store::emb_get(self.con()?, p, &v, &mut len).map_err(un)? else { return Ok(false) };
+        Ok(d >= webread::mix_threshold() || self.deep(p)?.is_some())
     }
 
     /// analysis.cache_put(p, duration, emb_mean, acts_mean), committed
@@ -435,8 +445,8 @@ impl Cb {
 
 /// The colour bundles as analysis reads them: yours (COLOR_MODEL), the starter's, and the switch.
 pub(super) struct Bundles {
-    pub own: Option<Cb>,
-    pub starter: Option<Cb>,
+    pub own: Option<std::sync::Arc<Cb>>,
+    pub starter: Option<std::sync::Arc<Cb>>,
     /// ml.saved(STARTER_COLOR_MODEL) is not None
     starter_ok: bool,
     pub mode: String,
@@ -454,16 +464,21 @@ fn starter_base() -> PathBuf {
 
 impl Bundles {
     pub(super) fn read() -> Result<Bundles, Error> {
-        let own = load(&own_base())?.map(Cb::new).transpose()?;
+        // kept while its file stays the same (the Tracks list reads them on every request)
+        let kept = |what: &'static str, base: &Path| -> Result<Option<std::sync::Arc<Cb>>, Error> {
+            let Some(p) = saved(base)? else { return Ok(None) };
+            tk::memo(what, &p, || Ok(load(base)?.map(Cb::new).transpose()?.map(std::sync::Arc::new)))
+        };
+        let own = kept("colours_mine", &own_base())?;
         let starter_ok = saved(&starter_base())?.is_some();
-        let starter = load(&starter_base())?.map(Cb::new).transpose()?;
+        let starter = kept("colours_starter", &starter_base())?;
         let mode = switch_mode(own.as_ref().map(|o| &o.b), starter_ok, || setting(SETTING))?;
         Ok(Bundles { own, starter, starter_ok, mode, inst: instrument_features()?, moods_present: mood_heads_present() })
     }
 
     /// analysis.color_model(): yours, else the starter.
     pub(super) fn model(&self) -> Option<&Cb> {
-        self.own.as_ref().or(self.starter.as_ref())
+        self.own.as_deref().or(self.starter.as_deref())
     }
 
     fn weight(&self) -> Result<f64, Error> {
@@ -538,8 +553,8 @@ impl Bundles {
 
     /// predict with the positions from `position` (a bundle's place for the track, None: it can't place it).
     fn predict_with(&self, position: impl Fn(Option<&Cb>) -> Result<Option<Placed>, Error>) -> Result<Option<Pred>, Error> {
-        let starter = self.starter.as_ref();
-        let b = if self.mode != "starter" { self.own.as_ref() } else { starter };
+        let starter = self.starter.as_deref();
+        let b = if self.mode != "starter" { self.own.as_deref() } else { starter };
         let got = position(b)?;
         let (pos, hard, prob, b) = if self.mode == "both" {
             let st = position(starter)?;
@@ -552,7 +567,7 @@ impl Bundles {
                     out.confidence = self.confidence_cv()?.map(|cv| color_confidence(&cv, pos, out.value, 0));
                     return Ok(Some(out));
                 }
-                (Some(g), None) => (g.0, g.1, g.2, self.own.as_ref()),
+                (Some(g), None) => (g.0, g.1, g.2, self.own.as_deref()),
                 (None, Some(s)) => (s.0, s.1, s.2, starter),
             }
         } else {
@@ -807,6 +822,10 @@ impl library::hype::HypeHooks for ViewHype<'_> {
     fn log(&mut self, m: &str) {
         host::log(m);
     }
+
+    fn all_or_none(&self) -> bool {
+        true
+    }
 }
 
 /// A tempo view's cache version: analysis.CACHE_VERSION with tempo.use_view's suffix.
@@ -848,6 +867,30 @@ pub(super) fn view_genres(vc: &mut Cache, base: &mut Cache, p: &str, bpm: f64, r
     let sc_ = |i: usize| g.get(i).map_or(Value::Null, |x| Value::Real(x.score));
     Ok(Some(vec![("genre", s(0)), ("genre_score", sc_(0)), ("genre_2", s(1)), ("genre_3", s(2)), ("genre_2_score", sc_(1)),
                  ("genre_3_score", sc_(2))]))
+}
+
+/// The view's positions just predicted, without what the stretch does to every track (tt::stretch_line), so each
+/// reader's shift (the report, the Tracks tab, load, Lexicon, sets) is the track's own. A track already at the view's
+/// BPM isn't stretched: it has no part in the line and stays as it is. Only on fresh predictions (a second pass over
+/// its own result would do nothing, but one over half of it would).
+fn straighten(con: &mut Con, bpm: f64, cv: Option<Cv>) -> Result<(), Error> {
+    let mut tracks = vec![];
+    for r in con.query(&format!("SELECT path, color_position, native_color_position FROM tracks WHERE {OK} AND color_position IS NOT NULL \
+                                 AND native_color_position IS NOT NULL AND source_bpm IS NOT NULL AND source_bpm != ?"),
+                       &[Value::Real(bpm)]).map_err(sql)? {
+        if let (Value::Text(p), Some(v), Some(n)) = (&r[0], vnum_(&r[1])?, vnum_(&r[2])?) {
+            tracks.push((p.clone(), v, n));
+        }
+    }
+    let Some(line) = tt::stretch_line(&tracks.iter().map(|t| (t.1, t.2)).collect::<Vec<_>>()) else { return Ok(()) };
+    for (p, v, n) in tracks {
+        let d = describe_position(tt::straightened(v, n, line));
+        let sure = cv.as_ref().map_or(Value::Null, |cv| Value::Real(color_confidence(cv, d.position, d.value, 0)));
+        con.execute("UPDATE tracks SET color=?, color_position=?, color_confidence=? WHERE path=?",
+                    &[Value::Text(d.color.into()), Value::Real(d.position), sure, Value::Text(p)]).map_err(sql)?;
+    }
+    con.commit().map_err(sql)?;
+    Ok(())
 }
 
 /// tempo.refresh(bpm): a view's genres again, its colour predictions (view and native, same model), hype, spreadsheet.
@@ -901,6 +944,7 @@ pub(super) fn refresh_view(bpm: f64, bs: &Bundles) -> Result<(), Error> {
             };
             con.execute("UPDATE tracks SET native_color_position=? WHERE path=?", &[pos.map_or(Value::Null, Value::Real), Value::Text(p)]).map_err(sql)?;
         }
+        straighten(&mut con, bpm, if bs.own.is_none() && bs.mode != "starter" { None } else { bs.confidence_cv()? })?;
         con.commit().map_err(sql)?;
     }
     match library::hype::compute(&mut con, &mut ViewHype { cache: &mut vc }, &db_path().to_string_lossy()) {
@@ -1281,6 +1325,12 @@ pub(super) fn pick_stands(had: i64, now: Option<&str>) -> bool {
     if had == 0 { now.is_none() } else { now == Some(COLOR_NAMES[had as usize - 1]) }
 }
 
+/// Whether a track's colour isn't the one the model learned from any more: recoloured since training, or its colour
+/// removed. A track that isn't scanned any more hasn't changed.
+pub(super) fn colour_changed(now: &HashMap<String, Option<String>>, path: &str, yours: &str) -> bool {
+    now.get(path).is_some_and(|c| c.as_deref().unwrap_or("") != yours)
+}
+
 /// The picks to write, the ones that no longer stand taken off.
 fn picks_to_write(now: &HashMap<String, Option<String>>) -> Result<Changes, Error> {
     let (good, stale): (Changes, Changes) = picks()?.into_iter()
@@ -1567,7 +1617,7 @@ pub(super) struct ReviewOpts<'a> {
 }
 
 /// colors.review(...): the checks before anything is written (None: go on; the review's bundle)
-pub(super) fn review_bundle() -> Result<Cb, Error> {
+pub(super) fn review_bundle() -> Result<std::sync::Arc<Cb>, Error> {
     let bs = Bundles::read()?;
     let Some(b) = bs.own.or(bs.starter) else { return exit("No colour model yet. Run: dj-track-analyzer colors train") };
     if b.truthy("starter") {
@@ -1599,8 +1649,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
     let mut plan = plans()?;
     let mut stale = vec![];
     for (p, _) in &plan {
-        let gone = !listed.contains_key(p) || keep_forever_.contains(p)
-            || colour_now.get(p).cloned().flatten().is_some_and(|c| c != your(p).unwrap_or_default());
+        let gone = !listed.contains_key(p) || keep_forever_.contains(p) || colour_changed(&colour_now, p, &your(p)?);
         if gone {
             stale.push(p.clone());
         }
@@ -1613,6 +1662,9 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
     let keeps: Vec<String> = if o.planned { plan.iter().filter(|(_, a)| a == "keep").map(|(p, _)| p.clone()).collect() } else { vec![] };
     let only = if o.planned { Some(plan.iter().filter(|(_, a)| a == "approve").map(|(p, _)| p.clone()).collect()) } else { o.only.clone() };
     let use_picked = only.is_some();
+    // marked Keep, or given another colour on the Tracks tab: not recoloured to what they sound like
+    let decided: HashSet<&str> = plan.iter().filter(|(_, a)| a == "keep").map(|(p, _)| p.as_str())
+        .chain(picked_colours.iter().map(|x| x.0.as_str())).collect();
     let picked: HashSet<String> = only.clone().unwrap_or_default().into_iter().collect();
     if !picked.is_empty() {
         if !o.apply {
@@ -1629,6 +1681,12 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
             return exit(format!("You chose to keep these colours always: {}. Take them off that list first: \
                                  dj-track-analyzer colors review --kept --forget \"<part of the name>\"", kept_ones.join(", ")));
         }
+        let mut theirs: Vec<String> = picked.iter().filter(|p| decided.contains(p.as_str())).map(|p| file_name(p)).collect();
+        if !theirs.is_empty() {
+            theirs.sort();
+            return exit(format!("You marked these to keep their colour, or picked another for them, on the web page: {}. \
+                                 Unmark them there first, or write the marks: dj-track-analyzer colors review --apply --planned", theirs.join(", ")));
+        }
     }
     let planned_of: HashMap<&str, &str> = plan.iter().map(|(p, a)| (p.as_str(), a.as_str())).collect();
     let cv = b.cv.as_ref();
@@ -1641,7 +1699,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
         }
         let yours = s_of(jkey(d, "your_colour"))?;
         let now = colour_now.get(&p).cloned().flatten();
-        let changed = now.as_ref().is_some_and(|n| *n != yours);
+        let changed = colour_changed(&colour_now, &p, &yours);
         recoloured += changed as i64;
         if changed && o.apply {
             continue;
@@ -1654,11 +1712,12 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
         let sl = idx(jkey(d, "sounds_like").unwrap_or(&Json::Null))?;
         let conf = if scale { Some(color_confidence(cv.ok_or(Error::Unsupported("cv".into()))?, pos, sl, 1)) } else { None };
         let gap = jnum(jkey(d, "gap").ok_or(Error::Unsupported("gap".into()))?).or_bad()?;
-        let chosen = scale && !changed && (use_picked || gap >= o.min_gap && conf.unwrap() >= o.min_conf);
+        let free = !changed && !keep_forever_.contains(&p) && !decided.contains(p.as_str());
+        let chosen = scale && free && (use_picked || gap >= o.min_gap && conf.unwrap() >= o.min_conf);
         if chosen {
             changes.push((p.clone(), (idx(&Json::Str(yours.clone()))?, sl)));
         }
-        if if o.apply { chosen } else { i < o.limit } {
+        if if o.apply { chosen } else { i < o.limit || planned_of.contains_key(p.as_str()) } { // every mark is listed
             let mut t: Vec<(String, Json)> = ["file", "your_colour", "sounds_like", "position"].iter()
                 .map(|k| (k.to_string(), jkey(d, k).cloned().unwrap_or(Json::Null))).collect();
             t.push(("gap".into(), jkey(d, "gap").cloned().unwrap_or(Json::Null)));
@@ -1677,7 +1736,10 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
                 t.push(("colour_set".into(), Json::Str(COLOR_NAMES[*to as usize - 1].into())));
             }
             if changed {
-                t.push(("recoloured".into(), Json::Str(now.clone().unwrap())));
+                t.push(match now.filter(|c| !c.is_empty()) {
+                    Some(c) => ("recoloured".into(), Json::Str(c)),
+                    None => ("colour_removed".into(), Json::Bool(true)),
+                });
             }
             t.push(("path".into(), Json::Str(p.clone())));
             tracks.push(Json::Object(t));
@@ -1770,6 +1832,64 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
 mod tests {
     use super::*;
 
+    /// A scan stopped between a track's two cache rows: emb alone isn't a whole analysis, but a mix never has the other.
+    #[test]
+    fn emb_alone_is_not_a_whole_analysis() {
+        let dir = std::env::temp_dir().join(format!("djta-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |n: &str| {
+            let p = dir.join(n);
+            std::fs::write(&p, n).unwrap();
+            p.display().to_string()
+        };
+        let (a, b, mix) = (path("a.mp3"), path("b.mp3"), path("mix.mp3"));
+        let mut c = Cache { con: None, path: dir.join("cache.db"), version: "v".into(), stretch: None };
+        for (p, d) in [(&a, 300.0), (&b, 300.0), (&mix, 3600.0)] {
+            assert!(!c.whole(p).unwrap());
+            c.put_emb(p, d, &[0.0], &[0.0]).unwrap();
+        }
+        c.put_deep(&b, None, &Json::Object(vec![]), None, None, None).unwrap();
+        assert_eq!([&a, &b, &mix].map(|p| c.whole(p).unwrap()), [false, true, true]);
+        drop(c);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A view's colours lose the shift every stretched track has; one at the view's BPM already wasn't stretched, and a
+    /// view of a few tracks keeps what was heard.
+    #[test]
+    fn a_views_colours_lose_the_stretchs_shift() {
+        let dir = std::env::temp_dir().join(format!("djta-straighten-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let view = |file: &str, n: usize| {
+            let mut con = tracks_db(&dir.join(file)).unwrap();
+            for c in ["source_bpm", "native_color_position"] {
+                con.execute(&format!("ALTER TABLE tracks ADD COLUMN {c} REAL"), &[]).unwrap();
+            }
+            let mut add = |p: &str, src: f64, v: f64, nat: f64| {
+                con.execute("INSERT INTO tracks (path, type, source_bpm, color, color_position, color_confidence, native_color_position) \
+                             VALUES (?, 'track', ?, 'Green', ?, 0.9, ?)",
+                            &[Value::Text(p.into()), Value::Real(src), Value::Real(v), Value::Real(nat)]).unwrap();
+            };
+            for i in 0..n {
+                let nat = 1.0 + 6.0 * i as f64 / (n - 1) as f64;
+                add(&format!("/m/{i}.mp3"), 126.0, 0.65 * nat + 1.11, nat);
+            }
+            add("/m/same.mp3", 145.0, 1.0, 1.0);
+            con.commit().unwrap();
+            straighten(&mut con, 145.0, Some(Cv { p: vec![1.0, 4.0, 7.0], y: vec![1.0, 4.0, 7.0] })).unwrap();
+            con.query("SELECT path, color, color_position, native_color_position, color_confidence FROM tracks ORDER BY rowid", &[]).unwrap()
+        };
+        let real = |v: &Value| if let Value::Real(x) = v { *x } else { panic!("{v:?}") };
+        let rows = view("many.db", 40);
+        assert!(rows.iter().all(|r| (real(&r[2]) - real(&r[3])).abs() < 0.006), "{rows:?}");
+        assert_eq!((&rows[0][1], &rows[39][1]), (&Value::Text("Red".into()), &Value::Text("Magenta".into()))); // both were Green
+        assert!(real(&rows[0][4]) != 0.9);
+        assert_eq!((&rows[40][1], real(&rows[40][4])), (&Value::Text("Green".into()), 0.9)); // at 145 already: not touched
+        let few = view("few.db", 10);
+        assert!((real(&few[0][2]) - 1.76).abs() < 1e-9 && few[0][1] == Value::Text("Green".into()), "{few:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn dot_sums_as_numpy() {
         let x: Vec<f64> = (0..11).map(|i| (i as f64 * 1.7).sin() * 3.1).collect();
@@ -1793,7 +1913,7 @@ mod tests {
     /// for, as Python's color_position was).
     #[test]
     fn both_mixes_colour_positions_by_the_measured_share() {
-        let j = |t: &str| Cb::new(store::pyjson::loads(t).unwrap()).unwrap();
+        let j = |t: &str| std::sync::Arc::new(Cb::new(store::pyjson::loads(t).unwrap()).unwrap());
         let bs = |mode: &str| Bundles { own: Some(j(r#"{"who": "mine", "switch": {"auto": "both", "both_weight": 0.75}}"#)),
                                         starter: Some(j(r#"{"who": "starter", "starter": true}"#)), starter_ok: true,
                                         mode: mode.into(), inst: vec![], moods_present: vec![] };

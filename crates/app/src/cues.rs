@@ -276,7 +276,17 @@ fn scan(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, E
 
 /// cues.model_mode() and cues.has_starter() (the web page's correction counts key on them).
 pub(super) fn mode_and_starter() -> Result<(String, Option<PathBuf>), Error> {
-    let b = Bundles::read()?;
+    // only what mode() reads of each bundle, kept while its file stays the same: the Tracks list asks on every request,
+    // and yours is megabytes
+    let some = |what: &'static str, base: &Path| -> Result<Option<Json>, Error> {
+        let Some(p) = crate::native::bundle::saved(base)? else { return Ok(None) };
+        tk::memo(what, &p, || Ok(load(base)?.map(|b| match b {
+            Json::Object(o) => Json::Object(o.into_iter().filter(|(k, _)| ["starter", "switch", "version"].contains(&k.as_str())).collect()),
+            b => b,
+        })))
+    };
+    let b = Bundles { own: some("cues_mode", &host::home().join("my_cues.json"))?,
+                      starter_raw: some("cues_mode_starter", &host::resources().join("starter/cues.joblib"))? };
     Ok((b.mode()?, crate::native::bundle::saved(&host::resources().join("starter/cues.joblib"))?))
 }
 

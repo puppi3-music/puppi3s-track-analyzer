@@ -262,7 +262,14 @@ pub const UNREPRESENTABLE: &str = "unrepresentable";
 /// `json.JSONDecoder().raw_decode(text)`: the value at the start of `text` (no whitespace skipped before it), with
 /// whatever follows it ignored.
 pub fn raw_decode(text: &str) -> Result<Json, String> {
-    Parser { s: text.as_bytes(), i: 0 }.value()
+    raw_decode_end(text).map(|x| x.0)
+}
+
+/// The same, and where in `text` the value ends.
+pub fn raw_decode_end(text: &str) -> Result<(Json, usize), String> {
+    let mut p = Parser { s: text.as_bytes(), i: 0 };
+    let v = p.value()?;
+    Ok((v, p.i))
 }
 
 pub fn loads(text: &str) -> Result<Json, String> {

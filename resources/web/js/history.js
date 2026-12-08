@@ -20,14 +20,22 @@ const HISTORY = (() => {
       if (days === 1) return `Yesterday ${at}`;
       return `${d} ${MONTHS[mo]}${y === now.getFullYear() ? "" : ` ${y}`} ${at}`;
     },
+    // what a track's new analysis says that the one before didn't: "BPM 125 → 126"
+    changed(was, now) {
+      const n = v => v == null ? null : Math.round(v), say = v => v == null || v === "" ? "none" : v;
+      return [["BPM", n(was.bpm), n(now.bpm)], ["key", was.camelot, now.camelot], ["genre", was.genre, now.genre], ["predicted colour", was.color, now.color],
+        ["hype", was.hype, now.hype]].filter(([, a, b]) => say(a) !== say(b)).map(([k, a, b]) => `${k} ${say(a)} → ${say(b)}`);
+    },
+    // a track's scanned_at ("2026-11-25 15:02"), as when() says it
+    scanned(s, now) { const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/.exec(s || ""); return m ? this.when(`${m[1]}${m[2]}${m[3]}-${m[4]}${m[5]}00`, now) : ""; },
     // where to see what a job did: [the button's words, the address], null when there's nothing to look at
     see(action, writes) {
       if (writes) return /^update/.test(action) ? null : ["See what changed", "#setup/changes"];
-      return { scan: ["See your tracks", "#tracks"], hype: ["See the hype scores", "#hype"], colors_train: ["See your colours", "#colours"],
+      return { scan: ["See your tracks", "#tracks"], reanalyse: ["See your tracks", "#tracks"], hype: ["See the hype scores", "#hype"], colors_train: ["See your colours", "#colours"],
         colors_switch: ["See your colours", "#colours"], genres_train: ["See your tracks", "#tracks"], regenre: ["See your tracks", "#tracks"],
         cues_train: ["See the cue corrections", "#tracks?q=cues:fixes"], cues_scan: ["See your tracks", "#tracks"],
         grids_check: ["See the grids that are off", "#tracks?q=grid:off"], tempo_scan: ["See the tempo view", "#tempo"],
-        analyze_mix: ["See your mixes", "#mixes"], clips_describe: ["See your mixes", "#mixes"] }[action] || null;
+        analyze_mix: ["See your mixes", "#mixes"], mix_peaks: ["See your mixes", "#mixes"], mix_transcode: ["See your mixes", "#mixes"], clips_describe: ["See your mixes", "#mixes"] }[action] || null;
     },
   };
 })();

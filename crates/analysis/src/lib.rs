@@ -5,6 +5,7 @@
 
 pub mod groove;
 pub mod np;
+pub mod peaks;
 #[cfg(feature = "core")]
 pub mod pipeline;
 

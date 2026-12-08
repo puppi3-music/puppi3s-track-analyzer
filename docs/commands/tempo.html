@@ -51,7 +51,7 @@
   <li>Scanning, reports and files are fine with your DJ app open. Quit it before <code>tempo load</code> and <code>tempo native</code>: they refuse while it runs. Their <code>--dry-run</code> works either way.</li>
   <li><b>How to read it.</b> The models learned from tracks at the tempo they were released at. Almost no house was released at 145, so stretched there a rolling house track sounds to them like trance and psytrance. Read the view as how the models hear the sped-up track, not as facts. Psytrance, the worst case, is held back: in the view it counts at most 1.5× what the track had at its own tempo.</li>
 </ul>
-<p>On the web page, the Setup tab's <b>Tempo view</b> step scans a view, and the <b>Tempo view</b> tab shows what changes and loads it into your DJ app and back. <b>View → This page shows</b> browses a view on the other tabs. The guide's <a href="../GUIDE.html#tempo">Hearing my catalogue at my play tempo</a> walks through it.</p>
+<p>On the web page, the Setup tab's <b>Tempo view</b> step scans a view, and the <b>Tempo view</b> tab shows what changes and loads it into your DJ app and back. <b>View → This page shows</b> browses a view on the Overview, Tracks and Hype tabs; picking a tempo on the Tempo view tab does too. The guide's <a href="../GUIDE.html#tempo">Hearing my catalogue at my play tempo</a> walks through it.</p>
 
 <h2 id="tempo-scan"><code>tempo scan</code></h2>
 <p>Stretches every scanned track to the view tempo and analyses it again.</p>
@@ -63,15 +63,16 @@
 <div class="cmd"><pre>dj-track-analyzer tempo scan
 dj-track-analyzer tempo scan --bpm 140</pre></div>
 <ul>
-  <li>About an hour for 470 tracks the first time. It's resumable: stop it and run it again to carry on. Later runs only take new tracks.</li>
+  <li>About half an hour for 490 tracks the first time. It's resumable: stop it and run it again to carry on. Later runs only take new tracks, changed ones, and those whose saved analysis is from an older version.</li>
   <li>It uses Rubber Band's R2 engine, which changes the sound for the models far less than R3. (The page's player uses R3, which sounds best to the ear.)</li>
-  <li>Your colour isn't replaced: in the view it's moved by how far the colour model thinks the track shifts at that tempo. Uncoloured tracks stay uncoloured, and a colour you <a href="genres.html#hold">hold</a> stays as it is.</li>
+  <li>Your colour isn't replaced: in the view it's moved by how far the colour model thinks the track shifts at that tempo, next to the rest of your collection (with 30 tracks or more). Uncoloured tracks stay uncoloured, and a colour you <a href="genres.html#hold">hold</a> stays as it is.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>--bpm BPM</code></td><td>The tempo you play at. Each tempo is its own view.</td><td class="def">145</td></tr>
+<tr><td><code>--all</code></td><td>Scans every tempo view you have, one after the other, instead of <code>--bpm</code>.</td><td class="def">off</td></tr>
 <tr><td><code>--workers N</code></td><td>How many tracks are analysed at once.</td><td class="def">half your cores, max 5</td></tr>
 <tr><td><code>--rescan</code></td><td>Analyses again tracks already in the view.</td><td class="def">off</td></tr>
 <tr><td><code>--nml PATH</code></td><td>Uses this <code>collection.nml</code> instead of the one chosen on the Setup tab or found automatically.</td><td class="def">found</td></tr>
@@ -240,6 +241,7 @@ dj-track-analyzer tempo native --lexicon</pre></div>
 <div class="table-wrap"><table id="opt-table">
 <thead><tr><th>Option</th><th>Commands</th><th>Default</th></tr></thead>
 <tbody>
+<tr><td><code>--all</code></td><td>tempo scan</td><td class="def">off</td></tr>
 <tr><td><code>--bpm BPM</code></td><td>tempo scan, report, export, nml, load, refresh</td><td class="def">145</td></tr>
 <tr><td><code>--dry-run</code></td><td>tempo load, native</td><td class="def">off</td></tr>
 <tr><td><code>--force</code></td><td>tempo load</td><td class="def">off</td></tr>

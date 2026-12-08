@@ -43,23 +43,30 @@ function loadedChips() {  // what Traktor (and Lexicon, if you use it) has loade
     + ". View → This page shows only changes this page. Switch on the Tempo view tab.";
 }
 document.addEventListener("visibilitychange", () => {  // `tempo load` / `native` may have run in a terminal meanwhile
-  if (!document.hidden && S.libs && !SNAP) loadLibs().then(() => { if (S.page === "overview") route(); }, () => {});  // its Tempo views card too
+  if (!document.hidden && S.libs && !SNAP) loadLibs().then(redrawOverview, () => {});  // its Tempo views card too
 });
-async function getTracks(lib = S.lib) {
-  if (!S.tracks[lib]) {
-    S.tracksLoading ||= {};  // one request per library at a time: a second caller waits for it, no second retry timer
-    if (S.tracksLoading[lib]) { await S.tracksLoading[lib]; return S.tracks[lib] || getTracks(lib); }
-    const req = S.tracksLoading[lib] = api("tracks", { lib });
+// `fresh`: read again even if it's there; the old list stays until the new one comes (the tray counts from it)
+async function getTracks(lib = S.lib, fresh = false) {
+  S.tracksLoading ||= {};  // one request per library at a time: a second caller waits for it, no second retry timer
+  if (S.tracksLoading[lib]) {
+    try { await S.tracksLoading[lib]; } catch (e) { if (!S.tracks[lib]) throw e; }
+    return S.tracks[lib] || getTracks(lib);
+  }
+  if (fresh || !S.tracks[lib]) {
+    const req = S.tracksLoading[lib] = api("tracks", { lib }), box = S.tracks;
     let d;
     try { d = await req; } finally { delete S.tracksLoading[lib]; }
+    if (S.tracks !== box) return getTracks(lib);  // something changed the tracks (S.tracks = {}) while it was read: this is from before
     S.tracks[lib] = d.tracks;
     (S.viewMissing ||= {})[lib] = d.view_missing || 0;  // a tempo view: tracks of the normal library it hasn't scanned
     S.fixesPending = !!d.corrections_pending;
     navCounts();
-    if (d.corrections_pending) setTimeout(async () => {  // corrections are still being counted: fetch again
+    clearTimeout((S.fixTimer ||= {})[lib]);  // one at a time: a fresh read starts it over
+    if (d.corrections_pending) S.fixTimer[lib] = setTimeout(async () => {  // corrections are still being counted: fetch again
       delete S.tracks[lib];
       try { await getTracks(lib); } catch (e) { return; }
-      if (S.page === "tracks" && S.lib === lib) S.refreshTracks?.();  // the new counts into the list as it is now
+      if (S.lib !== lib) return;
+      if (S.page === "tracks") S.refreshTracks?.(); else if (S.page === "hype") S.redrawHype?.();  // the new counts into the list as it is now
     }, 4000);
   }
   return S.tracks[lib];
@@ -71,7 +78,7 @@ function navCounts() {
   const list = S.tracks[S.lib], a = document.querySelector('#nav a[href="#tracks"]');
   if (!list || !a) return;
   const n = list.filter(t => t.type === "track").length, fixes = list.filter(t => t.corrections > 0).length;
-  a.innerHTML = `Tracks<span class="count">${n}</span>${fixes ? `<span class="dot" data-tip="${plural(fixes, "track")} with proposed corrections to your cues (Tracks: All tracks → Corrections proposed for its cues)"></span>` : ""}`;
+  a.innerHTML = `Tracks<span class="count">${n}</span>${fixes ? `<span class="dot" data-tip="${plural(fixes, "track")} with proposed corrections to your cues"></span>` : ""}`;
   tabbarSync();
 }
 
@@ -86,6 +93,7 @@ async function route() {
   S.page = PAGES[page] && !(SNAP && (page === "files" || page === "setup")) ? page : "overview";  // a snapshot has neither
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + S.page));
   if (was && was !== S.page && docked() && panelOpen()) closeDrawer();  // another tab: as a click outside a floating panel (A6)
+  closeMenus(".viewmenu, .inpanel");  // what opened the others is drawn anew
   document.querySelector("dialog.sheet[open]")?.close();  // the phone's More or Filters sheet (B6)
   tabbarSync(); headerField();
   if (S.libs) libNote();
@@ -99,42 +107,71 @@ async function route() {
 addEventListener("hashchange", route);
 
 // ---------- overview ----------
-const FOLD_AT = 6, FOLD_FROM = 100;  // L7: a genre with under 6 tracks folds; under 100 tracks nothing folds
+const OV = { read: 0 };  // the newest read (an older one that answers late draws nothing) and what's drawn, for which route
+// the numbers and the tracks list are read together, so the Tracks tab counts the same
+const overviewRead = () => { const list = getTracks(S.lib, true); list.catch(() => {}); return { me: S.routeId, n: ++OV.read, list, stats: api("stats", { lib: S.lib }) }; };
+const overviewOld = r => r.me !== S.routeId || r.n !== OV.read;  // a newer page, library or read meanwhile
+function overviewDraw(main, html, me) { main.innerHTML = OV.html = html; OV.me = me; wheelOverview(); }
 async function pageOverview(main) {
-  const me = S.routeId, d = await api("stats", { lib: S.lib });
-  if (me !== S.routeId) return;  // a newer page or library was picked meanwhile
-  if (!d.tracks) {
-    main.innerHTML = `<div class="page-head"><div><h2>Overview</h2></div></div>` + empty("Nothing scanned yet",
-      "Once your music is scanned, this shows your genres, tempos, keys and colours at a glance.", toSetup("Scan your music"));
-    return;
+  const r = overviewRead(), d = await r.stats;
+  if (overviewOld(r)) return;
+  overviewDraw(main, overviewHtml(d), r.me);
+  r.list.then(list => { if (!overviewOld(r)) tileSparks(list); }, () => {});  // the tracks list comes in the background
+}
+// Read and drawn again in place, if it's the tab on screen: no skeleton, the scroll and the focus stay
+async function redrawOverview() {
+  if (S.page !== "overview" || SNAP) return;
+  const main = $("#main"), r = overviewRead();
+  let d, list;
+  try { [d, list] = await Promise.all([r.stats, r.list.catch(() => null)]); }
+  catch (e) { if (!overviewOld(r) && main.querySelector(":scope > .loading")) main.innerHTML = errBox(e); return; }  // what's drawn stays
+  if (overviewOld(r)) return;
+  const html = overviewHtml(d);
+  if (OV.me !== r.me || OV.html !== html) inPlace(main, () => { overviewDraw(main, html, r.me); if (list) tileSparks(list); });
+  else if (list) tileSparks(list);
+}
+// `draw` fills `main` anew: the focus goes back to the same tile, bar or key, or (it's gone) to what took its place
+function inPlace(main, draw) {
+  const y = scrollY, had = document.activeElement, stops = () => [...main.querySelectorAll("a[href], button, summary, [tabindex]")], at = main.contains(had) ? stops().indexOf(had) : -1;
+  const name = el => { const d = el.dataset; return [el.tagName, !!el.closest(".tiles"), !!el.closest(".cols"), d.wheel || d.go || d.jump || d.fold || el.getAttribute("href") || el.id].join(" "); };
+  const was = at < 0 ? null : name(had);
+  draw();
+  if (tipFor && !tipFor.isConnected) hideTip();
+  if (was) {
+    const now = stops(), to = now.find(el => name(el) === was) || now[Math.min(at, now.length - 1)];
+    if (to?.dataset.wheel) to.closest("svg").querySelectorAll("a").forEach(a => a.setAttribute("tabindex", a === to ? 0 : -1));
+    to?.focus({ preventScroll: true });
   }
-  const genres = Object.entries(d.genres).map(([g, v]) => ({ label: g, value: v.tracks, valText: `${v.tracks} · ${v.avg_bpm ?? "–"} BPM`, go: { genre: g, genreTop: true },
-    tip: `${g}: ${v.tracks} tracks with it as their top genre, average ${v.avg_bpm ?? "–"} BPM` }));
+  if (scrollY !== y) scrollTo({ top: y, behavior: "instant" });
+}
+function overviewHtml(d) {
+  if (!d.tracks) return `<div class="page-head"><div><h2>Overview</h2></div></div>` + empty("Nothing scanned yet",
+    "Once your music is scanned, this shows your genres, tempos, keys and colours at a glance.", toSetup("Scan your music"));
+  const view = S.lib !== "native";  // a tempo view: every track is at its BPM, so there's nothing to say about BPM
+  const genres = Object.entries(d.genres).map(([g, v]) => ({ label: g, value: v.tracks, valText: view ? `${v.tracks}` : `${v.tracks} · ${v.avg_bpm ?? "–"} BPM`, go: { genre: g, genreTop: true },
+    tip: `${g}: ${plural(v.tracks, "track")} with it as ${v.tracks === 1 ? "its" : "their"} top genre${view ? "" : `, average ${v.avg_bpm ?? "–"} BPM`}` }));
   const hist = Object.entries(d.bpm_histogram).map(([b, n]) => { const [lo, hi] = b.split("-"); return { label: `${b} BPM`, short: lo, value: n, go: n ? { bpmMin: lo, bpmMax: hi } : null }; });
-  // long tails fold (L7): genres with under FOLD_AT tracks, on a collection of FOLD_FROM tracks or more
-  const fold = (list, what, id) => d.tracks >= FOLD_FROM ? { from: list.findIndex(i => i.value < FOLD_AT) < 0 ? list.length : list.findIndex(i => i.value < FOLD_AT), what, id } : null;
+  const from = OVER.foldFrom(genres.map(g => g.value), d.tracks);
   const cols = COLOURS.filter(c => d.colours[c]).map(c => ({ label: c, value: d.colours[c], go: { colour: c } }));
   const st = S.libs.status;
-  main.innerHTML = `
+  return `
     <div class="page-head"><div><h2>Overview</h2><div class="muted">${esc(S.libs.libraries.find(l => l.id === S.lib)?.label || "")}</div></div></div>
     <div class="tiles">${overviewTiles(d)}</div>
     ${findings(d)}
     <div class="grid two">
       <div>
-        <div class="card" id="ov-genres"><h3>Genres <span class="dim small">(top genre per track)</span></h3>${bars(genres, { fold: fold(genres, "genre", "genres") })}</div>
+        <div class="card" id="ov-genres"><h3>Genres <span class="dim small">(top genre per track)</span></h3>${bars(genres, { fold: from == null ? null : { from, what: "genre", id: "genres" } })}</div>
         <div class="card"><h3>Colours <span class="dim small">(yours, else predicted)</span></h3>${bars(cols, { colourLabels: true })}</div>
       </div>
       <div>
-        <div class="card"><h3>BPM <span class="dim small">(${DJ()}'s where it has one, in 5-BPM bins)</span></h3>${hist.length ? columns(hist) : `<div class="dim">Nothing yet.</div>`}</div>
-        <div class="card"><h3>Keys <span class="dim small">(${term("camelot")})</span></h3>${keyWheel(d.camelot_keys || d.top_camelot_keys || {})}
-          <div class="small muted wheel-note">B (major) outside, A (minor) inside. Click a key to see the tracks that mix with it.</div></div>
+        ${view ? "" : `<div class="card"><h3>BPM <span class="dim small">(${DJ()}'s where it has one, in 5-BPM bins)</span></h3>${hist.length ? columns(hist) : `<div class="dim">Nothing yet.</div>`}</div>`}
+        <div class="card"><h3>Keys <span class="dim small">(${term("camelot")})</span></h3>${keyWheel(d.camelot_keys || d.top_camelot_keys || {})}</div>
       </div>
     </div>
     ${details("overview", ["Tempo views"], `<div class="card"><h3>Tempo views</h3>
       <dl class="facts">${SNAP ? "" : `<dt>${esc(VIEWAPP())}</dt><dd>${esc(st.loaded_in_traktor)}</dd>`}${!SNAP && S.libs.lexicon ? `<dt>Lexicon</dt><dd>${esc(st.loaded_in_lexicon)}</dd>` : ""}
-      ${Object.entries(st.views).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v.tracks} tracks <span class="dim mono">${esc(v.folder)}</span></dd>`).join("") || "<dt>Views</dt><dd class='dim'>none scanned yet: make one on the <a href='#tempo'>Tempo view</a> tab</dd>"}</dl>
+      ${Object.entries(st.views).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${plural(v.tracks, "track")} <span class="dim mono">${esc(v.folder)}</span></dd>`).join("") || "<dt>Views</dt><dd class='dim'>none scanned yet: make one on the <a href='#tempo'>Tempo view</a> tab</dd>"}</dl>
     </div>`)}`;
-  getTracks().then(list => { if (me === S.routeId) tileSparks(list); }, () => {});  // the tracks list comes in the background
 }
 
 // What the numbers say, in sentences (docs/UX.md B2; Simple only): the server's findings, each a link to its tracks
@@ -172,12 +209,12 @@ function overviewTiles(d) {
   const lo = h.length ? h[Math.max(0, best - 1)][0][0] : null, hi = h.length ? h[best][0][1] : null;
   const inWin = h.filter(([[a]]) => a >= lo && a <= hi).reduce((a, y) => a + y[1], 0), share = ht ? Math.round(inWin / ht * 100) : 0;
   const last = timeAgo(d.last_scan), lastTile = SNAP
-    ? tile("", `data-tip="${esc(`Last scan: ${d.last_scan || "–"}`)}"`, esc(last || d.last_scan || "–"), "last scan", `<i data-spark="scans"></i>`)
-    : `<a class="tile" href="#setup" data-tip="${esc(`Last scan: ${d.last_scan || "–"}\nClick to scan new music on the Setup tab`)}"><div class="v">${esc(last || d.last_scan || "–")}</div><div class="l">last scan · <span class="tl">scan new music →</span></div><div class="tsv"><i data-spark="scans"></i></div></a>`;
+    ? tile("", `data-tip="${esc(`Last track analysed: ${d.last_scan || "–"}`)}"`, esc(last || d.last_scan || "–"), "last track analysed", `<i data-spark="scans"></i>`)
+    : `<a class="tile" href="#setup" data-tip="${esc(`Last track analysed: ${d.last_scan || "–"}\nClick to scan new music on the Setup tab`)}"><div class="v">${esc(last || d.last_scan || "–")}</div><div class="l">last track analysed · <span class="tl">scan new music →</span></div><div class="tsv"><i data-spark="scans"></i></div></a>`;
   return [
-    tile(" go", link({}, "Click to show every file"), d.tracks, `scanned files<span data-spark-l="added"></span>`, `<i data-spark="added"></i>`),
-    tile(" go", `data-jump="ov-genres" tabindex="0" role="link" data-tip="${esc(gtip)}"`, g.length, `genres${g.length > 3 ? ` · top 3 hold ${top3}%` : ""}`, g.length ? stack : ""),
-    h.length ? tile(" go", link({ bpmMin: lo, bpmMax: hi }, `${inWin} of ${ht} tracks between ${lo} and ${hi} BPM\nClick to show them`), `${lo}–${hi}`, `BPM for ${share}% of tracks`,
+    tile(" go", link({}, "Click to show every file"), d.tracks, `scanned file${d.tracks === 1 ? "" : "s"}<span data-spark-l="added"></span>`, `<i data-spark="added"></i>`),
+    tile(" go", `data-jump="ov-genres" tabindex="0" role="link" data-tip="${esc(gtip)}"`, g.length, `genre${g.length === 1 ? "" : "s"}${g.length > 3 ? ` · top 3 hold ${top3}%` : ""}`, g.length ? stack : ""),
+    h.length && S.lib === "native" ? tile(" go", link({ bpmMin: lo, bpmMax: hi }, `${inWin} of ${plural(ht, "track")} between ${lo} and ${hi} BPM\nClick to show them`), `${lo}–${hi}`, `BPM for ${share}% of tracks`,
       tileBars(h.map(y => y[1]), i => h[i][0][0] >= lo && h[i][0][0] <= hi)) : "",
     d.errors ? tile(" bad go", link({ errors: true }, "Click to show the files that couldn't be analysed"), d.errors, `analysis error${d.errors === 1 ? "" : "s"}`) : "",
     lastTile,
@@ -192,16 +229,16 @@ document.addEventListener("click", e => {  // a tile that jumps to a card on the
 document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("[tabindex][data-jump]")) { e.preventDefault(); e.target.click(); } });
 // tracks added (the DJ app's Date added, else when it was scanned) over the last 12 months, and scans per week
 function tileSparks(list) {
-  const day = 86400000, now = Date.now(), when = v => { const t = Date.parse(String(v || "").slice(0, 10).replace(/\//g, "-")); return isNaN(t) ? null : t; };
+  const day = 86400000, now = Date.now(), when = OVER.day;
   const added = list.map(t => when(t.dj?.added) ?? when(t.scanned_at)), month = 30.44 * day;
   const pts = Array.from({ length: 13 }, (_, i) => added.filter(a => a == null || a <= now - (12 - i) * month).length);
   const recent = added.filter(a => a != null && a > now - 30 * day).length, mx = Math.max(...pts, 1), mn = Math.min(...pts);
   const y = v => (26 - (mx === mn ? 0.5 : (v - mn) / (mx - mn)) * 22).toFixed(2), line = pts.map((v, i) => `${(i * 10).toFixed(1)},${y(v)}`).join(" ");
-  for (const el of document.querySelectorAll('#main [data-spark="added"]')) el.outerHTML = svgBox(`<polygon points="0,28 ${line} 120,28" class="area"/><polyline points="${line}" class="line" vector-effect="non-scaling-stroke"/>`);
+  for (const el of document.querySelectorAll('#main [data-spark="added"]')) el.innerHTML = svgBox(`<polygon points="0,28 ${line} 120,28" class="area"/><polyline points="${line}" class="line" vector-effect="non-scaling-stroke"/>`);
   for (const el of document.querySelectorAll('#main [data-spark-l="added"]')) el.textContent = recent ? ` · +${recent} in 30 days` : "";
   const tile = document.querySelector('#main [data-go="{}"]');
-  if (tile) tile.dataset.tip = `${pts[12]} files; ${pts[0]} of them a year ago${recent ? `, ${recent} added in the last 30 days` : ""} (by ${DJ()}'s Date added, else when scanned)\nClick to show every file`;
+  if (tile) tile.dataset.tip = `${plural(pts[12], "file")}; ${pts[0]} of them a year ago${recent ? `, ${recent} added in the last 30 days` : ""} (by ${DJ()}'s Date added, else when scanned)\nClick to show every file`;
   const scanned = list.map(t => when(t.scanned_at)), weeks = Array.from({ length: 12 }, (_, i) => scanned.filter(a => a != null && a > now - (12 - i) * 7 * day && a <= now - (11 - i) * 7 * day).length);
-  for (const el of document.querySelectorAll('#main [data-spark="scans"]')) el.outerHTML = tileBars(weeks);
+  for (const el of document.querySelectorAll('#main [data-spark="scans"]')) el.innerHTML = tileBars(weeks);
 }
 

@@ -133,11 +133,14 @@ fn write_into_traktor_and_undo() {
     }
     let mut tk = FakeTraktor::new(&lib.tmp.0);
     lib.scan();
-    lib.cli(&["tag", "--multi"]); // as the page's "Write genres into your files' tags"
+    let told = |out: &Json| list(at(out, "track_changes")).iter().filter(|t| store::pyjson::dumps(t).contains(r#""field": "genre""#)).count();
+    assert_eq!(told(&lib.job_json(&["tag", "--multi"])), TRACKS.len()); // as the page's "Write genres into your files' tags"
     let nml = &lib.nml;
     let before = std::fs::read(nml).unwrap();
 
-    let out = lib.cli(&["traktor", "--dry-run"]).json();
+    let out = lib.job_json(&["traktor", "--dry-run"]);
+    assert_eq!(told(&out), TRACKS.len()); // the preview lists every one
+    assert!(list(at(&out, "list_changes")).iter().all(|l| str_of(at(l, "do")) == "new" && str_of(at(l, "kind")) == "smartlist"));
     assert_eq!(int(at(&out, "matched_scanned_tracks")), TRACKS.len() as i64);
     assert_eq!(int(at(&out, "genres_updated")), TRACKS.len() as i64);
     assert_eq!(int(at(&out, "colours_set")), TRACKS.len() as i64);

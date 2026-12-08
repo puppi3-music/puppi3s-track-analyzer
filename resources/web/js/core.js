@@ -13,7 +13,7 @@ const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
 const nearRange = c => { const i = COLOURS.indexOf(c); return i < 0 ? c : `${COLOURS[Math.max(0, i - 1)]}–${COLOURS[Math.min(COLOURS.length - 1, i + 1)]}`; };
 const mmss = s => { if (s == null) return "–"; const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };  // 59.6 s is 1:00, not 0:60
 const sw = (c, predicted) => c ? `<span class="sw sw-${esc(c)}${predicted ? " pred" : ""}"></span>` : "";
-const colour = (c, predicted) => c ? `<span class="colour" data-tip="${predicted ? "Predicted by the colour model (not set by you)" : `Your colour in ${DJ()}`}">${sw(c, predicted)}${esc(c)}${predicted ? "?" : ""}</span>` : `<span class="dim">–</span>`;
+const colour = (c, predicted, say) => c ? `<span class="colour" data-tip="${say || (predicted ? "Predicted by the colour model (not set by you)" : `Your colour in ${DJ()}`)}">${sw(c, predicted)}${esc(c)}${predicted ? "?" : ""}</span>` : `<span class="dim">–</span>`;
 // title and artist, the file name on hover (docs/UX.md L4); a track without a title shows its file
 // tip: the artist and file in a tooltip instead (Tracks' compact rows hide the artist line, docs/UX.md A9)
 // art: its cover beside them (docs/UX.md L4)
@@ -59,10 +59,14 @@ const forPage = m => String(m ?? "")
   .replace(/\. Run: +dj-track-analyzer cues scan/, ": listen to your tracks on the Setup tab.")
   .replace(/\. Run: +dj-track-analyzer tempo scan --bpm \d+/, ": scan it on the Setup tab.")
   .replace(/\. Run: +dj-track-analyzer setup/, ": download them on the Setup tab.")
-  .replace(/\. Run `dj-track-analyzer (setup|tag|scan [^`]*)`(?: and `tag`)? first\./, (_, c) => c === "setup" ? ": download them on the Setup tab." : c === "tag" ? ": write them on the Setup tab." : ": scan your music on the Setup tab.")
+  .replace(/\. Run `dj-track-analyzer (setup|tag|scan [^`]*)`(?: and `tag`)?(?: first)?\./, (_, c) => c === "setup" ? ": download them on the Setup tab." : c === "tag" ? ": write them on the Setup tab." : ": scan your music on the Setup tab.")
   .replace(/,? or pass --nml \S+/, "")
+  .replace(/ live in first: dj-track-analyzer scan <folder>/, " live in first, on the Setup tab.")
+  .replace(/(Train your own first|Retrain it): dj-track-analyzer colors train/, "$1 on the Setup tab.")
+  .replace(/ \(or `dj-track-analyzer setup`\)/, "")
   .replace(/(also scanned|scanned tracks): dj-track-analyzer scan --traktor/, "$1 (Setup tab).")
   .replace(/ in the web page \(dj-track-analyzer web\)/, " in a track's panel (Tracks tab)")
+  .replace(/ on the page, or: dj-track-analyzer tempo native\)/, " on the Tempo view tab)")
   .replace(/Switch back first: dj-track-analyzer tempo native(?: --lexicon)?/, "Switch back first: Switch … back to normal on the Tempo view tab");
 const LOCK = `<svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><rect x="1" y="5" width="9" height="7" rx="1.5" fill="currentColor"/><path d="M3 5V3.5a2.5 2.5 0 0 1 5 0V5" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>`;
 const lock = what => `<span class="lock" data-tip="${what} held: kept as it is when writing to files, ${DJ()} or Lexicon">${LOCK}</span>`;
@@ -72,6 +76,7 @@ if (SNAP) {
   $("#mode").innerHTML = `· snapshot<span class="snapdate"> of ${esc(SNAP.made)}</span>`; $("#mode").dataset.tip = `A snapshot of ${SNAP.made}: it can't change anything`;
   document.querySelector('#nav a[href="#files"]').remove();
   document.querySelector('#nav a[href="#setup"]').remove();
+  document.querySelector("footer [data-guide]").href = "https://puppi3-music.github.io/puppi3s-track-analyzer/";  // no server behind it
 } else { $("#mode").textContent = "· local"; $("#mode").className = "local"; }
 function snapHype(h, p) {
   const src = p.gems == 1 ? h.gems : p.least == 1 ? h.least : h.most;
@@ -79,10 +84,11 @@ function snapHype(h, p) {
   const keys = p.key ? camelotNeighbours(p.key) : null, bpm = p.bpm ? +p.bpm : null, tol = +(p.tolerance || 4);
   const tracks = src.tracks.filter(t => (!p.colour || (t.colour || "").toLowerCase() === p.colour.toLowerCase())
     && (!bpm || (t.bpm && Math.abs(t.bpm - bpm) <= bpm * tol / 100)) && (!keys || keys.includes(t.camelot)));
+  if (p.gems == 1 && p.least == 1) tracks.sort((a, b) => a.hype - b.hype);  // the gems come most hype first; ties as they were
   const filters = [p.colour && `colour ${p.colour}`, bpm && `BPM ${bpm} ±${tol}%`, keys && `Camelot ${keys.join(", ")}`,
     p.gems == 1 && "gems: hype 8+ but 4 stars or fewer, or played at most once"].filter(Boolean);
-  return { scored: src.scored, matches: tracks.length, showing: Math.min(+p.limit || 100, tracks.length), order: p.least == 1 ? "least hype first" : "most hype first",
-    filters: filters.length ? filters : ["none"], tracks: tracks.slice(0, +p.limit || 100) };
+  return { scored: src.scored, matches: tracks.length, showing: tracks.length, order: p.least == 1 ? "least hype first" : "most hype first",
+    filters: filters.length ? filters : ["none"], tracks };
 }
 function snapApi(path, p) {
   const D = SNAP, lib = p.lib || "native";
@@ -93,8 +99,15 @@ function snapApi(path, p) {
     case "suggest": {
       const sg = D.suggest[lib]?.[p.path];
       if (!sg || sg.error) return sg;
-      const by = new Map(D.tracks[lib].tracks.map(t => [t.path, t]));
-      return { rule: sg.rule, matches: sg.matches, tracks: sg.paths.map(x => by.get(x)).filter(Boolean).map(t => ({ ...t, bpm: t.mix_bpm, camelot: t.mix_camelot })) };
+      const by = new Map(D.tracks[lib].tracks.map(t => [t.path, t])), me = by.get(p.path);
+      const show = ts => ts.map(t => ({ ...t, bpm: t.mix_bpm, camelot: t.mix_camelot }));
+      // the panel's wheel: every key within the list's 4% and genre (a snapshot's are fixed), as mix_wheel in colledit.rs
+      const bpmOf = t => t.traktor_bpm || t.bpm, low = g => (g || "").toLowerCase(), g = low(me?.my_genre || me?.genre), b = me && bpmOf(me);
+      const pool = b ? D.tracks[lib].tracks.filter(t => t !== me && t.type === "track" && (!t.error || t.error.startsWith("tags:")) && bpmOf(t) && Math.abs(bpmOf(t) - b) <= b * .04
+        && (!g || [t.genre, t.genre_2, t.my_genre].map(low).includes(g))) : [];
+      const keys = {}; for (const t of pool) if (t.mix_camelot) keys[t.mix_camelot] = (keys[t.mix_camelot] || 0) + 1;
+      if (p.key) { const ts = pool.filter(t => t.mix_camelot === p.key).sort((x, y) => bpmOf(x) - bpmOf(y)); return { rule: sg.rule.replace(/Camelot [^g]*?(?=, genre|$)/, `Camelot ${p.key}`), matches: ts.length, keys, tracks: show(ts.slice(0, 30)) }; }
+      return { rule: sg.rule, matches: sg.matches, keys, tracks: show(sg.paths.map(x => by.get(x)).filter(Boolean)) };
     }
     case "hype": return D.hype[lib] && snapHype(D.hype[lib], p);
     case "colours/review": return D.review;
@@ -124,7 +137,10 @@ function colourMarked(paths, action) {  // a colour review mark changed: the cac
   for (const list of Object.values(S.tracks)) for (const t of list) if (set.has(t.path) && t.colour_review) { if (action && !COLOURS.includes(action)) t.colour_review.marked = action; else delete t.colour_review.marked; }
   for (const t of S.tracks.native || []) if (set.has(t.path)) { if (COLOURS.includes(action) && t.traktor_color !== action) t.colour_set = action; else delete t.colour_set; }  // a colour picked by hand (A5)
   trayDraw();
+  if (S.page === "colours") S.colourMarked?.(paths, action);
 }
+// A colour held or let go: the review leaves held tracks out (held_colour, colour_review), so the lists are read again
+function colourHeld() { S.tracks = {}; trayDraw(); }
 async function hold(paths, kind, on) {
   const d = await postJSON("/api/hold", { paths, kind, on });
   const set = new Set(paths);
@@ -203,12 +219,12 @@ function bars(items, { max, fmtVal = v => fmt(v), colourLabels = false, fold = n
     <button class="bars-more" data-fold="${esc(fold.id)}" data-what="${esc(fold.what)}" data-closed="${esc(closed)}" aria-expanded="${open}">${open ? `Fewer ${esc(fold.what)}s` : esc(closed)}</button>` : ""}`;
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-fold]"); if (!b) return;
+  const b = e.target.closest(".bars-more[data-fold]"); if (!b) return;  // not the track panel's folds, which have a data-fold too
   const box = b.previousElementSibling, open = !box.classList.contains("open"), id = b.dataset.fold, n = box.querySelectorAll(".lab.more").length;
   box.classList.toggle("open", open); open ? FOLD_OPEN.add(id) : FOLD_OPEN.delete(id);
   b.setAttribute("aria-expanded", open);
   b.textContent = open ? `Fewer ${b.dataset.what}s` : b.dataset.closed;
-  if (open) box.querySelector(".lab.more")?.focus({ preventDefault: true });
+  if (open) box.querySelector(".lab.more")?.focus({ preventScroll: true });
 });
 // Enter or Space on a focused bar label (or tile) that acts: the same as a click
 document.addEventListener("keydown", e => {
@@ -219,7 +235,9 @@ document.addEventListener("keydown", e => {
 function columns(items) {
   const m = Math.max(...items.map(i => i.value), 1);
   const every = Math.ceil(items.length / 12);
-  return `<div class="cols">${items.map(i => `<div class="c${i.go ? ` go" data-go="${esc(JSON.stringify(i.go))}` : ""}" style="height:${i.value / m * 100}%" data-tip="${esc(i.label)}: ${i.value}${i.go ? "\nClick to show these tracks" : ""}"></div>`).join("")}</div>
+  // the whole column takes the click and the focus, so a low bar is as easy to hit as a high one; an empty one has no bar
+  return `<div class="cols">${items.map(i => { const say = `${esc(i.label)}: ${plural(i.value, "track")}`;
+    return `<div class="c${i.go ? ` go" tabindex="0" role="link" aria-label="${say}" data-go="${esc(JSON.stringify(i.go))}` : ""}" data-tip="${say}${i.go ? "\nClick to show these tracks" : ""}">${i.value ? `<i style="height:${i.value / m * 100}%"></i>` : ""}</div>`; }).join("")}</div>
     <div class="cols-x">${items.map((i, k) => `<span>${k % every ? "" : esc(i.short ?? i.label)}</span>`).join("")}</div>`;
 }
 function table(cols, rows, { onRow, rowAttr } = {}) {
@@ -265,6 +283,7 @@ const measured = html => !html.trim() ? "" : SIMPLE() ? `<details class="howfold
 // Jargon with a short definition: a dotted underline, the definition in #tip on hover, keyboard focus or a tap
 const GLOSSARY = {
   camelot: ["Camelot", "a key as a number and a letter (8A). Keys next to each other on the wheel (7A, 9A, 8B) mix without clashing."],
+  peak: ["Peak", "the highest level of the sound wave, between the recording's samples too (its true peak, so it can be over 0 dB). Streaming guides recommend -1 dB or lower."],
   lufs: ["LUFS", "loudness as the ear hears it, over the whole recording. 0 is the loudest; −8 is louder than −14."],
   lu: ["LU", "loudness units. The range says how far the loudness moves between the quiet and the loud parts: small is steady."],
   hype: ["hype", "1 to 10 within your collection: how much rave sound and energy a track has, from the last scan."],
@@ -345,7 +364,9 @@ function setTheme(t) {  // "" follows the system
   viewFill();
 }
 function setLib(id) {
-  if (S.lib === id) return;
+  const bpm = S.page === "tempo" && S.libs?.libraries.find(l => l.id === id)?.bpm;  // the Tempo view tab shows it too
+  if (S.lib === id && !bpm) return;
+  if (bpm) history.replaceState(null, "", "#tempo/" + bpm);
   S.lib = id; try { localStorage.setItem("ta-lib", id); } catch (e) {}
   viewFill(); route();
 }
@@ -373,6 +394,7 @@ function viewHtml() {
     + seg("theme", "Theme", [["", "System"], ["light", "Light"], ["dark", "Dark"]], document.documentElement.dataset.theme || "")
     + `<div class="sep" role="separator"></div>`
     + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/export" download>Export snapshot<span class="small muted">every tab in one HTML file</span></a>`)
+    + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/guide/" target="_blank" rel="noopener">Guide<span class="small muted">how to do each thing</span></a>`)
     + `<button class="vitem" role="menuitem" data-keys>Keyboard keys <kbd>?</kbd></button>`;
 }
 function viewFill() {  // keeps the keyboard's place across the redraw
@@ -381,8 +403,10 @@ function viewFill() {  // keeps the keyboard's place across the redraw
   viewMenu.innerHTML = viewHtml();
   if (at >= 0) viewMenu.querySelectorAll("button, a")[at]?.focus();
 }
+// any menu open now. `keep`: ones to leave. A menu with a close of its own (_close) also tells its button
+function closeMenus(keep = "") { document.querySelectorAll(".usemenu").forEach(m => { if (!keep || !m.matches(keep)) m._close ? m._close() : m.remove(); }); }
 function viewOpen() {
-  document.querySelectorAll(".usemenu").forEach(m => m.remove());
+  closeMenus();
   hideTip();
   const b = $("#viewbtn"), m = viewMenu = document.createElement("div");
   m.className = "usemenu viewmenu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "View");
@@ -449,6 +473,8 @@ function stack() {
 }
 new ResizeObserver(stack).observe($("header")); new ResizeObserver(stack).observe($("#tray")); new ResizeObserver(stack).observe($("#tabbar"));
 PHONE.addEventListener("change", () => { document.querySelector("dialog.sheet[open]")?.close(); if (S.page === "tracks" && $("#ttable")) S.redrawTracks?.(); else if (S.page === "hype") S.redrawHype?.(); stack(); });
+// A tab's dot is always explained on that tab, with this dot beside the words (a phone has no hover for its tip)
+const WHYDOT = `<span class="whydot" aria-hidden="true"></span>`;
 // the bar's tab for this page, and the dots of the tabs it carries (More's: any tab in its sheet)
 function tabbarSync() {
   const nav = h => document.querySelector(`#nav a[href="${h}"]:not([hidden])`), dot = `<span class="dot" aria-hidden="true"></span>`;
@@ -516,6 +542,9 @@ function stepRow(dir, start) {  // from this track (the panel's ‹ ›), else t
   let at = start ? rows.findIndex(r => r.dataset.path === start) : rows.indexOf(document.activeElement?.closest?.("tr[data-path]"));
   if (at < 0 && open) at = rows.findIndex(r => r.dataset.path === open);
   const tr = rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + dir))];
+  // a row in a closed fold (Hype's past the first 25 on Simple, Colours' "Show … more"): the fold opens
+  if (tr.classList.contains("past")) { const f = tr.closest(".card")?.nextElementSibling; if (f?.matches("details.rest")) f.open = true; }
+  for (let f; (f = tr.closest("details:not([open])"));) f.open = true;
   if (!tr.hasAttribute("tabindex")) tr.tabIndex = -1;
   tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "nearest" });
   if (open && open !== tr.dataset.path) openTrack(tr.dataset.path);

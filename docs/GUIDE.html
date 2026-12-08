@@ -125,6 +125,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <div class="layout">
 <nav class="toc" aria-label="Contents">
   <div class="brand"><span class="logo" aria-hidden="true" style="width:28px;height:28px;margin-right:6px"></span><i style="background:var(--red)"></i><i style="background:var(--orange)"></i><i style="background:var(--yellow)"></i><i style="background:var(--green)"></i><i style="background:var(--blue)"></i><i style="background:var(--violet)"></i><i style="background:var(--magenta)"></i><span>Puppi3's Track Analyzer</span></div>
+  <a href="#speed">How fast is 2.0</a>
   <a href="#start">Open the web page</a>
   <a class="sub" href="#find">Finding anything</a>
   <a class="sub" href="#view">Simple, Full and View</a>
@@ -173,10 +174,27 @@ li > figure.shot { margin: 12px 0 4px; }
 <figure class="shot hero" id="top">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="img/cues-dark.png">
-    <img src="img/cues-light.png" alt="A track's waveform coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, and six loop ideas L1-L6 described by their sound">
+    <img src="img/cues-light.png" alt="A track's waveform coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, six loop ideas L1-L6 described by their sound, and whether the beat grid is on the kicks">
   </picture>
   <figcaption>One track in the web page: your hot cues on Traktor's beat grid, the cues and loops the analyzer suggests (learned from where you put yours), and loop ideas named by what plays in them. Every pad plays. (Track names in these pictures are made up.)</figcaption>
 </figure>
+
+<!-- ───────────────────────────── -->
+<!-- New in 2.0: take this section and its contents link out in 2.1 (docs/RELEASING.md) -->
+<h2 id="speed">How fast is 2.0</h2>
+<p>2.0 takes about half the time 1.5.0 did, with the same results. Both ran the same jobs on a test collection of about 490 tracks, on an M1 Pro MacBook Pro in everyday use:</p>
+<div class="table-wrap"><table>
+<tr><th>Job</th><th>1.5.0</th><th>2.0</th><th>Faster</th></tr>
+<tr><td>First scan, every track analysed</td><td>45.3 min</td><td>37.6 min</td><td>1.2×</td></tr>
+<tr><td>Scan again, nothing new</td><td>0.4 s</td><td>0.8 s</td><td>0.5×</td></tr>
+<tr><td>Keys, every track</td><td>8.6 min</td><td>1.6 min</td><td>5.3×</td></tr>
+<tr><td>Cue suggestions</td><td>26.3 min</td><td>1.5 min</td><td>17.2×</td></tr>
+<tr><td>Beat grid check</td><td>3.1 min</td><td>2.0 min</td><td>1.6×</td></tr>
+<tr><td>Learning your colours</td><td>16.8 s</td><td>6.8 s</td><td>2.5×</td></tr>
+<tr><td>A recorded mix with its tracklist</td><td>5.0 min</td><td>1.1 min</td><td>4.7×</td></tr>
+<tr><td><b>All of the above</b></td><td><b>1 h 29 min</b></td><td><b>43.9 min</b></td><td><b>2.0×</b></td></tr>
+</table></div>
+<p><b>Same results:</b> every track got the same BPM, key, loudness, genres, colour and hype from both versions, so updating doesn't analyse your library again. The first scan gains least because most of it is the same AI models running on the same library.</p>
 
 <!-- ───────────────────────────── -->
 <h2 id="start">Open the web page</h2>
@@ -218,6 +236,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux) on any tab, or click <b>Search or do…</b> at the top. Type a few letters of what you want and press <kbd>Enter</kbd>:</p>
 <ul>
   <li>a <b>track</b>, by title, artist or file name</li>
+  <li>a <b>mix</b> you've analysed, by its date or name, or by a track you played in it (it opens at that track). Type both to narrow it down: <kbd>rain nov</kbd> finds the mixes in November with Rain in them. Finding a mix by its tracks needs its tracklist check.</li>
   <li>a <b>tab</b> or one of your <a href="#understand">saved views</a></li>
   <li><b>something to do</b>: scan, sync, retrain, analyse a mix, switch the theme. Anything that writes shows its preview first, as its button does. One that can't run now says why.</li>
 </ul>
@@ -230,6 +249,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li><b>This page shows:</b> your tracks at their own tempo, or in a <a href="#tempo">tempo view</a> you've scanned</li>
   <li><b>Comfortable</b> or <b>compact</b> rows on the Tracks tab, and <b>cover art</b> shown or hidden. Covers come from your files; a track without one shows its initials on its colour.</li>
   <li>light or dark</li>
+  <li><b>Guide</b> opens this guide in a new tab (so does the link at the foot of the page). It comes with the app, so it works offline and matches your version.</li>
   <li><b>Export snapshot</b> saves every tab as one HTML file to keep or send. It can't change anything.</li>
 </ul>
 
@@ -255,7 +275,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <h3 id="writing">How changes are made</h3>
 <p>Browsing changes nothing. The page only writes when you press a button that says so, and every change to your files or your DJ app goes the same way:</p>
 <ol>
-  <li><b>Preview…</b> shows how many tracks change, with examples, and changes nothing.</li>
+  <li><b>Preview…</b> shows how many tracks change and, for most, a row for every track with its old and new values. It changes nothing.</li>
   <li><b>Write it</b> makes the change. Your DJ app's library is backed up first (Traktor's collection.nml, Rekordbox's master.db).</li>
   <li><b>Undo</b> puts it back, as long as the DJ app hasn't saved its library since (Traktor does when it quits).</li>
 </ol>
@@ -289,7 +309,7 @@ li > figure.shot { margin: 12px 0 4px; }
     <li><b>After a Traktor update:</b> the step offers the new version's collection. A Traktor version newer than the analyzer has been tested with gets a note. It should still work, and every write is backed up and can be undone. The collection's file format is checked too, with a stronger warning if that changed.</li>
   </ul></li>
   <li><b>Scan your music:</b> <b>Scan Traktor's collection</b>, or type a folder and press <b>Scan folder</b>. About half an hour per 500 tracks the first time (a test collection of 470 tracks took 33 minutes with 5 workers); later scans only do new and changed files. Hype is worked out at the end, once 20 tracks are scanned (the <b>Hype scores</b> step shows them, or offers <b>Score hype</b>).</li>
-  <li><b>Learn from your own work</b> (optional): <b>Your colour scale → Learn your colours</b> learns your colour-coding from the tracks you've already coloured (needs 30). <b>Your cue points → Learn your cue points</b> learns where you put cues and loops (needs 30 tracks with 3+ of your own cues). Until you train them, a starter scale and starter cue model are used. <b>Learn your genres</b> teaches it genres of your own from example folders (see <a href="#my-genres">Your own genres</a>).</li>
+  <li><b>Learn from your own work</b> (optional): <b>Your colour scale → Learn your colours</b> learns your colour-coding from the tracks you've already coloured (needs 30). <b>Your cue points → Learn your cue points</b> learns where you put cues and loops (needs 30 tracks with 3+ of your own cues). Until you train them, a starter scale and starter cue model are used. <b>Learn your own genres</b> teaches it genres of your own from example folders (see <a href="#my-genres">Your own genres</a>).</li>
   <li><b>Extra tools</b> (optional): ffmpeg (loops, samples, exact MP3 timing) and Rubber Band (the tempo view). The page installs them (on a Mac with Homebrew, on Windows with winget or its own download); otherwise it shows the command to run. The same card has the <b>Tempo view</b> step (see <a href="#tempo">At your play tempo</a>) and the <b>Beat grids</b> step (see <a href="#grids">Beat grids</a>).</li>
   <li><b>Into your files and Traktor:</b> the writers, each with <b>Preview…</b> first. See <a href="#new-tracks">I bought new tracks</a> and <a href="#genres">Genres</a>.</li>
 </ul>
@@ -318,7 +338,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <h3 id="sync">Everything into my DJ app in one go</h3>
 <p>The Setup tab's <b>Sync everything into Traktor</b> (or <b>… into Rekordbox</b>) does all the writers below in one go, with one undo.</p>
 <ol>
-  <li>Quit your DJ app, then press <b>Preview…</b> at <b>Sync everything into Traktor</b>. The preview lists each step and what it would change:
+  <li>Quit your DJ app, then press <b>Preview…</b> at <b>Sync everything into Traktor</b>. The preview lists each step and, in a table, every track it would change: the old value → the new one. It would change:
     <ul>
       <li><b>tracks</b>: moved files are found again by name, analysed tracks the DJ app lacks are added</li>
       <li><b>genres</b> and colours</li>
@@ -361,7 +381,7 @@ li > figure.shot { margin: 12px 0 4px; }
       <li><b>Mark them.</b> Each row has <b>Approve</b> (recolour it to what it sounds like) and <b>Keep</b> (keep your colour always). To mark several at once, tick them and use the bar above the list.</li>
       <li><b>Write them.</b> Nothing changes until you press <b>Write…</b>. It shows a preview, then <b>Write it</b>. Traktor must be closed if any track is recoloured; keeping alone writes nothing to Traktor. With a tempo view loaded, switch back first (Tempo view tab).</li>
       <li><b>Undo.</b> On the Setup tab, <b>Undo the last change to Traktor → Undo…</b>.</li>
-      <li><b>Retrain.</b> Recoloured tracks stay on the list, marked <b>recoloured</b>, until you retrain. A bar at the top of the Colours tab then offers <b>Retrain colours</b> (the same as <b>Update training</b> on the Setup tab). It learns from your new colours, lists the tracks the new model disagrees with, and refreshes your tempo views' colours.</li>
+      <li><b>Retrain.</b> Recoloured tracks stay on the list, marked <b>recoloured</b> (or <b>colour removed</b>), until you retrain. A bar at the top of the Colours tab then offers <b>Retrain colours</b> (the same as <b>Update training</b> on the Setup tab). It learns from your new colours, lists the tracks the new model disagrees with, and refreshes your tempo views' colours.</li>
     </ul></li>
   <li><b>Keep</b> holds the track's colour, the same as <a href="#hold">holding it</a> on the Tracks tab. A held track is marked <b>kept</b> and never recoloured.</li>
 </ol>
@@ -370,17 +390,18 @@ li > figure.shot { margin: 12px 0 4px; }
 <ol>
   <li><b>Overview</b> for the big picture. Click any bar to see those tracks.
     <ul>
-      <li><b>Keys</b> is a Camelot wheel, darker where you have more tracks. Click a key for every track that mixes with it.</li>
+      <li><b>Keys</b> is a Camelot wheel (the scale under it shows which blue means more tracks). Point at a key to see its name and what mixes with it: a solid outline mixes smoothly, a dashed one is a bigger change. Click it to keep it there, then click an outlined key to see just its tracks, or <b>Show all</b> for every track that mixes. Click <b>clear</b> in the middle or press <kbd>Esc</kbd> to let go of it.</li>
       <li>On Simple, a few sentences say what stands out, like <i>"Most of your tracks are 120–129 BPM"</i> or <i>"16 tracks have no cue points yet"</i>. Each links to those tracks. With nothing to say, there are none.</li>
     </ul></li>
   <li><b>Tracks</b> to find something:
     <ul>
       <li>Search artist, title, file, album or folder: every word you type has to be somewhere in them. Put quotes around words that belong together.</li>
       <li>Filter by genre, colour, BPM range or key. Each filter in use shows as a label above the list: <b>✕</b> takes it off. <b>mixes with it</b> shows every key that mixes with the one you pick.</li>
-      <li>The menu that starts at <b>All tracks</b> narrows to tracks with or without cues, grids to check and more. Each choice shows how many tracks it would list.</li>
+      <li>The menu that starts at <b>All tracks</b> narrows to tracks with or without cues, grids to check and more.</li>
+      <li>The menus list only choices that have tracks with your other filters: with key 11A on, only genres you have in 11A. The number by each is how many tracks it would list.</li>
       <li>Or type a filter into the search field: <code>bpm:124-128</code>, <code>key:8A~</code> (everything that mixes with 8A), <code>hype:&gt;=7</code>, <code>colour:red,orange</code>, <code>genre:"tech house"</code>, <code>added:30d</code> (the last 30 days). A <code>-</code> in front leaves those tracks out. Press space or Enter to turn it into a label; click a label to change it. <kbd>?</kbd> lists more.</li>
       <li><b>☆ Save view</b> keeps the filters and the sort under a name, above the list. Click the name to bring them back, and again to clear them; <b>⋯</b> beside it renames, changes or removes the view. You can also bookmark the page: the address holds the filters.</li>
-      <li>Tick tracks to do something with all of them, in the bar that appears: <b>Set colour</b>, <b>Approve suggested cues</b>, <b>Copy as text</b>, <b>Export CSV</b>, <b>Hold</b>. Colours and cues wait for <b>Review &amp; write…</b>.</li>
+      <li>Tick tracks to do something with all of them, in the bar that appears: <b>Set colour</b>, <b>Approve suggested cues</b>, <b>Copy as text</b>, <b>Export CSV</b>, <b>Reanalyse</b>, <b>Hold</b>. Colours and cues wait for <b>Review &amp; write…</b>.</li>
       <li>Click a column to sort.</li>
       <li>Right-click the column headers to pick which columns show. Besides the usual ones you can add your DJ app's own fields (label, comment, rating, play count, date added, release date, bitrate, size, remixer and more: the list follows the app chosen on the Setup tab) and this app's file name, folder, file type and loudness range. Drag a header to move its column. Every column sorts, and the page remembers your columns.</li>
     </ul></li>
@@ -392,7 +413,7 @@ li > figure.shot { margin: 12px 0 4px; }
       </picture>
       <figcaption>A track's panel: Traktor's BPM and key next to the analyzer's, your colour next to the model's, hype, and what the models hear.</figcaption>
     </figure></li>
-  <li><b>Mixes well with</b>, under the facts at the top of the panel: tracks in the same genre within 4% of its BPM, in a key that mixes with it. Untick <b>same genre</b> or change the BPM range to widen it.</li>
+  <li><b>Mixes well with</b>, under the facts at the top of the panel: tracks in the same genre within 4% of its BPM, in a key that mixes with it. Untick <b>same genre</b> or change the BPM range to widen it. The wheel counts the tracks in each key within that range: click an outlined key to list just that key, and again for all of them.</li>
   <li>For a spreadsheet, open <code>collection.csv</code> in your data folder (its path is at the bottom of the Setup tab) in Numbers, Excel or LibreOffice. Sort by <code>color_position</code> to go from hardest to prettiest.</li>
 </ol>
 
@@ -443,8 +464,8 @@ li > figure.shot { margin: 12px 0 4px; }
 <h3 id="grids">Beat grids that sit on the kicks</h3>
 <p>Cue suggestions, loops and samples all trust your DJ app's beat grid. To check every grid once (about 3 minutes, later only new and changed ones), press <b>Check the beat grids</b> on the Setup tab. After that the button reads <b>Update beat-grids</b>, and is greyed out while no grid is new or changed.</p>
 <ol>
-  <li>In the Tracks tab, filter on <b>Grid off the kicks or drifting</b> and open a track. Its <b>Beat grid</b> section says how far the kick lands from the grid lines.</li>
-  <li>Listen: <b>▶ Click on the grid now</b> and <b>▶ Click on the moved grid</b> loop a few bars with a click on each grid line. Adjust the amount if needed, then <b>Approve</b>, or <b>The grid is right</b> to stop it being proposed.</li>
+  <li>In the Tracks tab, filter on <b>Grid off the kicks or drifting</b> and open a track. Under its waveform, <b>Beat grid</b> says how far the kick lands from the grid lines, and <b>Check it closely</b> zooms in to show it.</li>
+  <li>Listen: <b>▶ Click on the grid now</b> and <b>▶ Click on the moved grid</b> loop four bars with a click on each grid line; switch between them while it plays. (To hear any other track's grid, tick <b>click on the beat</b> beside the volume.) Adjust the amount if needed, then <b>Approve</b>, or <b>The grid is right</b> to stop it being proposed.</li>
   <li>If it says the track's stem file is off, remake the stem first: Traktor uses one grid for both. "BPM drifts" means Traktor's BPM is slightly off; fix that in Traktor, moving the grid won't.</li>
   <li>Quit Traktor and press <b>Write grid fixes to Traktor…</b>. It lists what moves, makes a backup, and moves each grid together with that track's cues and loops, so they stay on the beat. <b>Undo</b> puts it back.</li>
 </ol>
@@ -480,7 +501,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>For genres the built-in ones don't have (Hyperpop, Afro House, Big Room, …) or your own way of splitting them.</p>
 <ol>
   <li>Gather 20–50 typical example tracks per genre, for at least two genres. Keep them in one of these:<ul><li>a folder with one subfolder (or one playlist file) per genre; Finder aliases and Windows shortcuts aren't followed, so use copies or playlists</li><li>Traktor playlists, one per genre, named after it</li><li>the Genre field in Traktor</li></ul></li>
-  <li>Setup tab, <b>Learn your genres</b>: under <b>Learn from</b>, pick one:<ul><li><b>A folder</b>: <b>Browse…</b> to it, or paste its path</li><li><b>Genre tags in a folder</b>: each file's own genre tag is its genre; subfolders are searched too</li><li><b>Traktor playlists</b>: tick the playlists to learn, each one a genre named after it; a track in two of them is left out</li><li><b>Traktor's Genre field</b>: tick the genres to learn; tracks with several genres are left out, and genres with a built-in name are marked because this app may have written them</li></ul>Then <b>Learn your genres</b>. It needs 30 scanned tracks first, because it also learns what the rest of your music sounds like. A track only gets one of your genres when it clearly sounds like it, and every other track keeps its built-in genre. So you don't have to train every genre you play.</li>
+  <li>Setup tab, <b>Learn your own genres</b>: under <b>Learn from</b>, pick one:<ul><li><b>A folder</b>: <b>Browse…</b> to it, or paste its path</li><li><b>Genre tags in a folder</b>: each file's own genre tag is its genre; subfolders are searched too</li><li><b>Traktor playlists</b>: tick the playlists to learn, each one a genre named after it; a track in two of them is left out</li><li><b>Traktor's Genre field</b>: tick the genres to learn; tracks with several genres are left out, and genres with a built-in name are marked because this app may have written them</li></ul>Then <b>Learn your own genres</b>. It needs 30 scanned tracks first, because it also learns what the rest of your music sounds like. A track only gets one of your genres when it clearly sounds like it, and every other track keeps its built-in genre. So you don't have to train every genre you play.</li>
   <li>The step, now called <b>Your genres</b>, then shows how it did on your own tracks: how many examples it recognised, how many of your other tracks it would give one of your genres, and what it mixed up. Each track's panel shows <i>Your genre</i>.</li>
   <li><b>Genres used</b> picks what your tracks get:<ul><li><b>Starter</b>: the built-in genres, until you pick another</li><li><b>Both</b>: your genre where one clearly fits, the built-in genre elsewhere</li><li><b>Mine only</b>: the closest of your genres on every track, even tracks that sound like none of them; best when your genres cover all your music</li></ul>Picking Both or Mine only first shows how many tracks would change, and lists them. <b>Switch to Both</b> (or <b>Switch to Mine only</b>) then uses your genres. The Tracks tab, mix suggestions and sets show them at once. Your files and Traktor get them the next time you write genres (above), with a Smartlist per genre. <b>Starter</b> goes back straight away (in a terminal: <code>train --use starter|both|mine</code>). Genres you set by hand stay either way.</li>
 </ol>
@@ -491,9 +512,9 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>If you play a set at one tempo with key lock, this shows what the models hear there. Every track is stretched to that tempo (pitch kept) and analysed again for genre, moods, colour and hype. Your normal results are never touched.</p>
 <ol>
   <li>Once: install <b>rubberband</b> (the time-stretcher) under Extra tools on the Setup tab.</li>
-  <li>Scan your music normally first, then set the <b>BPM</b> of the Tempo view step (145 by default; any tempo works) and press <b>Scan tempo view</b>. About an hour the first time. Each tempo is its own view; for one already scanned the button says <b>Scan new tracks</b>.</li>
-  <li>The <b>Tempo view</b> tab shows what changes. It lists:<ul><li>genres at own tempo next to genres at the view tempo, and the most common changes</li><li>your colours at that tempo</li><li>the tracks that turn hardest (<b>Turn hardest</b>) or stay or turn prettiest (<b>Stay prettiest / turn prettier</b>)</li><li>the tracks with the most hype there, and the biggest hype risers</li></ul></li>
-  <li>Browse it: under <b>View</b>, set <b>This page shows</b> to <b>145 BPM</b>, and the Overview, Tracks and Hype tabs show the view. In a track's panel, the <b>at 145 BPM</b> tick box (on while the page shows the view) plays the track stretched, as the view hears it.</li>
+  <li>Scan your music normally first, then set the <b>BPM</b> of the Tempo view step (145 by default; any tempo works) and press <b>Scan tempo view</b>. About half an hour the first time. Each tempo is its own view; for one already scanned the button says <b>Scan new tracks</b>.</li>
+  <li>The <b>Tempo view</b> tab shows what changes. It lists:<ul><li>genres at own tempo next to genres at the view tempo, and the most common changes</li><li>your colours at that tempo</li><li>the tracks that turn hardest (<b>Turn hardest</b>) or prettiest (<b>Turn prettiest</b>)</li><li>the tracks with the most hype there, and the biggest hype risers</li></ul></li>
+  <li>Browse it: under <b>View</b>, set <b>This page shows</b> to <b>145 BPM</b>, and the Overview, Tracks and Hype tabs show the view. With more than one view scanned, picking a tempo on the Tempo view tab does the same. To edit tracks, set it back to <b>Own BPM</b>. The Colours tab always shows your colours against each track at its own tempo. In a track's panel, the <b>at 145 BPM</b> tick box (on while the page shows the view) plays the track stretched, as the view hears it.</li>
   <li>Optional, switch Traktor to the view: quit Traktor, <b>Load into Traktor…</b> (Tempo view or Setup tab), preview, write. Traktor then shows the genres heard at that tempo, <i>your</i> colour moved by how far the model thinks the track shifts, and the view's hype in Comment. The genre Smartlist folder becomes <b>Genres @145 (Track Analyzer)</b>. The label at the top of the page shows it's loaded.</li>
   <li>Switch back with <b>Switch Traktor back to normal…</b> on the Tempo view tab (or <b>Switch Traktor back…</b> on Setup), Traktor closed. Cue points, plays, History and new tracks from meanwhile all stay; a genre, colour or Comment you changed yourself meanwhile is kept.</li>
   <li>Lexicon too: open Lexicon, turn on Settings → Integrations → <b>Local API</b> once, and tick <b>Lexicon too</b> on the Setup tab before loading. Its genre, colour, comment and Energy switch to the view. While it's loaded, don't sync Lexicon → Traktor; syncing to your USB is fine (sync again after switching back).</li>
@@ -522,7 +543,10 @@ li > figure.shot { margin: 12px 0 4px; }
 </ul>
 <p>When no change qualifies, the panel says so and shows the closest one: no piece is a valid answer.</p>
 <p>The same from a terminal: <a href="#cli-mix">recorded mixes</a>.</p>
-<p>To compare two sets, tick both in the list: their timelines show one above the other.</p>
+<p><b>Is a recording too loud?</b> Its <b>peak</b> is the highest level of the sound wave (the true peak); streaming guides recommend -1 dB or lower, and <b>Before uploading</b> says how much to turn it down. <b>At the limit</b> is how much of the mix reaches the highest level a file can hold: the more, the harder a limiter works and the less punch the kicks have. If it <b>clips</b>, the sound was cut off there and distorts: the mix says where, and the timeline marks it red. For mixes analysed before version 2.0, press <b>Fill in what's missing</b> on one (it's there when there's something to fill in): it measures that mix in seconds, without a full analysis, or every mix with something missing if there are more.</p>
+<p><b>Files to upload:</b> <b>Transcode…</b> on a mix makes a WAV, FLAC or MP3 of its recording: -14 LUFS, peaks up to -1 dB and without the silence at its ends, unless you change that. An MP3 comes out with slightly higher peaks, so it has its own loudness and peak there; if it still ends up too high, the page asks whether to lower it and recommends by how much (later too: <b>Lower it…</b> under <b>Before uploading</b>). The recording isn't touched, and a file that's there already stays unless you tick <b>Replace</b>. The mix then shows the new file's levels in brackets after the recording's, such as <i>Loudness -10.2 LUFS (-14.0)</i>, and <b>Before uploading</b> says when a file is ready. Made the file somewhere else? A FLAC or MP3 of the same name beside the recording is found by itself; for any other, press <b>Choose a file…</b> under <b>Transcoded</b>. Then <b>Fill in what's missing</b> measures it.</p>
+<p><b>In numbers</b>, at the top of a mix, sums it up: hype, colours, tempo, vocals, how many changes of track stay in key, how often a new track comes in, loudness and peak.</p>
+<p>To compare two sets, tick both in the list. A sentence or two says what differs, their timelines show one above the other, and a table has their numbers: hype, mood, vocals, how many changes of track stay in key, how often a new track comes in. Below are both tracklists, with the tracks you played in both marked: press <b>in both</b> to go to that track in the other set.</p>
 <p>With two or more mixes analysed, the <b>All N mixes</b> button above the list adds them up:</p>
 <ul>
   <li><b>Your sets start to end.</b> Each set is stretched to the same length, so 50% is the middle of every set. Bars show the mean hype (or loudness) per 5%, in the colour you played there most. A thin mark on each bar runs from your lowest set to your highest: short means your sets agree, long means read the bar loosely. Click a set under the chart to draw its own line over the bars.</li>
@@ -591,7 +615,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>Half "rave sound" (how much the style model hears Trance, Hard Trance, Hands Up, Hardstyle or Tech Trance rather than deep styles) and half energy (loudness, party and aggressive moods, minus relaxed). Each part is ranked within your own collection, so Hype 8 means "more hype than about 70–80% of my tracks", not an absolute value.</p>
 
 <h3 id="how-tempo">5. The tempo view</h3>
-<p>Played at 145 BPM with key lock, a 124 BPM house track sounds different. <code>tempo scan</code> stretches each track to the target tempo with Rubber Band (pitch kept, like Traktor's key lock) and runs the same analysis again, stored separately in the data folder's <code>at-145/</code>. Your colour is shifted by how much the colour model thinks the track changes, not replaced. A colour you <a href="#hold">hold</a> stays as it is.</p>
+<p>Played at 145 BPM with key lock, a 124 BPM house track sounds different. <code>tempo scan</code> stretches each track to the target tempo with Rubber Band (pitch kept, like Traktor's key lock) and runs the same analysis again, stored separately in the data folder's <code>at-145/</code>. Your colour is shifted by how much the colour model thinks the track changes next to the rest of your collection, not replaced. A colour you <a href="#hold">hold</a> stays as it is.</p>
 
 <h3 id="how-write">6. Writing to Traktor</h3>
 <p>Traktor keeps its own copy of track info in <code>collection.nml</code>. The app makes small text edits there rather than rewriting the file, so everything else stays byte-for-byte the same. It edits:</p>
@@ -867,7 +891,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <ol>
   <li>Once: install Rubber Band, the time-stretcher. On a Mac:
     <div class="cmd"><pre>brew install rubberband</pre></div>On Windows: <code>dj-track-analyzer install rubberband</code>. On Linux: <code>sudo apt install rubberband-cli</code> (version 3.0 or newer).</li>
-  <li>Make sure new tracks are scanned normally first, then analyse at your tempo. About an hour the first time; resumable, and later runs only do new or changed tracks.
+  <li>Make sure new tracks are scanned normally first, then analyse at your tempo. About half an hour the first time; resumable, and later runs only do new or changed tracks.
     <div class="cmd"><pre>dj-track-analyzer scan --traktor</pre></div>
     <div class="cmd"><pre>dj-track-analyzer tempo scan 2>&amp;1 | tee logs/tempo-scan.txt</pre></div></li>
   <li>See what changes (see <a href="#res-tempo">reading <code>tempo report</code></a>):
@@ -955,7 +979,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><a href="commands/tempo.html#tempo-status"><code>tempo status</code></a></td><td>Which view is loaded, and which views exist</td><td>Nothing</td></tr>
 <tr><td><a href="commands/library.html#styles"><code>styles</code></a></td><td>Lists the 400 Discogs style names and checks dj_genres.json</td><td>Nothing</td></tr>
 <tr><td><a href="commands/app.html#update"><code>update</code></a></td><td>Installs the newest release, keeping your data folder (<code>--check</code>: only what's new; <code>--dry-run</code>; <code>--undo</code>: back to the version before). See <a href="#cli-update">Updating the app</a></td><td>The app's own files (backed up)</td></tr>
-<tr><td><a href="commands/genres.html#train"><code>train &lt;folder&gt;</code></a></td><td>Optional: teach your own genre names from example folders (the Setup tab's Learn your genres); <code>--by-tag</code> groups the folder's files by their own genre tags; <code>--traktor-playlist PLAYLIST</code> / <code>--traktor-genre GENRE</code> (repeat) learn from Traktor; <code>--use starter|both|mine</code> = Genres used</td><td>App files only</td></tr>
+<tr><td><a href="commands/genres.html#train"><code>train &lt;folder&gt;</code></a></td><td>Optional: teach your own genre names from example folders (the Setup tab's Learn your own genres); <code>--by-tag</code> groups the folder's files by their own genre tags; <code>--traktor-playlist PLAYLIST</code> / <code>--traktor-genre GENRE</code> (repeat) learn from Traktor; <code>--use starter|both|mine</code> = Genres used</td><td>App files only</td></tr>
 <tr><td><a href="commands/app.html#web"><code>web</code></a></td><td>Opens everything in a web page on this computer: collection, hype, colours, tempo view, saved mix analyses. Hold genres and colours, approve cues, save loops, and on the Setup tab run the other commands with buttons (writers preview first)</td><td>Only what you press: holds, cue approvals and samples; the Setup tab's writers change what their command changes</td></tr>
 <tr><td><a href="commands/cues-grids-sync.html#cues-train"><code>cues train</code></a> / <a href="commands/cues-grids-sync.html#cues-scan"><code>cues scan</code></a> / <a href="commands/cues-grids-sync.html#cues-show"><code>cues show</code></a></td><td>Learns where you put cues and loops; listens to your tracks bar by bar; suggestions for one track</td><td>App database and model file</td></tr>
 <tr><td><a href="commands/cues-grids-sync.html#cues-apply"><code>cues apply</code></a></td><td>Writes the cues and corrections you approved in the web page into free hot-cue slots</td><td class="changes">Traktor<br><small>undo: <code>traktor --undo</code></small></td></tr>
@@ -1115,8 +1139,8 @@ li > figure.shot { margin: 12px 0 4px; }
 <ul>
   <li><b>First line:</b> how many tracks, and how much they were sped up or slowed down to reach the view tempo (at 145: +15% median).</li>
   <li><b>Top genre:</b> genre counts normally and at the view tempo, how many tracks change top genre, and the most common changes (each line: number of tracks, then <code>normal genre → genre at the view tempo</code>).</li>
-  <li><b>Colour:</b> for your coloured tracks, the average shift (− = harder, + = prettier), how many land on another colour, and per colour of yours where they end up.</li>
-  <li><b>Turn hardest</b> / <b>Stay prettiest / turn prettier</b>: the biggest colour shifts each way. <b>Most hype at 145</b> and <b>Biggest hype risers</b>: hype at the view tempo, and the tracks that gain most. Each line shows <code>BPM</code>, <code>your colour → colour in the view (shift)</code>, <code>hype normal → in the view</code> and the genres.</li>
+  <li><b>Colour:</b> for your coloured tracks, the average shift (− = harder, + = prettier; near 0, as each track is measured next to the rest of your collection), how many land on another colour, and per colour of yours where they end up.</li>
+  <li><b>Turn hardest</b> / <b>Turn prettiest</b>: the biggest colour shifts each way. <b>Most hype at 145</b> and <b>Biggest hype risers</b>: hype at the view tempo, and the tracks that gain most. A list only holds tracks that do move that way, so it can be short or empty. Each line shows <code>BPM</code>, <code>your colour → colour in the view (shift)</code>, <code>hype normal → in the view</code> and the genres.</li>
 </ul>
 
 <h4><code>colors apply</code> / <code>traktor</code></h4>

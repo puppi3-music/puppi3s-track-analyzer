@@ -90,6 +90,11 @@ pub trait HypeHooks {
     /// The style activations analysis.cache_get gives, None for no hit.
     fn acts(&mut self, path: &str) -> Result<Option<Vec<f32>>>;
     fn log(&mut self, m: &str);
+    /// A tempo view: scored only when every track's activations are there. A stopped scan has a part of them (its
+    /// longest tracks, done first), and a rank within that part says nothing about the collection.
+    fn all_or_none(&self) -> bool {
+        false
+    }
 }
 
 fn too_few<T>() -> Result<T> {
@@ -120,6 +125,11 @@ pub fn compute(sql: &mut dyn Sql, h: &mut dyn HypeHooks, native_db: &str) -> Res
     }
     if paths.len() < 20 {
         return too_few();
+    }
+    let missing = rows.len() - paths.len();
+    if missing > 0 && h.all_or_none() {
+        return Err(Error::Py(format!("SystemExit: {missing} of {} tracks aren't analysed at this tempo yet, so the hype scores \
+                                      stay as they were: scan the tempo view again", rows.len())));
     }
     let scores = score(&vals)?;
     // the dict: a path twice keeps its first place and its last score
@@ -207,6 +217,43 @@ mod tests_e2 {
             Ok(Some(vec![stem / 25.0; self.0.len()]))
         }
         fn log(&mut self, _: &str) {}
+    }
+
+    /// A tempo view with a part of its tracks in the cache (a stopped scan): nothing is scored or cleared. The normal
+    /// library scores what it has.
+    #[test]
+    fn a_view_part_analysed_keeps_its_hype() {
+        struct Part(H, bool);
+        impl HypeHooks for Part {
+            fn classes(&mut self) -> Result<Vec<String>> {
+                self.0.classes()
+            }
+            fn acts(&mut self, path: &str) -> Result<Option<Vec<f32>>> {
+                if path == "/m/24.mp3" { Ok(None) } else { self.0.acts(path) }
+            }
+            fn log(&mut self, _: &str) {}
+            fn all_or_none(&self) -> bool {
+                self.1
+            }
+        }
+        let mut con = Mem(rusqlite::Connection::open_in_memory().unwrap());
+        con.0.execute_batch("CREATE TABLE tracks (path TEXT PRIMARY KEY, type TEXT, error TEXT, filename TEXT, lufs REAL, \
+                             mood_party REAL, mood_aggressive REAL, mood_relaxed REAL, hype INTEGER)").unwrap();
+        for i in 0..25 {
+            let f = i as f64;
+            con.0.execute("INSERT INTO tracks (path, type, lufs, mood_party, mood_aggressive, mood_relaxed, hype) \
+                           VALUES (?, 'track', ?, ?, ?, ?, 4)",
+                          rusqlite::params![format!("/m/{i}.mp3"), -10.0 + f / 10.0, f / 25.0, f / 50.0, 1.0 - f / 25.0]).unwrap();
+        }
+        let names: Vec<String> = RAVE.iter().chain(&DEEP).map(|n| format!("Electronic---{n}")).collect();
+        let count = |con: &Mem, w: &str| con.0.query_row(&format!("SELECT COUNT(*) FROM tracks WHERE hype {w}"), [], |r| r.get::<_, i64>(0)).unwrap();
+        match compute(&mut con, &mut Part(H(names.clone()), true), "/nowhere.db") {
+            Err(Error::Py(m)) => assert!(m.starts_with("SystemExit: 1 of 25 tracks"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(count(&con, "= 4"), 25);
+        assert_eq!(compute(&mut con, &mut Part(H(names), false), "/nowhere.db").unwrap().len(), 24);
+        assert_eq!(count(&con, "IS NULL"), 1);
     }
 
     /// A hand hype left for a path no longer in the library is skipped (Python's find raised KeyError on it).

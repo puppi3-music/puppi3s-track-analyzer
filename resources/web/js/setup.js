@@ -7,10 +7,7 @@ async function refreshSetupNote() {
   let st; try { st = await getSetup(); } catch (e) { return; }
   const todo = !setupReady(st);
   setupDot("setup", todo && "Not set up yet");
-  setupDot("learn", todo ? "" : [[st.colours?.new, "colour", "colour model"], [st.cues?.new, "track", "cue model"]].map(([c, what, model]) => {
-    const k = c ? c.added + c.changed + c.removed : 0;
-    return k ? `${plural(k, what)} to learn from since the ${model} was trained: Update training on Setup` : "";
-  }).filter(Boolean).join("\n"));
+  setupDot("learn", todo ? "" : learnKinds(st).map(k => `${plural(learnCount(st[k].new), RETRAIN[k].what)} to learn from since the ${RETRAIN[k].model} was trained (optional): retrain, or Not now, at the top of Setup`).join("\n"));
   if (UPD) updateDot(); else getUpdate(false, true).then(updateDot, () => {});
   nextStep();
 }
@@ -56,7 +53,7 @@ function setupDot(part, why) {
 }
 const LEARN_BOX_AT = 20;
 let G_TRAKTOR = null;  // the Setup tab's Traktor choices for learning genres (/api/genres/traktor), read once per visit
-const SF = { folder: "", gfolder: "", gsrc: "", gpl: null, ggenres: null, bpm: "", noMaest: false, multi: true, colours: true, onlyTraktor: false, lexicon: null };  // lexicon: null until ticked/unticked here (then the tick follows Lexicon having the view)
+const SF = { folder: "", nmlPath: "", nmlPick: false, rbPath: "", rbPick: false, gfolder: "", gsrc: "", gpl: null, ggenres: null, bpm: "", noMaest: false, multi: true, colours: true, onlyTraktor: false, lexicon: null };  // lexicon: null until ticked/unticked here (then the tick follows Lexicon having the view)
 function step(state, n, title, body, actions = "") {
   return `<div class="step ${state}"><div class="ic">${state === "done" ? "✓" : n}</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div><div class="act">${actions}</div></div>`;
 }
@@ -76,25 +73,63 @@ const RETRAIN = {
   cues: { what: "track", model: "cue model", job: "cues_train", opts: {}, button: "Retrain cues",
     does: "Retraining learns from their cues and updates the suggestions and corrections in each track's panel." },
 };
-// `min`: the box shows from that many new labels on (fewer: the Setup tab's dot says it)
-async function retrainBars(box, kinds, extra = {}, min = 1) {
+const learnCount = n => n ? n.added + n.changed + n.removed : 0;
+// Not now (Setup's bars): no bar or dot for these labels until there's another one to learn from
+const learnSig = n => [n.trained_at, n.added, n.changed, n.removed].join("|");
+let LEARN_LATER = {}; try { LEARN_LATER = JSON.parse(localStorage.getItem("ta-learn-later")) || {}; } catch (e) {}
+const learnKinds = st => Object.keys(RETRAIN).filter(k => learnCount(st[k]?.new) && LEARN_LATER[k] !== learnSig(st[k].new));  // what the Setup dot is about
+// `min`: the box shows from that many new labels on (fewer: the Setup tab's dot says it). `st`: the Setup tab's, with
+// /api/setup's numbers: the dot's reason, with the dot itself and Not now
+async function retrainBars(box, kinds, extra = {}, min = 1, st = null) {
   if (!box?.isConnected || SNAP) return;  // also an earlier tab's bar, gone since
-  S.refreshRetrain = () => retrainBars(box, kinds, extra, min);
-  let n;
-  try { n = await api("to-learn"); } catch (e) { return; }
+  let n = st && { colours: st.colours?.new, cues: st.cues?.new };
+  if (!st) {
+    S.refreshRetrain = () => retrainBars(box, kinds, extra, min);
+    try { n = await api("to-learn"); } catch (e) { return; }
+  }
   if (!box.isConnected) return;
   box.innerHTML = kinds.filter(k => n[k] && n[k].added + n[k].changed + n[k].removed >= min).map(k => {
     const r = RETRAIN[k], m = n[k], parts = [m.added && `${m.added} new`, m.changed && `${m.changed} changed`, m.removed && `${m.removed} gone`, extra[k]].filter(Boolean).join(", ");
-    return `<div class="selbar"><span><b>${plural(m.added + m.changed + m.removed, r.what)} to learn from since the ${r.model} was trained</b> (${parts}). ${r.does}</span>
-      <button class="primary" data-retrain="${k}" ${jobRunning() ? `disabled title="Wait for the job that's running"` : ""}>${r.button}</button><span class="small muted" data-retrainmsg="${k}"></span></div>`;
+    return `<div class="selbar"><span>${st ? WHYDOT : ""}<b>${plural(m.added + m.changed + m.removed, r.what)} to learn from since the ${r.model} was trained</b> (${parts}). ${st ? "Optional. " : ""}${r.does}</span>
+      <button class="primary" data-retrain="${k}" ${jobRunning() ? `disabled title="Wait for the job that's running"` : ""}>${r.button}</button>${st ? `<button data-learnlater="${k}" data-tip="Clears the dot on Setup until there's something else to learn from">Not now</button>` : ""}<span class="small muted" data-retrainmsg="${k}"></span></div>`;
   }).join("");
+  box.querySelectorAll("[data-learnlater]").forEach(b => b.onclick = () => {
+    const k = b.dataset.learnlater; LEARN_LATER[k] = learnSig(n[k]); tip.style.display = "none";
+    try { localStorage.setItem("ta-learn-later", JSON.stringify(LEARN_LATER)); } catch (e) {}
+    refreshSetupNote(); retrainBars(box, kinds.filter(x => x !== k), extra, min, st);
+  });
   box.querySelectorAll("[data-retrain]").forEach(b => b.onclick = async () => {
     const k = b.dataset.retrain, r = RETRAIN[k], page = S.page;
     b.disabled = true; b.textContent = "Retraining…";
-    try { const j = await startJob(r.job, r.opts); if (j?.error) throw new Error(j.error); if (S.page === page) route(); }
-    catch (err) { b.disabled = false; b.textContent = r.button; box.querySelector(`[data-retrainmsg="${k}"]`).textContent = err.message; }
+    try { const j = await startJob(r.job, r.opts); if (j?.error) throw new Error(j.error); if (S.page === page) await retrained(); }
+    catch (err) { b.disabled = false; b.textContent = r.button; const m = box.querySelector(`[data-retrainmsg="${k}"]`); if (m) m.textContent = forPage(err.message); }
   });
 }
+// The tab after its Retrain button's job: drawn again in place, not from the top (Setup draws itself when a job ends)
+async function retrained() {
+  if (S.page === "tracks") {
+    await S.reloadTracks?.();
+    const open = panelOpen() && $("#drawer").dataset.path;
+    if (open && S.editing !== open) await reopen(open, true);  // its suggestions
+  } else if (S.page === "colours") {
+    const main = $("#main"), me = S.routeId;
+    main.style.minHeight = `${main.offsetHeight}px`;  // as tall while it loads, so it doesn't scroll
+    try { await pageColours(main); }
+    catch (e) { if (me === S.routeId) main.innerHTML = errBox(e); }
+    finally { main.style.minHeight = ""; }
+  }
+}
+// Another DJ app (`app`), or another library of it: nothing read from the one before stays
+async function djChanged(app) {
+  G_TRAKTOR = null; SETUP = null; S.tracks = {}; SF.nmlPath = SF.rbPath = ""; SF.nmlPick = SF.rbPick = false;
+  if (app) { SF.gsrc = ""; SF.gpl = SF.ggenres = null; }
+  await loadLibs().catch(() => {});
+  if (app || S.page === "setup") return route();  // redraw even if the library list didn't reload
+  refreshSetupNote(); trayDraw();  // a long file dialog: you may be on another tab by now
+  reloadList();
+}
+// What's ticked to learn genres from, of what the DJ app lists now (a playlist can be gone since)
+const gPicked = kind => { const have = new Set(kind === "gpl" ? G_TRAKTOR.playlists.map(p => p.path) : G_TRAKTOR.genres.map(g => g.genre)); return SF[kind].filter(x => have.has(x)); };
 // What Setup's buttons need, from /api/setup: the palette (A1) offers the same actions under the same conditions
 const swNeedsTraining = sw => !!sw?.trained && (!sw.measured || sw.stale);  // Update training measures it, even with nothing new
 const djApp = st => st.dj_app?.app || "traktor", djLib = st => djApp(st) === "rekordbox" ? st.dj_app.rekordbox?.database : st.traktor.collection;
@@ -125,10 +160,10 @@ async function pageSetup(main, at) {
     : step("todo", 1, "Download the analysis models", "A few hundred MB, mostly MAEST (the better genre model). Only once.",
         act("models", `<label class="inline small"><input type="checkbox" id="su-nomaest" ${SF.noMaest ? "checked" : ""}> skip MAEST (smaller, less accurate genres)</label>`, jb("su-setup", "Download", true)));
   // Where collection.nml is: found automatically, or chosen here (the system's file dialog via the server, or a pasted path).
-  const nmlPick = `<span id="su-nml-pick" style="display:${tk.collection ? "none" : "contents"}">
+  const nmlPick = `<span id="su-nml-pick" style="display:${tk.collection && !SF.nmlPick ? "none" : "contents"}">
       ${tk.can_browse ? jb("su-nml-browse", "Browse…", !tk.collection) : ""}
-      <input type="text" id="su-nml-path" aria-label="Where collection.nml is" placeholder="${tk.can_browse ? "or paste its path" : "paste the path of collection.nml"}">${jb("su-nml-use", "Use")}</span>`;
-  const nmlAct = `${tk.collection ? jb("su-nml-change", "Change…") : ""}${tk.chosen ? jb("su-nml-auto", "Find automatically") : ""}${nmlPick}`;
+      <input type="text" id="su-nml-path" aria-label="Where collection.nml is" placeholder="${tk.can_browse ? "or paste its path" : "paste the path of collection.nml"}" value="${esc(SF.nmlPath)}">${jb("su-nml-use", "Use")}</span>`;
+  const nmlAct = `${tk.collection && !SF.nmlPick ? jb("su-nml-change", "Change…") : ""}${tk.chosen ? jb("su-nml-auto", "Find automatically") : ""}${nmlPick}`;
   const newer = tk.newer ? `<div class="small" style="margin-top:6px"><b>Traktor has a newer collection</b> (it makes a new folder when it updates): <span class="mono">${esc(tk.newer)}</span>
       ${jb("su-nml-newer", "Use the newer one", true)}</div>` : "";
   const V = tk.version || {}, issue = `<a href="https://github.com/puppi3-music/puppi3s-track-analyzer/issues" target="_blank" rel="noopener">report it</a>`;
@@ -147,10 +182,10 @@ async function pageSetup(main, at) {
         ${tk.coloured} coloured by you, ${tk.cued} with 3+ of your own cue points.${untested ? `<div class="note" style="margin:6px 0 0">${untested}</div>` : ""}${newer}<div id="su-nml-msg" class="small" hidden></div>`, nmlAct)
     : step("blocked", 2, "Traktor's collection", `${appPick}<br>${esc(tk.why)} It's the file <span class="mono">collection.nml</span> in Documents › Native Instruments › Traktor <i>version</i>.
         Without Traktor you can still scan folders below; the colour and cue steps learn from Traktor and need it.<div id="su-nml-msg" class="small" hidden></div>`, nmlAct);
-  const rbPick = `<span id="su-rb-pick" style="display:${rb.database ? "none" : "contents"}">
+  const rbPick = `<span id="su-rb-pick" style="display:${rb.database && !SF.rbPick ? "none" : "contents"}">
       ${tk.can_browse ? jb("su-rb-browse", "Browse…", !rb.database) : ""}
-      <input type="text" id="su-rb-path" placeholder="${tk.can_browse ? "or paste its path" : "paste the path of master.db"}">${jb("su-rb-use", "Use")}</span>`;
-  const rbAct = `${rb.database ? jb("su-rb-change", "Change…") : ""}${rb.chosen ? jb("su-rb-auto", "Find automatically") : ""}${rbPick}`;
+      <input type="text" id="su-rb-path" aria-label="Where master.db is" placeholder="${tk.can_browse ? "or paste its path" : "paste the path of master.db"}" value="${esc(SF.rbPath)}">${jb("su-rb-use", "Use")}</span>`;
+  const rbAct = `${rb.database && !SF.rbPick ? jb("su-rb-change", "Change…") : ""}${rb.chosen ? jb("su-rb-auto", "Find automatically") : ""}${rbPick}`;
   const libStep = dj.app === "rekordbox"
     ? (rb.database
       ? step("done", 2, "Rekordbox's library", `${appPick}<br>${rb.chosen ? "Using" : "Found"} <span class="mono">${esc(rb.database)}</span>${rb.chosen ? " (chosen here)" : ""}: ${plural(rb.tracks, "track")} on disk${rb.missing ? `, ${rb.missing} listed but missing (moved, or on a drive that isn't connected)` : ""}.${rb.coloured != null ? ` ${rb.coloured} coloured by you, ${rb.cued} with 3+ of your own cue points.` : ""}
@@ -224,7 +259,7 @@ async function pageSetup(main, at) {
   const lastSrc = GN.source_kind || {};
   if (!G_SRC[SF.gsrc]) SF.gsrc = G_SRC[lastSrc.kind] && (lastSrc.kind.startsWith("folder") || LIB) ? lastSrc.kind : "folder";
   if (!SF.gpl) SF.gpl = lastSrc.kind === "traktor_playlists" ? [...(lastSrc.playlists || [])] : [];
-  if (!SF.ggenres) SF.ggenres = lastSrc.kind === "traktor_genres" ? [...lastSrc.genres] : [];
+  if (!SF.ggenres) SF.ggenres = lastSrc.kind === "traktor_genres" ? [...(lastSrc.genres || [])] : [];
   const gSource = `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="small">Learn from:</span>
     <div class="seg-toggle" id="su-gsrc">${Object.entries(G_SRC).map(([k, label]) => `<button data-gsrc="${k}" class="${SF.gsrc === k ? "on" : ""}"
       ${!k.startsWith("folder") && !LIB ? `disabled title="Choose ${APPLIB} first (above)"` : ""}>${label}</button>`).join("")}</div></div>
@@ -248,22 +283,24 @@ async function pageSetup(main, at) {
          ${GR.most_confused && Object.keys(GR.most_confused).length ? `Mix-ups: ${esc(Object.entries(GR.most_confused).map(([k, n]) => `${k} ${n}`).join(", "))}.` : ""}
          ${gUse}<div id="su-gprev"></div>${gSource}<div id="su-gmsg" class="small" hidden></div>`,
         jb("su-gtrain", "Learn again"))
-    : step(genreOk ? "todo" : "blocked", 7, "Learn your genres",
+    : step(genreOk ? "todo" : "blocked", 7, "Learn your own genres",
         `Optional. Teaches it genres the built-in ones don't have (like Hyperpop), or your own way of splitting them. ${gHow}
          ${genreOk ? gSource : ` <b>Needs 30 scanned tracks first</b> (you have ${sc.tracks}).`}<div id="su-gmsg" class="small" hidden></div>`,
-        genreOk ? jb("su-gtrain", "Learn your genres", true) : "");
+        genreOk ? jb("su-gtrain", "Learn your own genres", true) : "");
   const tool = (n, name, what) => st.tools[name] ? step("done", n, name, `Installed. ${what}`)
     : step("todo", n, name, `${what} ${st.install[name] ? "" : st.mac ? `Install <a href="https://brew.sh" target="_blank" rel="noopener">Homebrew</a> first, then come back here.`
         : `Install it in a terminal: <code>${esc(st.install_hint[name])}</code>, then reload this page.`}`,
       st.install[name] ? jb(`su-install-${name}`, st.install[name]) : "");
   const T = st.tempo, bpm = SF.bpm || (T.views[0] ?? 145), haveView = T.views.includes(+bpm);
-  const tempoStep = step(!st.tools.rubberband || !sc.tracks ? "blocked" : haveView ? "done" : "todo", 10, "Tempo view",
+  const tempoOk = st.tools.rubberband && sc.tracks && st.models.ready;
+  const tempoStep = step(!tempoOk ? "blocked" : haveView ? "done" : "todo", 10, "Tempo view",
     `Optional: your catalogue as heard stretched to the tempo you play at, with key lock: which genres, colours and hype change.
-     About an hour the first time for 470 tracks, resumable; later only new tracks. ${T.views.length ? `Scanned: ${T.views.map(v => `${v} BPM`).join(", ")}.` : ""}
-     ${!st.tools.rubberband ? "<b>Needs rubberband (above).</b>" : ""} ${T.loaded ? `<b>${esc(T.loaded_app || APP)} has the ${T.loaded} BPM view loaded.</b>` : ""}`,
+     About half an hour the first time for 490 tracks, resumable; later only new tracks. ${T.views.length ? `Scanned: ${T.views.map(v => `${v} BPM`).join(", ")}.` : ""}
+     ${!st.tools.rubberband ? "<b>Needs rubberband (above).</b>" : ""} ${st.models.ready ? "" : "<b>Download the models first.</b>"} ${T.loaded ? `<b>${esc(T.loaded_app || APP)} has the ${T.loaded} BPM view loaded.</b>` : ""}`,
     `<label class="inline small">BPM <input type="number" id="su-bpm" value="${esc(bpm)}" min="60" max="250"></label>
-     ${jb("su-tempo", haveView ? "Scan new tracks" : "Scan tempo view", !haveView && st.tools.rubberband && sc.tracks, (!st.tools.rubberband || !sc.tracks) && "disabled")}
-     ${T.loaded ? `<button id="su-native">Switch ${esc(T.loaded_app || APP)} back…</button>` : T.views.length ? `<button id="su-load">Load into ${APP}…</button>` : ""}
+     ${jb("su-tempo", haveView ? "Scan new tracks" : "Scan tempo view", !haveView && tempoOk, !tempoOk && "disabled")}
+     ${T.loaded ? `<button id="su-native">Switch ${esc(T.loaded_app || APP)} back…</button>` : T.lexicon_loaded ? `<button id="su-native">Switch Lexicon back…</button>` : ""}
+     ${!T.loaded && T.views.length ? `<button id="su-load">Load into ${APP}…</button>` : ""}
      ${act("tempo", T.views.length ? `<label class="inline small"><input type="checkbox" id="su-lexicon" ${SF.lexicon ?? T.lexicon_loaded ? "checked" : ""}> Lexicon too</label>` : "", "")}`);
   const G = st.grids || {};
   const gridStep = !LIB ? "" : step(!sc.tracks ? "blocked" : G.checked && G.checked >= (G.tracks || 0) ? "done" : "todo", 11, "Beat grids",
@@ -290,7 +327,7 @@ async function pageSetup(main, at) {
         `<label class="inline small"><input type="checkbox" id="wr-colours" ${SF.colours ? "checked" : ""}> colours too</label>
          <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`),
     hype: w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment${dj.app === "rekordbox" ? "" : " (an old Hype in Comment 2 is moved)"}, so you can sort and search by it in ${APP}.`,
-        `<button id="wr-hype-rm">Take it out…</button>`, (!sc.hype || !LIB) && "disabled"),
+        `<button id="wr-hype-rm" ${LIB ? "" : "disabled"}>Take it out…</button>`, (!sc.hype || !LIB) && "disabled"),
     capply: cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and gives the uncoloured ones their predicted colour${cm.model ? "" : " (from the starter scale)"}. Colours you set are never changed.`, "", !LIB && "disabled") : "",
     recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "Recolours the few tracks whose colour clearly disagrees with how they sound (gap 2.5+ colours, confidence 75%+; the Colours tab lists them). Tracks you keep always are skipped.", "", !LIB && "disabled") : "",
     syncUndo: st.sync_undo ? undo("wr-sync-undo", `Undo the last sync to ${APP}`, "Puts back every step of it at once.", "Undo sync…") : "",
@@ -314,28 +351,31 @@ async function pageSetup(main, at) {
       ${tool(8, "ffmpeg", "Plays loops and saves samples in a track's panel, keeps MP3 timing exact, and cuts mix clips.")}
       ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}</div></div>`;
   const changes = `<div class="card" id="changes" hidden></div>`;
+  const f = main.contains(document.activeElement) ? document.activeElement : null, had = f?.id && { id: f.id, from: f.selectionStart, to: f.selectionEnd };  // a redraw in place keeps the focus
   main.innerHTML = `<div class="page-head"><div><h2>Setup</h2><div class="muted">From a fresh install to everything in ${APP}. Each button runs the same command as in a terminal (shown as it runs), in the background: you can use the other tabs meanwhile.</div></div></div>
     <div id="jobpanel"></div>
     <div id="updatecard"></div>
-    <div class="card"><h3>Get started</h3><div class="steps">${models}${libStep}${scanStep}${hypeStep}</div>${st.next_step?.hidden && NEXT.plan(st, true) ? `<div class="note"><button class="linkish" id="su-strip">Show the next step at the top of the other tabs</button> (you hid it)</div>` : ""}</div>
+    <div id="su-learn"></div>
+    <div class="card"><h3>Get started</h3>${setupReady(st) ? "" : `<div class="small" style="margin-bottom:8px">${WHYDOT}<b>Not set up yet:</b> ${[!st.models.ready && "download the analysis models", !st.scan.tracks && "scan your music"].filter(Boolean).join(", then ")}.</div>`}<div class="steps">${models}${libStep}${scanStep}${hypeStep}</div>${st.next_step?.hidden && NEXT.plan(st, true) ? `<div class="note"><button class="linkish" id="su-strip">Show the next step at the top of the other tabs</button> (you hid it)</div>` : ""}</div>
     ${simple ? intoApp + changes + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + intoApp + changes}
     <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("su-quit", quitApp);
+  if (setupReady(st)) retrainBars($("#su-learn"), learnKinds(st), {}, 1, st);
   const changesShown = recentChanges();
   const go = runJob;
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };
-  bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");
+  bindVal("su-nml-path", "nmlPath"); bindVal("su-rb-path", "rbPath"); bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");
   bindVal("wr-colours", "colours", "checked"); bindVal("wr-only-traktor", "onlyTraktor", "checked"); bindVal("su-lexicon", "lexicon", "checked");
   const nml = async (body, btn) => {
     const msg = $("#su-nml-msg"), label = btn?.textContent;
     msg.hidden = true;
     if (btn) { btn.disabled = true; if (body.browse) btn.textContent = "Waiting for the file dialog…"; }
-    try { const r = await postJSON("/api/traktor/collection", body); if (!r.cancelled) { G_TRAKTOR = null; SETUP = null; await loadLibs().catch(() => {}); if (S.page === "setup") route(); else refreshSetupNote(); } }  // a long file dialog: you may be on another tab by now
+    try { const r = await postJSON("/api/traktor/collection", body); if (!r.cancelled) await djChanged(); }
     catch (e) { msg.hidden = false; msg.className = "small err"; msg.textContent = e.message; }
     finally { if (btn && document.contains(btn)) { btn.disabled = false; btn.textContent = label; } }
   };
-  on("su-nml-change", () => { $("#su-nml-pick").style.display = "contents"; $("#su-nml-change").style.display = "none"; ($("#su-nml-browse") || $("#su-nml-path")).focus(); });
+  on("su-nml-change", () => { SF.nmlPick = true; $("#su-nml-pick").style.display = "contents"; $("#su-nml-change").style.display = "none"; ($("#su-nml-browse") || $("#su-nml-path")).focus(); });
   on("su-nml-browse", e => nml({ browse: true }, e.currentTarget));
   on("su-nml-use", e => { const p = $("#su-nml-path").value.trim(); p ? nml({ path: p }, e.currentTarget) : $("#su-nml-path").focus(); });
   $("#su-nml-path")?.addEventListener("keydown", e => { if (e.key === "Enter") $("#su-nml-use").click(); });
@@ -344,7 +384,7 @@ async function pageSetup(main, at) {
     const msg = $("#su-nml-msg"), label = btn?.textContent;
     msg.hidden = true;
     if (btn) { btn.disabled = true; if (body.browse) btn.textContent = "Waiting for the file dialog…"; }
-    try { const r = await postJSON("/api/rekordbox/database", body); if (!r.cancelled) { G_TRAKTOR = null; SETUP = null; await loadLibs().catch(() => {}); if (S.page === "setup") route(); else refreshSetupNote(); } }  // a long file dialog: you may be on another tab by now
+    try { const r = await postJSON("/api/rekordbox/database", body); if (!r.cancelled) await djChanged(); }
     catch (e) { msg.hidden = false; msg.className = "small err"; msg.textContent = e.message; }
     finally { if (btn && document.contains(btn)) { btn.disabled = false; btn.textContent = label; } }
   };
@@ -352,9 +392,9 @@ async function pageSetup(main, at) {
     try { await postJSON("/api/dj-app", { app: r.value }); }
     catch (e) { const was = document.querySelector(`input[name="su-app"][value="${dj.app}"]`); if (was) was.checked = true;  // didn't change
       const msg = $("#su-nml-msg"); msg.hidden = false; msg.className = "small err"; msg.textContent = e.message; return; }
-    G_TRAKTOR = null; SF.gsrc = ""; await loadLibs().catch(() => {}); route();  // switched: redraw even if the library list didn't reload
+    await djChanged(true);
   });
-  on("su-rb-change", () => { $("#su-rb-pick").style.display = "contents"; $("#su-rb-change").style.display = "none"; ($("#su-rb-browse") || $("#su-rb-path")).focus(); });
+  on("su-rb-change", () => { SF.rbPick = true; $("#su-rb-pick").style.display = "contents"; $("#su-rb-change").style.display = "none"; ($("#su-rb-browse") || $("#su-rb-path")).focus(); });
   on("su-rb-browse", e => rbDb({ browse: true }, e.currentTarget));
   on("su-rb-use", e => { const p = $("#su-rb-path").value.trim(); p ? rbDb({ path: p }, e.currentTarget) : $("#su-rb-path").focus(); });
   $("#su-rb-path")?.addEventListener("keydown", e => { if (e.key === "Enter") $("#su-rb-use").click(); });
@@ -433,8 +473,11 @@ async function pageSetup(main, at) {
   });
   gBox();
   on("su-gtrain", () => {
-    if (SF.gsrc === "traktor_playlists") return SF.gpl.length >= 2 ? go("genres_train", { playlists: SF.gpl }) : gmsg("Tick at least two playlists first.", true);
-    if (SF.gsrc === "traktor_genres") return SF.ggenres.length >= 2 ? go("genres_train", { genres: SF.ggenres }) : gmsg("Tick at least two genres first.", true);
+    if (!SF.gsrc.startsWith("folder")) {
+      if (!G_TRAKTOR) return gBox();  // not read yet: nothing is listed to tick
+      const pl = SF.gsrc === "traktor_playlists", picked = gPicked(pl ? "gpl" : "ggenres");
+      return picked.length >= 2 ? go("genres_train", pl ? { playlists: picked } : { genres: picked }) : gmsg(`Tick at least two ${pl ? "playlists" : "genres"} first.`, true);
+    }
     const f = ($("#su-gfolder")?.value || "").trim(); f ? go("genres_train", { folder: f, ...(SF.gsrc === "folder_tags" ? { by_tag: true } : {}) }) : $("#su-gfolder")?.focus();
   });
   const gSwitch = async (mode, btn) => {
@@ -476,7 +519,7 @@ async function pageSetup(main, at) {
   on("su-tempo", () => go("tempo_scan", { bpm: +($("#su-bpm").value || 145) }));
   const lex = () => !!$("#su-lexicon")?.checked;
   on("su-load", () => writeDialog("tempo_load", { bpm: +($("#su-bpm").value || 145), lexicon: lex() }));
-  on("su-native", () => writeDialog("tempo_native", { lexicon: lex() }));
+  on("su-native", () => writeDialog("tempo_native", { lexicon: lex() || (!st.tempo.loaded && st.tempo.lexicon_loaded) }));
   on("wr-tag", () => writeDialog("tag", { multi: SF.multi }));
   on("wr-untag", () => writeDialog("untag"));
   on("wr-traktor", () => writeDialog("traktor", { colours: SF.colours, only_traktor: SF.onlyTraktor }));
@@ -498,30 +541,60 @@ async function pageSetup(main, at) {
   }
   Promise.all([updateCard(), changesShown]).then(() => { if (at === "changes") $("#changes")?.scrollIntoView({ block: "start" }); if (row?.isConnected) row.scrollIntoView({ block: "center" }); });  // once the card above it has its height
   jobPanel();
+  const back = had && document.getElementById(had.id);
+  if (back && !back.disabled) { back.focus({ preventScroll: true }); if (had.from != null) back.setSelectionRange(had.from, had.to); }
+}
+// What takes a log from `was` to `now` (lines cut off its start, others added at its end): [characters to cut, text to add].
+// null: another log
+function logEdit(was, now) {
+  for (let cut = 0; cut < was.length;) {
+    if (now.startsWith(was.slice(cut))) return [cut, now.slice(was.length - cut)];
+    const nl = was.indexOf("\n", cut);
+    if (nl < 0) break;
+    cut = nl + 1;
+  }
+  return null;
 }
 // The running (or last) job on the Setup page: progress, live log, result.
 let STOP_ERR = null;  // why the last Stop failed: {id, text}, kept across the panel's redraws
 function jobPanel() {
   const box = $("#jobpanel"), j = JOB.job;
   if (!box || S.page !== "setup") return;
-  if (!j || (j.dry_run && !j.running) || JOB.hidden === j.id) { box.innerHTML = ""; return; }
-  const pre = box.querySelector("pre.log"), atEnd = !pre || pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30, top = pre?.scrollTop;
-  const status = j.running ? `${progressBar(j, "100%")}<div class="small muted" style="margin-top:6px">${progressText(j)}${j.live ? ` · <span class="mono">${esc(j.live)}</span>` : ""}</div>`
-    : j.error === "Stopped." ? `<div class="muted"><b>Stopped</b> after ${mmss(j.elapsed)}. It carries on where it stopped next time.</div>`
-    : j.error ? `<div class="err">${esc(j.error)}</div>`
+  const shown = j && !(j.dry_run && !j.running) && JOB.hidden !== j.id, key = shown ? String(j.id) : "none";
+  // drawn anew for another job only: a poll changes just the parts that differ, so Stop keeps its focus and the log what's selected
+  if (box.dataset.job !== key) {
+    box.dataset.job = key;
+    box.innerHTML = `<div data-jp="start"></div>${shown ? `<div class="card" style="margin-bottom:16px"><div class="filters" style="margin-bottom:8px"><h3 style="margin:0" data-jp="label"></h3><div class="spacer"></div><span data-jp="button" style="display:contents"></span><span data-jp="stoperr" style="display:contents"></span></div>
+      <div class="mono small dim" style="margin-bottom:8px">${esc(j.command)}</div><div data-jp="status"></div><div data-jp="note"></div><pre class="log"></pre></div>` : ""}`;
+  }
+  const put = (part, html, wire) => {
+    const el = box.querySelector(`[data-jp="${part}"]`);
+    if (el.drawn === html) return;
+    el.drawn = html; el.innerHTML = html; wire?.(el);
+  };
+  put("start", JOB.startErr && `<div class="err" style="margin-bottom:16px">${esc(JOB.startErr)} <button style="margin-left:8px" id="jp-starterr">Hide</button></div>`,
+    el => { const x = el.querySelector("button"); if (x) x.onclick = () => { JOB.startErr = ""; jobPanel(); }; });
+  if (!shown) return;
+  put("label", `${esc(j.label)}${j.dry_run ? " (preview)" : ""}`);
+  put("button", !j.running ? `<button id="jp-x">Hide</button>` : `<button id="jp-stop" ${j.stopping ? "disabled" : ""}>${j.stopping ? "Stopping…" : "Stop"}</button>`, el => {
+    const btn = el.querySelector("button");
+    btn.onclick = btn.id === "jp-x" ? () => { JOB.hidden = j.id; JOB.flash = null; jobPanel(); jobBar(); } : () => {
+      btn.disabled = true; STOP_ERR = null; jobPanel();
+      postJSON("/api/jobs/stop", {}).then(jobPoll, err => { STOP_ERR = { id: j.id, text: forPage(err.message) }; btn.disabled = false; if (btn.isConnected) btn.focus(); jobPanel(); });
+    };
+  });
+  put("stoperr", j.running && STOP_ERR?.id === j.id ? `<span class="small err">${esc(STOP_ERR.text)}</span>` : "");
+  put("status", j.running ? `${progressBar(j, "100%")}<div class="small muted" style="margin-top:6px">${progressText(j)}${j.live ? ` · <span class="mono">${esc(j.live)}</span>` : ""}</div>`
+    : j.error === "Stopped." ? `<div class="muted"><b>Stopped</b> after ${mmss(j.elapsed)}.${jobResumes(j) ? " It carries on where it stopped next time." : ""}</div>`
+    : j.error ? `<div class="err">${esc(forPage(j.error))}</div>`
     : `<div style="color:var(--good)"><b>✓ Finished</b> in ${mmss(j.elapsed)}.${j.result?.this_run ? ` Analysed ${plural(j.result.this_run.analyzed, "track")}${j.result.this_run.errors ? `, ${j.result.this_run.errors} errors` : ""}.` : ""}</div>
-      ${j.result ? `<details style="margin-top:6px"><summary class="small muted" style="cursor:pointer">Everything it reported</summary><div class="tree">${tree(j.result)}</div></details>` : ""}`;
-  box.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="filters" style="margin-bottom:8px"><h3 style="margin:0">${esc(j.label)}${j.dry_run ? " (preview)" : ""}</h3><div class="spacer"></div>
-      ${j.running ? `<button id="jp-stop" ${j.stopping ? "disabled" : ""}>${j.stopping ? "Stopping…" : "Stop"}</button>${STOP_ERR?.id === j.id ? ` <span class="small err">${esc(STOP_ERR.text)}</span>` : ""}` : `<button id="jp-x">Hide</button>`}</div>
-    <div class="mono small dim" style="margin-bottom:8px">${esc(j.command)}</div>${status}
-    ${j.running ? `<div class="note">Stopping is safe: it keeps what's done and carries on next time. Closing this page doesn't stop it; stopping the web server does.</div>` : ""}
-    <pre class="log">${esc(JOB.lines.slice(-400).join("\n")) || "…"}</pre></div>`;
-  const p2 = box.querySelector("pre.log");
-  p2.scrollTop = atEnd ? p2.scrollHeight : top;
-  $("#jp-stop")?.addEventListener("click", e => { const btn = e.currentTarget; btn.disabled = true;
-    STOP_ERR = null;
-    postJSON("/api/jobs/stop", {}).then(jobPoll, err => { STOP_ERR = { id: j.id, text: err.message }; jobPanel(); }); });
-  $("#jp-x")?.addEventListener("click", () => { JOB.hidden = j.id; JOB.flash = null; jobPanel(); jobBar(); });
+      ${j.result ? `<details style="margin-top:6px"><summary class="small muted" style="cursor:pointer">Everything it reported</summary><div class="tree">${tree(j.result)}</div></details>` : ""}`);
+  put("note", j.running ? `<div class="note">Stopping is safe: ${jobResumes(j) ? "it keeps what's done and carries on next time" : "nothing half-made is left, and it starts over next time"}. Closing this page doesn't stop it; stopping the web server does.</div>` : "");
+  const pre = box.querySelector("pre.log"), text = JOB.lines.slice(-400).join("\n") || "…", t = pre.firstChild;
+  if (t?.data === text) return;
+  const atEnd = !t || pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30, top = pre.scrollTop, e = t && logEdit(t.data, text);
+  if (e) { t.appendData(e[1]); if (e[0]) t.deleteData(0, e[0]); } else pre.textContent = text;
+  pre.scrollTop = atEnd ? pre.scrollHeight : top;
 }
 JOB.listeners.add(jobPanel);
 

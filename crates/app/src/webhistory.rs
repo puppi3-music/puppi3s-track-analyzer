@@ -138,15 +138,16 @@ fn changed(r: &Json) -> bool {
     let parts: Vec<&Json> = if field(r, "changed").is_some() { vec![r] }
         else { o.iter().map(|(_, v)| v).filter(|v| matches!(v, Json::Object(_))).collect() };
     let flags: Vec<bool> = parts.iter().filter_map(|d| field(d, "changed")).map(Json::truthy).collect();
-    let counts: Vec<bool> = ["written", "restored"].iter().filter_map(|k| field(r, k)).map(Json::truthy).collect();
+    let counts: Vec<bool> = ["written", "marked_up_to_date", "restored"].iter().filter_map(|k| field(r, k)).map(Json::truthy).collect();
     if !flags.is_empty() { flags.contains(&true) } else { counts.is_empty() || counts.contains(&true) }
 }
 
 /// How big a write was, from its report: "2 genres, 109 hype scores, cues on 3 tracks". Empty when it doesn't say.
 fn size(action: &str, r: &Json) -> String {
-    const COUNTS: [(&str, &str, &str); 9] = [("added", "track added", "tracks added"), ("relinked", "track relinked", "tracks relinked"),
+    const COUNTS: [(&str, &str, &str); 10] = [("added", "track added", "tracks added"), ("relinked", "track relinked", "tracks relinked"),
         ("genres_updated", "genre", "genres"), ("genres_changed", "genre", "genres"), ("colours_set", "colour", "colours"),
         ("colours_changed", "colour", "colours"), ("comment_updated", "hype score", "hype scores"), ("written", "file", "files"),
+        ("marked_up_to_date", "file that had its names", "files that had their names"),
         ("restored", "file", "files")];
     let n = |r: &Json, k: &str| match field(r, k) {
         Some(Json::Int(n)) if *n > 0 => Some(*n),
@@ -225,6 +226,32 @@ fn rows(noted: Vec<Json>, backups: &[Backup], app: &str) -> Vec<Json> {
     // two backups within a second are one row
     out.dedup_by(|b, a| text(a, "at") == text(b, "at") && field(a, "action").is_none() && field(b, "action").is_none());
     out
+}
+
+/// GET /api/undo/preview?action=: what undoing the last change to Traktor (a sync: all its steps) puts back, as the previews'
+/// rows. Empty for Rekordbox and where there's nothing to read: the undo itself says why it can't.
+pub fn undo_preview(_: &Ctx, q: &Query) -> J {
+    let none = || Ok(obj(vec![]));
+    if tk::app()? != "traktor" {
+        return none();
+    }
+    let nml = tk::find_collection(None)?;
+    let last = match q.get("action") {
+        Some(a @ ("sync_undo" | "copy_undo")) => {
+            let f = host::home().join(if a == "copy_undo" { super::COPY_LAST } else { super::SYNC_LAST });
+            let Some(Ok(v)) = std::fs::read_to_string(f).ok().map(|t| pyjson::loads(&t)) else { return none() };
+            let Some(Json::List(steps)) = jget(&v, "steps") else { return none() };
+            // the first step's: the collection before any of them
+            let first = steps.iter().map(|w| text(w, "backup")).find(|b| !std::path::Path::new(&format!("{b}.restored")).exists());
+            first.map(std::path::PathBuf::from)
+        }
+        _ => library::write::latest_backup(&nml, tk::BACKUP_PREFIX),
+    };
+    let Some(b) = last.filter(|b| b.is_file()) else { return none() };
+    let (tracks, lists) = library::changes::collection(&library::traktor::read_text(&nml)?, &library::traktor::read_text(&b)?);
+    let mut out = vec![];
+    tk::put_changes(&mut out, tracks, lists);
+    Ok(Json::Object(out))
 }
 
 /// GET /api/history: {changes: [{at, label, size, undone, undo?, edit?}]}; `undo` only on the one that can be undone.

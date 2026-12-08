@@ -46,7 +46,7 @@
 <ul>
   <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li><code>cues</code> and <code>grids</code> work on tracks with a beat grid in your DJ app: let it analyse your tracks first. They read the grid and your own cues; they never change the grid while measuring.</li>
-  <li>Approving cues and grid fixes happens on the web page (a track's <b>Cues and phrases</b> and <b>Beat grid</b> sections). From a terminal you learn, listen, look at one track and write what you approved.</li>
+  <li>Approving cues and grid fixes happens on the web page (a track's <b>Cues and phrases</b> section, with <b>Beat grid</b> under the waveform). From a terminal you learn, listen, look at one track and write what you approved.</li>
   <li>Learning, listening and checking are fine with your DJ app open. Quit it before <code>cues apply</code>, <code>grids apply</code> and <code>sync</code>: they refuse while it runs. Their <code>--dry-run</code> works either way.</li>
   <li>Everything that writes makes a backup first and has <code>--dry-run</code> and an undo.</li>
 </ul>
@@ -175,7 +175,7 @@ dj-track-analyzer cues apply</pre></div>
   <li>It looks at up to six 8-bar stretches per track where the kick plays. About 3 minutes for 470 tracks the first time, then only new and changed grids.</li>
   <li>Each track reads as <i>on the kicks</i> (within a few ms), off by a steady amount of 10 ms or more (e.g. <i>kick +14 ms</i>), <i>BPM drifts</i> or <i>couldn't tell</i>.</li>
   <li><i>BPM drifts</i> means the BPM in your DJ app is slightly off. Moving the grid can't fix that; fix the BPM there.</li>
-  <li>Approve fixes in each track's <b>Beat grid</b> section on the web page; the Tracks filter <b>Grid off the kicks or drifting</b> lists them.</li>
+  <li>Approve fixes beside <b>Beat grid</b>, under each track's waveform on the web page; the Tracks filter <b>Grid off the kicks or drifting</b> lists them.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>

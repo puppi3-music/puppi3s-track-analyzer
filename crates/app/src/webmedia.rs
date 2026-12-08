@@ -475,13 +475,43 @@ fn rb_stretch(c: &Ctx, x: &[f32], sr: u32, src: f64, target: f64) -> Result<Vec<
 }
 
 /// analysis.stretch(stereo, sr, src, target) for the analysis (`tempo scan`): Rubber Band's R2 engine with
-/// STRETCH_ANALYSIS, run to the end; the audio as it is at the same BPM.
+/// STRETCH_ANALYSIS, run to the end; the audio as it is at the same BPM. `--no-threads`: the same audio for less CPU,
+/// and sooner while the scan's other workers keep every core busy (docs/notes/tempo-lexicon-mixes.md).
 #[cfg_attr(not(feature = "tf"), allow(dead_code))]
 pub(crate) fn stretch_analysis(x: &[f32], sr: u32, src: f64, target: f64) -> Result<Vec<f32>, Error> {
     if src == target {
         return Ok(x.to_vec());
     }
-    rb_run(&["-2", "-c", "6", "--centre-focus"], x, sr, src, target, None)
+    // turned down before and up after: Rubber Band's output clips at 0 dBFS, and when it would, it starts again with
+    // less gain, which left the view's audio quieter than the track (docs/notes/bugs.md). R2 itself loses 1-2 dB more,
+    // about evenly over the bands: up to the track's own level, so the models and the loudness read the same one
+    let down = headroom(x);
+    let quiet: Vec<f32> = x.iter().map(|v| v * down).collect();
+    let mut y = rb_run(&["-2", "-c", "6", "--centre-focus", "--no-threads"], &quiet, sr, src, target, None)?;
+    let up = match rms(x) / rms(&y) {
+        g if g.is_finite() && g > 0.0 => g as f32,
+        _ => 1.0 / down, // silence
+    };
+    y.iter_mut().for_each(|v| *v *= up);
+    Ok(y)
+}
+
+/// The level of `x` over all its samples (0/0, not a number, for none).
+#[cfg_attr(not(feature = "tf"), allow(dead_code))]
+fn rms(x: &[f32]) -> f64 {
+    (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
+}
+
+/// The gain that leaves the stretch 18 dB or more above `x`'s highest peak: a power of two, so turning a float down and
+/// up again changes nothing in it.
+#[cfg_attr(not(feature = "tf"), allow(dead_code))]
+fn headroom(x: &[f32]) -> f32 {
+    let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let mut g = 0.125;
+    while peak * g > 0.125 && g > f32::MIN_POSITIVE {
+        g *= 0.5;
+    }
+    g
 }
 
 /// Rubber Band with these engine options from src to target BPM on a float WAV of `x`, its output decoded; with
@@ -696,6 +726,19 @@ pub fn upload_name(name: &str) -> Result<PathBuf, Error> {
     Ok(uploads().join(name))
 }
 
+/// Whether a recording was a file dropped on the page, whose copy there goes when it's analysed.
+pub(super) fn was_dropped(recording: &str) -> bool {
+    Path::new(recording).parent() == Some(uploads().as_path())
+}
+
+/// POST /api/mix-upload/discard {path}: a dropped mix's copy that no job took (its dialog was closed).
+pub fn discard_upload(_: &Ctx, b: &Body) -> J {
+    let p = PathBuf::from(pystr(body(b, "path")?));
+    let gone = p.parent() == Some(uploads().as_path()) && super::webjobs::refuse_busy("").is_ok() && std::fs::remove_file(&p).is_ok();
+    let _ = std::fs::remove_dir(uploads()); // only when it's empty
+    Ok(obj(vec![("discarded", Json::Bool(gone))]))
+}
+
 /// web.clear_uploads().
 pub fn clear_uploads() {
     let _ = std::fs::remove_dir_all(uploads());
@@ -838,6 +881,39 @@ pub fn export_piece(c: &Ctx, b: &Body) -> J {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn headroom_is_a_power_of_two_below_the_peak() {
+        assert_eq!(headroom(&[0.0, 0.0]), 0.125);
+        assert_eq!(headroom(&[0.5, -1.0]), 0.125);
+        assert_eq!(headroom(&[0.5, -1.01]), 0.0625); // a decoded MP3 goes past 0 dBFS
+        assert_eq!(headroom(&[3.9]), 0.03125);
+        assert!(headroom(&[f32::INFINITY]) > 0.0);
+        for v in [0.1f32, -0.999_999_9, 1.234_567_8] {
+            assert_eq!(v * headroom(&[v]) / headroom(&[v]), v);
+        }
+    }
+
+    /// A loud track comes out of the analysis's stretch as loud as it went in, and above 0 dBFS where it has to
+    /// (Rubber Band alone turns it down until nothing clips). Only where Rubber Band is installed.
+    #[cfg(feature = "tf")]
+    #[test]
+    fn the_stretch_keeps_the_loudness() {
+        if rubberband().is_err() {
+            return;
+        }
+        let sr = 44100u32;
+        let sig = |i: usize| {
+            let t = i as f64 / sr as f64;
+            [55.0, 220.0, 331.0, 1250.0, 5200.0].iter().map(|f| (t * f * std::f64::consts::TAU).sin()).sum::<f64>()
+        };
+        let x: Vec<f32> = (0..sr as usize * 6).flat_map(|i| { let v = sig(i).clamp(-1.0, 1.0) as f32; [v, v] }).collect(); // a limiter's square tops
+        let y = stretch_analysis(&x, sr, 126.0, 145.0).ok().unwrap();
+        assert!((20.0 * (rms(&y) / rms(&x)).log10()).abs() < 0.001, "{} {}", rms(&x), rms(&y));
+        assert!(y.iter().any(|v| v.abs() > 1.0)); // nothing cut it off
+        let y = stretch_analysis(&vec![0.0; sr as usize * 2], sr, 126.0, 145.0).ok().unwrap();
+        assert!(!y.is_empty() && y.iter().all(|v| v.abs() < 1e-4)); // silence stays silence
+    }
 
     fn fnv(b: &[u8]) -> u64 {
         b.iter().fold(0xcbf29ce484222325u64, |h, x| (h ^ *x as u64).wrapping_mul(0x100000001b3))

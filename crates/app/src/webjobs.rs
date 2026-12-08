@@ -48,7 +48,7 @@ fn opt_s(v: Option<String>) -> Json {
 }
 
 /// str(e) of an error (what jobs.py logs): the message without Python's type name.
-fn message(e: &Error) -> String {
+pub(super) fn message(e: &Error) -> String {
     match e {
         Error::Py(m) => m.strip_prefix(tk::CONFIRM).and_then(|x| x.split_once('\u{1}')).map(|x| x.1.to_string())
             .unwrap_or_else(|| m.split_once(": ").map_or(m.clone(), |x| x.1.to_string())),
@@ -291,12 +291,22 @@ fn start(action: &str, options: &Json, dry_run: bool, c: &Ctx) -> J {
         }
         _ => None,
     };
-    let runs = match &files {
+    let mut runs = match &files {
         Some(l) => l.iter().map(|f| build(&with_file(options, f))).collect::<Result<Vec<_>, _>>()?,
         None => vec![build(options)?],
     };
     if runs.is_empty() {
         return value_err("Pick a recording");
+    }
+    if ["mix_peaks", "mix_transcode"].contains(&action) {
+        runs[0].extend(c.dirs.iter().flat_map(|d| ["--logs".to_string(), d.display().to_string()])); // the mixes the page lists
+        if let Json::Object(o) = options
+            && let Some(Json::List(ids)) = get(o, "ids")
+        {
+            for id in ids {
+                runs[0].push(format!("--mix={}", wr::saved_path(&c.dirs, &pystr(id))?.display()));
+            }
+        }
     }
     let mut runs: Vec<(String, Vec<String>)> = if action == "analyze_mix" {
         runs.into_iter().map(|a| (format!("Analysing {}", library::pathpy::name(&a[1], cfg!(windows)).unwrap_or_default()), a)).collect()
@@ -735,12 +745,13 @@ const CHANNELS: [&str; 2] = ["stable", "dev"];
 const DEV_TAG: &str = "dev";
 const FIRST_SEEN: &str = "1.0.1";
 /// update.AFTER: version → the steps a release needs after updating to it. 2.0.0: TensorFlow is the data folder's
-/// download now, where 1.x had it in .venv (docs/RUST.md 15-10).
-const AFTER: [(&str, &[&str]); 3] = [("1.3.0", &["regenre"]), ("1.4.1", &["regenre"]), ("2.0.0", &["models"])];
-pub(crate) const STEPS: [(&str, &str); 4] = [
+/// download now, where 1.x had it in .venv (docs/RUST.md 15-10); the views' stretch changed (colors::VIEW_STRETCH).
+const AFTER: [(&str, &[&str]); 3] = [("1.3.0", &["regenre"]), ("1.4.1", &["regenre"]), ("2.0.0", &["models", "views"])];
+pub(crate) const STEPS: [(&str, &str); 5] = [
     ("models", "Download the new analysis models"),
     ("regenre", "Work out the genres again (the genre list changed; seconds)"),
     ("rescan", "Analyse every track again (the analysis changed; about half an hour per 500 tracks)"),
+    ("views", "Scan your tempo views again (their analysis changed; about half an hour each per 500 tracks)"),
     ("train", "Update the training of your colour scale"),
 ];
 /// The launchers start the page again when it stops with this.
@@ -763,6 +774,23 @@ pub(crate) fn version_key(v: &str) -> [u128; 3] {
         k[i] = m.as_str().parse().unwrap_or(u128::MAX);
     }
     k
+}
+
+/// A beta's version (2.0.0a1, 2.0.0b1, 2.0.0rc1: docs/RELEASING.md), as its tag without the v.
+pub(crate) fn is_beta(v: &str) -> bool {
+    static BETA: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^v?\d+(\.\d+)*(a|b|rc)\d+$").unwrap());
+    BETA.is_match(v)
+}
+
+/// Which of two versions is newer: version_key, then 2.0.0b1 < 2.0.0b2 < 2.0.0rc1 < 2.0.0. The steps after an update
+/// compare version_key alone: 2.0.0's are due on its first beta, and not again on 2.0.0.
+fn release_key(v: &str) -> ([u128; 3], (char, u128)) {
+    let pre = is_beta(v).then(|| {
+        let v = v.trim_start_matches('v');
+        let n = v.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        (v.chars().find(char::is_ascii_lowercase).unwrap_or('a'), v[n..].parse().unwrap_or(u128::MAX))
+    });
+    (version_key(v), pre.unwrap_or(('z', 0)))
 }
 
 fn setting(k: &str) -> Result<Option<Json>, Error> {
@@ -1115,7 +1143,7 @@ fn is_sha(x: &str) -> bool {
 /// update._dev_entry(r): the `dev` prerelease as a release.
 fn dev_entry(r: &Json) -> Result<Option<Json>, Error> {
     static COMMIT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?mi)^Commit:\s*([0-9a-f]{7,40})\s*$").unwrap());
-    static BASE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^Based on:\s*v(\d+(?:\.\d+)*)").unwrap());
+    static BASE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^Based on:\s*v(\d+(?:\.\d+)*(?:(?:a|b|rc)\d+\b)?)").unwrap());
     let notes = text_of(r, "body")?;
     let sha = match COMMIT.captures(&notes) {
         Some(m) => m[1].to_string(),
@@ -1137,7 +1165,8 @@ pub(crate) fn jstr(v: &Json, k: &str) -> String {
     }
 }
 
-/// update.releases(dev): the app's releases (tags v…), newest first; with `dev`, the dev build at the end.
+/// update.releases(dev): the app's releases (tags v…), newest first, betas (GitHub's prereleases tagged as is_beta has
+/// it) among them marked "beta"; with `dev`, the dev build at the end.
 pub(crate) fn releases(dev: bool) -> Result<Vec<Json>, Error> {
     releases_with(dev, releases_json)
 }
@@ -1177,7 +1206,8 @@ fn releases_with(dev: bool, get: impl Fn(&str) -> Result<Vec<u8>, Error>) -> Res
         if dev && tag == DEV_TAG && extra.is_empty() {
             extra = dev_entry(r)?.into_iter().collect();
         }
-        if field(r, "prerelease").is_some_and(Json::truthy) || !TAG.is_match(&tag) {
+        let pre = field(r, "prerelease").is_some_and(Json::truthy);
+        if pre && !(tag.starts_with('v') && is_beta(&tag)) || !pre && !TAG.is_match(&tag) {
             continue;
         }
         let mut e = vec![("version".to_string(), s(&tag[1..])), ("tag".into(), s(&tag)), ("label".into(), s(&tag[1..])),
@@ -1186,23 +1216,31 @@ fn releases_with(dev: bool, get: impl Fn(&str) -> Result<Vec<u8>, Error>) -> Res
         for (_, key, _, ends) in ASSETS {
             e.push((key.into(), asset(r, ends)?));
         }
+        if pre {
+            e.push(("beta".into(), Json::Bool(true)));
+        }
         out.push(Json::Object(e));
     }
-    out.sort_by_key(|r| std::cmp::Reverse(version_key(&jstr(r, "version"))));
+    out.sort_by_key(|r| std::cmp::Reverse(release_key(&jstr(r, "version"))));
     out.extend(extra);
     Ok(out)
+}
+
+/// Whether a copy of version `now` may be offered release `r`: a beta only goes to copies on a beta of that version.
+fn offered(r: &Json, now: &str) -> bool {
+    !field(r, "beta").is_some_and(Json::truthy) || is_beta(now) && version_key(&jstr(r, "version")) == version_key(now)
 }
 
 /// update.pick(rel, now, commit, chan): (the release to install or None, the releases whose notes to show).
 fn pick(rel: &[Json], now: &str, commit: Option<&str>, chan: &str) -> (Option<Json>, Vec<Json>) {
     let is_dev = |r: &&Json| field(r, "dev").is_some_and(Json::truthy);
     let stable: Vec<&Json> = rel.iter().filter(|r| !is_dev(r)).collect();
-    let newer: Vec<Json> = stable.iter().filter(|r| version_key(&jstr(r, "version")) > version_key(now)).map(|r| (*r).clone()).collect();
+    let newer: Vec<Json> = stable.iter().filter(|r| release_key(&jstr(r, "version")) > release_key(now)).map(|r| (*r).clone()).collect();
     let dev = if chan == "dev" { rel.iter().find(is_dev) } else { None };
     if let Some(d) = dev
         && jstr(d, "commit") != commit.unwrap_or("")
-        && version_key(&jstr(d, "version")) >= version_key(now)
-        && !stable.first().is_some_and(|s0| version_key(&jstr(s0, "version")) > version_key(&jstr(d, "version")))
+        && release_key(&jstr(d, "version")) >= release_key(now)
+        && !stable.first().is_some_and(|s0| release_key(&jstr(s0, "version")) > release_key(&jstr(d, "version")))
     {
         return (Some(d.clone()), vec![d.clone()]);
     }
@@ -1228,7 +1266,9 @@ fn check_at(app: &Path, chan: impl FnOnce() -> Result<String, Error>, rel: impl 
     let (now, commit, kind, chan) = (super::appcmds::version_at(app)?, installed_commit_at(app), install_kind_at(app), chan()?);
     let mut st: Vec<(String, Json)> = vec![("installed".into(), s(&now)), ("commit".into(), opt_s(commit.clone())),
         ("channel".into(), s(&chan)), ("kind".into(), s(kind)), ("checked".into(), s(crate::web::local_now())), ("page".into(), s(page()))];
-    let rel = rel(chan == "dev")?;
+    st.push(("beta".into(), Json::Bool(is_beta(&now))));
+    let mut rel = rel(chan == "dev")?;
+    rel.retain(|r| offered(r, &now));
     if rel.is_empty() {
         st.push(("latest".into(), Json::Null));
         st.push(("newer".into(), Json::Bool(false)));
@@ -1309,6 +1349,15 @@ fn steps_in(after: &[(&str, &[&str])], old: &str, new: &str) -> Vec<&'static str
     STEPS.iter().map(|x| x.0).filter(|k| want.contains(k)).collect()
 }
 
+/// [`steps_between`] for this library: "views" only with a tempo view to scan.
+pub(crate) fn steps_here(old: &str, new: &str) -> Result<Vec<&'static str>, Error> {
+    let mut steps = steps_between(old, new);
+    if steps.contains(&"views") && library::jobs::tempo_views(&host::home().display().to_string())?.is_empty() {
+        steps.retain(|k| *k != "views");
+    }
+    Ok(steps)
+}
+
 /// update.mark_seen().
 fn mark_seen() -> J {
     let v = installed_version()?;
@@ -1325,7 +1374,7 @@ fn pending_steps() -> J {
         _ => s(if host::home().join("collection.db").exists() { FIRST_SEEN } else { &now }),
     };
     let seen_s = wr::py_str(&seen);
-    let steps = if version_key(&seen_s) < version_key(&now) { steps_between(&seen_s, &now) } else { vec![] };
+    let steps = if version_key(&seen_s) < version_key(&now) { steps_here(&seen_s, &now)? } else { vec![] };
     if steps.is_empty() && seen != s(&now) {
         mark_seen()?;
     }
@@ -1428,7 +1477,7 @@ fn deb_previous(installed: &str) -> Result<Option<String>, Error> {
         save_setting("version_ran", Some(s(installed)))?;
     }
     Ok(match setting("version_before")? {
-        Some(Json::Str(b)) if version_key(&b) < version_key(installed) => Some(b),
+        Some(Json::Str(b)) if release_key(&b) < release_key(installed) => Some(b),
         _ => None,
     })
 }
@@ -1635,6 +1684,9 @@ mod tests {
         j.into_inner().unwrap()
     }
 
+    /// The tests that call releases_with, which sets RELEASES_PAGE for all of them.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
     #[test]
     fn log_lines_meters_marks_and_progress_as_jobs_py() {
         // a meter (only shown as `live`, its last value ending in "\r\n"); the mark after a meter without a newline;
@@ -1699,8 +1751,8 @@ mod tests {
         assert_eq!(version_key("1.1"), version_key("1.1.0"));
         assert_eq!(steps_between("1.2.0", "1.4.1"), ["regenre"]);
         assert!(steps_between("1.4.1", "1.5.0").is_empty());
-        assert_eq!(steps_between("1.5.0", "2.0.0"), ["models"]); // 1.x's TensorFlow was in .venv
-        assert_eq!(steps_between("1.2.0", "2.0.0"), ["models", "regenre"]);
+        assert_eq!(steps_between("1.5.0", "2.0.0"), ["models", "views"]); // 1.x's TensorFlow was in .venv
+        assert_eq!(steps_between("1.2.0", "2.0.0"), ["models", "regenre", "views"]);
         assert_eq!(shlex_split("uv run x 'a b' 'it'\"'\"'s'"), ["uv", "run", "x", "a b", "it's"]);
     }
 
@@ -1745,6 +1797,62 @@ mod tests {
         assert!(!super::super::appcmds::version_at(&host::project()).unwrap().is_empty()); // the real pyproject.toml has one
         assert_eq!(version_key("dev"), [0, 0, 0]);
         assert_eq!(version_key("1.3.1-dev-abc1234"), [1, 3, 1]);
+        // a beta comes before its release, and after everything before it
+        for w in ["1.5.0", "2.0.0a1", "2.0.0b1", "v2.0.0b2", "2.0.0b10", "2.0.0rc1", "v2.0.0", "2.0.1b1", "2.0.1"].windows(2) {
+            assert!(release_key(w[0]) < release_key(w[1]), "{w:?}");
+        }
+        assert_eq!(release_key("v2.0.0b1"), release_key("2.0.0b1"));
+        assert_eq!(release_key("1.3.1-dev-abc1234"), release_key("1.3.1"));
+        assert!(is_beta("2.0.0b1") && is_beta("v2.0.0rc2") && !is_beta("2.0.0") && !is_beta("2.0.0-beta") && !is_beta("1.3.1-dev-abc1"));
+    }
+
+    /// 2.0.0b1 → 2.0.0: a copy on a release is never offered a beta; one on a beta gets that version's newer betas, then
+    /// any release; a step 2.0.0 needs comes with its first beta, once.
+    #[test]
+    fn betas_reach_only_copies_on_that_beta() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let app = tmp("beta");
+        let list = |tags: &[&str]| format!("[{}]", tags.iter().map(|t| gh(t, is_beta(t), "", "main", "x.zip")).collect::<Vec<_>>().join(", "));
+        let offer = |now: &str, tags: &[&str]| {
+            std::fs::write(app.join("pyproject.toml"), format!("version = \"{now}\"\n")).unwrap();
+            let l = list(tags);
+            let st = check_at(&app, || Ok("stable".into()), |dev| releases_with(dev, |_| Ok(l.clone().into_bytes()))).unwrap();
+            assert_eq!(field(&st, "beta"), Some(&Json::Bool(is_beta(now))));
+            (field(&st, "newer").unwrap().truthy(), field(&st, "latest").map_or("-".into(), wr::py_str))
+        };
+        let b12 = ["v2.0.0b2", "v2.0.0b1", "v1.5.0"];
+        assert_eq!(offer("1.5.0", &b12), (false, "1.5.0".into()));
+        assert_eq!(offer("2.0.0b1", &b12), (true, "2.0.0b2".into()));
+        assert_eq!(offer("2.0.0b2", &b12), (false, "2.0.0b2".into()));
+        let out = ["v2.0.0", "v2.0.0b2", "v2.0.0b1", "v2.1.0b1", "v1.5.0"];
+        for now in ["1.5.0", "2.0.0b1", "2.0.0b2"] {
+            assert_eq!(offer(now, &out), (true, "2.0.0".into()), "{now}");
+        }
+        assert_eq!(offer("2.0.0", &out), (false, "2.0.0".into()));
+        // a release candidate: the same, after the betas and before the release, in whatever order GitHub lists them
+        let rc = ["v2.0.0b3", "v2.0.0rc1", "v2.0.0rc10", "v2.0.0b1", "v2.0.0rc2", "v1.5.0"];
+        assert_eq!(offer("1.5.0", &rc), (false, "1.5.0".into()));
+        for now in ["2.0.0b1", "2.0.0b3", "2.0.0rc1", "2.0.0rc2"] {
+            assert_eq!(offer(now, &rc), (true, "2.0.0rc10".into()), "{now}");
+        }
+        assert_eq!(offer("2.0.0rc10", &rc), (false, "2.0.0rc10".into()));
+        assert_eq!(offer("2.0.0rc10", &["v2.0.0", "v2.0.0rc10", "v2.0.1rc1"]), (true, "2.0.0".into()));
+        assert_eq!(offer("2.0.0", &["v2.0.0", "v2.0.0rc10", "v2.0.1rc1"]), (false, "2.0.0".into()));
+        // a v…b1 not marked a prerelease isn't a release; a prerelease tagged as a release isn't a beta
+        let odd = format!("[{}, {}, {}]", gh("v2.0.0b1", false, "", "main", "x.zip"), gh("v2.0.1", true, "", "main", "x.zip"),
+                          gh("v1.5.0", false, "", "main", "x.zip"));
+        let r = releases_with(false, |_| Ok(odd.clone().into_bytes())).unwrap();
+        assert_eq!(r.iter().map(|r| jstr(r, "version")).collect::<Vec<_>>(), ["1.5.0"]);
+        // a dev build of a beta gives way to its release
+        let dev = gh("dev", true, &format!("Commit: {SHA}\nBased on: v2.0.0b1 (changes since v1.5.0)\n"), SHA, "d.zip");
+        let l = format!("[{dev}, {}]", gh("v2.0.0", false, "", "main", "x.zip"));
+        let r = releases_with(true, |_| Ok(l.clone().into_bytes())).unwrap();
+        assert_eq!(jstr(&pick(&r, "2.0.0b1", Some(SHA2), "dev").0.unwrap(), "tag"), "v2.0.0");
+        assert_eq!(steps_between("1.5.0", "2.0.0b1"), ["models", "views"]);
+        assert_eq!(steps_between("1.5.0", "2.0.0rc1"), ["models", "views"]);
+        assert!(steps_between("2.0.0b1", "2.0.0rc1").is_empty() && steps_between("2.0.0rc1", "2.0.0").is_empty());
+        assert!(steps_between("2.0.0b1", "2.0.0").is_empty());
+        let _ = std::fs::remove_dir_all(&app);
     }
 
     #[test]
@@ -1788,6 +1896,7 @@ mod tests {
     /// GitHub's answers (the repos asked for, in order, and RELEASES_PAGE after) in one test: RELEASES_PAGE is shared.
     #[test]
     fn releases_as_github_lists_them() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         // an error message is an error
         let e = releases_with(false, |_| Ok(br#"{"message": "API rate limit exceeded"}"#.to_vec())).unwrap_err();
         assert!(format!("{e:?}").contains("rate limit"), "{e:?}");

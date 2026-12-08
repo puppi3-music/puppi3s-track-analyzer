@@ -1,12 +1,12 @@
 # <img src="puppi3-icon.png" alt="" width="40" align="center"> Puppi3's Track Analyzer
 
-Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgenre, mood, your own Traktor colour scale and a hype score, synced into **Traktor Pro 4** (and optionally Lexicon). Fully offline, no length limit, free.
+Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgenre, mood, your own Traktor colour scale and a hype score, synced into **Traktor Pro 4** or **Rekordbox 7** (and optionally Lexicon). Fully offline, no length limit, free.
 
-> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-track-analyzer/)** (also in the project as `docs/GUIDE.html`). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference. How much faster 2.0 is: [docs/SPEED.md](docs/SPEED.md).
+> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-track-analyzer/)** (2.0's own is **Guide** at the foot of the page, and `docs/GUIDE.html` in the project). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference. How much faster 2.0 is: [docs/SPEED.md](docs/SPEED.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/cues-dark.png">
-  <img src="docs/img/cues-light.png" alt="A track's waveform in the web page, coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, and six loop ideas L1-L6 described by their sound">
+  <img src="docs/img/cues-light.png" alt="A track's waveform in the web page, coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, six loop ideas L1-L6 described by their sound, and whether the beat grid is on the kicks">
 </picture>
 
 *One track in the web page: your hot cues on Traktor's beat grid, and the cues and mix loops the analyzer suggests (learned from where you put yours). Loop ideas are named by what plays in them, and every pad plays from the page.*
@@ -136,18 +136,22 @@ The **Setup** tab says when a new release is out, with its notes. Press **Update
 
 Going back: **Go back to …** on the same card returns to the version you had (the Mac app kept, the earlier release's setup, or the zip's backed-up files). On a `.deb` the card links the earlier release's `.deb` with the same line instead; apt asks before installing an older version, answer **y**.
 
-If a release needs a step afterwards (genres again, a rescan, new models), the card offers it as a button.
+If a release needs a step afterwards (genres again, a rescan, your tempo views again, new models), the card offers it as a button.
 
 To check, the page asks GitHub for the newest release at most every 6 hours, and nothing else is sent. Untick **check when the page opens** to turn that off (**Check now** still works).
 
-**Stable or Dev.** The zip's card has an **Updates: Stable / Dev** switch. Stable (the default) installs only finished releases. Dev installs the newest work in progress, rebuilt after every change to the app: new things arrive first, but may have bugs. Switching back to Stable never goes back a version: you keep the dev build until the next release is out. The installers stay on Stable (dev builds come only as a zip), and a git clone follows `main` anyway. Other ways to update:
+**Stable or Dev.** The zip's card has an **Updates: Stable / Dev** switch. Stable (the default) installs only finished releases. Dev installs the newest work in progress, rebuilt after every change to the app: new things arrive first, but may have bugs. Switching back to Stable never goes back a version: you keep the dev build until the next release is out. The installers stay on Stable (dev builds come only as a zip), and a git clone follows `main` anyway.
+
+**Betas and release candidates.** A beta (say 2.0.0b1) or release candidate (2.0.0rc1) is never offered to a copy on a release: download it from [Releases](https://github.com/puppi3-music/puppi3s-track-analyzer/releases), where it's marked **Pre-release**. Once you're on one, the card offers that version's newer betas and release candidates, then the release.
+
+Other ways to update:
 
 - In a terminal: `dj-track-analyzer update` (`--check`, `--dry-run`, `--undo`), then start the app again. On Windows it only downloads and checks the setup, which installs the new version when the app starts again (if the page is open, press **Quit the analyzer** first). For a `.deb` it says to use the card's line.
 - A clone: `git pull` (only on `main` without local changes of your own), then build again (`sh scripts/app-build.sh`). If a pull moves the app from `track-analyzer/` to the top of the folder, the update moves `data/`, `logs/` and your own untracked files after it; start the app again from there.
 
 **From 1.x.** 1.x was a zip, and its update card installs 2.0 like any other release: update through the card first. 2.0's first start moves the zip's `data/` into the [data folder](#where-your-data-is), and from then on the zip and the installers both find it. Tracks already scanned aren't analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back to 1.x, which doesn't see models trained in 2.0). Afterwards the card offers **Download the new analysis models**: 2.0 runs the models on a TensorFlow of its own, downloaded once (the Python install isn't used any more). On an Intel Mac, keep using 1.5: 2.0 needs Apple silicon, and its launcher says so.
 
-- **Installed a package straight away instead?** Then the app starts empty, because 1.x's data is still in its zip folder's `data/`. Quit the analyzer (Setup tab), copy everything in that `data/` folder into the data folder, replacing what's there (with nothing scanned yet there's nothing to lose), and start it again.
+- **Installed a package straight away instead?** Then the app starts empty, because 1.x's data is still in its zip folder's `data/`. Quit the analyzer (Setup tab), copy everything in that `data/` folder into the data folder, replacing what's there (with nothing scanned yet there's nothing to lose), copy the zip folder's `logs/` (your analysed mixes) into it too, and start it again.
 - **Back to 1.x.** There's no **Go back** button to 1.x. By hand: quit 2.0, download and unzip the zip of [release 1.5.0](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/v1.5.0), copy everything in the data folder into that folder's `data/` (copy, don't move: 2.0 keeps its own), and start 1.5.0's launcher, which sets itself up as 1.x always did. Models trained in 2.0 aren't seen by 1.x; the ones from 1.x are still there.
 
 Each release's notes are in [CHANGELOG.md](CHANGELOG.md).
@@ -343,7 +347,15 @@ dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 dj-track-analyzer web
 ```
 
-Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's Track Analyzer.command` on a Mac, or `Start Puppi3's Track Analyzer.bat` on Windows, does the same). Eight tabs:
+Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's Track Analyzer.command` on a Mac, or `Start Puppi3's Track Analyzer.bat` on Windows, does the same).
+
+- **Simple or Full.** Simple shows what you need day to day and folds the rest away; Full shows everything. **View**, at the top right, switches. New libraries start on Simple, one from 1.x on Full.
+- **Find anything: ⌘K** (Ctrl+K on Windows and Linux): a track, a tab, a saved view, something to do, or a mix by its date, its name or a track you played in it.
+- **Changes waiting.** What you approve or mark (cues, grid fixes, colours, track names) is counted in a bar at the bottom of every tab. **Review & write…** there shows the preview.
+- **Recent changes**, on the Setup tab: what was written and when, with **Undo…** on the newest.
+- **Guide**, at the foot of the page or under **View**: how to do each thing, step by step. It comes with the app and works offline.
+
+The tabs (seven on Simple, eight on Full):
 
 - **Overview**: the `stats` numbers as charts. Click a bar, column or tile to list those tracks.
 - **Tracks**: a searchable, sortable list. The search field also takes filters (`bpm:124-128`, `key:8A~`, `hype:>=7`, `-genre:techno`; `?` lists them), and **☆ Save view** keeps a set of filters under a name. Click a track for its genres, styles, moods, instruments and place on your colour scale, plus what mixes well with it. A dimmed key in brackets, like 5A (8B), is the key the analyzer heard, shown only when it disagrees with Traktor's (hover for both). The filter **Key unsure: ours and Traktor's don't agree** lists the tracks where the two keys are too far apart to mix (neighbouring keys aren't listed), to check by ear.
@@ -357,10 +369,12 @@ Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's 
   - the tracklist check, with each track's mood as played and the key change from the track before
   - clip suggestions and chapters
 
+  **Compare two mixes** by ticking both in the list: what differs, their timelines one above the other, their numbers, and both tracklists with the tracks in both marked.
+
   **All N mixes** (the button above the list) adds them up (the `mixes` command). **Analyse a mix…** lists Traktor's recordings and analyses the ones you tick in the background, one after another. A mix asked for while one is analysed waits its turn, **Stop all** empties the queue, and the bar says when one of them failed.
 
   **Started at** gives one recording's start time when its name doesn't say it (Traktor's names do), for the tracklist check (= `--start`). **Sort** above the list orders it by when you analysed or played each mix, or by length (the page remembers your choice). A recording saved twice shows its older saves as **older copy**. **Delete…** on a mix moves its file to `logs/deleted/` (move it back to restore it).
-- **Files**: any other saved JSON.
+- **Files** (Full only): any other saved JSON.
 - **Setup**: what's done and what's next, with a button for each step (below).
 
 **View → This page shows** (at the top right) switches the page between your normal library and a tempo view; it changes only the page. While a tempo view is loaded in Traktor or Lexicon (Lexicon only if you use it), a label under the tabs says so, on every tab. They update when you come back to the page after a `tempo load` or `native` in a terminal.
@@ -396,7 +410,7 @@ It shows what's done and what each step needs (for example 30 coloured tracks fo
 
 A button starts the step's command in the background, one at a time. A progress bar and the live log show on the page and in a bar at the top of every tab, and **Stop** works like Ctrl-C (scans keep what's done). The command is shown, so you can run the same thing in a terminal later. Stopping the web page stops a running step too.
 
-The writers are there too, each with **Preview…** first (the command's `--dry-run`: counts and examples of what would change), then **Write it**, then **Undo**:
+The writers are there too, each with **Preview…** first (the command's `--dry-run`: how much changes and, for most, a row for every track with its old and new values), then **Write it**, then **Undo**:
 
 | Button | Same as | Undo |
 |---|---|---|
@@ -520,16 +534,21 @@ Until you write, a pad that changes slot shows both numbers, like **4→5**, and
 
 **Loop length.** The length menu starts on the length you'd likely give a loop there. `cues train` also learns your loop lengths (1, 2, 4 or 8 bars) from how cleanly the audio loops at each length where you put your own loops. It keeps that only if it picks your length more often than always using your most common one (on the test collection 54% against 45% for always 4 bars). Otherwise it's your most common length. Changing the length of an approved loop saves it straight away.
 
-**Beat grids that sit on the kicks.** The cue suggestions, loops and samples all trust Traktor's beat grid, so the analyzer can check that grid. In up to six 8-bar stretches where the kick plays, it finds where the kick lands against the grid lines. Each track's panel shows the result under **Beat grid**:
+**Beat grids that sit on the kicks.** The cue suggestions, loops and samples all trust Traktor's beat grid, so the analyzer can check that grid. In up to six 8-bar stretches where the kick plays, it finds where the kick lands against the grid lines. Each track's panel shows the result under its waveform, beside **Beat grid**:
 
 - *on the kicks*: within a few ms
 - *kick +14 ms*: a grid off by 10 ms or more, the same all through the track
 - *BPM drifts*: the kick slides against the grid from start to end. Traktor's BPM is slightly off, which moving the grid can't fix; check it in Traktor.
 - *couldn't tell*
 
+To check a grid yourself:
+
+- **Check it closely** zooms the waveform in to two beats where the kick was measured, with the grid lines bright. The kick's attack should start on the line. A proposed fix shows as yellow dashed lines. **Done checking** goes back.
+- **click on the beat**, beside the player's volume, plays a click on every beat with the music turned down.
+
 For a grid that's off:
 
-- **▶ Click on the grid now** and **▶ Click on the moved grid** loop a few bars with a click on each grid line, so you can hear which is right.
+- **▶ Click on the grid now** and **▶ Click on the moved grid** loop four bars in the player with a click on each grid line, so you can hear which is right. Switch between them while it plays.
 - The box sets how far to move it.
 - **Approve** remembers it, and **The grid is right** stops proposing it (until the grid changes).
 
@@ -782,7 +801,7 @@ After training, every scan predicts a `color`, a `position` (5.4 = Blue leaning 
 | `--json` | `explain` | Raw numbers instead of tables | off |
 | `--nml <path>` | all | Another collection | newest Traktor folder |
 
-`review --apply` asks about each track first (yes / no / keep always / all the rest / cancel). It skips tracks you've recoloured since training. `--yes` skips the questions, and they're skipped anyway when the input isn't a terminal.
+`review --apply` asks about each track first (yes / no / keep always / all the rest / cancel). It skips tracks you've recoloured (or taken the colour off) since training, and ones you marked **Keep** or picked a colour for on the web page. `--yes` skips the questions, and they're skipped anyway when the input isn't a terminal.
 
 **Keep always** (`k`) keeps your colour and puts the track on a keep-always list, so `review --apply` never suggests it again; plain `review` still lists it, marked `kept`. The list lives in the analyzer's database, not in Traktor.
 
@@ -798,7 +817,7 @@ After training, every scan predicts a `color`, a `position` (5.4 = Blue leaning 
 - on the Tracks tab: pick **All tracks → Colour guessed by the app, not checked yet**, select tracks and press **Guessed colours are right**
 - in a track's panel: **It's right**
 
-The Setup tab shows how many colours and cued tracks are new or changed since you trained your own models, so you know when **Update training** has something to learn. (It counts from the first training after this update.)
+The Setup tab shows how many colours and cued tracks are new or changed since you trained your own models, so you know when **Update training** has something to learn. A yellow dot on the Setup link means there is: the bar at the top of the tab says what, with a button to retrain and **Not now**, which clears the dot until something else changes. (It counts from the first training after this update.)
 
 **Your no's are kept too.** Every no or ignore you give a suggestion is logged in the analyzer's database:
 
@@ -928,7 +947,7 @@ If you play a set at one tempo with key lock, `tempo` stretches every scanned tr
 
 ```bash
 dj-track-analyzer scan --traktor                     # new tracks first
-dj-track-analyzer tempo scan                         # about 1 hour the first time; resumable, then only new tracks
+dj-track-analyzer tempo scan                         # about half an hour the first time; resumable, then only new tracks
 dj-track-analyzer tempo report                       # what changes at that tempo: genres, colours, hype
 dj-track-analyzer tempo export                       # at-<bpm>/collection.csv
 dj-track-analyzer tempo nml                          # at-<bpm>/collection.nml, a standalone copy
@@ -950,7 +969,7 @@ dj-track-analyzer tempo native                       # switch back (this is the 
 
 While loaded, Traktor shows per track:
 - **Genre**: the genres heard at the view tempo.
-- **Colour**: *your* colour, moved by how far the model thinks the track shifts at that tempo (your Blue, one step harder → Green). Uncoloured tracks stay uncoloured.
+- **Colour**: *your* colour, moved by how far the model thinks the track shifts at that tempo next to the rest of your collection (your Blue, one step harder → Green). Uncoloured tracks stay uncoloured.
 - **Comment**: the "Hype NN" part becomes the hype at that tempo; your own text there stays.
 - **Smartlists**: "Genres (Track Analyzer)" is replaced by "Genres @145 (Track Analyzer)" (@ the view tempo).
 - **Clock tempo**: set to the view tempo. Tracks follow it only with Sync on and the clock as master, which Traktor doesn't save.
@@ -968,6 +987,7 @@ Safety while the view is loaded:
 | Option | Works with | What it does | Default |
 |---|---|---|---|
 | `--bpm 140` | all but `native`, `status` | The view's tempo; each has its own `at-<bpm>/` folder | 145 |
+| `--all` | `scan` | Every tempo view you have, one after the other, instead of `--bpm` | off |
 | `--workers N` | `scan` | Parallel analysers | half your cores, max 5 |
 | `--rescan` | `scan` | Analyse again even if cached | off |
 | `--limit 30` | `report` | Tracks per list | 15 |
@@ -1069,7 +1089,7 @@ Make a folder with one subfolder (or one `.m3u` / `.m3u8` playlist) per genre; t
 └── Melodic House/
 ```
 
-On the **Setup** tab, **Learn your genres**, **Learn from** offers four places for the examples:
+On the **Setup** tab, **Learn your own genres**, **Learn from** offers four places for the examples:
 
 | Learn from | What you pick | Each genre is |
 |---|---|---|
@@ -1078,7 +1098,7 @@ On the **Setup** tab, **Learn your genres**, **Learn from** offers four places f
 | **Traktor playlists** | The playlists to learn, ticked from a list of all of Traktor's (in folders or not) | A ticked playlist, the genre named after it; a track in two of them is left out |
 | **Traktor's Genre field** | The genres to learn, ticked from a list with track counts | The tracks with that Genre; tracks with several genres in the field are left out |
 
-Then press **Learn your genres**. Genres with a built-in name are marked in the Genre-field list: this app may have written them (section 3), so they'd teach it its own guesses back. While a tempo view is loaded, the Genre field holds the view's genres, so that choice waits until you switch back. In a terminal:
+Then press **Learn your own genres**. Genres with a built-in name are marked in the Genre-field list: this app may have written them (section 3), so they'd teach it its own guesses back. While a tempo view is loaded, the Genre field holds the view's genres, so that choice waits until you switch back. In a terminal:
 
 ```bash
 dj-track-analyzer train ~/Music/"Genre Training"
@@ -1116,7 +1136,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `setup [--no-maest]` | Download or check the models | model files |
 | `analyze <file> [--segments 60] [--json-only] [--out FILE]` | One track as JSON; mixes get a timeline (`--segments`: step in seconds) and a readable summary after the JSON, on stderr (`--json-only` leaves it out); `--out` saves the JSON in a file instead (replacing it) | nothing, or the `--out` file |
 | `analyze <mix> --highlights [N] [--clip-length 40] [--clip-mood 0] [--offset 0:14]` | Suggest the N (default 2) best stretches of a mix for short clips: loud, starting where the music rises out of something quieter. Listed in time order, each with its rank (#1 best) and `energy` (how party / aggressive it sounds, 0-1); `--clip-mood 3` also favours energetic clips, worth up to 3 LU of loudness (default 0: loudness only; untested against clips you liked). With `--offset` (how far into the finished video the first track starts, read off the video), times are given in the video | nothing |
-| `mixes [--logs DIR] [--json]` | What your saved mix analyses add up to: your sets start to end (hype and loudness per 5% of each set, stretched to the same length, and their mean), keys Traktor may have wrong (heard in your mixes = our key, not Traktor's), mood as played vs each track alone and in the tempo view, your sets' mood by fifth, and key changes between tracks. Also the Mixes tab's **All N mixes** button | nothing |
+| `mixes [--logs DIR] [--json] [--peaks [--again] \| --transcode FORMATS] [--mix NAME] [--dry-run]` | What your saved mix analyses add up to: your sets start to end (hype and loudness per 5% of each set, stretched to the same length, and their mean), keys Traktor may have wrong (heard in your mixes = our key, not Traktor's), mood as played vs each track alone and in the tempo view, your sets' mood by fifth, and key changes between tracks. Also the Mixes tab's **All N mixes** button. `--peaks` instead measures the recordings' highest peaks and where they clip (distort), and their transcoded files' levels, also the page's **Fill in what's missing**. `--transcode flac,mp3 --mix NAME` makes files to upload of a mix's recording (-14 LUFS, peaks up to -1 dB, the silence at its ends cut off; options in [the reference](docs/commands/mixes.html)), also the page's **Transcode…** | nothing (`--peaks`: the saved analyses; `--transcode`: new files) |
 | `clips <analysis.json> --video <final.mp4> [--pick 1 4] [--height 1440] [--bitrate 16M] [--out DIR] [--previews DIR] [--force]` | 720p previews of the clip suggestions in `/tmp/clip-previews/`; with `--pick`, the chosen clips (numbers or ranges like `20:30-21:10`) at full quality next to the video. Needs ffmpeg | new video files |
 | `clips describe <analysis.json> CLIP… [--offset 0:14] [--at 2=41:20] [--recording FILE] [--save] [--json]` | Clips someone else cut from the finished video (or a folder of them): each found in the recording by its sound, with its video time, the track playing, LUFS, rise, energy, and its own genre, moods and BPM. `--at` places a clip whose sound isn't found. Needs ffmpeg | nothing (`--save`: the analysis' JSON) |
 | `analyze <mix> --tracklist --chapters --offset 0:14` | YouTube chapter lines from the tracklist, timed for a video where the first track starts at `--offset` | nothing |

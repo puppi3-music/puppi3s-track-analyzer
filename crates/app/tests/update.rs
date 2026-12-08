@@ -283,3 +283,24 @@ fn a_setup_from_another_version_doesnt_run_at_start() {
     assert_eq!(str_of(at(&web.get("/api/update"), "installed")), "1.0.1");
     assert!(!dir.join("ran.txt").exists());
 }
+
+/// Updating to 2.0.0 asks for the tempo views to be scanned again, only with a view there; its Run button scans them all.
+#[test]
+fn tempo_views_are_scanned_again_after_2_0() {
+    let lib = library();
+    let (app, releases) = installed(&lib);
+    std::fs::write(app.join("pyproject.toml"), "name = \"x\"\nversion = \"2.0.0\"\n").unwrap();
+    std::fs::create_dir_all(&lib.data).unwrap();
+    std::fs::write(lib.data.join("settings.json"), r#"{"app_version_seen": "1.5.0"}"#).unwrap();
+    let web = lib.web_with(&[], &env(&app, &releases));
+    let steps = || match at(at(&web.get("/api/update"), "pending"), "steps") {
+        Json::List(l) => l.iter().map(|x| str_of(at(x, "key")).to_string()).collect::<Vec<_>>(),
+        j => panic!("{j:?}"),
+    };
+    assert_eq!(steps(), ["models"]);
+    std::fs::create_dir_all(lib.data.join("at-145")).unwrap();
+    std::fs::write(lib.data.join("at-145").join("collection.db"), "").unwrap();
+    assert_eq!(steps(), ["models", "views"]);
+    let j = job(&web, "tempo_scan", Json::Object(vec![("all".into(), Json::Bool(true))]), false);
+    assert!(str_of(at(&j, "command")).ends_with("dj-track-analyzer tempo scan --all"), "{j:?}");
+}

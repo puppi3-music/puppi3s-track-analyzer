@@ -1412,6 +1412,9 @@ pub(super) fn summary(r: &Obj) -> Result<String, Error> {
     }
     if let Some(loud) = truthy("loudness") {
         lines.push(format!("  Loudness   {} LUFS, range {} LU", st(need(loud, "integrated_lufs")?)?, st(need(loud, "loudness_range_lu")?)?));
+        if let Some(p) = oget(r, "peak").and_then(super::peaks::words) {
+            lines.last_mut().unwrap().push_str(&format!(", {p}"));
+        }
     }
     if let Some(Json::Object(md)) = get("mood") {
         let mut moods = md.iter().map(|(k, v)| Ok((k.clone(), f(v)?))).collect::<Result<Vec<(String, f64)>, Error>>()?;

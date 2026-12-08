@@ -46,6 +46,7 @@ Name: desktopicon; Description: "A shortcut on the desktop"; Flags: unchecked
 ; an older version's files that this one no longer has
 Type: filesandordirs; Name: "{app}\bin"
 Type: filesandordirs; Name: "{app}\resources"
+Type: filesandordirs; Name: "{app}\docs"
 Type: filesandordirs; Name: "{app}\licenses"
 
 [Files]

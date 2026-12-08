@@ -23,6 +23,7 @@ test("CSV", () => {
   assert.equal(rows[1], '"Say ""Hi"", now",É,,126,,,Red,,6:00,-8.1,4,/a/b.mp3');
   assert.equal(rows[2], "x.wav,,,,,,Blue,,,,,C:\\x.wav");
   assert.equal(rows[3], "");
+  assert.match(PICKED.csv([{ title: "A", genre: "Techno", my_genre: "Peak time" }]), /\r\nA,,,,,Peak time,/);  // yours, as the table shows it
 });
 
 test("the suggested cues to approve", () => {

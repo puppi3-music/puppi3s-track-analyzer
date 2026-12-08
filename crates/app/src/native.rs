@@ -35,7 +35,16 @@ fn sql(e: store::BoxError) -> Error {
 }
 
 fn print_json(v: &Json) {
-    println!("{}", pyjson::dumps_indent(v, false));
+    println!("{}", pyjson::dumps_indent(&for_terminal(v), false));
+}
+
+/// The result without the previews' rows, which can be one per track: only the page's jobs read those.
+fn for_terminal(v: &Json) -> Json {
+    match v {
+        Json::Object(o) if !host::job_mode() => Json::Object(o.iter().filter(|(k, _)| k != "track_changes" && k != "list_changes")
+            .map(|(k, v)| (k.clone(), for_terminal(v))).collect()),
+        _ => v.clone(),
+    }
 }
 
 /// Runs `cmd`. `note`: the `Library:` line pick_library prints first (None for a command without one).
@@ -340,7 +349,7 @@ fn say_if_nothing(out: &Json, dry_run: bool) {
         o.iter().map(|(_, v)| v).filter(|v| matches!(v, Json::Object(_))).collect()
     };
     let flags: Vec<&Json> = parts.iter().filter_map(|d| field(d, "changed")).collect();
-    let counts: Vec<&Json> = ["written", "would_write", "restored", "would_restore", "top_genre_changed"]
+    let counts: Vec<&Json> = ["written", "would_write", "would_mark_up_to_date", "marked_up_to_date", "restored", "would_restore", "top_genre_changed"]
         .iter().filter_map(|k| field(out, k)).collect();
     // a run with errors didn't change everything it should have, so it isn't "up to date" (Python counted only)
     let errors = std::iter::once(out).chain(parts.iter().copied()).any(|d| field(d, "errors").is_some_and(Json::truthy));
@@ -501,11 +510,38 @@ fn wstr<'a>(w: &'a [(String, Json)], k: &str) -> Option<&'a str> {
     w.iter().find(|(n, _)| n == k).and_then(|(_, v)| if let Json::Str(s) = v { Some(s.as_str()) } else { None })
 }
 
-/// names._example.
-fn names_example(path: &str, fields: &[(String, Json)]) -> Result<Json, Error> {
-    let name = library::pathpy::name(path, WIN)?;
-    let parts: Vec<&str> = NAME_FIELDS.iter().filter_map(|k| wstr(fields, k).filter(|v| !v.is_empty())).collect();
-    Ok(Json::Str(format!("{name}: {}", parts.join(" – "))))
+/// A change `names` makes: where ("file": the tag in the file, "Traktor": its collection), artist or title, from what to what.
+struct NameChange {
+    place: &'static str,
+    field: &'static str,
+    from: String,
+    to: String,
+}
+
+/// What `names` changes, file by file: `track_changes` for the page, `examples` in words (the first 15).
+fn names_report(stats: &mut Vec<(String, Json)>, list: &[(String, Vec<NameChange>)]) -> Result<(), Error> {
+    let q = |v: &str| if v.is_empty() { "(empty)".to_string() } else { format!("“{v}”") };
+    let (mut rows, mut examples) = (vec![], vec![]);
+    for (path, changes) in list.iter().filter(|(_, c)| !c.is_empty()) {
+        if examples.len() < 15 {
+            let parts: Vec<String> = changes.iter().map(|c| format!("{}{} {} → {}", c.field, if c.place == "file" { "" } else { " in Traktor" }, q(&c.from), q(&c.to))).collect();
+            examples.push(Json::Str(format!("{}: {}", library::pathpy::name(path, WIN)?, parts.join(", "))));
+        }
+        rows.push(library::changes::row(path, changes.iter().map(|c| {
+            let mut j = library::changes::change(c.field, &c.from, &c.to);
+            if let Json::Object(o) = &mut j {
+                o.push(("in".into(), Json::Str(c.place.into())));
+            }
+            j
+        }).collect()));
+    }
+    tk::put(stats, "examples", Json::List(examples));
+    tk::put(stats, "track_changes", Json::List(rows));
+    Ok(())
+}
+
+fn in_traktor<'a>(set: &'a [library::names::Rename], path: &'a str) -> impl Iterator<Item = NameChange> + 'a {
+    set.iter().filter(move |r| r.path == path).map(|r| NameChange { place: "Traktor", field: r.field, from: r.from.clone(), to: r.to.clone() })
 }
 
 /// names._before_writing on Traktor (the only app run here): the collection, after the tempo-view and running checks.
@@ -543,12 +579,15 @@ fn names_meta() -> Result<HashMap<String, [Option<String>; 2]>, Error> {
     }).collect())
 }
 
-/// names._stamp.
-fn names_stamp(nml: &Path, done: &[String], stats: &mut Vec<(String, Json)>) -> Result<(), Error> {
+/// names._stamp, with the names to change in Traktor (`set`).
+fn names_stamp(nml: &Path, done: &[String], set: &[library::names::Rename], stats: &mut Vec<(String, Json)>) -> Result<(), Error> {
     let text = library::traktor::read_text(nml)?;
     let mut paths = done.to_vec();
     paths.sort();
-    let (new, stamped, not) = library::names::stamp_text(&text, &paths, &nml.display().to_string())?;
+    let (new, stamped, not, names) = library::names::stamp_text(&text, &paths, set, &nml.display().to_string())?;
+    if names > 0 {
+        tk::put(stats, "renamed_in_traktor", Json::Int(names as i64));
+    }
     tk::put(stats, "stamped_in_traktor", Json::Int(stamped as i64));
     tk::put(stats, "not_stamped", Json::Int(not as i64));
     if not > 0 {
@@ -597,16 +636,41 @@ type Out = Result<Json, ExitCode>;
 fn names_write(con: &mut Con, mut rec: Vec<(String, Vec<(String, Json)>)>, dry: bool) -> Result<Out, Error> {
     let meta = names_meta()?;
     let todo = library::names::plan(con, &mut |p| Ok(meta.get(p).cloned()))?;
+    let have: HashMap<String, Vec<(&'static str, String, String)>> = todo.iter().map(|t| (t.path.clone(), t.have.clone())).collect();
     let todo: Vec<(String, Vec<(String, Json)>)> = todo.into_iter()
-        .map(|(p, w)| (p, w.into_iter().map(|(k, v)| (k.to_string(), Json::Str(v))).collect())).collect();
+        .map(|t| (t.path, t.want.into_iter().map(|(k, v)| (k.to_string(), Json::Str(v))).collect())).collect();
+    let named = todo.iter().filter(|(_, f)| f.is_empty()).count() as i64; // their files got the names since the scan
     let mut stats = vec![("dj_app".to_string(), Json::Str(app_name()?.into())), ("dry_run".into(), Json::Bool(dry))];
-    let examples = Json::List(todo.iter().take(15).map(|(p, f)| names_example(p, f)).collect::<Result<_, _>>()?);
+    // names Traktor cut short (names::usable made them whole): corrected in Traktor too, or it would read the file's tags again
+    let mut set = vec![];
+    if tk::app()? == "traktor" {
+        for (p, f) in &todo {
+            for (i, field) in NAME_FIELDS.into_iter().enumerate() {
+                let there = have[p].iter().find(|(k, now, v)| *k == field && library::text::nfc(now) == *v).map(|h| h.2.as_str());
+                if let (Some(to), Some(from)) = (wstr(f, field).or(there), meta.get(p).and_then(|m| m[i].as_deref()))
+                    && library::text::nfc(from.trim()) != to
+                {
+                    set.push(library::names::Rename { path: p.clone(), field, from: from.into(), to: to.into() });
+                }
+            }
+        }
+    }
+    let mut report: Vec<(String, Vec<NameChange>)> = todo.iter().map(|(p, f)| {
+        let tags = NAME_FIELDS.into_iter().filter_map(|k| wstr(f, k).map(|v| NameChange { place: "file", field: k, from: String::new(), to: v.into() }));
+        (p.clone(), tags.chain(in_traktor(&set, p)).collect())
+    }).collect();
     if dry || todo.is_empty() {
         if !todo.is_empty() {
             names_before_writing(true)?;
         }
-        tk::put(&mut stats, if dry { "would_write" } else { "written" }, Json::Int(todo.len() as i64));
-        tk::put(&mut stats, "examples", examples);
+        tk::put(&mut stats, if dry { "would_write" } else { "written" }, Json::Int(todo.len() as i64 - named));
+        if named > 0 {
+            tk::put(&mut stats, "would_mark_up_to_date", Json::Int(named));
+        }
+        if !set.is_empty() {
+            tk::put(&mut stats, "would_rename_in_traktor", Json::Int(set.len() as i64));
+        }
+        names_report(&mut stats, &report)?;
         return Ok(Ok(Json::Object(stats)));
     }
     let nml = names_before_writing(false)?;
@@ -614,10 +678,20 @@ fn names_write(con: &mut Con, mut rec: Vec<(String, Vec<(String, Json)>)>, dry: 
         let (mut done, mut errors) = (vec![], 0);
         for (path, fields) in &todo {
             let f: Vec<(&str, Option<&str>)> = fields.iter().map(|(k, v)| (k.as_str(), if let Json::Str(s) = v { Some(s.as_str()) } else { None })).collect();
-            if let Err(e) = set_name_tags(con, path, &f) {
+            if !f.is_empty()
+                && let Err(e) = set_name_tags(con, path, &f)
+            {
                 errors += 1;
                 host::log(&format!("  {}: {e}", library::pathpy::name(path, WIN)?));
                 continue;
+            }
+            for (k, now, _) in &have[path] {
+                con.execute(&format!("UPDATE tracks SET {k}=? WHERE path=?"), &[Value::Text(now.clone()), Value::Text(path.clone())]).map_err(sql)?;
+            }
+            con.commit().map_err(sql)?;
+            done.push(path.clone());
+            if f.is_empty() && !set.iter().any(|r| r.path == *path) {
+                continue; // nothing to take back
             }
             let at = colledit::now(false)?;
             let i = match rec.iter().position(|(p, _)| p == path) {
@@ -627,17 +701,28 @@ fn names_write(con: &mut Con, mut rec: Vec<(String, Vec<(String, Json)>)>, dry: 
             for (k, v) in fields {
                 tk::put(&mut rec[i].1, k, v.clone());
             }
+            for r in set.iter().filter(|r| r.path == *path) {
+                tk::put(&mut rec[i].1, &format!("traktor_{}", r.field), Json::Str(r.from.clone())); // for the undo
+                if wstr(fields, r.field).is_none() {
+                    tk::put(&mut rec[i].1, &format!("only_traktor_{}", r.field), Json::Str(r.to.clone())); // the file's own name stays
+                }
+            }
             tk::put(&mut rec[i].1, "at", Json::Str(at));
-            done.push(path.clone());
             save_names_record(&rec)?;
         }
-        tk::put(&mut stats, "written", Json::Int(done.len() as i64));
+        let marked = todo.iter().filter(|(p, f)| f.is_empty() && done.contains(p)).count();
+        tk::put(&mut stats, "written", Json::Int((done.len() - marked) as i64));
+        if marked > 0 {
+            tk::put(&mut stats, "marked_up_to_date", Json::Int(marked as i64));
+        }
         tk::put(&mut stats, "errors", Json::Int(errors));
-        tk::put(&mut stats, "examples", examples);
+        report.retain(|(p, _)| done.contains(p));
+        names_report(&mut stats, &report)?;
+        set.retain(|r| done.contains(&r.path));
         if let Some(nml) = &nml
             && !done.is_empty()
         {
-            names_stamp(nml, &done, &mut stats)?;
+            names_stamp(nml, &done, &set, &mut stats)?;
         }
         Ok(Json::Object(stats))
     });
@@ -645,7 +730,7 @@ fn names_write(con: &mut Con, mut rec: Vec<(String, Vec<(String, Json)>)>, dry: 
 }
 
 fn names_undo(con: &mut Con, rec: Vec<(String, Vec<(String, Json)>)>, dry: bool) -> Result<Out, Error> {
-    let (mut back, mut changed, mut gone, mut examples) = (vec![], vec![], 0, vec![]);
+    let (mut back, mut changed, mut gone, mut report, mut set) = (vec![], vec![], 0, vec![], vec![]);
     for (path, wrote) in &rec {
         let tags = if library::pathpy::is_file(path)? { library::write::file_tags(path) } else { None };
         let Some(tags) = tags else {
@@ -653,14 +738,24 @@ fn names_undo(con: &mut Con, rec: Vec<(String, Vec<(String, Json)>)>, dry: bool)
             continue;
         };
         let has = |k: &str| tags.iter().find(|(f, _)| *f == k).and_then(|(_, v)| v.clone()).unwrap_or_default();
-        let clear: Vec<&str> = NAME_FIELDS.iter().copied()
+        let clear: Vec<&'static str> = NAME_FIELDS.iter().copied()
             .filter(|k| wstr(wrote, k).is_some_and(|w| !w.is_empty() && has(k) == w)).collect();
-        if clear.is_empty() {
+        let only: Vec<library::names::Rename> = NAME_FIELDS.into_iter().filter_map(|field| {
+            let (from, to) = (wstr(wrote, &format!("only_traktor_{field}"))?, wstr(wrote, &format!("traktor_{field}"))?);
+            Some(library::names::Rename { path: path.clone(), field, from: from.into(), to: to.into() })
+        }).collect();
+        if clear.is_empty() && only.is_empty() {
             changed.push(path.clone());
         } else {
-            if examples.len() < 15 {
-                examples.push(names_example(path, wrote)?);
+            // the names corrected in Traktor, as they were
+            for field in clear.iter().copied() {
+                if let (Some(to), Some(from)) = (wstr(wrote, &format!("traktor_{field}")), wstr(wrote, field)) {
+                    set.push(library::names::Rename { path: path.clone(), field, from: from.into(), to: to.into() });
+                }
             }
+            set.extend(only);
+            let tags = clear.iter().map(|k| NameChange { place: "file", field: k, from: has(k), to: String::new() });
+            report.push((path.clone(), tags.chain(in_traktor(&set, path)).collect::<Vec<_>>()));
             back.push((path.clone(), clear));
         }
     }
@@ -671,7 +766,7 @@ fn names_undo(con: &mut Con, rec: Vec<(String, Vec<(String, Json)>)>, dry: bool)
             names_before_writing(true)?;
         }
         tk::put(&mut stats, if dry { "would_restore" } else { "restored" }, Json::Int(back.len() as i64));
-        tk::put(&mut stats, "examples", Json::List(examples));
+        names_report(&mut stats, &report)?;
         return Ok(Ok(Json::Object(stats)));
     }
     let nml = names_before_writing(false)?;
@@ -679,7 +774,9 @@ fn names_undo(con: &mut Con, rec: Vec<(String, Vec<(String, Json)>)>, dry: bool)
         let (mut done, mut errors) = (vec![], 0);
         for (path, clear) in &back {
             let f: Vec<(&str, Option<&str>)> = clear.iter().map(|k| (*k, None)).collect();
-            if let Err(e) = set_name_tags(con, path, &f) {
+            if !f.is_empty()
+                && let Err(e) = set_name_tags(con, path, &f)
+            {
                 errors += 1;
                 host::log(&format!("  {}: {e}", library::pathpy::name(path, WIN)?));
                 continue;
@@ -690,11 +787,13 @@ fn names_undo(con: &mut Con, rec: Vec<(String, Vec<(String, Json)>)>, dry: bool)
         save_names_record(&keep)?;
         tk::put(&mut stats, "restored", Json::Int(done.len() as i64));
         tk::put(&mut stats, "errors", Json::Int(errors));
-        tk::put(&mut stats, "examples", Json::List(examples));
+        report.retain(|(p, _)| done.contains(p));
+        names_report(&mut stats, &report)?;
+        set.retain(|r| done.contains(&r.path));
         if let Some(nml) = &nml
             && !done.is_empty()
         {
-            names_stamp(nml, &done, &mut stats)?;
+            names_stamp(nml, &done, &set, &mut stats)?;
         }
         Ok(Json::Object(stats))
     }))
@@ -1708,6 +1807,12 @@ fn mixes(ns: &Namespace) -> R {
     if dirs.is_empty() {
         dirs.push(host::logs().to_string_lossy().into_owned());
     }
+    if !matches!(get(ns, "transcode"), Json::Null) {
+        return transcode::run(ns, &dirs);
+    }
+    if truthy(ns, "peaks") {
+        return peaks::run(ns, &dirs);
+    }
     let db = db_path();
     let rows = if db.exists() {
         let mut con = Con::open(&db).map_err(sql)?;
@@ -1754,6 +1859,10 @@ impl library::hype::HypeHooks for HypeCx {
 
     fn log(&mut self, m: &str) {
         host::log(m);
+    }
+
+    fn all_or_none(&self) -> bool {
+        VIEW.get().is_some()
     }
 }
 
@@ -1948,7 +2057,8 @@ fn hype_find_with(con: &mut Con, a: &HypeArgs, rescore: bool, colours: Option<&H
         picked.push(Pick { hype: *h, stars, plays, json });
     }
     if gems {
-        picked.sort_by_key(|d| (-d.hype, d.stars.unwrap_or(0), d.plays.unwrap_or(0)));
+        let way = if least { 1 } else { -1 };
+        picked.sort_by_key(|d| (way * d.hype, d.stars.unwrap_or(0), d.plays.unwrap_or(0)));
     } else if least {
         picked.sort_by_key(|d| (d.hype, -d.stars.unwrap_or(0)));
     } else {
@@ -2121,6 +2231,13 @@ mod grids;
 #[path = "bundle.rs"]
 pub(crate) mod bundle;
 
+#[path = "peaks.rs"]
+mod peaks;
+#[path = "mixcopies.rs"]
+pub(crate) mod mixcopies;
+#[path = "transcode.rs"]
+mod transcode;
+
 #[path = "parts.rs"]
 mod parts;
 
@@ -2146,6 +2263,8 @@ pub(crate) mod webmedia;
 pub(crate) mod webjobs;
 #[path = "webart.rs"]
 pub(crate) mod webart;
+#[path = "webguide.rs"]
+pub(crate) mod webguide;
 #[path = "webhistory.rs"]
 pub(crate) mod webhistory;
 #[path = "appcmds.rs"]
@@ -3186,12 +3305,13 @@ fn held_paths(kind: &str) -> Result<std::collections::HashSet<String>, Error> {
 fn joined_rows(con: &mut Con) -> Result<Vec<tt::Joined>, Error> {
     let v = Rows::read(con, OK_TRACKS)?;
     let (n, by) = native_rows()?;
+    let held = held_paths("colour")?;
     let mut out = vec![];
     for i in 0..v.rows.len() {
         let Some(path) = v.s(i, "path")? else { return bad_value() };
         let Some(&k) = by.get(&path) else { continue };
         out.push(tt::Joined {
-            path, artist: v.s(i, "artist")?, title: v.s(i, "title")?, filename: v.s(i, "filename")?,
+            colour_held: held.contains(&path), path, artist: v.s(i, "artist")?, title: v.s(i, "title")?, filename: v.s(i, "filename")?,
             source_bpm: v.f(i, "source_bpm")?, genre: v.s(i, "genre")?, genres_multi: v.multi(i)?,
             color_position: v.f(i, "color_position")?, native_color_position: v.f(i, "native_color_position")?,
             hype: v.int(i, "hype")?, native_genre: n.s(k, "genre")?, native_genres_multi: n.multi(k)?,
@@ -3615,6 +3735,10 @@ fn tempo_switch(ns: &Namespace, action: &str, bpm: f64, say: &dyn Fn()) -> Resul
 /// `tempo`: tempo.main; main's `Library:` line printed at the first output.
 fn tempo(ns: &Namespace) -> R {
     let action = text(ns, "action").to_string();
+    if action == "scan" && truthy(ns, "all") {
+        print_json(&tempscan::scan_all(ns)?);
+        return Ok(Done::Code(ExitCode::SUCCESS));
+    }
     let bpm = match opt_f(ns, "bpm")? { Some(b) if b.is_finite() => b, _ => return internal() };
     let said = std::cell::Cell::new(false);
     let line = format!("Library: tempo view, every track stretched to {} BPM ({})", tt::fmt_g(bpm), view_home(bpm).display());
@@ -4151,6 +4275,15 @@ fn sync_tracks(nml: Option<&str>, dry: bool, tracks: &[Known], relink: bool) -> 
     Ok(stats)
 }
 
+/// The preview's row for a track the same sync adds: the cues it gets.
+pub(super) fn cues_later(path: &str, plan: &library::cues::Plan, adds: &[(usize, i64)]) -> Option<Json> {
+    let cues: Vec<Json> = adds.iter().map(|&(i, slot)| {
+        let a = &plan.add[i];
+        library::changes::cue_added(&library::changes::Cue { loop_: a.kind == "loop", ms: a.ms, len: a.len_ms, hotcue: slot, name: a.name.clone() })
+    }).collect();
+    (!cues.is_empty()).then(|| library::changes::row(path, cues))
+}
+
 fn has_collection(text: &str) -> bool {
     text.find("<COLLECTION").is_some_and(|c0| text[c0..].contains("</COLLECTION>"))
 }
@@ -4181,6 +4314,7 @@ fn sync_cues(nml: Option<&str>, dry: bool, todo: Vec<(String, library::cues::Tod
     let Some(new) = pass.text else { return bad_value() };
     let mut c = pass.counts.map(|n| n as i64);
     let mut examples = pass.examples;
+    let mut later = vec![]; // their rows in the page's preview: they aren't in the collection yet
     let mut done: Vec<String> = vec![];
     for d in pass.done {
         if !done.contains(&d) {
@@ -4191,6 +4325,7 @@ fn sync_cues(nml: Option<&str>, dry: bool, todo: Vec<(String, library::cues::Tod
         for p in pending {
             let Some(t) = map.get(p) else { continue };
             let r = library::cues::resolve(&[], &t.plan, t.bpm.unwrap_or(120.0))?;
+            later.extend(cues_later(p, &t.plan, &r.adds));
             for &(i, slot) in &r.adds {
                 let a = &t.plan.add[i];
                 examples.push(format!("{}: + {} at {} in slot {}{} (track added by this sync)", library::write::path_name(p), a.name,
@@ -4220,6 +4355,7 @@ fn sync_cues(nml: Option<&str>, dry: bool, todo: Vec<(String, library::cues::Tod
         }
     }
     tk::save(&path, &text, &new, &mut stats, dry, tk::BACKUP_PREFIX)?;
+    tk::put_changes(&mut stats, later, vec![]);
     let changed = stats.iter().any(|(k, v)| k == "changed" && v.truthy()) || (dry && c[1] > 0);
     tk::put(&mut stats, "changed", Json::Bool(changed));
     if !dry && changed {

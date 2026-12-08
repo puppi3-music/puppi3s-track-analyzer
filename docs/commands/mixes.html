@@ -133,11 +133,12 @@ dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --no-standalone</
 <p>Adds up all your analysed mixes: the shape of your sets, keys Traktor may have wrong, mood as played, mood by fifth of the set and how your key changes go.</p>
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b></li>
-  <li><b>Changes:</b> nothing</li>
+  <li><b>Changes:</b> nothing (<code>--peaks</code>: the saved analyses; <code>--transcode</code>: new files, never the recording)</li>
   <li><b>Needs:</b> mix analyses saved in the data folder's <code>logs/</code> (by the page or <code>--out</code>)</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer mixes
-dj-track-analyzer mixes --logs ~/old-mixes --logs logs</pre></div>
+dj-track-analyzer mixes --logs ~/old-mixes --logs logs
+dj-track-analyzer mixes --transcode flac,mp3 --mix Recording_2026-01-31_20h00m00s</pre></div>
 <ul>
   <li>Only the newest analysis of each recording counts.</li>
   <li><b>Your sets start to end:</b> each set stretched to the same length, the mean hype and loudness per stretch, and the colour you played there most.</li>
@@ -152,6 +153,22 @@ dj-track-analyzer mixes --logs ~/old-mixes --logs logs</pre></div>
 <tbody>
 <tr><td><code>--logs FOLDER</code></td><td>The folder with the saved mix analyses. Repeat it for several.</td><td class="def">the data folder's <code>logs/</code> (a clone: its own)</td></tr>
 <tr><td><code>--json</code></td><td>Prints the report as JSON.</td><td class="def">off</td></tr>
+<tr><td><code>--peaks</code></td><td>Instead of the report: measures each recording's peak (the true peak too), how much of it is at full level and where it clips (distorts), for mixes analysed before that was part of the analysis, and saves it with the mix. Also the loudness and peak of each mix's transcoded files: a FLAC or MP3 of the recording's name beside it, what <code>--transcode</code> made, and files chosen on the page. It only reads them (about 5 to 10 seconds each).</td><td class="def">off</td></tr>
+<tr><td><code>--again</code></td><td>With <code>--peaks</code>: mixes already measured too.</td><td class="def">off</td></tr>
+<tr><td><code>--mix NAME</code></td><td>With <code>--peaks</code> or <code>--transcode</code>: only this mix, by its recording's name or its saved analysis. Repeat it for several.</td><td class="def">all (<code>--transcode</code> needs it)</td></tr>
+<tr><td><code>--transcode FORMATS</code></td><td>Instead of the report: makes files to upload from a mix's recording with ffmpeg: <code>wav</code>, <code>flac</code> and/or <code>mp3</code>, e.g. <code>flac,mp3</code>. The silence at its ends is cut off and it's brought to a set loudness; then the new files are measured. The recording is never touched: a file that would have its name gets <code> transcoded</code> added. An hour takes about 3 minutes.</td><td class="def">off</td></tr>
+<tr><td><code>--to FOLDER</code></td><td>With <code>--transcode</code>: where to write.</td><td class="def">beside the recording</td></tr>
+<tr><td><code>--target-lufs LUFS</code></td><td>With <code>--transcode</code>: how loud.</td><td class="def">-14</td></tr>
+<tr><td><code>--ceiling DB</code></td><td>With <code>--transcode</code>: the highest true peak. An MP3 can come out a little over it: it then says what to make it again with.</td><td class="def">-1</td></tr>
+<tr><td><code>--mp3-lufs LUFS</code></td><td>With <code>--transcode</code>: how loud the MP3 is, when it isn't as the rest.</td><td class="def">as <code>--target-lufs</code></td></tr>
+<tr><td><code>--mp3-ceiling DB</code></td><td>With <code>--transcode</code>: the MP3's highest true peak before it's encoded, which raises it a little. About 0.4 dB under <code>--ceiling</code> usually keeps it below that.</td><td class="def">as <code>--ceiling</code></td></tr>
+<tr><td><code>--no-limit</code></td><td>With <code>--transcode</code>: never limits peaks. Where they'd go over the ceiling, the file stays quieter.</td><td class="def">off</td></tr>
+<tr><td><code>--no-loudness</code></td><td>With <code>--transcode</code>: leaves the loudness as it is.</td><td class="def">off</td></tr>
+<tr><td><code>--silence DB</code></td><td>With <code>--transcode</code>: quieter than this is silence.</td><td class="def">-60</td></tr>
+<tr><td><code>--no-trim</code></td><td>With <code>--transcode</code>: keeps the silence at the start and end.</td><td class="def">off</td></tr>
+<tr><td><code>--bitrate KBPS</code></td><td>With <code>--transcode</code>: the MP3's.</td><td class="def">320</td></tr>
+<tr><td><code>--replace</code></td><td>With <code>--transcode</code>: replaces files that are there already, once the new ones are finished. Without it they're kept. A recording you analysed is never replaced.</td><td class="def">off</td></tr>
+<tr><td><code>--dry-run</code></td><td>With <code>--peaks</code>: measures and prints, but saves nothing. With <code>--transcode</code>: says which files it would write.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
 <h2 id="clips"><code>clips</code></h2>

@@ -56,11 +56,12 @@ pub(super) fn all(lib: &str, con: &mut Con) -> Result<Vec<Json>, Error> {
                 && !picks.iter().any(|x| x.0 == p && colors::pick_stands(x.1.0, yours[&p].as_deref())),
         });
     }
-    Ok(from(&tracks, !grids.is_empty()))
+    Ok(from(&tracks, !grids.is_empty(), view))
 }
 
-/// The findings of these tracks; `app`: the DJ app's library could be read, so a track without cues is known to have none.
-fn from(tracks: &[Track], app: bool) -> Vec<Json> {
+/// The findings of these tracks; `app`: the DJ app's library could be read, so a track without cues is known to have none;
+/// `view`: a tempo view, where every track is at the view's BPM, so the tempo says nothing.
+fn from(tracks: &[Track], app: bool, view: bool) -> Vec<Json> {
     let mut out = vec![];
     let mut add = |id: &str, text: String, q: String, n: usize, colour: Option<&str>| {
         let mut o = vec![("id", s(id)), ("text", s(text)), ("q", s(q)), ("n", Json::Int(n as i64))];
@@ -73,7 +74,7 @@ fn from(tracks: &[Track], app: bool) -> Vec<Json> {
     let bpms: Vec<i64> = tracks.iter().filter_map(|t| t.bpm).collect();
     let inside = |lo: i64| bpms.iter().filter(|b| (lo..lo + 10).contains(*b)).count();
     let best = bpms.iter().flat_map(|b| [b / 5 * 5 - 5, b / 5 * 5]).map(|lo| (inside(lo), std::cmp::Reverse(lo))).max();
-    if let Some((n, std::cmp::Reverse(lo))) = best.filter(|(n, _)| bpms.len() >= MIN_TEMPO && 2 * n >= bpms.len()) {
+    if let Some((n, std::cmp::Reverse(lo))) = best.filter(|(n, _)| !view && bpms.len() >= MIN_TEMPO && 2 * n >= bpms.len()) {
         add("tempo", format!("Most of your tracks ({n} of {}) are {lo}–{} BPM, close enough in tempo to mix with each other.", bpms.len(), lo + 9),
             format!("bpm:{lo}-{}", lo + 9), n, None);
     }
@@ -152,7 +153,7 @@ mod tests {
     }
     /// (id, text, filter, tracks) of each finding
     fn said(t: &[Vec<Track>], app: bool) -> Vec<(String, String, String, i64)> {
-        from(&t.concat(), app).iter().map(|f| {
+        from(&t.concat(), app, false).iter().map(|f| {
             let g = |k: &str| match jkey(f, k) { Some(Json::Str(x)) => x.clone(), _ => panic!("{k}") };
             (g("id"), g("text"), g("q"), jkey(f, "n").and_then(jnum).unwrap() as i64)
         }).collect()
@@ -174,6 +175,14 @@ mod tests {
         assert_eq!(said(&[some(20, bpm(124)), some(90, Track::default())], false).len(), 1); // of the tracks with a BPM
         // 130 is the next window's, and 125–134 is two bins as well as 120–129 is
         assert_eq!(said(&[some(10, bpm(126)), some(10, bpm(130)), some(4, bpm(121))], false)[0].2, "bpm:125-134");
+    }
+
+    #[test]
+    fn no_tempo_in_a_view() {
+        let t = [some(10, Track { key: "4B".into(), ..bpm(145) }), some(10, Track { key: "6B".into(), ..bpm(145) })].concat();
+        let ids = |view| from(&t, false, view).iter().map(|f| jkey(f, "id").cloned()).collect::<Vec<_>>();
+        assert_eq!(ids(false), [Some(s("tempo")), Some(s("key"))]);
+        assert_eq!(ids(true), [Some(s("key"))]); // every track is at the view's BPM
     }
 
     #[test]

@@ -871,8 +871,8 @@ fn moved_to_root(app: &Path, root: &Path) -> Result<Row, Error> {
 
 // ---- the command -------------------------------------------------------------------------------------------------
 
-fn after_steps(from: &str, to: &str) -> Json {
-    Json::List(wj::steps_between(from, to).iter().map(|k| s(wj::STEPS.iter().find(|x| x.0 == *k).unwrap().1)).collect())
+fn after_steps(from: &str, to: &str) -> Result<Json, Error> {
+    Ok(Json::List(wj::steps_here(from, to)?.iter().map(|k| s(wj::STEPS.iter().find(|x| x.0 == *k).unwrap().1)).collect()))
 }
 
 fn text_k(r: &Row, k: &str) -> String {
@@ -921,7 +921,7 @@ fn do_update(dry: bool) -> Result<Row, Error> {
         let v = res.remove(i).1;
         if v.truthy() {
             // the app moved: its launcher here is gone, so it can't start itself again
-            let steps = after_steps(&text_k(&res, "from"), &text_k(&res, "to"));
+            let steps = after_steps(&text_k(&res, "from"), &text_k(&res, "to"))?;
             put(&mut res, "after_steps", steps);
             return Ok(res);
         }
@@ -937,7 +937,7 @@ fn do_update(dry: bool) -> Result<Row, Error> {
     }
     if changed {
         let to = if kind == "git" { version_at(&app)? } else { text_k(&res, "to") };
-        let steps = after_steps(&text_k(&res, "from"), &to);
+        let steps = after_steps(&text_k(&res, "from"), &to)?;
         put(&mut res, "after_steps", steps);
     }
     Ok(res)

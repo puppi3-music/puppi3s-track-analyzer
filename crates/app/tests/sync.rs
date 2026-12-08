@@ -378,6 +378,9 @@ fn copy_cues_preview_counts_tracks_the_sync_adds() {
     let changes: Vec<&str> = list(at(c, "changes")).iter().map(str_of).collect();
     assert!(changes[0].contains("added by this sync") && changes[1].contains("+  at"), "{changes:?}"); // "n.n.": no name
     assert!(n(c, "cues_added") == 2 && at(c, "changed").truthy(), "{}", store::pyjson::dumps(c));
+    let out = lib.job_json(&["sync", "--copy", "--json", "--dry-run", "--only", "tracks,cues"]); // the page's rows say both too
+    let told = |s: &str| store::pyjson::dumps(at(step(&out, s), "track_changes"));
+    assert!(told("tracks").contains(r#""to": "added""#) && told("cues").matches(r#""do": "add""#).count() == 2, "{}{}", told("tracks"), told("cues"));
 }
 
 /// The ANLZ .DAT's PQTZ beat times in ms.
@@ -535,4 +538,35 @@ fn copy_cues_count_the_free_slots_of_the_collection_given() {
     let c = step(&o, "cues");
     assert_eq!(n(c, "cues_added"), 1, "{}", store::pyjson::dumps(c));
     assert!(store::pyjson::dumps(at(c, "changes")).contains("Drop"));
+}
+
+/// The bar counts what a write would write: approved cues that are in Traktor already, or whose beat grid changed, say so
+/// (the preview found nothing to do and the bar kept counting them).
+#[test]
+fn approved_cues_with_nothing_to_write_say_why() {
+    let lib = scanned();
+    let grid = cue_v2("AutoGrid", 4, 100.0, -1);
+    let clean = std::fs::read_to_string(&lib.nml).unwrap();
+    traktor_cues(&lib, &grid);
+    let p = lib.files.iter().find(|f| {
+        let t = clean[..clean.find("</ENTRY>").unwrap()].to_string();
+        t.contains(&format!("FILE=\"{}\"", esc(f.file_name().unwrap().to_str().unwrap())))
+    }).unwrap().to_str().unwrap().to_string();
+    let web = lib.web();
+    let plan = format!("{{\"path\": {}, \"plan\": {{\"add\": [{{\"ms\": 2500, \"name\": \"Drop\", \"type\": \"cue\"}}]}}}}", store::pyjson::dumps(&Json::Str(p.clone())));
+    let (code, j) = web.post("/api/cues/approve", &plan);
+    assert_eq!(code, 200, "{}", store::pyjson::dumps(&j));
+    let wait = || {
+        let t = web.get("/api/tracks");
+        let r = list(at(&t, "tracks")).iter().find(|r| str_of(at(r, "path")) == p).unwrap().clone();
+        assert!(get(&r, "cues_approved").is_some());
+        get(&r, "cues_wait").map(|w| str_of(w).to_string())
+    };
+    assert_eq!(wait(), None);
+    std::fs::write(&lib.nml, &clean).unwrap();
+    traktor_cues(&lib, &(grid + &cue_v2("Drop", 0, 2500.0, 0))); // set by hand meanwhile
+    assert_eq!(wait().as_deref(), Some("done"));
+    std::fs::write(&lib.nml, &clean).unwrap();
+    traktor_cues(&lib, &cue_v2("AutoGrid", 4, 180.0, -1));
+    assert!(wait().is_some_and(|w| w.contains("beat grid changed")), "{:?}", wait());
 }

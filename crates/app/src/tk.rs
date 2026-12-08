@@ -231,6 +231,19 @@ pub fn put(o: &mut Vec<(String, Json)>, k: &str, v: Json) {
     }
 }
 
+/// What a write changes, for the page's preview (library::changes), after what's there already.
+pub fn put_changes(stats: &mut Vec<(String, Json)>, tracks: Vec<Json>, lists: Vec<Json>) {
+    for (k, new) in [("track_changes", tracks), ("list_changes", lists)] {
+        if new.is_empty() {
+            continue;
+        }
+        match stats.iter_mut().find(|(x, _)| x == k) {
+            Some((_, Json::List(l))) => l.extend(new),
+            _ => put(stats, k, Json::List(new)),
+        }
+    }
+}
+
 /// traktor._save: note, XML check, backup and write (or only the report, for a dry run).
 pub fn save(path: &Path, text: &str, new_text: &str, stats: &mut Vec<(String, Json)>, dry_run: bool, prefix: &str) -> Result<()> {
     put(stats, "dry_run", Json::Bool(dry_run));
@@ -248,6 +261,8 @@ pub fn save(path: &Path, text: &str, new_text: &str, stats: &mut Vec<(String, Js
         Err(e) => return Err(e),
     }
     put(stats, "changed", Json::Bool(true));
+    let (tracks, lists) = library::changes::collection(text, new_text);
+    put_changes(stats, tracks, lists);
     if dry_run {
         return Ok(());
     }

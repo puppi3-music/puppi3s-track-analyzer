@@ -23,6 +23,17 @@ test("when a change was made", () => {
   assert.equal(H.when("<b>", now), "");
 });
 
+test("a track's last analysis, and what a new one changed", () => {
+  const now = new Date(2026, 11, 6, 22, 0);
+  assert.equal(H.scanned("2026-12-06 15:02", now), "Today 15:02");
+  assert.equal(H.scanned("2026-11-25 15:02", now), "25 Nov 15:02");
+  assert.equal(H.scanned(null, now), "");
+  const t = { bpm: 125.04, camelot: "8A", genre: "House", color: "Red", hype: 7 };
+  assert.equal(H.changed(t, { ...t, bpm: 125.3 }).join(), "");  // the same whole BPM
+  assert.equal(H.changed(t, { ...t, bpm: 126, genre: undefined }).join(", "), "BPM 125 → 126, genre House → none");
+  assert.equal(H.changed({ ...t, hype: null }, t).join(), "hype none → 7");
+});
+
 test("where to see what a job did", () => {
   assert.equal(H.see("sync", true)[1], "#setup/changes");
   assert.equal(H.see("grids_check", false)[1], "#tracks?q=grid:off");

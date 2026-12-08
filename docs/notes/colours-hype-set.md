@@ -56,7 +56,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   bundles without it → None (retrain). Typical 0.2-0.3. `review` uses within=1.
 - `colors review --apply` recolours CV disagreements with gap ≥ 2.5 and within-one confidence ≥ 0.75
   (`traktor.set_colors`, skips tracks recoloured since). `--track PATH` (repeatable; `review(only=)`) = only those listed tracks,
-  thresholds ignored, refused if any is kept always. The page's Approve / Keep only mark rows: native collection.db `colour_plan`
+  thresholds ignored, refused if any is kept always, marked Keep or has a picked colour; without it those are left out (and of
+  `tracks_meeting_it` / `meets_apply_threshold`). The page's Approve / Keep only mark rows: native collection.db `colour_plan`
   (`colors.set_plan/plans`, POST /api/colours/mark; stale marks dropped by review); **Write…** = job `colors_write_marked` =
   `review --apply --planned` (set_colors for approvals, then keep-always + colour_keep feedback, marks cleared; no undo offered when
   only keeps). A colour picked on the Tracks tab (Set colour, UX 17-12) is a `colour_plan` row too, action `set:<picked>:<colour it had>`
@@ -65,7 +66,7 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `colors.sync_traktor_colours()` (review, web `tracks`/`stats`) copies Traktor's colours into the native db's `traktor_color` whenever
   collection.nml's mtime changes (not while a view is loaded), so recolours, undos and hand edits show at once; review lists a track
   whose colour changed since training with `recoloured` (its colour now; not approvable or markable, not counted toward the
-  threshold, skipped by --apply; `recoloured_since_training` shows Retrain now) until retraining drops it from `disagreements`. Asks per track (y/n/k/a/c; `--yes` skips); `k` = keep always → collection.db `color_keep`, which
+  threshold, skipped by --apply; `colour_removed` instead when its colour was taken off: `colour_changed`; `recoloured_since_training` shows Retrain now) until retraining drops it from `disagreements`. Asks per track (y/n/k/a/c; `--yes` skips); `k` = keep always → collection.db `color_keep`, which
   `--apply` skips. `colors review --kept [--keep|--forget TEXT]` shows/edits it (`--keep` alone is refused; ≤10 matches).
   `read_traktor_colors` refuses while a tempo view is loaded (train, explain, apply, `--keep`). `colors apply`: scan --traktor (new only) → deep features
   for uncoloured → refresh predictions → `traktor.sync(update_genres=False, make_smartlists=False)`.

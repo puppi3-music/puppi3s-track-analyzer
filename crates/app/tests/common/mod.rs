@@ -149,6 +149,13 @@ impl Lib {
         r
     }
 
+    /// The JSON one of the page's jobs reads: with the previews' rows (track_changes, list_changes).
+    pub fn job_json(&self, args: &[&str]) -> Json {
+        let r = self.command(args).env("DJTA_JOB", "1").output().expect("the binary didn't start");
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        Out { code: 0, out: String::from_utf8(r.stdout).expect("stdout not UTF-8"), err: String::new() }.json()
+    }
+
     /// The same, whatever the exit code.
     pub fn run(&self, args: &[&str]) -> Out {
         let r = self.command(args).output().expect("the binary didn't start");

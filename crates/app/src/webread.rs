@@ -277,7 +277,7 @@ pub fn stats(_: &Ctx, q: &Query) -> J {
     Ok(out)
 }
 
-/// web.suggest(lib, path, tolerance, same_genre, limit).
+/// web.suggest(lib, path, tolerance, same_genre, limit); key (list just that one) and keys=1 (count every key) for the panel's wheel.
 pub fn suggest(_: &Ctx, q: &Query) -> J {
     let lib = q_lib(q);
     let path = q.need("path")?.to_string();
@@ -286,7 +286,7 @@ pub fn suggest(_: &Ctx, q: &Query) -> J {
     let limit = py_int(q.num("limit", Some(30.0))?.unwrap_or(30.0))?;
     let _l = lib_lock();
     let mut con = lib_con(&lib)?;
-    colledit::mix_suggestions(&mut con, &path, tol, same, limit, &colors())
+    colledit::mix_wheel(&mut con, &path, tol, same, limit, &colors(), q.get("key"), q.get("keys") == Some("1"))
 }
 
 /// web.hype(lib, **filters): hype.find(rescore=False, colours=the library's own).
@@ -300,7 +300,7 @@ pub fn hype(_: &Ctx, q: &Query) -> J {
         tol: q.num("tolerance", Some(4.0))?.unwrap_or(4.0),
         key: q.get("key").filter(|c| !c.is_empty()).map(String::from),
         gems: q.get("gems") == Some("1"),
-        limit: py_int(q.num("limit", Some(100.0))?.unwrap_or(100.0))?,
+        limit: match q.num("limit", None)? { Some(n) => py_int(n)?, None => i64::MAX }, // the page: every track
     };
     let _l = lib_lock();
     let mut con = lib_con(&lib)?;
@@ -335,6 +335,11 @@ pub fn colour_review(_: &Ctx, q: &Query) -> J {
     let mut out = colors::review(&b, colors::ReviewOpts { apply: false, dry: false, min_gap: 2.5, min_conf: 0.75, nml: None, ask: false,
                                                           only: None, planned: false, limit })?;
     add_names(&mut out, "tracks")?;
+    // which tracks have a colour picked on the Tracks tab (most aren't in the review's list)
+    let picks = colors::picks()?;
+    if let Json::Object(o) = &mut out && !picks.is_empty() {
+        o.push(("picked_paths".into(), Json::List(picks.into_iter().map(|x| s(x.0)).collect())));
+    }
     Ok(out)
 }
 
@@ -413,7 +418,13 @@ pub fn tempo_report(_: &Ctx, q: &Query) -> J {
     let rows = joined_rows(&mut con)?;
     let c = tt::compare(bpm, &rows).map_err(Error::Unsupported)?;
     let Some(r) = tt::report(&c, limit.max(0) as usize).map_err(Error::Unsupported)? else { return no_view(&tt::fmt_g(bpm)) };
-    Ok(report_json(&Json::Float(bpm), &r))
+    let mut out = report_json(&Json::Float(bpm), &r);
+    let in_view = con.query("SELECT path FROM tracks", &[]).map_err(sql)?.into_iter()
+        .filter_map(|r| if let Value::Text(p) = &r[0] { Some(p.clone()) } else { None }).collect();
+    if let Json::Object(o) = &mut out {
+        o.push(("view_missing".into(), Json::Int(not_in_view(&in_view)?)));
+    }
+    Ok(out)
 }
 
 // ---- saved files and recordings ----------------------------------------------------------------------------------
@@ -459,9 +470,11 @@ fn entries(d: &Path) -> Vec<PathBuf> {
 }
 
 /// web.saved_files(dirs).
-/// `strips`: the library's tracks (`Played`), for each mix's strip (docs/UX.md A8); None leaves the strips out.
+/// `strips`: the library's tracks (`Played`), for each mix's strip (docs/UX.md A8), and its tracks for the page's search;
+/// None leaves both out.
 fn saved_files(dirs: &[PathBuf], strips: Option<&Played>) -> Result<Vec<Json>, Error> {
     let mut out: Vec<(f64, Json)> = vec![];
+    let (kept, folders) = (mixcopies::Kept::read(), std::cell::LazyCell::new(|| recording_folders().unwrap_or_default()));
     for (n, d) in dirs.iter().enumerate() {
         for f in entries(d) {
             let name = f.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
@@ -485,10 +498,23 @@ fn saved_files(dirs: &[PathBuf], strips: Option<&Played>) -> Result<Vec<Json>, E
             let mut row = vec![("id", s(format!("{n}/{name}"))), ("name", s(name.clone())), ("folder", s(d.display().to_string())),
                                ("kind", s(kind)), ("modified", Json::Float(m)), ("duration", get("duration").cloned().unwrap_or(Json::Null)),
                                ("recording", rec)];
+            if kind == "mix" {
+                // true: measured (peaks.rs); false: it can be; "gone": its recording isn't there
+                let file = match get("file") { Some(Json::Str(p)) => p.as_str(), _ => "" };
+                let there = || !file.is_empty() && mixcopies::recording_at(file, &folders).is_some();
+                row.push(("peak", if peaks::has(get("peak")) { Json::Bool(true) } else if there() { Json::Bool(false) } else { s("gone") }));
+                // its transcoded files not measured yet
+                row.push(("unmeasured", Json::Int(if file.is_empty() || strips.is_none() { 0 } else { mixcopies::unmeasured(file, &kept, &folders) as i64 })));
+            }
             if kind == "mix"
-                && let Some(x) = strips.and_then(|lib| mix_strip(get("timeline"), get("tracklist"), lib))
+                && let Some(lib) = strips
             {
-                row.push(("strip", x));
+                if let Some(x) = mix_strip(get("timeline"), get("tracklist"), lib) {
+                    row.push(("strip", x));
+                }
+                if let Some(x) = mix_tracks(get("tracklist")) {
+                    row.push(("tracks", x));
+                }
             }
             out.push((m, obj(row)));
         }
@@ -564,12 +590,16 @@ impl Played {
 /// The library for the mixes' strips, with your colours as they are in the DJ app now. The list opens without them
 /// when they can't be read (e.g. the app is saving its library).
 fn strips_library() -> Result<Played, Error> {
+    mix_colours();
+    Played::read()
+}
+
+fn mix_colours() {
     if db_path().exists()
         && let Err(e) = colour_sync()
     {
-        host::log(&format!("The mixes' strips use the colours read last: {}", err_text(&e)));
+        host::log(&format!("The mixes use the colours read last: {}", err_text(&e)));
     }
-    Played::read()
 }
 
 /// A saved mix's strip in the Mixes list (docs/UX.md A8): {at: each segment's start in seconds, end, hype, colour}, or
@@ -617,6 +647,18 @@ fn mix_strip(timeline: Option<&Json>, tracklist: Option<&Json>, lib: &Played) ->
     Some(obj(o))
 }
 
+/// A saved mix's tracks, for the page's search (js/mixfind.js): [{n, start, title, artist}], a track without a title by
+/// its file's name. None: no tracklist check.
+fn mix_tracks(tracklist: Option<&Json>) -> Option<Json> {
+    let Some(Json::List(ts)) = jkey(tracklist?, "tracks") else { return None };
+    let text = |t: &Json, k: &str| match jkey(t, k) { Some(Json::Str(x)) if !x.is_empty() => Some(x.clone()), _ => None };
+    Some(Json::List(ts.iter().filter_map(|t| {
+        let title = text(t, "title").or_else(|| text(t, "path").map(|p| path_name(&p).to_string()))?;
+        Some(obj(vec![("n", jkey(t, "n")?.clone()), ("start", s(text(t, "start")?)), ("title", s(title)),
+                      ("artist", text(t, "artist").map_or(Json::Null, s))]))
+    }).collect()))
+}
+
 /// web.played_tracks(tracks): {track number: {hype, colour, guessed}} from the normal library; a track with none of
 /// hype or a colour is left out.
 fn played_tracks(tracks: &Json) -> J {
@@ -647,9 +689,13 @@ pub fn saved_file(c: &Ctx, q: &Query) -> J {
             _ => None,
         });
         if let Some(t) = tracks.filter(|t| t.truthy()) {
-            colour_sync()?;
+            mix_colours();
             let lib = played_tracks(&t)?;
             tk::put(o, "library", lib);
+        }
+        if let Some((_, Json::Str(f))) = o.iter().find(|(k, _)| k == "file") {
+            let copies = mixcopies::for_page(f)?;
+            tk::put(o, "copies", copies);
         }
     }
     Ok(data)
@@ -688,7 +734,7 @@ pub fn mixes_report(c: &Ctx, _: &Query) -> J {
 }
 
 /// traktor.recording_dirs(settings=("Browser.Dir.Recordings",)).
-fn recording_folders() -> Result<Vec<String>, Error> {
+pub(super) fn recording_folders() -> Result<Vec<String>, Error> {
     library::find::recording_dirs(&tk::settings(), None, &["Browser.Dir.Recordings".to_string()])
 }
 
@@ -707,9 +753,19 @@ fn rglob(d: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     }
 }
 
+/// Every file in the DJ app's Recordings folder.
+pub(super) fn recording_files() -> Result<Vec<PathBuf>, Error> {
+    let mut out = vec![];
+    for d in recording_folders()? {
+        rglob(Path::new(&d), &mut out, 0);
+    }
+    out.retain(|f| f.is_file());
+    Ok(out)
+}
+
 const REC_FORMATS: [&str; 4] = [".wav", ".aiff", ".aif", ".flac"];
 
-fn mix_threshold() -> f64 {
+pub(super) fn mix_threshold() -> f64 {
     std::env::var("TRACK_ANALYZER_MIX_THRESHOLD").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(720.0)
 }
 
@@ -717,9 +773,10 @@ fn mix_threshold() -> f64 {
 type Lengths = HashMap<(String, u64, u64), Option<f64>>;
 static REC_LEN: Mutex<Option<Lengths>> = Mutex::new(None);
 
-/// web.recordings(dirs).
+/// web.recordings(dirs). One per stem: the one analysed, else lossless first. Without the files transcoded from another
+/// (mixcopies.rs), unless one was analysed itself.
 pub fn recordings(c: &Ctx, _: &Query) -> J {
-    let mut done: Vec<(String, Vec<Json>)> = vec![];
+    let mut done: Vec<(String, Vec<Json>, String)> = vec![]; // stem, saved analyses, the newest one's file
     for f in saved_files(&c.dirs, None)? {
         let Json::Object(o) = &f else { continue };
         let get = |k: &str| o.iter().find(|(n, _)| n == k).map(|(_, v)| v);
@@ -731,15 +788,18 @@ pub fn recordings(c: &Ctx, _: &Query) -> J {
             let id = get("id").cloned().unwrap_or(Json::Null);
             match done.iter_mut().find(|x| x.0 == stem) {
                 Some(x) => x.1.push(id),
-                None => done.push((stem, vec![id])),
+                None => done.push((stem, vec![id], r.clone())),
             }
         }
     }
     let folders = recording_folders()?;
     let rank = |f: &str| {
-        let suf = path_suffix(path_name(f)).to_lowercase();
-        REC_FORMATS.iter().position(|x| *x == suf).unwrap_or(REC_FORMATS.len())
+        let name = path_name(f);
+        let suf = path_suffix(name).to_lowercase();
+        // a FLAC made of an MP3 recording doesn't take its place
+        (!done.iter().any(|x| x.2 == name), REC_FORMATS.iter().position(|x| *x == suf).unwrap_or(REC_FORMATS.len()))
     };
+    let chosen = mixcopies::Kept::read().all_chosen();
     let mut best: Vec<(String, PathBuf)> = vec![];
     for d in &folders {
         let mut all = vec![];
@@ -751,6 +811,9 @@ pub fn recordings(c: &Ctx, _: &Query) -> J {
                 continue;
             }
             let stem = path_stem(&name).to_string();
+            if chosen.iter().any(|c| mixcopies::same(c, &f)) && !done.iter().any(|x| x.2 == name) {
+                continue;
+            }
             let fs = f.to_string_lossy().into_owned();
             match best.iter_mut().find(|x| x.0 == stem) {
                 Some(x) => {
@@ -762,6 +825,9 @@ pub fn recordings(c: &Ctx, _: &Query) -> J {
             }
         }
     }
+    let stems: std::collections::HashSet<String> = best.iter().map(|x| x.0.clone()).chain(done.iter().map(|x| x.0.clone())).collect();
+    let analysed = |stem: &str| done.iter().any(|x| x.0 == stem);
+    best.retain(|(stem, _)| analysed(stem) || !stem.strip_suffix(mixcopies::ADDED).is_some_and(|of| stems.contains(of)));
     let mut out: Vec<(f64, Json)> = vec![];
     for (stem, f) in best {
         let m = std::fs::metadata(&f)?;
@@ -843,8 +909,7 @@ pub fn find_recording(_: &Ctx, b: &[(String, Json)]) -> J {
 
 /// /api/app-running: {"running": the chosen DJ app's running_state() is True}.
 pub fn app_running(_: &Ctx, _: &Query) -> J {
-    let r = if tk::app()? == "rekordbox" { rbsync::running() } else { tk::running_state() };
-    Ok(obj(vec![("running", Json::Bool(r == Some(true)))]))
+    Ok(obj(vec![("running", Json::Bool(super::webwrite::running_now()?))]))
 }
 
 pub(super) const LOOPS_FOLDER: &str = "Track Analyzer loops";
@@ -1030,8 +1095,7 @@ fn review_marks(colour_now: &HashMap<String, Option<String>>) -> Result<HashMap<
     for d in dis {
         let Some(Json::Str(p)) = jkey(&d, "path").cloned() else { return bad_value() };
         let (Some(Json::Str(sl)), Some(Json::Str(yc))) = (jkey(&d, "sounds_like").cloned(), jkey(&d, "your_colour").cloned()) else { return bad_value() };
-        let now = colour_now.get(&p).cloned().flatten();
-        if keep.contains(&p) || now.as_ref().is_some_and(|c| *c != yc) {
+        if keep.contains(&p) || colors::colour_changed(colour_now, &p, &yc) {
             continue;
         }
         let Some(pos) = jkey(&d, "position").and_then(jnum) else { return bad_value() };
@@ -1076,6 +1140,29 @@ fn cue_plans() -> Result<HashMap<String, (Json, Json, Json)>, Error> {
     }
     con.commit().map_err(sql)?;
     Ok(out)
+}
+
+/// Why a write would leave a track's approved cues as they are: "done" (the DJ app has them) or the reason to say. None:
+/// it would write something. Rekordbox's cues aren't compared, only its grid.
+fn cues_wait(grid: &str, plan: &Json, d: &rbsync::TkTrack, rb: bool) -> Option<String> {
+    use library::cues as lc;
+    if grid != lc::NOGRID && !lc::same_grid(grid, d.bpm, d.grid_ms) {
+        return Some("its beat grid changed since you approved them".into());
+    }
+    if rb {
+        return None;
+    }
+    let every: Vec<lc::Cue> = d.every.iter().map(|(ms, kind, hotcue)| lc::Cue { ms: *ms, kind: kind.clone(), hotcue: *hotcue }).collect();
+    let plan = super::plain_plan(plan)?;
+    let r = lc::resolve(&every, &plan, if d.bpm != 0.0 { d.bpm } else { 120.0 }).ok()?;
+    if !(r.moves.is_empty() && r.adds.is_empty() && r.renum.is_empty() && r.removes.is_empty()) {
+        return None;
+    }
+    // set, moved and deleted by hand meanwhile, or written from elsewhere
+    let there = |ms: f64, slot: Option<i64>| every.iter().any(|c| (c.ms - ms).abs() < 30.0 && slot.is_none_or(|s| c.hotcue == s));
+    let done = plan.add.iter().all(|a| there(a.ms, None)) && plan.moves.iter().all(|m| there(m.to_ms, Some(m.hotcue)))
+        && plan.remove.iter().all(|x| !there(x.ms, Some(x.hotcue)));
+    Some(if done || r.skipped.is_empty() { "done".into() } else { r.skipped.join("; ") })
 }
 
 /// gridfix.plans() and ignored(): {path: [bpm, grid_ms, shift_ms]}.
@@ -1456,6 +1543,19 @@ pub fn correction_counts_start() {
     let _ = correction_counts();
 }
 
+/// _view_missing: how many tracks of the normal scan a tempo view (its paths) has no row for, with a BPM and the file there.
+fn not_in_view(in_view: &std::collections::HashSet<String>) -> Result<i64, Error> {
+    let mut n = 0;
+    for r in db()?.query("SELECT path, traktor_bpm, bpm FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')", &[]).map_err(sql)? {
+        let Value::Text(p) = &r[0] else { continue };
+        let bpm_ok = vnum(&r[1])?.is_some_and(|x| x != 0.0) || vnum(&r[2])?.is_some_and(|x| x != 0.0);
+        if !in_view.contains(p) && bpm_ok && Path::new(p).exists() {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// web.tracks(lib).
 pub fn tracks(_: &Ctx, q: &Query) -> J {
     let lib = q_lib(q);
@@ -1487,14 +1587,7 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
                     r.push(("your_colour".into(), s(yours[&p].clone())));
                 }
             }
-            // _view_missing: tracks of the normal scan the view has no row for, with a BPM and the file there
-            for r in db()?.query("SELECT path, traktor_bpm, bpm FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')", &[]).map_err(sql)? {
-                let Value::Text(p) = &r[0] else { continue };
-                let bpm_ok = vnum(&r[1])?.is_some_and(|x| x != 0.0) || vnum(&r[2])?.is_some_and(|x| x != 0.0);
-                if !in_view.contains(p) && bpm_ok && Path::new(p).exists() {
-                    view_missing += 1;
-                }
-            }
+            view_missing = not_in_view(&in_view)?;
         }
         rows
     };
@@ -1526,6 +1619,7 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
     let grid_res: HashMap<String, Json> = if g.is_empty() { HashMap::new() } else { grids::results(None)?.into_iter().collect() };
     let (grid_plans, grid_ign) = (grid_rows("grid_plan")?, grid_rows("grid_ignore")?);
     let meta = dj_meta()?;
+    let rb = tk::app()? == "rekordbox";
     for r in rows.iter_mut() {
         let p = rtext(r, "path").unwrap_or_default();
         if let Some(dj) = meta.get(&p) {
@@ -1536,6 +1630,9 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
                 let fill: Vec<(&str, String)> = library::names::usable(&p, &pairs)?.into_iter()
                     .filter(|(k, _)| !rget(r, k).is_some_and(|v| v.truthy())).collect();
                 if !fill.is_empty() {
+                    if !Path::new(&p).is_file() {
+                        r.push(("names_wait".into(), Json::Bool(true))); // an unplugged drive's: nothing to write into
+                    }
                     let names: Vec<Json> = fill.iter().map(|(k, _)| s(*k)).collect();
                     for (k, v) in fill {
                         tk::put(r, k, s(v));
@@ -1554,7 +1651,12 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
                 r.push(("grid_drift".into(), Json::Bool(true)));
             }
         }
-        if let Some((_, pl, _)) = approved.get(&p) {
+        if let Some((grid, pl, _)) = approved.get(&p) {
+            if let (Json::Str(grid), Some(d)) = (grid, g.get(&p))
+                && let Some(why) = cues_wait(grid, pl, d, rb)
+            {
+                r.push(("cues_wait".into(), s(why)));
+            }
             let len = |k: &str| Json::Int(match jkey(pl, k) { Some(Json::List(l)) => l.len() as i64, _ => 0 });
             let mut o = vec![("add".to_string(), len("add")), ("move".into(), len("move")), ("remove".into(), len("remove"))];
             if jkey(pl, "renumber").is_some_and(|v| v.truthy()) {
@@ -2019,18 +2121,24 @@ pub fn to_learn(_: &Ctx, _: &Query) -> J {
     match r {
         Ok((a, b)) => Ok(obj(vec![("colours", a), ("cues", b)])),
         Err(e) => {
-            let m = match &e {
-                Error::Io(io) => Some(crate::web::py_os_error(io)),
-                Error::Py(m) if m.starts_with("ValueError") => Some(m.clone()),
-                e => system_exit(e),
-            };
-            let Some(m) = m else { return Err(e) };
-            if !m.contains("BPM view is loaded") {
-                host::log(&format!("New-labels count skipped: {m}"));
-            }
+            labels_skipped(e)?;
             Ok(obj(vec![("colours", Json::Null), ("cues", Json::Null)]))
         }
     }
+}
+
+/// A DJ app's library that can't be read only leaves the new-labels count out (logged); any other error stays one.
+fn labels_skipped(e: Error) -> Result<(), Error> {
+    let m = match &e {
+        Error::Io(io) => Some(crate::web::py_os_error(io)),
+        Error::Py(m) if m.starts_with("ValueError") => Some(m.clone()),
+        e => system_exit(e),
+    };
+    let Some(m) = m else { return Err(e) };
+    if !m.contains("BPM view is loaded") {
+        host::log(&format!("New-labels count skipped: {m}"));
+    }
+    Ok(())
 }
 
 /// (colours, cues): jobs._new_labels(nml), what retraining your own models would learn (to_learn's two answers).
@@ -2190,7 +2298,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     let tool = |n: &str| library::clipcore::find_tool(n, &dirs);
     let brew = tool("brew");
     st.push(("brew".into(), Json::Bool(brew.is_some())));
-    st.push(("traktor_running".into(), Json::Bool(tk::running_state() == Some(true))));
+    st.push(("traktor_running".into(), Json::Bool(super::webwrite::running_now()?)));
     let tempo_st = read_state(&home.join(tk::TEMPO_STATE))?;
     let app_name = dj_name()?;
     let actions: Row = library::jobs::ACTIONS.iter().map(|(k, label, _)| Ok((k.to_string(), s(action_label(k, label)?))))
@@ -2324,15 +2432,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
                 colours.push(("new".into(), a));
                 cues_st.push(("new".into(), b));
             }
-            Err(e) => {
-                let m = match &e {
-                    Error::Io(io) => os_error_str(io),
-                    other => match system_exit(other) { Some(m) => m, None => return Err(e) },
-                };
-                if !m.contains("BPM view is loaded") {
-                    host::log(&format!("New-labels count skipped: {m}"));
-                }
-            }
+            Err(e) => labels_skipped(e)?,
         }
         say("reticulating splines"); // a joke over the slowest real step: its true label takes over after 1.5 s
         let joke = steps.load(std::sync::atomic::Ordering::SeqCst);
@@ -2399,7 +2499,7 @@ fn os_error_str(e: &std::io::Error) -> String {
 }
 
 /// web.can_browse(): the system has an open-file dialog (not in a container; Linux needs zenity or kdialog).
-fn can_browse(container: bool) -> bool {
+pub(super) fn can_browse(container: bool) -> bool {
     if container {
         return false;
     }
@@ -2551,7 +2651,7 @@ pub fn snapshot(dirs: &[PathBuf], progress: &dyn Fn(&str)) -> Result<String, Err
         let t = try_tab(tracks(&ctx, &q(&[("lib", lib)])))?;
         let mut h = vec![];
         for (k, kw) in [("most", None), ("least", Some("least")), ("gems", Some("gems"))] {
-            let mut a = vec![("lib", lib.as_str()), ("limit", "100000")];
+            let mut a = vec![("lib", lib.as_str())];
             if let Some(k) = kw {
                 a.push((k, "1"));
             }

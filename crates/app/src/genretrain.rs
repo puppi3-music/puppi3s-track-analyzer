@@ -266,7 +266,7 @@ fn not_ready(classes: &[String], counts: &[(String, i64)]) -> Option<String> {
 
 /// my_genres_not_ready() on the saved model.
 pub(super) fn saved_not_ready() -> Result<Option<String>, Error> {
-    let Some((_, classes, _)) = my_genre_model()? else { return Ok(Some("Learn your genres first.".into())) };
+    let Some((_, classes, _)) = my_genre_model()? else { return Ok(Some("Learn your own genres first.".into())) };
     let b = bundle::load(&host::home().join("my_genres.json"))?;
     let counts = match b.as_ref().and_then(|b| jkey(b, "counts")).map(bundle::plain).transpose()? {
         None | Some(Json::Null) => vec![],

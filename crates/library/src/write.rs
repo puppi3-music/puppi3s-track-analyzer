@@ -297,14 +297,11 @@ fn backup_order(name: String) -> (String, usize, String) {
     (name, 1, "1".into())
 }
 
-/// `undo`'s restore after find_collection/check_closed: (restored_from).
-pub fn undo(path: &Path, force: bool, prefix: &str) -> Result<PathBuf> {
+/// The newest backup beside the collection that hasn't been put back: the one an undo restores.
+pub fn latest_backup(path: &Path, prefix: &str) -> Option<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new(""));
     let mut backups: Vec<((String, usize, String), PathBuf)> = Vec::new();
-    let rd = match std::fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }) {
-        Ok(r) => r,
-        Err(_) => return Err(exit(format!("No Puppi3's Track Analyzer backups next to {}", path.display()))),
-    };
+    let rd = std::fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }).ok()?;
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         let starts = if cfg!(windows) { n.to_lowercase().starts_with(&prefix.to_lowercase()) } else { n.starts_with(prefix) };
@@ -314,7 +311,12 @@ pub fn undo(path: &Path, force: bool, prefix: &str) -> Result<PathBuf> {
         }
     }
     backups.sort();
-    let Some((_, latest)) = backups.pop() else {
+    backups.pop().map(|b| b.1)
+}
+
+/// `undo`'s restore after find_collection/check_closed: (restored_from).
+pub fn undo(path: &Path, force: bool, prefix: &str) -> Result<PathBuf> {
+    let Some(latest) = latest_backup(path, prefix) else {
         return Err(exit(format!("No Puppi3's Track Analyzer backups next to {}", path.display())));
     };
     let mark = written(&latest);
@@ -458,7 +460,7 @@ fn norm(s: Option<&str>) -> String {
     py::strip(&nfc(hype_sub(s.unwrap_or("")))).to_string()
 }
 
-/// `tags_match(entry, path)`.
+/// `tags_match(entry, path)`: whether the file's tags are what Traktor has.
 pub fn tags_match(entry: &str, path: &str) -> bool {
     let Some(tags) = file_tags(path) else { return true };
     let e = tk::match_tag(entry, "ENTRY").map(|k| attrs(&entry[..k])).unwrap_or_default();

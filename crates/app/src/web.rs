@@ -282,7 +282,8 @@ pub fn failed(e: Error) -> Response<Body> {
             }
             let ty = m.split(':').next().unwrap_or("");
             if BAD_INPUT.contains(&ty) {
-                return error_json(400, err(m));
+                // a ValueError is a sentence of ours; the others say little without their name
+                return error_json(400, err(m.strip_prefix("ValueError: ").map(str::to_string).unwrap_or(m)));
             }
             host_log_bug(&m);
             error_json(500, err(format!("{m} (a bug: the terminal running the page has the details)")))
@@ -375,10 +376,12 @@ pub fn routes() -> Vec<Route> {
         r("/api/saved", false, G(w::saved)),
         r("/api/saved-file", false, G(w::saved_file)),
         r("/api/saved-file/delete", true, S(ww::delete_saved)),
+        r("/api/mix-copies", true, S(crate::native::mixcopies::route)),
         r("/api/mixes-report", false, G(w::mixes_report)),
         r("/api/recordings", false, G(w::recordings)),
         r("/api/recordings/find", true, S(w::find_recording)),
         r("/api/mix-upload", true, Kind::Upload),
+        r("/api/mix-upload/discard", true, S(wm::discard_upload)),
         r("/api/cues", false, G(w::track_cues)),
         r("/api/cues/parts", false, Kind::Gone(wm::loop_parts)),
         r("/api/wave", false, G(wm::wave)),
@@ -425,6 +428,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/quit", true, S(wj::quit)),
         r("/api/jobs", false, G(wj::jobs_state)),
         r("/api/history", false, G(wh::history)),
+        r("/api/undo/preview", false, G(wh::undo_preview)),
         r("/api/jobs/start", true, S(wj::start_job)),
         r("/api/jobs/stop", true, S(wj::stop_job)),
         r("/api/samples/folders", false, G(w::sample_folders)),
@@ -527,14 +531,37 @@ fn from_this_page(h: &axum::http::HeaderMap) -> bool {
     ct == "application/json" && (origin.is_empty() || origin.split_once("://").map_or(origin, |x| x.1) == hv("host").unwrap_or(""))
 }
 
+/// /guide/… (webguide.rs).
+async fn guide_answer(path: String) -> Response<Body> {
+    use crate::native::webguide::{Guide, guide};
+    let docs = crate::host::project().join("docs");
+    match tokio::task::spawn_blocking(move || guide(&docs, &path)).await {
+        Ok(Some(Guide::File(ctype, b))) => {
+            let mut a = answer(200, ctype, b);
+            a.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            a.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+            a
+        }
+        Ok(Some(Guide::Redirect(to))) => {
+            let mut a = answer(307, "text/plain; charset=utf-8", vec![]);
+            a.headers_mut().insert(header::LOCATION, HeaderValue::from_static(to));
+            a
+        }
+        _ => plain(404, "Not Found"),
+    }
+}
+
 async fn handle(shared: Arc<Shared>, req: axum::extract::Request) -> Response<Body> {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     if !host_ok(&shared.hosts, &host) {
         return plain(400, "Invalid host header");
     }
     let path = percent_decode_path(req.uri().path());
-    let Some(route) = routes().into_iter().find(|r| r.path == path) else { return plain(404, "Not Found") };
     let method = req.method().as_str().to_string();
+    if path.starts_with("/guide") && (method == "GET" || method == "HEAD") {
+        return guide_answer(path).await;
+    }
+    let Some(route) = routes().into_iter().find(|r| r.path == path) else { return plain(404, "Not Found") };
     let allowed = if route.post { method == "POST" } else { method == "GET" || method == "HEAD" };
     if !allowed {
         let mut r = plain(405, "Method Not Allowed");
@@ -1182,6 +1209,19 @@ async fn file_answer(p: &std::path::Path, h: &axum::http::HeaderMap, head: bool)
     r
 }
 
+/// An upload's file until it's whole: removed when the upload fails, or its connection goes (which drops upload()'s future).
+struct Part(PathBuf);
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        if std::fs::remove_file(&self.0).is_ok()
+            && let Some(d) = self.0.parent()
+        {
+            let _ = std::fs::remove_dir(d); // only when it's empty
+        }
+    }
+}
+
 /// POST /api/mix-upload: web.mix_upload: a dropped mix's bytes streamed to UPLOADS. Not JSON, so the custom header
 /// stands in for from_this_page's content type (another site can't send it without a CORS preflight).
 async fn upload(req: axum::extract::Request, q: &Query) -> Response<Body> {
@@ -1198,25 +1238,22 @@ async fn upload(req: axum::extract::Request, q: &Query) -> Response<Body> {
         Ok(d) => d,
         Err(e) => return failed(e),
     };
-    let part = PathBuf::from(format!("{}.part", dest.display()));
+    let part = Part(PathBuf::from(format!("{}.part", dest.display())));
     let mut stream = req.into_body().into_data_stream();
     let r: Result<(), Error> = async {
-        let mut f = tokio::fs::File::create(&part).await?;
+        let mut f = tokio::fs::File::create(&part.0).await?;
         while let Some(chunk) = std::future::poll_fn(|cx| futures_core::Stream::poll_next(std::pin::Pin::new(&mut stream), cx)).await {
             let chunk = chunk.map_err(|e| Error::Py(format!("ClientDisconnect: {e}")))?;
             f.write_all(&chunk).await?;
         }
         f.flush().await?;
         drop(f);
-        tokio::fs::rename(&part, &dest).await?;
+        tokio::fs::rename(&part.0, &dest).await?;
         Ok(())
     }.await;
     match r {
         Ok(()) => json_answer(200, &Json::Object(vec![("path".into(), Json::Str(dest.display().to_string()))])),
-        Err(e) => {
-            crate::native::webmedia::clear_uploads();
-            failed(e)
-        }
+        Err(e) => failed(e),
     }
 }
 

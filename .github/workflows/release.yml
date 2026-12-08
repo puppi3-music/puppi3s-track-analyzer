@@ -4,6 +4,8 @@
 # and the installers app.yml built (setup.exe, the macOS .dmg, the .deb), and becomes "Latest".
 # The macOS tests run alongside but don't hold the release up: GitHub's macOS runners can wait for a machine until
 # the job is cancelled. Their result shows on the release's run.
+# A beta (v2.0.0b1, v2.0.0rc1) is published the same way as a prerelease: never "Latest", and copies on a release
+# aren't offered it (webjobs.rs' `offered`).
 name: release
 
 on:
@@ -45,6 +47,10 @@ jobs:
           git archive --format=zip --prefix="puppi3s-track-analyzer-$v/" \
             -o "puppi3s-track-analyzer-$v.zip" HEAD
           echo "V=$v" >> "$GITHUB_ENV"
+          if printf '%s\n' "$v" | grep -qE '^[0-9]+(\.[0-9]+)*$'; then beta=false latest=true
+          elif printf '%s\n' "$v" | grep -qE '^[0-9]+(\.[0-9]+)*(a|b|rc)[0-9]+$'; then beta=true latest=false
+          else echo "$v is neither a release (2.0.0) nor a beta (2.0.0b1)"; exit 1; fi
+          { echo "BETA=$beta"; echo "LATEST=$latest"; } >> "$GITHUB_ENV"
       # the Rust binaries with FFmpeg's libraries beside them (app.yml) in bin/<system>/
       - uses: actions/download-artifact@v4
         with:
@@ -73,4 +79,5 @@ jobs:
           files: |
             puppi3s-track-analyzer-${{ env.V }}.zip
             packages/*
-          make_latest: true
+          prerelease: ${{ env.BETA }}
+          make_latest: ${{ env.LATEST }}

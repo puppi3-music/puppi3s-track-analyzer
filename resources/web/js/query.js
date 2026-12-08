@@ -11,6 +11,13 @@ function camelotNeighbours(code) {
   const n = +m[1], l = m[2], w = x => (x - 1 + 12) % 12 + 1;
   return [`${n}${l}`, `${w(n - 1)}${l}`, `${w(n + 1)}${l}`, `${n}${l === "A" ? "B" : "A"}`];
 }
+// the keys a step further, as a mix's "two steps" (camelot_step in mixes.rs): the wheel's dashed outline, never in a filter
+// or a count. 7A: the diagonals 6B 8B, and two round 5A 9A
+function camelotAlso(code) {
+  const m = code.trim().toUpperCase().match(/^(1[0-2]|[1-9])([AB])$/); if (!m) return [];
+  const n = +m[1], l = m[2], o = l === "A" ? "B" : "A", w = x => (x - 1 + 12) % 12 + 1;
+  return [`${w(n - 1)}${o}`, `${w(n + 1)}${o}`, `${w(n - 2)}${l}`, `${w(n + 2)}${l}`];
+}
 const colourOf = t => t.traktor_color || t.color;
 // the Tracks tab's "All tracks" menu: value → which tracks it lists
 const CHECKS = {
@@ -21,6 +28,9 @@ const CHECKS = {
 };
 const QUERY = (() => {
   const low = v => (v ?? "").toString().toLowerCase();
+  // text to search, and what's searched for: lower case, accents off (either way a file's name spells them), as the palette
+  const LETTERS = { ø: "o", æ: "ae", œ: "oe", ł: "l", đ: "d", ð: "d", ß: "ss", ı: "i", þ: "th" };
+  const fold = v => { const s = low(v); return /^[\x00-\x7f]*$/.test(s) ? s : s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[øæœłđðßıþ]/g, c => LETTERS[c]); };
   const num = /^-?\d+(?:\.\d+)?$/;
   const plain = s => num.test(s) ? +s : null;
   // a track's length: 5:30, or minutes
@@ -66,7 +76,7 @@ const QUERY = (() => {
     const f = numTest(s.replace(/\s/g, ""), read, exact);
     return f && { test: t => { const v = get(t); return v != null && f(v); }, menu: menu && menu(f) };
   } });
-  const text = (get, eg) => ({ eg, read: s => { const v = low(s); return { test: t => low(get(t)).includes(v) }; } });
+  const text = (get, eg) => ({ eg, read: s => { const v = fold(s); return { test: t => fold(get(t)).includes(v) }; } });
   const words = (map, eg) => ({ eg, read: s => Object.hasOwn(map, low(s)) ? map[low(s)] : null });
   const check = k => ({ test: t => !!CHECKS[k](t), menu: { cues: k } });
   const genres = t => [t.genre, t.genre_2, t.my_genre];
@@ -139,10 +149,10 @@ const QUERY = (() => {
   }
   // a word (or "quoted words"): in the artist, title, file, album or folder. Nothing for a lone dash ("artist - title")
   const hay = new WeakMap();
-  const hayOf = t => { let h = hay.get(t); if (h === undefined) hay.set(t, h = [t.artist, t.title, t.filename, t.album, t.folder].map(low).join("\n")); return h; };
+  const hayOf = t => { let h = hay.get(t); if (h === undefined) hay.set(t, h = [t.artist, t.title, t.filename, t.album, t.folder].map(fold).join("\n")); return h; };
   function word(tok) {
     // only a quote at the start quotes: 12" is the word 12"
-    const s = tok.name || /^-?"/.test(tok.raw) ? unquote(tok.raw) : tok.raw, neg = tok.neg && s.length > 1, w = low(neg ? s.slice(1) : s).trim();
+    const s = tok.name || /^-?"/.test(tok.raw) ? unquote(tok.raw) : tok.raw, neg = tok.neg && s.length > 1, w = fold(neg ? s.slice(1) : s).trim();
     if (!w || /^[-–—]+$/.test(w)) return null;
     return neg ? t => !hayOf(t).includes(w) : t => hayOf(t).includes(w);
   }
@@ -158,9 +168,17 @@ const QUERY = (() => {
   // names in the search field that look like a filter but are none: searched as text, and said so (while it's typed: once
   // a space follows)
   const unknown = (q, typing = false) => tokens(q).filter(t => t.name && t.value && !fieldOf(t.name) && !(typing && t.end === q.length)).map(t => t.raw);
-  // F with one more filter: its menu set, or added to the terms (once; a second bpm:124-128 replaces the menu's)
+  // F with one more filter: its menu set, or added to the terms (once). A menu that already says something else: one a
+  // track can pass both of (cues:some grid:off, two genres) joins the terms; a track has one key, colour and type, so a
+  // second of those replaces the menu's. Two BPMs make one range (>=124 <=130); ones that don't meet: the second
+  const BOTH = ["cues", "held", "genre"];
   function add(F, r) {
-    if (r.menu) return { ...F, ...r.menu };
+    const m = r.menu;
+    if (m && "bpmMin" in m) {
+      const lo = m.bpmMin || F.bpmMin, hi = m.bpmMax || F.bpmMax;
+      return { ...F, ...(lo === "" || hi === "" || +lo <= +hi ? { bpmMin: lo, bpmMax: hi } : m) };
+    }
+    if (m && !BOTH.some(k => k in m && F[k] && F[k] !== m[k])) return { ...F, ...m };
     return F.terms.includes(r.raw) ? F : { ...F, terms: [...F.terms, r.raw] };
   }
   // the search field's finished filters (followed by a space, or every one when `all`) moved out of it into F
@@ -172,6 +190,28 @@ const QUERY = (() => {
     }
     if (out === F && !at) return F;
     return { ...out, q: (q + F.q.slice(at)).replace(/\s+/g, " ").replace(/^ /, "") };
+  }
+  // the tracks that pass every filter, and what each menu's choices would show: counts.genre["Techno"] is how many tracks
+  // picking Techno leaves, the other filters as they are (0 is left out, so a menu lists only what's there)
+  const HELD = { genre: t => t.held_genre, colour: t => t.held_colour, any: t => t.held_genre || t.held_colour, none: t => !t.held_genre && !t.held_colour };
+  function filter(list, F, env) {
+    const all = tests(F, env), k = F.key.trim().toUpperCase(), keys = k ? (F.harmonic ? camelotNeighbours(k) : [k]) : null;
+    const rest = t => all.every(f => f(t)) && (F.bpmMin === "" || (t.mix_bpm ?? -1) >= +F.bpmMin) && (F.bpmMax === "" || (t.mix_bpm ?? 1e9) <= +F.bpmMax)
+      && (!keys || keys.includes(t.mix_camelot)) && (!F.errors || t.error && !t.error.startsWith("tags:"));  // errors: as the error chip and the Overview's count
+    // what a track is listed under in each menu. genreTop (from the Overview): only its top genre, as that tab counts
+    const under = {
+      type: t => [t.type], genre: t => F.genreTop ? [t.genre] : genres(t), colour: t => [colourOf(t)],
+      held: t => Object.keys(HELD).filter(h => HELD[h](t)), cues: t => Object.keys(CHECKS).filter(c => CHECKS[c](t)),
+    }, menus = Object.keys(under);
+    const rows = [], counts = Object.fromEntries(menus.map(m => [m, {}]));
+    for (const t of list) {
+      if (!rest(t)) continue;
+      const of = {}, miss = []; for (const m of menus) { of[m] = under[m](t); if (F[m] && !of[m].includes(F[m])) miss.push(m); }
+      if (miss.length > 1) continue;  // no one menu could show it
+      if (!miss.length) rows.push(t);
+      for (const m of miss.length ? miss : menus) for (const v of new Set(of[m])) if (v) counts[m][v] = (counts[m][v] || 0) + 1;
+    }
+    return { rows, counts };
   }
   const quote = s => /[\s,"]/.test(s) ? `"${unquote(s)}"` : s;
   // the menus' filters in use, each as it would be typed, with the keys that take it off
@@ -204,5 +244,5 @@ const QUERY = (() => {
     const f = fieldOf(tok.name);
     return f ? FIELDS[f].eg : null;
   }
-  return { tests, chips, commit, toText, fromText, unknown, hint, tokens, fields: Object.keys(FIELDS), eg: f => FIELDS[f].eg };
+  return { tests, filter, chips, commit, toText, fromText, unknown, hint, tokens, fields: Object.keys(FIELDS), eg: f => FIELDS[f].eg };
 })();

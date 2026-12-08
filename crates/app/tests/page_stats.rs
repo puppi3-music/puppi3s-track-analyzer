@@ -35,6 +35,45 @@ fn stats_lists_every_key_for_the_overview() {
     assert_eq!(top[..2], all[..2]);
 }
 
+/// The track panel's wheel: every key's count within the BPM range (and genre), the list narrowed to one key, the track
+/// itself never counted; without `keys` and `key` the answer is as it was.
+#[test]
+fn suggest_counts_every_key_and_narrows_to_one() {
+    let lib = library();
+    lib.scan();
+    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    c.execute("DELETE FROM tracks", []).unwrap();
+    // 45 at 120 BPM in 8A sort before the asked one (7A, 125), so it is past the 30 rows a list shows
+    let mut n = 0;
+    for (key, bpm, genre, count) in [("8A", 120.0, "House", 45), ("7A", 125.0, "House", 3), ("9A", 126.0, "House", 4), ("9A", 126.0, "Techno", 2), ("2B", 125.0, "House", 5), ("8A", 140.0, "House", 6)] {
+        for _ in 0..count {
+            n += 1;
+            c.execute("INSERT INTO tracks (path, filename, type, bpm, camelot, genre) VALUES (?1, ?1, 'track', ?2, ?3, ?4)",
+                rusqlite::params![lib.music.join(format!("k{n}.flac")).to_str().unwrap(), bpm, key, genre]).unwrap();
+        }
+    }
+    let bare = lib.music.join("bare.flac"); // no genre
+    c.execute("INSERT INTO tracks (path, filename, type, bpm, camelot) VALUES (?1, ?1, 'track', 100, '5A')", [bare.to_str().unwrap()]).unwrap();
+    drop(c);
+    let web = lib.web();
+    let me = lib.music.join("k46.flac");
+    let ask = |more: &str| web.get(&format!("/api/suggest?lib=native&tolerance=4&path={}{more}", qs(me.to_str().unwrap())));
+    let count = |d: &Json, k: &str| get(at(d, "keys"), k).map_or(0, int);
+    let d = ask("&same_genre=1&keys=1");
+    assert_eq!([count(&d, "8A"), count(&d, "7A"), count(&d, "9A"), count(&d, "2B")], [45, 2, 4, 5]);
+    assert_eq!((int(at(&d, "matches")), int(at(&d, "showing"))), (47, 30)); // 8A and 7A, not itself
+    assert_eq!(count(&ask("&same_genre=0&keys=1"), "9A"), 6);
+    let d = ask("&same_genre=1&keys=1&key=9A");
+    assert_eq!((int(at(&d, "matches")), list(at(&d, "tracks")).len(), count(&d, "8A")), (4, 4, 45));
+    assert_eq!(str_of(at(&d, "rule")), "BPM within ±4%, Camelot 9A, genre House");
+    let d = ask("&same_genre=1");
+    assert!(get(&d, "keys").is_none());
+    assert_eq!(str_of(at(&d, "rule")), "BPM within ±4%, Camelot 7A, 6A, 8A, 7B, genre House");
+    // a track with no genre has none to match: the rule doesn't name one
+    let d = web.get(&format!("/api/suggest?lib=native&tolerance=4&same_genre=1&path={}", qs(bare.to_str().unwrap())));
+    assert_eq!(str_of(at(&d, "rule")), "BPM within ±4%, Camelot 5A, 4A, 6A, 5B");
+}
+
 /// The Overview's sentences: none for a handful of tracks; each with the filter it links to once its bar is passed.
 #[test]
 fn findings() {

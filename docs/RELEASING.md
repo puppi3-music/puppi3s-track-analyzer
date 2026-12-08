@@ -31,6 +31,9 @@ Edit two files:
 - `CHANGELOG.md`: `## Unreleased` → `## 1.2.0 (YYYY-MM-DD)`. This section becomes the release notes on GitHub, so
   read it through as a user would.
 
+**Once, for 2.1.0:** take "How fast is 2.0" (and its contents link) out of `docs/GUIDE.html`; it's only news for people
+coming from 1.x. Then delete this paragraph.
+
 **Only if this release changes the genre list, the analysis or the models:** add a line to `AFTER` in
 `crates/app/src/webjobs.rs` (and raise its length), so people who update get a button for the step they need:
 
@@ -42,6 +45,7 @@ const AFTER: [(&str, &[&str]); 3] = [("1.3.0", &["regenre"]), ("1.4.1", &["regen
 |---|---|
 | `"regenre"` | changes the genre list or `dj_genres.json` (seconds) |
 | `"rescan"` | changes the analysis itself (about half an hour per 500 tracks) |
+| `"views"` | changes how tempo views are analysed (`VIEW_STRETCH`); only people with a tempo view see it |
 | `"models"` | needs new or different analysis models |
 | `"train"` | changes what the colour scale learns from |
 
@@ -73,6 +77,25 @@ the three installers `app.yml` makes from the same programs (`scripts/package.sh
 `…-macos-arm64.dmg` and `…_amd64.deb`; the release stops if one is missing. A macOS build can
 wait a while for one of GitHub's Apple silicon runners. The Setup tab of existing installs asks
 GitHub at most every 6 hours, so they see the update within that time.
+
+## A beta first
+
+For a release that changes a lot, publish a beta of it: `2.0.0b1`, then `2.0.0b2`, and a release candidate (`2.0.0rc1`)
+when it looks done. Written just so: the release workflow refuses `2.0.0-rc1` and `2.0.0-rc.1`. Nothing goes to `main`, so clones and the Dev build stay on the last release.
+
+1. On the branch to release, set `version = "2.0.0b1"` in `pyproject.toml` and head the changelog's section
+   `## 2.0.0b1 (YYYY-MM-DD)`. Start that section with what a tester needs: how to try it without losing the release
+   they have, and how to go back.
+2. Push the branch and run the checks on it: `gh workflow run tests.yml --ref <branch>`.
+3. Tag it: `git tag v2.0.0b1 && git push origin v2.0.0b1`. The release workflow publishes it like any other, but as a
+   **prerelease**, so it's never **Latest**.
+
+Who is offered it: a copy on a release never is (its owner downloads it from GitHub). A copy on a beta or a release
+candidate is offered that version's newer ones (b1, b2, rc1, rc2 …), then any release. The `AFTER` steps of 2.0.0 come with its first beta and aren't offered again on
+2.0.0, so if a later beta needs a new step, say so in its notes.
+
+For the release itself, rename the section to `## 2.0.0 (YYYY-MM-DD)`, take the beta's notes out, and go on from step 2
+above.
 
 ## If the release workflow fails
 

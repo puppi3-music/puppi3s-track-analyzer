@@ -99,10 +99,16 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   the stem (Traktor: one grid per track, cues/grid shared by time with the stem; user checked). Remaking with NUO
   4.1.0 lined Timeless's up. Web: /api/grid (measure + stem check, `lead_in`: an MP3 with offset 2257 read within 5 ms
   of 51.2 is set to exactly 51.2), approve/ignore (collection.db `grid_plan` / `grid_ignore`, per grid), click preview
-  (16 beats from /api/loop with ticks on old or moved lines), write/undo. `apply` shifts every CUE_V2 START of the
+  (below), write/undo. `apply` shifts every CUE_V2 START of the
   entry (grid marker a bar later if it would go negative; refuses a cue that would), stamps MODIFIED, moves that
   track's `cue_plan` (new grid key) and `cue_ignore` along; `undo_write` restores the NML (`traktor.undo`) and both,
   from data/grids-last-written.json. The cue model's oof is per grid, so a moved track has no corrections until retrained.
+- The grid's row on the page (2026-12-07; it had its own section with a second waveform and player, which felt redundant):
+  `box._gridRow`, kept as an element and put back under the waveform by `drawCues` (the one way to draw `#cuebox`). No
+  waveform (not listened to yet) = `.nowave`: the reading and Approve only. Close look = `box._look` on the deck's own
+  canvas. Clicks (`CLICK`, deck.js): never timed against `<audio>` (its clock isn't exact enough to judge 10 ms): music and ticks are
+  scheduled on one AudioContext. Loops as before; plain play with the click on = `deckRun`, 30 s /api/loop cuts
+  crossfaded. Sources start at a set `t0` 40 ms ahead, not `start(0)`. Measured from a recording: 0.02 ms off the lines, across a join too.
 - Holds (`collection.held/set_hold/hold_matching`, `hold` command): tables `genre_keep` / `color_keep` (= the
   colour "keep always" list) in the NATIVE collection.db (`collection.NATIVE_DB`, also while a view is in use).
   Skipped by `_wanted` (tag, scan --write-tags), `traktor.sync` (genre and colour, even --overwrite-colors),

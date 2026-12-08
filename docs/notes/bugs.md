@@ -555,3 +555,60 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   (installed = its `from`, the SHA-256 again) when nothing answers on its port (`webjobs::setup_at_start`), and the
   CLI's note says to start the app again (Quit the analyzer first if the page is open). Tests: update.rs
   `a_waiting_setup_installs_when_the_app_starts`, `a_setup_from_another_version_doesnt_run_at_start`.
+- **A cut-off page upload left its .part file (2026-12-07, Rust only)**: when the browser closes the connection, hyper drops
+  the handler's future, so code after its `await`s doesn't run. Clean up in a `Drop` (`web.rs` `Part`). Test: page_mix.rs
+  `a_closed_upload_leaves_no_copy`.
+- **The Mixes page used another mix's recording (2026-12-07)**: a mix opened in Files or from disk kept the `MIX_ID` of the mix
+  seen before, so Preview and Export cut that one. Test: web-tests/mixes.test.mjs.
+- **`mixes --peaks` and `--transcode` skipped analyses saved as .txt (2026-12-07)**, which the Mixes list shows. `peaks::save` keeps
+  the text around the JSON. Test: page_mix.rs `peaks_of_a_mix_saved_as_text`.
+- **The Setup tab didn't open when Rekordbox's grids couldn't be read (2026-12-07)**: the new-labels count's ValueError wasn't caught
+  there, only in `/api/to-learn`. Both use `labels_skipped` now. Its "app is open" warning also asked about Traktor with Rekordbox
+  chosen (`running_now`). Tests: rekordbox.rs `setup_opens_when_rekordboxs_cues_cant_be_read`, rekordbox_write.rs `refuses_while_rekordbox_runs`.
+- **The Hype page (2026-12-07; tests: web-tests/hype.test.mjs, page_hype.rs)**: its list stayed as it was after a track panel edit or
+  undo, or a job (only Tracks and Colours were reloaded: now `reloadList()`). After a header sort, "least hype first" did nothing
+  and the line above the table named the wrong order (`hypeOrder`; ticking it clears `S.hypeSort`). Gems with least hype first came
+  most hype first (the server, so `hype --gems --least` too, and `snapHype`). `limit: 500` cut a bigger library, unsaid. The app's
+  guessed colours looked like your own (`guessMark`). A tempo view didn't say which tracks it misses (`viewBehind`, its button now
+  `data-native`, wired for every page). Key "abc" showed a ValueError, 13A was taken, a negative BPM or % found nothing (`hypeAsk`: a
+  hint, and that filter is left out). J / K and the panel's ‹ › went into rows folded away on Simple (`stepRow` opens the fold;
+  Colours' "Show … more" too).
+- **A tempo view's scan called rows done whose analysis was gone (2026-12-07, Rust only)**: it compared size, date and source BPM only,
+  so after `VIEW_STRETCH` joined the cache version (or a stopped scan) every old row counted as analysed while the cache had nothing:
+  no colours at that tempo, old genres. A row is done only with its analysis in the cache version used now:
+  all of it (`Cache::whole`), as a scan stopped between a track's emb and deep rows left it with no colour for good.
+  Tests: tempscan.rs `a_row_without_its_analysis_is_done_again`, colors.rs `emb_alone_is_not_a_whole_analysis`.
+- **A part-scanned tempo view got hype ranked on that part, and none for the rest (2026-12-07, Rust only)**: with 20+ tracks in the cache
+  `hype::compute` scored those and cleared the others. A view is scored with all its tracks or keeps what it had (`HypeHooks::all_or_none`);
+  the normal library still scores what it has. Test: hype.rs `a_view_part_analysed_keeps_its_hype`.
+- **The tempo report moved held colours, and filled its lists (2026-12-07, Rust only)**: `tempo::compare` didn't know the holds, which the view
+  loaded and the Tracks tab respect; a hype that isn't known counted as 0; Turn hardest, Turn prettiest (was "Stay prettiest / turn prettier")
+  and the risers were filled to the limit with tracks going the other way. Fixed bars now: a list can be empty. A held colour is in neither Turn list
+  (it showed as "Green → Green (-2.06)"). Tests: library/tempo.rs `a_held_colour_stays_yours`, `lists_have_fixed_bars`.
+- **A tempo view's audio was quieter than the track (2026-12-07, Python too)**: Rubber Band's command line starts again with less gain when its
+  output would clip. With what R2 loses by itself (0.8-1.7 dB), stretched audio was a median 3.7 dB down: colours about 0.5 harder, hype off. `--ignore-clipping` is no way out (it cuts
+  at 0 dBFS). `stretch_analysis` turns the audio down first and up to the track's own RMS after. Tests: webmedia.rs `the_stretch_keeps_the_loudness`, `headroom_is_…`.
+- **A tempo view pulled every colour to the middle (2026-12-07, Python too)**: the colour model, trained on unstretched audio, keeps 65-70 % of the
+  scale on stretched audio, so Reds turned prettier and Magentas harder whatever the track. The line is taken out of the stored view position
+  (`colors::straighten`); don't take it out again where a shift is read. Fixing only the loudness made it worse (Red +0.71).
+  Tests: library/tempo.rs `the_stretchs_own_shift_is_taken_out`, colors.rs `a_views_colours_lose_the_stretchs_shift`.
+- **The Colours page (2026-12-07; tests: page_colours.rs; the page's script only by hand in Chrome)**:
+  "Recolour them" (`review --apply` without `--planned`) recoloured tracks marked Keep and ones with a picked colour, over the marks
+  (`decided`; `--track` refuses them). `tracks_meeting_it` / `meets_apply_threshold` counted kept tracks, which --apply skips. A colour
+  taken off in the DJ app (None now) counted as unchanged in the review, its marks and `webread::review_marks`: `colour_changed`
+  (`colour_removed` on the row). A failed colours/explain (a view loaded) returned before Kept always was drawn. Unmark all and
+  its count took picked colours from `S.tracks.native`, not there on a tempo view: the review sends `picked_paths`. The panel's Hold
+  colour and Forget left the review, the Kept card and the cached tracks (`held_colour`, `colour_review`) as they were
+  (`S.reloadColours` reads both, `colourHeld`); ticks of tracks that became kept or recoloured stayed, so a mark took them along.
+  `forPage` left "or: dj-track-analyzer tempo native" in, "Sounds like" had your colour's tooltip, each mark lost the keyboard
+  focus (`keepFocus`). Hold / Release colour on ticked tracks left `colour_review` and an open panel as they were (tracks.js `held`).
+  Marks past `limit` are listed all the same (can't happen while training saves 100 disagreements).
+- **The track panel (2026-12-07; the page's script only by hand in Chrome; page_stats.rs for the mix rule)**: a failed save showed nothing
+  (`check()` cleared its message). ✎ Edit, Hold and the colour buttons drew the cue box anew, and Ignore, Rescan, smooth loops and an
+  approved cue's slot, kind or length drew the list anew: unapproved ticks and the zoom were lost. `openTrack` on the open track keeps
+  its `#cuebox`; `redrawCues` puts back what differs from how it was drawn; only Approve ticked and Clear start over. What changed on the
+  server (reanalyse, a grid write, cues approved from the list, retrained) must ask with `reopen(path, true)`. Closing the panel or opening another track
+  let a play still starting start (`deckStop`). A handler that finished after you moved on took its track back: `reopen` does nothing
+  unless `openWant` is that track, and a handler's `check()` nothing once its fields are gone. Edits not saved stay until you come back (`EDITS`, in memory). + Cue on
+  a loop idea's beat ticked it as a loop, a hand-set cue dragged onto a suggestion vanished (`tickAdd`), "move my cue here" didn't reach the waveform or
+  pads (a change event that doesn't bubble). Late slot answers of an older drawing landed on the newer (`box._slotAsk`). "genre None" in the mix rule.

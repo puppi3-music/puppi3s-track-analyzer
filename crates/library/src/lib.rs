@@ -2,6 +2,7 @@
 //! it, with Python's own rules where its code leans on them.
 
 pub mod anlz;
+pub mod changes;
 pub mod colledit;
 pub mod collection;
 pub mod clipcore;

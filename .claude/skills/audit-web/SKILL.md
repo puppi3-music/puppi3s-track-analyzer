@@ -56,6 +56,9 @@ Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rech
 - Fixed 2026-12-06 (docs/UX.md 17-15): terminal commands in errors the page shows (`forPage`; check every new `exit` message a
   page endpoint can give); Colours as two errors before any colours are learned; `route()` on a width change (Hype);
   form fields without an accessible name; small text under 4.5:1 on a highlighted row.
+- Fixed 2026-12-06 (bug check before 2.0.0b1): covers drawn over the Tracks table's sticky head (`th` needs a z-index); a menu
+  left on screen when its page was drawn anew, or its button needing two clicks (close menus with `closeMenus()`, never
+  `.remove()`); a `//` comment that swallowed the statement after it (the panel's BPM ±); a long bar list widening a phone's panel.
 
 ## 2. Read the code with this checklist
 

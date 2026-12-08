@@ -22,6 +22,37 @@ struct Known {
     source_bpm: Option<f64>,
 }
 
+/// What a view's scan does with one track.
+#[derive(Debug, PartialEq)]
+enum Plan {
+    /// its row and analysis are up to date
+    Keep,
+    /// only its tags or file date changed, the sound is the same: the row's size and date
+    Touch,
+    /// new, or changed on disk
+    New,
+    /// its BPM changed: its saved analysis is of the wrong stretch
+    Retempo,
+    /// the row is there, its analysis isn't saved in this version's cache (VIEW_STRETCH or CACHE_VERSION changed, or
+    /// the scan that began again for that was stopped): its genres, colour and hype come from the cache, so a row
+    /// alone isn't done
+    Stale,
+}
+
+/// What to do with a track stretched from `src` BPM, its file's size and date `now`, its row `k` in the view;
+/// `cached`: the view's cache has its whole analysis, in the version used now (`Cache::whole`).
+fn plan(k: Option<&Known>, now: (f64, f64), src: f64, rescan: bool, cached: impl FnOnce() -> Result<bool, Error>) -> Result<Plan, Error> {
+    let Some(k) = k.filter(|_| !rescan) else { return Ok(Plan::New) };
+    let stat_changed = (k.size, k.mtime) != (Some(now.0), Some(now.1));
+    let same_bpm = k.source_bpm.is_some_and(|s| s != 0.0 && (s - src).abs() <= 0.05);
+    Ok(match (stat_changed, same_bpm) {
+        (true, false) => Plan::New,
+        (false, false) => Plan::Retempo,
+        (true, true) => if cached()? { Plan::Touch } else { Plan::New },
+        (false, true) => if cached()? { Plan::Keep } else { Plan::Stale },
+    })
+}
+
 /// tempo.scan's default: max(1, min(5, (os.cpu_count() or 4) // 2)).
 fn pool_workers() -> usize {
     (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).clamp(1, 5)
@@ -74,6 +105,24 @@ fn shown(v: &Value) -> String {
 /// s[:n], in characters.
 fn cut(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
+}
+
+/// `tempo scan --all`: every view there is, lowest tempo first; stopped (Ctrl-C, the page's Stop), not on to the next.
+pub(super) fn scan_all(ns: &Namespace) -> Result<Json, Error> {
+    let mut views = library::jobs::tempo_views(&host::home().display().to_string())?;
+    views.sort_by(f64::total_cmp);
+    if views.is_empty() {
+        return tk::exit("No tempo view scanned yet. Run: dj-track-analyzer tempo scan --bpm 145");
+    }
+    let mut out = vec![];
+    for (i, &bpm) in views.iter().enumerate() {
+        out.push(scan(ns, bpm, &|| host::log(&format!("Tempo view {} of {}, every track stretched to {} BPM ({})", i + 1, views.len(),
+                                                      tt::fmt_g(bpm), view_home(bpm).display())))?);
+        if crate::workers::STOP.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+    }
+    Ok(Json::Object(vec![("views".into(), Json::List(out))]))
 }
 
 /// `tempo scan`: tempo.scan(bpm, workers, rescan, nml) and its answer.
@@ -135,24 +184,23 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
         host::log(&format!("Removed {} tracks that are no longer in your normal scan", gone.len()));
     }
     let mut cache = colors::Cache::view(bpm, colors::view_stretch(&mut con, bpm)?);
-    let (mut todo, mut retempo, mut recovered) = (vec![], vec![], 0);
+    let (mut todo, mut retempo, mut recovered, mut stale) = (vec![], vec![], 0, 0);
     for (p, b) in &src {
         let Ok((size_i, mtime_i)) = library::collection::stat(p) else { continue };
-        let (size, mtime) = (size_i as f64, mtime_i as f64);
-        let k = known.get(p);
-        let stat_changed = k.is_some_and(|k| (k.size, k.mtime) != (Some(size), Some(mtime)));
-        let same_bpm = k.and_then(|k| k.source_bpm).is_some_and(|s| s != 0.0 && (s - *b as f64).abs() <= 0.05);
-        if stat_changed && !rescan && same_bpm && cache.emb(p)?.is_some() {
-            // same audio, only tags/sync touched the file
-            con.execute("UPDATE tracks SET size=?, mtime=? WHERE path=?", &[Value::Int(size_i), Value::Int(mtime_i),
-                                                                                Value::Text(p.clone())]).map_err(sql)?;
-            recovered += 1;
-        } else if rescan || k.is_none() || stat_changed {
-            todo.push(p.clone());
-        } else if k.and_then(|k| k.source_bpm).is_none_or(|s| (s - *b as f64).abs() > 0.05) {
-            todo.push(p.clone());
-            retempo.push(p.clone());
+        let what = plan(known.get(p), (size_i as f64, mtime_i as f64), *b as f64, rescan, || cache.whole(p))?;
+        match what {
+            Plan::Keep => continue,
+            Plan::Touch => {
+                con.execute("UPDATE tracks SET size=?, mtime=? WHERE path=?", &[Value::Int(size_i), Value::Int(mtime_i),
+                                                                                    Value::Text(p.clone())]).map_err(sql)?;
+                recovered += 1;
+                continue;
+            }
+            Plan::New => {}
+            Plan::Retempo => retempo.push(p.clone()),
+            Plan::Stale => stale += 1,
         }
+        todo.push(p.clone());
     }
     con.commit().map_err(sql)?;
     if recovered > 0 {
@@ -169,8 +217,15 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
         cache.forget(&retempo)?;
     }
     drop(cache);
+    let mut why = vec![];
+    if !retempo.is_empty() && !rescan {
+        why.push(format!("{} because their BPM changed", retempo.len()));
+    }
+    if stale > 0 {
+        why.push(format!("{stale} because their saved analysis is missing or from an older version"));
+    }
     let left = format!("{} already analysed, {} to go{}", src.len() - todo.len(), todo.len(),
-                       if !retempo.is_empty() && !rescan { format!(" ({} because their BPM changed)", retempo.len()) } else { String::new() });
+                       if why.is_empty() { String::new() } else { format!(" ({})", why.join(", ")) });
     host::log(&tempo_line(bpm, &src.iter().map(|x| x.1).collect::<Vec<_>>(), &left));
     let t0 = std::time::Instant::now();
     let (mut done, mut errors) = (0i64, 0i64);
@@ -266,7 +321,7 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
         Some(Value::Int(n)) => n,
         _ => return bad_value(),
     };
-    let mut out = vec![("bpm".into(), get(ns, "bpm").clone()), ("tracks".into(), Json::Int(total)),
+    let mut out = vec![("bpm".into(), Json::Float(bpm)), ("tracks".into(), Json::Int(total)),
                        ("data".into(), Json::Str(view_home(bpm).display().to_string()))];
     if !todo.is_empty() {
         let minutes = analysis::np::py_round(t0.elapsed().as_secs_f64() / 60.0, 1);
@@ -322,6 +377,24 @@ mod tests {
                    "4 tracks, played at 145 BPM: tempo change +0% to +15% (median +8%). 4 already analysed, 0 to go");
         // Python raised ValueError (min() of an empty list) when no track had a BPM
         assert_eq!(tempo_line(145.0, &[], "0 already analysed, 0 to go"), "0 tracks, played at 145 BPM. 0 already analysed, 0 to go");
+    }
+
+    /// A row alone isn't done: its analysis must be in the cache, in the version used now (docs/notes/bugs.md).
+    #[test]
+    fn a_row_without_its_analysis_is_done_again() {
+        let k = |source_bpm| Known { size: Some(9.0), mtime: Some(5.0), source_bpm };
+        let p = |k: Option<&Known>, now, rescan, cached| plan(k, now, 128.0, rescan, || Ok(cached)).unwrap();
+        let (row, same) = (k(Some(128.0)), (9.0, 5.0));
+        assert_eq!(p(Some(&row), same, false, true), Plan::Keep);
+        assert_eq!(p(Some(&row), same, false, false), Plan::Stale);
+        assert_eq!(p(Some(&row), (9.0, 6.0), false, true), Plan::Touch);
+        assert_eq!(p(Some(&row), (9.0, 6.0), false, false), Plan::New);
+        for other in [k(Some(126.0)), k(Some(0.0)), k(None)] {
+            assert_eq!(p(Some(&other), same, false, true), Plan::Retempo);
+            assert_eq!(p(Some(&other), (9.0, 6.0), false, true), Plan::New);
+        }
+        assert_eq!(p(Some(&row), same, true, true), Plan::New); // --rescan
+        assert_eq!(p(None, same, false, true), Plan::New);
     }
 
     #[test]

@@ -3,22 +3,22 @@
 would be, on the system it's for (Windows: setup.exe; macOS: the .app from the .dmg; Linux: the .deb, with sudo).
 
 No earlier release has installers (1.5.0 is a zip), so the update is between two packages of this build:
-scripts/package.sh run twice with PACKAGE_VERSION, an older 2.0.0 and a newer 2.0.1, both listed in a release fixture
+scripts/package.sh run twice with PACKAGE_VERSION, the beta 2.0.0b1 and the release 2.0.0, both listed in a release fixture
 (TRACK_ANALYZER_RELEASES) whose assets are the local files.
 
-  1. fresh:     2.0.0 installed, started as its menu entry would (Windows: by the setup itself, as after a real
+  1. fresh:     2.0.0b1 installed, started as its menu entry would (Windows: by the setup itself, as after a real
                 install). Checked: the page answers with the package's kind and version, opened in the browser
                 (a stand-in `open`/`xdg-open` notes it), the data in the per-user folder; Setup's downloads (or the
                 --models copy) and a scan of 3 synthetic tracks work from the package's layout (FFmpeg, TensorFlow).
-  2. update:    the card offers 2.0.1. Windows and macOS: the page's Update job, then Restart: the setup runs /SILENT
+  2. update:    the card offers 2.0.0. Windows and macOS: the page's Update job, then Restart: the setup runs /SILENT
                 (Windows) or the .app is swapped (macOS, the old one kept in app-backups); the page comes back at
-                2.0.1. Linux: the Update job refuses and says to use apt; the card's apt line installs 2.0.1; the
-                page says it still runs 2.0.0 and Restart brings 2.0.1. Then a scan finds nothing to analyse.
-  3. go back:   Windows and macOS: Go back's job and Restart; Linux: the card's apt line for 2.0.0 (a downgrade:
-                apt asks, and the gate types y as a user would). The page is at 2.0.0 again.
+                2.0.0. Linux: the Update job refuses and says to use apt; the card's apt line installs 2.0.0; the
+                page says it still runs 2.0.0b1 and Restart brings 2.0.0. Then a scan finds nothing to analyse.
+  3. go back:   Windows and macOS: Go back's job and Restart; Linux: the card's apt line for 2.0.0b1 (a downgrade:
+                apt asks, and the gate types y as a user would). The page is at 2.0.0b1 again.
   4. quit and uninstall: the page's Quit stops everything; the uninstaller (Windows), the app moved away (macOS) or
                 apt remove (Linux) leaves the data folder as it was.
-  5. reinstall: 2.0.1 installed again over that data folder (as a zip's data, moved by 2.0's first start, is met by
+  5. reinstall: 2.0.0 installed again over that data folder (as a zip's data, moved by 2.0's first start, is met by
                 a package installed later): Setup is ready with no download and a scan finds nothing to analyse.
 
 Writes: the work folder (HOME, the data folder and the macOS app are in it); Windows installs where setup.exe puts it
@@ -41,13 +41,14 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gate_1x_update as g  # noqa: E402  (log, check, get, post, wait_for, answers, port_free, to_analyze, tracks)
 import gate_fresh_install as f  # noqa: E402  (make_music, MUSIC_N)
 
-OLD, NEW = "2.0.0", "2.0.1"
+OLD, NEW = "2.0.0b1", "2.0.0"  # a beta and its release: what a beta tester's copy goes through
 MAC, WIN = sys.platform == "darwin", g.WIN
 KIND = "mac-app" if MAC else "win-installer" if WIN else "deb"
 APP_NAME = "Puppi3's Track Analyzer"
@@ -95,7 +96,7 @@ def build(version: str, work: Path) -> Path:
 
 def fixture(pkgs: dict[str, Path], work: Path) -> Path:
     def release(v: str, published: str, assets: list[Path]) -> dict:
-        return {"tag_name": f"v{v}", "draft": False, "prerelease": False, "body": f"The gate's {v}.",
+        return {"tag_name": f"v{v}", "draft": False, "prerelease": v == OLD, "body": f"The gate's {v}.",
                 "html_url": f"https://example.invalid/releases/tag/v{v}", "published_at": published,
                 "assets": [{"name": a.name, "browser_download_url": a.as_uri(), "size": a.stat().st_size,
                             "digest": "sha256:" + hashlib.sha256(a.read_bytes()).hexdigest()} for a in assets]}
@@ -312,6 +313,11 @@ def gate(work: Path, models: Path | None) -> None:
         st = status()
         g.check(st.get("installed") == OLD and st.get("kind") == KIND,
                 f"the page answers: {st.get('installed')}, kind {st.get('kind')}")
+        for p in ("guide/", "guide/commands/index.html", "guide/img/overview-light.png"):
+            with urllib.request.urlopen(g.URL + p, timeout=30) as r:
+                body = r.read()
+                # a copy without docs/ is sent to the guide online
+                g.check(r.url.startswith(g.URL) and len(body) > 1000, f"the guide is in the package: {r.url}, {len(body)} bytes")
         if not WIN:
             g.wait_for("the browser to be asked", lambda: opened.is_file(), 20, 0.5)
             g.check("127.0.0.1:8766" in opened.read_text(), f"the page was opened in the browser ({opened.read_text().strip()})")

@@ -193,6 +193,7 @@ pub fn parser(prog: &str) -> Parser {
         let p = ap.add_parser("tempo", Some("your catalogue as heard at one tempo with key lock (default 145 BPM)"), None, None);
         p.add(Arg::pos("action").choices(&["scan", "report", "export", "nml", "load", "native", "refresh", "status"]).help("scan: analyse every track stretched to --bpm (cached, resumable). report: what changes. export: the view's spreadsheet. nml: a standalone collection.nml of the view. load: switch Traktor to the view (Traktor closed). native: switch back. refresh: redo genres/colours/hype from the cache. status"));
         p.add(Arg::opt(&["--bpm"], "bpm").ty(Ty::Float).default(Json::Float(145.0_f64)).help("the tempo you play at (default 145)"));
+        p.add(Arg::flag(&["--all"], "all").help("scan: every tempo view you have, one after the other, instead of --bpm"));
         p.add(Arg::opt(&["--workers"], "workers").ty(Ty::Int).help("scan: parallel analyzers (default: half your CPU cores, max 5)"));
         p.add(Arg::flag(&["--rescan"], "rescan").help("scan: analyse again even if cached"));
         p.add(Arg::opt(&["--nml"], "nml").help("path to Traktor's collection.nml"));
@@ -242,7 +243,7 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--native"], "native").help("use the normal library even while a tempo view is loaded"));
     }
     {
-        let p = ap.add_parser("train", Some("train your own genres from a folder (the Setup tab's Learn your genres)"), None, None);
+        let p = ap.add_parser("train", Some("train your own genres from a folder (the Setup tab's Learn your own genres)"), None, None);
         p.add(Arg::pos("folder").nargs(Nargs::Opt).help("one subfolder or .m3u8 playlist per genre, 20-50 example tracks each"));
         p.add(Arg::flag(&["--by-tag"], "by_tag").help("the folder's files are grouped by the genre in their own tags (ID3 etc.) instead of by subfolder; subfolders are searched too"));
         p.add(Arg::opt(&["--traktor-playlist"], "traktor_playlist").append().metavar("PLAYLIST").help("learn from Traktor playlists instead: each is a genre named after it (repeat for each, at least 2; in folders as \"DJ / Hyperpop\")"));
@@ -261,6 +262,22 @@ pub fn parser(prog: &str) -> Parser {
         let p = ap.add_parser("mixes", Some("what your analysed recorded mixes add up to: keys Traktor may have wrong, mood as played vs the tempo view, your sets by fifth, key changes"), None, None);
         p.add(Arg::opt(&["--logs"], "logs").append().metavar("FOLDER").help("folder with the saved mix analyses (default logs/; repeat for several)"));
         p.add(Arg::flag(&["--json"], "json").help("print the report as JSON"));
+        p.add(Arg::flag(&["--peaks"], "peaks").help("measure the recordings' highest peaks and where they clip (distort), and the levels of their transcoded files, for the mixes without them yet"));
+        p.add(Arg::flag(&["--again"], "again").help("with --peaks: the mixes measured before too"));
+        p.add(Arg::opt(&["--transcode"], "transcode").metavar("FORMATS").help("make files to upload of a mix's recording: wav, flac and/or mp3 (e.g. flac,mp3), at a set loudness and without the silence at its ends; the recording isn't touched"));
+        p.add(Arg::opt(&["--mix"], "mix").append().metavar("NAME").help("with --peaks or --transcode: only this mix, by its recording's name or its saved analysis (repeat for several)"));
+        p.add(Arg::opt(&["--to"], "to").metavar("FOLDER").help("with --transcode: write there (default: beside the recording)"));
+        p.add(Arg::opt(&["--target-lufs"], "target_lufs").ty(Ty::Float).default(Json::Float(-14.0)).metavar("LUFS").help("with --transcode: how loud (default -14)"));
+        p.add(Arg::opt(&["--ceiling"], "ceiling").ty(Ty::Float).default(Json::Float(-1.0)).metavar("DB").help("with --transcode: the highest true peak (default -1)"));
+        p.add(Arg::opt(&["--mp3-lufs"], "mp3_lufs").ty(Ty::Float).metavar("LUFS").help("with --transcode: how loud the MP3 is (default: as --target-lufs)"));
+        p.add(Arg::opt(&["--mp3-ceiling"], "mp3_ceiling").ty(Ty::Float).metavar("DB").help("with --transcode: the MP3's highest true peak before it's encoded, which raises it a little (default: as --ceiling)"));
+        p.add(Arg::flag(&["--no-limit"], "no_limit").help("with --transcode: never limit the peaks; where they'd go over the ceiling it ends up quieter"));
+        p.add(Arg::flag(&["--no-loudness"], "no_loudness").help("with --transcode: leave the loudness as it is"));
+        p.add(Arg::opt(&["--silence"], "silence").ty(Ty::Float).default(Json::Float(-60.0)).metavar("DB").help("with --transcode: quieter than this is silence (default -60)"));
+        p.add(Arg::flag(&["--no-trim"], "no_trim").help("with --transcode: keep the silence at the start and end"));
+        p.add(Arg::opt(&["--bitrate"], "bitrate").ty(Ty::Int).default(Json::Int(320)).metavar("KBPS").help("with --transcode: the MP3's (default 320)"));
+        p.add(Arg::flag(&["--replace"], "replace").help("with --transcode: replace files that are there already (default: keep them)"));
+        p.add(Arg::flag(&["--dry-run"], "dry_run").help("with --peaks: measure, but save nothing; with --transcode: say which files it would write"));
     }
     {
         let p = ap.add_parser("hold", Some("keep tracks' genre or colour as they are when writing to files, Traktor or Lexicon"), None, None);

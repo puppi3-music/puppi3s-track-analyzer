@@ -3,7 +3,71 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
-## Unreleased
+## 2.0.0b1 (2026-12-08)
+
+**This is a beta of 2.0.** It isn't offered to 1.x: download it below. Once on it, the update card offers newer betas
+and release candidates, then 2.0.0.
+
+- **Coming from 1.x?** Try it on a copy of your data, so your 1.x stays as it is:
+  1. Quit 1.x.
+  2. Download the **zip** below and unzip it into a new folder.
+  3. Copy (don't move) the `data` and `logs` folders from your 1.x folder into it.
+  4. Start it. It moves those copies to its own data folder, and your library isn't analysed again. The Setup tab then
+     offers **Download the new analysis models** and, if you use tempo views, **Scan your tempo views again**.
+  5. If you'd rather have an installer, install it after that: it finds the same data. (An installer started first
+     begins with an empty library.)
+- **To go back:** quit the beta and start 1.x from its old folder. Anything the beta wrote to Traktor, Rekordbox or your
+  files stays; undo it on the beta's Setup tab first if you don't want it.
+- Both versions use the same Traktor or Rekordbox library, so don't run them at the same time.
+
+**A new page**
+- **Simple or Full.** Simple shows the everyday path and folds the rest away; Full shows everything, as before. New
+  installs start on Simple, a library from 1.x on Full, and **View** (top right) switches. Nothing is removed.
+- **Previews that say exactly what changes**: a table with a row per track, its cover, and each field's old and new value
+  (colour, genre, hype, cues, beat grid, tags), then the playlists. Every change is listed, not the first few.
+- **Find anything: ⌘K** (Ctrl+K on Windows and Linux). Tracks, tabs, saved views, actions and your mixes: a mix by its
+  date, its name or a track you played in it.
+- **Filters you can type** in the Tracks search: `bpm:124-128 key:8A~ colour:red`. Each one becomes a chip. **Save view**
+  keeps the filters and sort under a name. The menus list only choices that have tracks with your other filters,
+  and how many.
+- **A Camelot wheel** on Overview in place of the key list: point at a key to see its name and what
+  mixes with it. A solid outline mixes smoothly, a dashed one is a bigger change. Click it to keep it there, then click
+  an outlined key for its tracks, or **Show all**.
+  A track's **Mixes well with** has one too: click an outlined key to list just that key.
+- **Tempo view**: picking a tempo on that tab shows it on Overview, Tracks and Hype too, as **View → This page shows** does.
+- **Cover art** on the track lists and the track panel (**View** hides it).
+- **Changes waiting to be written** are counted in a bar at the bottom of every tab, with **Review & write…** for a
+  preview first. Undo is on the message that follows, and later under **Recent changes** on Setup.
+- **Overview** says what stands out in your library, each line linking to those tracks, and its number tiles have small
+  charts.
+- **What to do next**: until your first sync, a strip under the header names the next step and about how long it takes.
+- **Several tracks at once**: tick them to set their colour, hold them, approve suggested cues or analyse them again.
+- **Reanalyse one track**: in its panel, beside when it was last analysed. It says what changed.
+- **Mixes** in the list show their hype and colours as a strip; tick two to compare them:
+  what differs, their numbers and both tracklists, with the tracks in both marked. On Simple, a mix's genres and
+  styles are described in words.
+- **Peak level of a mix**: its true peak, how much to turn it down before uploading, how much of it is at the limit, and where the recording clips (distorts). **Fill in what's missing** measures the mixes
+  you've already analysed, the one you're on or all of them (`mixes --peaks`). **In numbers** on a mix sums it up.
+- **Transcode a mix**: makes a WAV, FLAC or MP3 to upload, at -14 LUFS and without the silence at its ends (or as you set it;
+  `mixes --transcode`). A mix shows the file's loudness and peak beside the recording's and says when it's ready to upload. A FLAC
+  or MP3 you made elsewhere counts too.
+- **Beat grid check** is now part of the track's player, under its waveform: **Check it closely** zooms in on the grid lines, and
+  **click on the beat** plays a click along with any track.
+- **The track panel docks** beside the list on a wide window (**Dock**), and ‹ › go to the track before or after.
+- **A tab's yellow dot** is always explained on that tab, beside the same dot. When it's only something new to learn from your
+  colours or cues, **Not now** clears it.
+- **Jobs** say how much time is left.
+- **On a phone**: a tab bar at the bottom, tracks as cards and a full-screen track panel.
+- **The guide comes with the app**: **Guide** at the foot of the page or under **View** opens it, offline too. (The guide online
+  stays 1.5's until 2.0.0.)
+- **Keyboard**: `?` lists the keys, and much more of the page works without a mouse. Small text has more contrast.
+- **Bigger libraries**: with 5,000 tracks, the Tracks tab opens in half a second (on an M1 Pro), and the search keeps up as
+  you type.
+
+**In a terminal**
+- On Simple, `dj-track-analyzer` lists the six everyday commands. `help --all` lists them all, and they all still run.
+- `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
+  `--offset`), for an audio upload of the mix.
 
 **One program, nothing to install**
 - The analyzer is rewritten in Rust: one program, `dj-track-analyzer`, with the same results, commands and web page.
@@ -13,9 +77,10 @@ module's builds, which installs download by themselves.
 - The Setup tab's **Download** fetches TensorFlow 2.15 along with the models (79–209 MB depending on the system),
   from Google's own builds. Demucs, which tells vocals and synths in loop ideas, is built in: no `stems` extra, its
   model (174 MB) comes the first time a track's loop ideas open.
-- Updating from 1.x: the update card installs 2.0 like any release. Your scans and settings stay, nothing is analysed
-  again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back). The
-  card then offers **Download the new analysis models** for TensorFlow.
+- Updating from 1.x (2.0.0, not this beta): the update card installs 2.0 like any release. Your scans and settings stay, your library
+  isn't analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going
+  back). The card then offers **Download the new analysis models** for TensorFlow and, if you use tempo views, **Scan
+  your tempo views again**.
 - A clone needs Rust to build the program (`sh scripts/app-build.sh`; README's "Build from source").
 
 **Installers**
@@ -31,9 +96,6 @@ module's builds, which installs download by themselves.
   (`~/Library/Application Support/Puppi3's Track Analyzer`, `%LOCALAPPDATA%\Puppi3's Track Analyzer`,
   `~/.local/share/puppi3s-track-analyzer`), shown at the bottom of the Setup tab. A zip's `data/` and `logs/` move
   there on the first start. Uninstalling leaves it.
-- From 1.x: update through 1.x's update card first, which moves your data, then use the zip or an installer. An
-  installer used straight away starts empty; README's "Updating" shows how to copy the data across by hand, and how
-  to go back to 1.x.
 
 **Faster** (docs/SPEED.md, measured on a test collection of about 490 tracks against 1.5.0, same results on every
 track)
@@ -41,23 +103,34 @@ track)
 - Cue suggestions 17× faster (26 min → 1.5 min), keys 5×, a recorded mix with its tracklist 4.7×, the colour scale
   2.5×, the beat-grid check 1.6×, the first scan 1.2×.
 
-**Removed**
-- `python -m dj_track_analyzer` and the `stems`, `check` and `test` extras: there's no Python package any more.
-- The Docker image for running the app (compose's `app` service and `data-docker/`): use the launcher on Linux
-  too. The Docker test environment (`docker compose run --rm test`) stays. An old `data-docker/` folder is left
-  alone; its database and models can be moved to `data/`.
-- The MCP server for local LLMs (`serve`, and running the app with no command; that now prints the help). The `mcp`
-  package and its dependencies are gone from the install; the web page's Starlette and uvicorn are named directly.
-- Intel Macs: the app needs a Mac with Apple silicon (M1 or later). On an Intel Mac the launcher says so; keep
-  using 1.5 there.
-
-**Added**
-- `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
-  `--offset`), for an audio upload of the mix.
-
 **Fixed**
-- A model download that stalled (the server stops sending) hung the models step for good. It now stops after 30 s
-  with less than 1 KB/s and tries again.
+- `sync --undo` after writing crates put back the wrong backup and stopped. With many writes in one second, undo could
+  also pick the wrong one.
+- Rekordbox: replacing the genre playlists failed on some Rekordbox 7 libraries, a cue with no time stopped the whole cue
+  write, and two entries for one file lost the first one's cues.
+- `set` and `crates --playlist` read Traktor's playlists with Rekordbox chosen.
+- Undoing cues on the page restored Traktor's collection with Rekordbox chosen.
+- A sync said "already in" when it couldn't find the library.
+- Colours, **Where in a set**: plays were placed in the order Traktor lists tracks, not the order you played them.
+- Loop ideas could name different instruments for the same loop each time.
+- Tempo views: stretched tracks were analysed quieter than they are, and colours were pulled to the middle of the scale.
+  Scan your views again to fix it (the Setup tab offers it; about half an hour each per 500 tracks). Until then a view
+  keeps its old colours, or shows none once you retrain your colour scale. If a view is loaded, switch back and load it
+  again after its scan, and make any "@145" crate playlists again: both keep the old results until you do.
+- A tempo view's scan could bring back the old tempo's analysis.
+- A tracklist failed when only one track was heard, or on one odd entry in Traktor's History.
+- A data folder with `#` or `?` in its path read as an empty library.
+- A model download that stalled hung the models step for good, and one cut short was kept as if complete. A stalled one
+  now tries again, and every file is checked.
+- A scan that failed part-way analysed every track left before saying so.
+
+**Removed**
+- Intel Macs: 2.0 needs a Mac with Apple silicon (M1 or later). On an Intel Mac, stay on 1.5: don't press **Update now…**.
+- The MCP server for local LLMs (`serve`). Running the app with no command now prints the help.
+- The Docker image for running the app (compose's `app` service and `data-docker/`): use the launcher or the `.deb` on
+  Linux. An old `data-docker/` folder is left alone; its database and models can be moved to the data folder. The Docker
+  test environment (`docker compose run --rm test`) stays.
+- `python -m dj_track_analyzer` and the `stems`, `check` and `test` extras: there's no Python package any more.
 
 ## 1.5.0 (2026-12-01)
 

@@ -1,5 +1,26 @@
 # Tempo view, Lexicon, clips, mix reports, tracklists
 
+- A mix's `peak` {db (highest sample), true_db (BS.1770, 4x; = FFmpeg's ebur128 to 0.1 dB on three sets), at, clipping: [{start, end, ms}],
+  at_limit (share of its seconds at full level)} (`crates/analysis/src/peaks.rs`). Traktor's limiter holds every set's `db` at 0.0 without
+  clipping, so true_db (+0.4 to +1.9) and at_limit (4-97%) are what tell sets apart. Measured in the
+  analysis, or later by `mixes --peaks` (`crates/app/src/peaks.rs`, the page's job `mix_peaks`), which keeps the file's date since the
+  Mixes list sorts by it. Clipping = 4+ samples in a row at full level with an edge (`EDGE`): without it a clean 40 Hz tone at 0 dB
+  counted. An MP3 is decoded to 16 bits, so its `db` is 0.0 at most. `/api/saved`'s `peak`: true, false (can be measured), "gone" (no recording);
+  `unmeasured`: its transcoded files without levels. `mix_peaks` takes `ids` (the mixes shown, or all that lack something: `fillMixes`).
+- A mix's transcoded files (`crates/app/src/mixcopies.rs`, `data/mix-copies.json`; `copies` in `/api/saved-file`; POST `/api/mix-copies`): found beside the
+  recording by name, or chosen; not in the analysis, which Reanalyse replaces. Levels hold while size and date match.
+  Their loudness is `analysis::peaks::lufs` (BS.1770 in doubles): the analysis' own, Essentia's in floats, read a -14.00 LUFS set (FFmpeg's ebur128) as -13.9.
+  It's left alone there, as models are trained on it.
+- `mixes --transcode` (`crates/app/src/transcode.rs`, job `mix_transcode`): the passes of a shell script it replaces, its FLAC and MP3 bit for bit:
+  silencedetect, loudnorm (measuring), then one ffmpeg with an output per format, each its own `-af` (an asplit would share
+  one sample format). The gain is plain `volume` when it fits under the ceiling, else loudnorm limits (aiming 0.5 dB under it).
+  LAME raises the true peak (0.6 dB on a limited hour at 320 kbps), so the MP3 can have its own levels (`--mp3-lufs`, `--mp3-ceiling`; the dialog's default
+  is 0.4 dB under the rest's, the command's the same as the rest's). One over the higher of the two ceilings gets `again` in `mix-copies.json`: the job's
+  options to make it with (`lower`: limited lower by what it was over plus 0.1 dB, which cost 0.1 LUFS; a plain gain that much quieter), and the page asks
+  (`lowerDialog`; never made again by itself, the user's choice). Without `again`, `MIXPAIR.again` guesses from its levels.
+  The first two passes are kept in `mix-copies.json` (`heard`: while the recording's size and date, the silence, loudness and ceiling are the same), as they're half of an hour's 4 minutes: the file is the same without them. To compare
+  with ffmpeg by hand, unset DYLD_LIBRARY_PATH: the tests' value swaps Homebrew's LAME for PyAV's, and the MP3 differs.
+
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
 The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function
 names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
@@ -71,6 +92,12 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
 ### Tempo view (`tempo.py`)
 - `analysis.stretch()` = Rubber Band CLI R2 `-c 6 --centre-focus` for the scan (`brew install rubberband`, 4.0; R3 only for the player, `listen=True`). R3 moved style scores 0.52-0.68 at +0.6 % vs 0.16-0.22 for a plain resample (flipped genres), R2 0.20-0.26 (2026-11-12); `tempo.VIEW_STRETCH` in the view cache version; `analyze_file(tempo=(src, target),
   genre_bpm=target)`. Source BPM = Traktor's, else ours. BPM is set to the target, not measured on stretched audio.
+  The scan's stretch has `--no-threads` (2026-12-07): identical audio in 15 of 15 (5 tracks × 3 tempos), 20 % less CPU and 25 % less wait
+  measured during a scan. The player's R3 pieces keep their threads (not measured).
+  It's turned down 18 dB first and up again after (`webmedia::headroom`, 2026-12-07; `VIEW_STRETCH` is now `r2c6cf-rms`): Rubber Band starts
+  again with less gain when its output would clip. Same audio but for that gain (the rest at -152 dB), 2 s instead of 6-9 s a track
+  (3 tracks at 145: 1.1-1.3 dB louder). R2 itself loses another 0.8-1.7 dB, about evenly over the bands, so `stretch_analysis` then
+  brings the output's RMS up to the input's.
   A track already at the view's BPM isn't stretched (`stretch` returns the audio as is; neither engine is a passthrough at ratio 1: R3 is up to
   -55 dBFS off), so its view analysis equals its own (11 tracks over the 135/145 views, colour shift 0.0).
   The colour model gets OUR BPM measured at the track's own tempo (`analyze_file(own_bpm=…)`, `refresh_predictions(own_bpm=…)`),
@@ -83,6 +110,7 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   view's (`|tempo-`): `base_cache()` and `web.library()` leave STRETCH filled, and dividing the native duration by it
   made native recovery fail (psy gate and native colour position silently skipped). `tempo scan` only updates
   size/mtime for files whose cache recovers instead of re-stretching them.
+  A row whose analysis isn't in the current cache version is done again (`tempscan::plan`), and a view's hype is scored with all its tracks or left as it was.
 - Psy gate: sped up, the models hear Psy-Trance 0.6-0.9 in house that scores 0.0-0.1 at its own tempo (a tempo
   shortcut, not the BPM rules). In a view Psy-Trance/Goa are capped at 1.5 × the track's own-tempo psy
   (`tempo.view_genres`, in the scan loop and `tempo refresh`).
@@ -92,7 +120,13 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   the native folder's place, `traktor.swap_root_folder`), each changed entry's MODIFIED_DATE/TIME and the clock
   change. State in `data/tempo-loaded.json` as {VOLUME|DIR|FILE: {field: [yours, view]}}; `native`
   restores a field only if it still holds the view's value (clock always). Colour in view = user's colour +
-  (view position − native position), both from the current model. Round trip byte-identical (except an old "Hype NN" in INFO RATING, which `load` strips for good); real Traktor 4
+  (view position − native position), both from the current model, the view position without the stretch's own shift: `colors::straighten`
+  (in `refresh_view`, after predicting) fits shift = base + slope × native over the view's tracks (`library::tempo::stretch_line`, 30 or more; not
+  those already at its BPM) and stores the view's color, color_position and confidence without it, so every reader gets it. The average shift is
+  about 0 by design: a view shows which tracks move more than the rest. Test collection at 145 (the old, quieter audio): line +1.09 − 0.35 × native,
+  Red +0.36 → +0.05, Magenta −0.88 → −0.10, on another colour 230 → 159 of 489; what's left still goes harder with more speed (−0.36 a +10 %).
+  Rescanned with the track's own level (2026-12-08, 490 tracks at 135 / 145 / 165): every colour within 0.1 of 0, `tempo report` has 91 / 125 / 143
+  on another colour (held ones stay), −0.35 / −0.34 / −0.30 a +10 %, LUFS within 0.1 of the track's on average; 28-29 min a tempo. Round trip byte-identical (except an old "Hype NN" in INFO RATING, which `load` strips for good); real Traktor 4
   opened, rewrote and closed a loaded NML and `native` still matched every value.
 - Backups: `collection.nml.before-tempo-view-…`, `Traktor Settings.tsi.before-tempo-view-…` (`traktor --undo`
   ignores them). `traktor.refuse_if_tempo_view` blocks sync/write_hype/set_colors/undo while loaded.

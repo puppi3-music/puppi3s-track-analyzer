@@ -1,6 +1,7 @@
 // ---------- jobs: the CLI's own commands, run by the server one at a time (jobs.py) ----------
 const JOB = { job: null, lines: [], since: 0, timer: 0, listeners: new Set(), waiters: [], seenEnd: undefined, flash: null, hidden: null,
-  endedId: undefined, failed: [] };  // endedId: the last job seen in job.ended; failed: queued mixes that failed meanwhile
+  endedId: undefined, failed: [],  // endedId: the last job seen in job.ended; failed: queued mixes that failed meanwhile
+  startErr: "" };  // why the last job a button started couldn't (the Setup tab's job panel)
 async function jobPoll() {
   clearTimeout(JOB.timer);
   let d;
@@ -35,21 +36,55 @@ async function jobPoll() {
   jobBar();
   if (j && (j.running || j.queued?.length)) JOB.timer = setTimeout(jobPoll, 1000);
 }
-// Start a job; resolves with the finished job (its result, or its error message).
-async function startJob(action, options = {}, dry_run = false) {
+// Start a job; resolves with the finished job (its result, or its error message). begun(id): called when it has started.
+async function startJob(action, options = {}, dry_run = false, begun = null) {
   const d = await postJSON("/api/jobs/start", { action, options, dry_run });
+  begun?.(d.job.id);
   if (JOB.seenEnd === undefined) JOB.seenEnd = null;
-  JOB.flash = null; JOB.failed = [];
+  JOB.flash = null; JOB.failed = []; JOB.startErr = "";
   const done = new Promise(ok => { JOB.waiters.push({ id: d.job.id, ok }); });
   await jobPoll();
   rerenderSetup();  // its buttons wait while a job runs
   return done;
 }
 const jobRunning = () => !!JOB.job?.running;
+// startJob's `begun` for a dialog that closes once its own job runs (the bar at the top shows it from there). Another job of
+// the same kind doesn't close it: the dialog says "Busy with…"
+function closeOnRun(dlg) {
+  let mine = null;
+  const look = () => { if (mine != null && JOB.job?.id === mine && JOB.job.running) dlg.close(); };
+  JOB.listeners.add(look); dlg.addEventListener("close", () => JOB.listeners.delete(look));
+  return id => { mine = id; };
+}
 // a job a button or the palette starts: one that can't start says why, in the Setup tab's job panel or a toast
-const runJob = (action, opts) => startJob(action, opts).catch(e => { const p = $("#jobpanel"); if (p) p.innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; else toast(esc(e.message)); });
+const runJob = (action, opts) => startJob(action, opts).catch(e => { const m = forPage(e.message); if ($("#jobpanel")) { JOB.startErr = m; jobPanel(); } else toast(esc(m)); });
+// The track list on screen after something changed its tracks: read again and drawn in place (Colours: S.reloadColours)
+function reloadList() { if (S.page === "tracks") S.reloadTracks?.(); else if (S.page === "hype") S.reloadHype?.(); else redrawOverview(); }
+const redrawList = () => { if (S.page === "tracks") S.redrawTracks?.(); else if (S.page === "hype") S.redrawHype?.(); };  // the same tracks, drawn again
+// Reanalyse (the track panel, the selection bar): a scan of just these tracks. Nothing is written to the files or the DJ
+// app. One track: the message says what changed instead of the usual end
+let AGAIN = null;  // that one track, as it was
+async function reanalyse(list) {
+  const was = list.length === 1 ? list[0] : null, paths = list.map(t => t.path);
+  if (jobRunning()) return toast(`Wait for <b>${esc(JOB.job.label)}</b> to finish first.`);
+  AGAIN = was;
+  let j; try { j = await startJob("reanalyse", { paths }); } catch (e) { AGAIN = null; return toast(esc(e.message)); }
+  AGAIN = null;
+  if (j.error) return;  // the job bar says it
+  const all = await getTracks("native").catch(() => null), now = was && all?.find(t => t.path === was.path);
+  reloadList();
+  const open = $("#drawer").dataset.path;
+  if (S.lib === "native" && panelOpen() && paths.includes(open) && S.editing !== open) await reopen(open, true);
+  if (!was) return;
+  const name = `<b>${esc(was.title || was.filename)}</b>`, ran = j.result?.this_run?.analyzed;
+  if (!now || !ran) return toast(`${name} wasn't reanalysed.`);
+  if (now.error && !now.error.startsWith("tags:")) return toast(`${name} couldn't be analysed: ${esc(now.error)}`);
+  const what = HISTORY.changed(was, now);
+  toast(`✓ ${name} reanalysed: ${what.length ? esc(what.join(", ")) : "nothing changed"}.`, [], true);
+}
 async function jobEnded(j) {
   S.tracks = {}; SETUP = null; LOGS = null; G_TRAKTOR = null;  // a sync or write changes the playlists and genres to learn from
+  if (S.page === "tracks" && $("#ttable")) S.reloadTracks?.().catch(() => {});  // a preview too: the table draws from the list just dropped, so a hold or a colour set now wouldn't show
   if (!j.dry_run) JOB.flash = j;
   if (!j.dry_run && !j.error && !j.queued?.length && !document.querySelector("dialog[open]")) endToast(j);  // a dialog says it itself; a failure keeps its bar
   try { await loadLibs(); } catch (e) {}
@@ -57,14 +92,27 @@ async function jobEnded(j) {
   rerenderSetup();
   S.refreshRetrain?.();  // a write or a training changes what there is to learn
   if (!j.dry_run) trayDraw();  // what's still waiting for the DJ app
+  if (!j.dry_run && S.page === "hype") S.reloadHype?.();  // a scan or a scoring: every rank can move
+  if (!j.dry_run) redrawOverview();
+  if (!j.dry_run && /^tempo_/.test(j.action)) rerenderTempo();  // a stopped scan too: it keeps the tracks it did
+  if (j.action === "analyze_mix" && !j.error) refreshMixes();  // also a queued one, or the 2nd of several
 }
 // A job that ended well: what it did, and where to see it. It waits for someone to be there
 function endToast(j) {
+  if (AGAIN && j.action === "reanalyse") return;  // reanalyse() says what changed
   const n = j.result?.this_run?.analyzed, see = HISTORY.see(j.action, j.writes), there = see && location.hash.startsWith(see[1]);
   toast(`✓ <b>${esc(j.label)}</b> finished${n ? `: ${plural(n, "track")} analysed` : ""}.`, see && !there ? [[see[0], () => { location.hash = see[1]; }]] : [], true);
 }
 // Draw the Setup page again in place (no "Loading…", so it doesn't jump).
-function rerenderSetup() { if (S.page === "setup") pageSetup($("#main")).catch(e => { $("#main").innerHTML = errBox(e); }); }
+function rerenderSetup() {
+  const me = S.routeId;
+  if (S.page === "setup") pageSetup($("#main")).catch(e => { if (me === S.routeId) $("#main").innerHTML = errBox(e); });  // not over another tab
+}
+// The Tempo view tab, the same way: after a load, a switch back or a scan its button and numbers are the old ones
+function rerenderTempo() {
+  const me = S.routeId;
+  if (S.page === "tempo") pageTempo($("#main"), location.hash.slice(1).split("/")[1]).catch(e => { if (me === S.routeId) $("#main").innerHTML = errBox(e); });
+}
 function progressBar(j, width) {
   const p = j.progress;
   return p && p.total ? `<div class="progress" style="${width ? `width:${width}` : ""}"><div style="width:${Math.round(p.done / p.total * 100)}%"></div></div>`
@@ -80,7 +128,9 @@ const progressText = (j, browse = "") => {
   return `${p && p.total ? `Step ${p.done + 1} of ${p.total}: ` : ""}${esc(stage)}${stage ? " · " : ""}${mmss(j.elapsed)} so far${browse}`;
 };
 // Queued mixes that failed before this one (their own bar was never shown): how many, and why on hover
-const failedNote = () => JOB.failed.length ? `<span class="err" data-tip="${esc(JOB.failed.map(e => `${e.label}: ${e.error}`).join("\n"))}">${JOB.failed.length} before this failed</span>` : "";
+const failedNote = () => JOB.failed.length ? `<span class="err" data-tip="${esc(JOB.failed.map(e => `${e.label}: ${forPage(e.error)}`).join("\n"))}">${JOB.failed.length} before this failed</span>` : "";
+// Stopped, it goes on from there next time; a transcode starts over
+const jobResumes = j => j.action !== "mix_transcode";
 // The job's latest log line, when the progress text doesn't already say it (a stage, a counted step's "what")
 const jobLast = j => {
   const raw = (j.last || "").trim();
@@ -99,7 +149,7 @@ function jobBar() {
     $("#jb-stop").onclick = () => postJSON("/api/jobs/stop", {}).then(jobPoll, jobPoll);  // ended meanwhile: the bar catches up
   } else if (JOB.flash && JOB.flash.id === j.id && (j.error || JOB.failed.length)) {  // one that ended well has a toast
     bar.className = `jobbar ${j.error ? "bad" : "good"}`; bar.hidden = false;
-    bar.innerHTML = `<span>${j.error === "Stopped." ? `<b>${esc(j.label)}</b> stopped. It carries on where it stopped next time.` : j.error ? `<b>${esc(j.label)}</b> stopped: ${esc(j.error)}` : `<b>✓ ${esc(j.label)}</b> finished`}</span>${failedNote()}
+    bar.innerHTML = `<span>${j.error === "Stopped." ? `<b>${esc(j.label)}</b> stopped.${jobResumes(j) ? " It carries on where it stopped next time." : ""}` : j.error ? `<b>${esc(j.label)}</b> stopped: ${esc(forPage(j.error))}` : `<b>✓ ${esc(j.label)}</b> finished`}</span>${failedNote()}
       ${S.page !== "setup" ? `<a href="#setup">Details</a>` : ""}<button id="jb-x">OK</button>`;
     $("#jb-x").onclick = () => { JOB.flash = null; JOB.failed = []; jobBar(); };
   } else bar.hidden = true;
@@ -107,31 +157,89 @@ function jobBar() {
 
 // What a writer reported, readably: the counts, notes, a few examples, and everything else folded away.
 const HIDE = new Set(["dry_run", "app", "undone", "changed", "collection", "examples", "changes", "smartlists", "backup", "undo", "fields", "note", "warning",
-  "now_loaded", "clock", "smartlist_folder", "kept", "restored_from", "restart", "after_steps", "moved_to", "moved", "not_moved"]);
+  "now_loaded", "clock", "track_changes", "list_changes", "smartlist_folder", "kept", "restored_from", "restart", "after_steps", "moved_to", "moved", "not_moved"]);
 const LABELS = { would_write: "files that would get a new tag", written: "files tagged", would_restore: "files that would get their old tags back",
+  would_mark_up_to_date: "files that have their names already, so only the analyzer and your DJ app catch up", marked_up_to_date: "files that had their names already: the analyzer and your DJ app caught up",
   restored: "files given their old tags back", skipped_changed_since_scan: "skipped: changed on disk since the scan (scan again first)",
   unchanged: "already right", missing: "files no longer there", get traktor_tracks() { return `tracks in ${DJ()}`; }, matched_scanned_tracks: "of them scanned",
   new_files: "new files", changed_files: "files changed", removed_files: "files removed", commits: "new commits",
-  files_put_back: "files put back", files_removed: "files taken out" };
+  files_put_back: "files put back", files_removed: "files taken out", traktor: "In Traktor", rekordbox: "In Rekordbox", lexicon: "In Lexicon",
+  genre_held: "tracks that keep the genre you gave them", colour_held: "tracks that keep the colour you gave them", colours_kept: "tracks that keep the colour they have", kept_your_text: "comments where your own text stays too",
+  skipped_changed_since: "left alone: changed in the meantime", changed_since: "left alone: changed in the meantime", skipped_file_tags_changed: "left alone: their files' tags were edited since Traktor read them",
+  get not_in_collection() { return `left out: not in ${DJ()}`; }, not_in_rekordbox: "left out: not in Rekordbox", get not_in_this_app() { return `left out: not in ${DJ()}`; }, errors: "files that couldn't be written" };
+// the counts a table of the changes doesn't say: what was left alone, and what went wrong
+const LEFT = /^((would_)?mark(ed)?_up_to_date$|errors$|missing$|skipped|not_in|kept_|changed_since$|colours_kept$|(genre|colour)_held$)/;
 const human = k => LABELS[k] || k.replace(/_/g, " ");
 function exampleText(x) {
   return typeof x === "string" ? x : Object.entries(x).map(([k, v]) => k === "file" ? v : `${k}: ${v}`).join(" · ");
 }
 // a recolour's result without what the colour review says about the model
 const colourResult = (act, r) => { if (!/^colors_(write_marked|recolour)$/.test(act) || !r) return r; const { note, accuracy, apply_threshold, always_kept, marked, ...rest } = r; return rest; };
-function resultSummary(r, depth = 0) {
+function resultSummary(r, depth = 0, act = "", dry = true) {
   if (!r || typeof r !== "object") return r ? `<div>${esc(r)}</div>` : "";
-  const nums = Object.entries(r).filter(([k, v]) => typeof v === "number" && v && !HIDE.has(k));
+  const table = changesTable(r, act, dry);
+  const nums = Object.entries(r).filter(([k, v]) => typeof v === "number" && v && !HIDE.has(k) && (!table || LEFT.test(k)));
   const nested = Object.entries(r).filter(([k, v]) => v && typeof v === "object" && !Array.isArray(v) && !HIDE.has(k));
-  const ex = r.examples || r.changes || [];
-  return `${nums.length ? `<ul style="max-height:none">${nums.map(([k, v]) => `<li>${esc(human(k))}: <b>${v}</b></li>`).join("")}</ul>` : ""}
+  const ex = table ? [] : (r.examples || r.changes || []).slice(0, 300);
+  const left = Array.isArray(r.skipped) ? r.skipped : [];
+  const { track_changes, list_changes, ...rest } = r;
+  return `${table}
+    ${nums.length ? `<ul style="max-height:none">${nums.map(([k, v]) => `<li>${esc(human(k))}: <b>${v}</b></li>`).join("")}</ul>` : ""}
     ${r.warning ? `<div class="warnbox">${esc(forPage(r.warning))}</div>` : ""}
-    ${[r.skipped && `Skipped: ${r.skipped}`, r.undone && `Put back: ${r.undone.join(", ")}`, r.note, r.clock && `Clock: ${r.clock}`, r.now_loaded && `Now loaded: ${r.now_loaded}`, r.smartlist_folder && `Smartlist folder: ${r.smartlist_folder}`]
+    ${[typeof r.skipped === "string" && r.skipped && `Skipped: ${r.skipped}`, r.skipped_why, r.undone && `Put back: ${r.undone.join(", ")}`, r.note, r.clock && `Clock: ${r.clock}`, r.now_loaded && `Now loaded: ${r.now_loaded}`, !list_changes && r.smartlist_folder && `Smartlist folder: ${r.smartlist_folder}`]
       .filter(Boolean).map(t => `<div class="small">${esc(t)}</div>`).join("")}
-    ${Array.isArray(r.smartlists) && r.smartlists.length ? `<div class="small muted">${r.smartlists.length} Smartlists: ${esc(r.smartlists.join(", "))}</div>` : ""}
-    ${ex.length ? `<div class="small" style="margin-top:6px"><b>For example</b></div><ul>${ex.slice(0, 15).map(x => `<li>${esc(exampleText(x))}</li>`).join("")}</ul>` : ""}
-    ${depth ? "" : nested.map(([k, v]) => `<div class="small" style="margin-top:8px"><b>${esc(human(k))}</b></div>${resultSummary(v, 1)}`).join("")}
-    ${depth ? "" : `<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">Everything it reported</summary><div class="tree">${tree(r)}</div></details>`}`;
+    ${left.length ? `<div class="small" style="margin-top:6px"><b>Left alone</b></div><ul>${left.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${!list_changes && Array.isArray(r.smartlists) && r.smartlists.length ? `<div class="small muted">${r.smartlists.length} Smartlists: ${esc(r.smartlists.join(", "))}</div>` : ""}
+    ${ex.length ? `<div class="small" style="margin-top:6px"><b>${r.commits ? "What's new" : r.changes || ex.length < 10 ? "What changes" : "Some of what changes"}</b></div><ul>${ex.map(x => `<li>${esc(exampleText(x))}</li>`).join("")}</ul>` : ""}
+    ${depth ? "" : nested.map(([k, v]) => `<div class="small" style="margin-top:8px"><b>${esc(human(k))}</b></div>${resultSummary(v, 1, act, dry)}`).join("")}
+    ${depth ? "" : `<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">Everything it reported</summary><div class="tree">${tree(rest)}</div></details>`}`;
+}
+// What a write changes (js/changes.js): a row per track with a column per field, old → new, then the playlists. "" when
+// the result has none. The names and covers are the Tracks list's, which a preview loads first.
+function changesTable(r, act = "", dry = true) {
+  const lists = r?.list_changes || [], at = new Map();
+  for (const t of r?.track_changes || []) { const had = at.get(t.path); if (had) had.changes = had.changes.concat(t.changes); else at.set(t.path, { ...t }); }
+  const rows = [...at.values()];
+  if (!rows.length && !lists.length) return "";
+  const cols = CHANGES_SAID.columns(rows), known = new Map((S.tracks?.native || []).map(t => [t.path, t])), names = act === "names" || act === "names_undo";
+  const none = { artist: "empty", title: "empty", comment: "empty", comment2: "empty" };
+  const val = (f, v, b = "b") => !v ? `<span class="muted">${none[f] || "none"}</span>` : f === "colour" ? `<span class="nowrap">${sw(v)}<${b}>${esc(v)}</${b}></span>`
+    : f === "hype" && +v >= 1 && +v <= 10 ? hypeBadge(+v) : `<${b}>${esc(v)}</${b}>`;
+  const arrow = ` <span class="muted" aria-label="becomes">→</span> `;
+  const says = c => {
+    if (c.field === "cues") { const [mark, words] = CHANGES_SAID.cue(c); return `<span class="mk ${esc(c.do)}" aria-hidden="true">${mark}</span>${c.do === "remove" ? "<span class=\"muted\">Deleted:</span> " : ""}${esc(words)}`; }
+    if (c.field === "track") return c.to ? `<span class="chip good">added</span>` : `<span class="chip warn">taken out</span>`;
+    if (c.field === "grid" && c.to && c.to !== "set") return `Moved <b>${esc(c.to)}</b>, with its cues`;
+    const [a, b] = c.field === "file" ? CHANGES_SAID.moved(c.from, c.to) : [c.from, c.to];
+    return `${c.in && c.in !== "file" ? `<span class="muted">In ${esc(c.in)}:</span> ` : ""}${val(c.field, a, "span")}${arrow}${val(c.field, b)}`;
+  };
+  const cell = (t, f) => t.changes.filter(c => c.field === f).map(c => `<div>${says(c)}</div>`).join("") || `<span class="dim">${names ? "not changed" : "–"}</span>`;
+  const who = t => { const k = known.get(t.path); return names || !k ? `<span class="fname">${esc(t.file)}</span>` : trackName({ ...k, file: t.file }); };
+  const find = t => { const k = known.get(t.path) || {}; return esc([t.file, k.artist, k.title, ...t.changes.flatMap(c => [c.from, c.to, c.name])].filter(Boolean).join(" ").toLowerCase()); };
+  const n = rows.length, many = `${n} ${names ? "music file" : "track"}${n === 1 ? "" : "s"}`;
+  const say = names && !rows.some(t => t.changes.some(c => c.in === "file")) ? `${n} name${n === 1 ? "" : "s"} ${dry ? (n === 1 ? "changes" : "change") : "changed"} in ${DJ()}:`
+    : act === "names" ? (dry ? `${many} ${n === 1 ? "is missing its" : "are missing their"} Artist or Title tag. ${DJ()}'s names go into the empty tags:` : `Written into the Artist and Title tags of ${many}:`)
+    : act === "names_undo" ? (dry ? `The names the analyzer wrote come out of ${many} again:` : `The names are out of ${many} again:`)
+    : `${act === "undo" ? `${many} ${n === 1 ? "goes" : "go"} back` : `${many} ${dry ? (n === 1 ? "changes" : "change") : "changed"}`}: ${CHANGES_SAID.counts(rows).join(", ")}`;
+  const tag = /^(names|tag|untag)/.test(act) ? " tag" : "";
+  const listed = what => lists.filter(l => l.do === what).map(l => `<span class="chip">${esc(l.name)}${l.tracks != null ? ` <span class="muted">${l.was != null && l.was !== l.tracks ? `${l.was} → ` : ""}${l.tracks} track${l.tracks === 1 ? "" : "s"}</span>` : ""}</span>`).join(" ");
+  return `<div class="chg">${n ? `<div class="chgsay">${esc(say)}</div>
+    ${n > 20 ? `<input type="search" class="chgfind" placeholder="Find in these ${n}…" aria-label="Find in these changes">` : ""}
+    <div class="chgtab c${Math.min(cols.length, 4)}" tabindex="0" role="region" aria-label="What changes"><table><thead><tr><th>${names ? "File" : "Track"}</th>${cols.map(f => `<th>${esc(CHANGES_SAID.label(f) + tag)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(t => `<tr data-find="${find(t)}"><td>${who(t)}</td>${cols.map(f => `<td data-f="${esc(f)}" data-l="${esc(CHANGES_SAID.label(f) + tag)}"${t.changes.some(c => c.field === f) ? "" : ` class="same"`}>${cell(t, f)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+    ${[["new", "New playlists"], ["changed", "Playlists that change"], ["removed", "Playlists taken out"]].map(([what, label]) => { const l = listed(what); return l && `<div class="chglists"><b class="small">${label}</b><div>${l}</div></div>`; }).join("")}</div>`;
+}
+document.addEventListener("input", e => {
+  if (!e.target.matches?.(".chgfind")) return;
+  const q = e.target.value.toLowerCase().trim();
+  e.target.closest(".chg").querySelectorAll("tr[data-find]").forEach(tr => { tr.hidden = !!q && !tr.dataset.find.includes(q); });
+});
+// What an undo of the last change to Traktor puts back, into `box` once it's read (nothing for Rekordbox)
+async function undoTable(action, box) {
+  try {
+    const [r] = await Promise.all([api("undo/preview", { action }), getTracks("native").catch(() => null)]);
+    if (box?.isConnected) box.innerHTML = changesTable(r, "undo");
+  } catch (e) {}
 }
 // The sync's preview: each step that would change something, ticked, to choose what is written; the rest listed after
 const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", genres: "Genres and colours", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page" };
@@ -142,14 +250,14 @@ function syncSteps(r, st, copy) {
   const steps = Object.entries(r?.steps || {}), todo = steps.filter(([, v]) => v.changed), rest = steps.filter(([, v]) => !v.changed);
   return `<div class="small muted" style="margin-top:6px">Tick what to write into ${esc(r.app || "your DJ app")}:</div>
     ${todo.map(([s, v]) => `<div style="margin-top:6px"><label class="inline"><input type="checkbox" data-step="${esc(s)}" ${copy && s === "grids" ? "" : "checked"}> <b>${esc(name(s))}</b></label>
-      <details><summary class="small muted" style="cursor:pointer">What changes</summary>${resultSummary(v, 1)}</details></div>`).join("")}
+      <details ${(v.track_changes || []).length <= 12 ? "open" : ""}><summary class="small muted" style="cursor:pointer">${v.track_changes?.length ? `What changes (${v.track_changes.length} track${v.track_changes.length === 1 ? "" : "s"})` : "What changes"}</summary>${resultSummary(v, 1)}</details></div>`).join("")}
     ${rest.length ? `<div class="small muted" style="margin-top:8px">Nothing to write for:</div><ul class="small muted">${rest.map(([s, v]) => `<li><b>${esc(name(s))}</b>: ${typeof v.skipped === "string" && v.skipped ? esc(v.skipped) : "already in place"}</li>`).join("")}</ul>` : ""}`;
 }
 function nothingToDo(r) {  // as the CLI's say_if_nothing
   if (!r) return false;
   const parts = "changed" in r ? [r] : Object.values(r).filter(v => v && typeof v === "object" && !Array.isArray(v));
   const flags = parts.filter(d => "changed" in d).map(d => d.changed);
-  const counts = ["written", "would_write", "restored", "would_restore", "top_genre_changed"].filter(k => k in r).map(k => r[k]);
+  const counts = ["written", "would_write", "would_mark_up_to_date", "marked_up_to_date", "restored", "would_restore", "top_genre_changed"].filter(k => k in r).map(k => r[k]);
   return (flags.length && !flags.some(Boolean)) || (!flags.length && counts.length && !counts.some(Boolean));
 }
 const TOUCHES_TRAKTOR = new Set(["names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo", "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native"]);
@@ -160,8 +268,8 @@ const ONE_UNDO = { sync_undo: "last sync (all of its steps at once)", copy_undo:
 const OPEN_WARN = `<div class="warnbox"><b>Your DJ app is open.</b> Quit it first: it saves its library when it quits and would undo these changes. Then press Check again.</div>`;
 
 // Preview → write → undo for one of the CLI's writers, in a dialog. `after(j)` runs when the dialog closes after
-// `action` was written (not taken back in it): the tray's toast offers its Undo then.
-async function writeDialog(action, options = {}, onDone, after) {
+// `action` was written (not taken back in it): the tray's toast offers its Undo then. `seen(result)`: its preview's.
+async function writeDialog(action, options = {}, onDone, after, seen) {
   const st = await getSetup().catch(() => null), label = a => st?.actions?.[a] || a;
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.appendChild(dlg);
   let wrote = null;
@@ -175,15 +283,16 @@ async function writeDialog(action, options = {}, onDone, after) {
   JOB.listeners.add(live);
   const busy = text => show(`<div class="muted">${esc(text)}</div><div class="mono small dim" id="wd-live" style="margin-top:6px;white-space:pre-wrap"></div>`);
   async function run(act, opts, dry) {
-    try { return await startJob(act, opts, dry); } catch (e) { return { error: e.message, command: "" }; }
+    try { const j = await startJob(act, opts, dry); if (j.result) await getTracks("native").catch(() => null); return j; } catch (e) { return { error: e.message, command: "" }; }
   }
   async function preview(act, opts) {
     title = act === "sync" && opts.only ? `Write the changes waiting for ${DJ()}` : label(act);  // the tray's: just those steps
     if (NO_PREVIEW.has(act)) {
       const rb = st?.dj_app?.app === "rekordbox", app = rb ? "Rekordbox" : "Traktor";
       show(`<div>Puts ${rb ? "master.db" : "collection.nml"} back to how it was before the analyzer's ${ONE_UNDO[act] || "last change"}${!ONE_UNDO[act] && st?.traktor_backup ? ` (backup <span class="mono">${esc(st.traktor_backup)}</span>)` : ""}.
-        It refuses if ${app} saved ${rb ? "its library" : "the collection"} since then, so nothing of yours is lost. ${app} must be closed.</div>`,
+        It refuses if ${app} saved ${rb ? "its library" : "the collection"} since then, so nothing of yours is lost. ${app} must be closed.</div><div data-back></div>`,
         `<button class="primary" data-go>Undo it</button>`);
+      undoTable(act, dlg.querySelector("[data-back]"));
       dlg.querySelector("[data-go]").onclick = () => write(act, opts);
       return;
     }
@@ -191,10 +300,11 @@ async function writeDialog(action, options = {}, onDone, after) {
     const j = await run(act, opts, true);
     if (j.error) return show(`<div class="err">${esc(forPage(j.error))}</div>`, `<button data-again>Check again</button>`), again(act, opts);
     const open = j.traktor_running && TOUCHES_TRAKTOR.has(act), nothing = nothingToDo(j.result);
+    if (act === action) seen?.(j.result);
     show(`${nothing ? `<div><b>Nothing would change:</b> everything is already up to date.</div>` : `<div class="small muted">Preview, nothing written yet:</div>`}
-      ${MULTI.has(act) && !nothing ? syncSteps(j.result, st, act === "copy") : resultSummary(colourResult(act, j.result))}${open && !nothing ? OPEN_WARN : ""}
+      ${MULTI.has(act) && !nothing ? syncSteps(j.result, st, act === "copy") : resultSummary(colourResult(act, j.result), 0, act)}${open && !nothing ? OPEN_WARN : ""}
       ${!nothing && j.result?.from && j.result?.to ? `<div><b>${act === "update_undo" ? "Back to" : "From"} version ${esc(j.result.from)} to ${esc(j.result.to)}.</b></div>` : ""}
-      ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `Only empty artist and title tags are touched${act === "names" ? ", and you can take what was written out again here afterwards" : ""}.${DJ() === "Traktor" ? " Traktor's collection is backed up first, and its entries are marked up to date with the files, so it doesn't read their tags again on deck load (that would replace its genres, colours and comments with the files')." : ""}`
+      ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `${act === "names" ? "Tags that already have something in them are left alone, and you can undo this here afterwards." : "Names you changed since are left alone."}${DJ() === "Traktor" ? ` Traktor's collection is backed up first.${j.result?.track_changes?.some(f => f.changes.some(c => c.in === "Traktor")) ? " The names Traktor shows change only where the table says <b>In Traktor</b>." : " The names Traktor shows stay as they are."}` : ""}`
         : TOUCHES_TRAKTOR.has(act) ? `A backup of ${(act === "tempo_native" && st?.tempo?.loaded_app ? st.tempo.loaded_app === "Rekordbox" : st?.dj_app?.app === "rekordbox") ? "Rekordbox's library" : "Traktor's collection"} is made first, and you can undo it here afterwards.`
         : act === "update" ? "Your data folder (scans, models, training, settings) isn't touched. The app's own files are backed up first, so you can go back to this version. The page then starts again with the new version."
         : act === "update_undo" ? "The page then starts again with that version." : "The files' original tags are saved first, so you can put them back."}</div>`}`,
@@ -228,7 +338,7 @@ async function writeDialog(action, options = {}, onDone, after) {
     wrote = act === action ? j : null;  // an undo written from here takes the write back: no toast for it
     const r = j.result || {}, undo = act === "colors_write_marked" && !r.undo ? null : j.undo;
     if (r.restart) return restartApp((html, buttons) => show(html, buttons), r);
-    show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(colourResult(act, r))}
+    show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(colourResult(act, r), 0, act, false)}
       ${r.backup ? `<div class="note">Backup: <span class="mono">${esc(r.backup)}</span>${undo === "traktor_undo" || undo in ONE_UNDO ? (DJ() === "Rekordbox" ? "<br>Undo works until Rekordbox changes master.db again." : "<br>Undo works until Traktor saves its collection again (it does when it quits).") : ""}</div>` : ""}
       ${r.restored_from ? `<div class="note">Restored from <span class="mono">${esc(r.restored_from)}</span>.</div>` : ""}`,
       undo ? `<button data-undo>${esc(label(undo))}…</button>` : "");
@@ -292,7 +402,7 @@ async function quitApp() {
   stack();
 }
 // What each step after an update runs (update.STEPS' keys)
-const AFTER_JOBS = { models: ["setup", {}], regenre: ["regenre", {}], rescan: ["scan", { traktor: true, rescan: true }], train: ["colors_train", { views: true }] };
+const AFTER_JOBS = { models: ["setup", {}], regenre: ["regenre", {}], rescan: ["scan", { traktor: true, rescan: true }], views: ["tempo_scan", { all: true }], train: ["colors_train", { views: true }] };
 async function updateCard(force = false) {
   const box = $("#updatecard");
   if (!box || SNAP) return;
@@ -301,7 +411,7 @@ async function updateCard(force = false) {
   if (!box.isConnected) return;
   const b = jobRunning() ? "disabled" : "";
   const P = u.pending || { steps: [] };
-  const pending = P.steps.length ? `<div class="warnbox" style="margin-top:10px"><b>After updating to version ${esc(P.version)}</b> (from ${esc(P.since)}), do these once:
+  const pending = P.steps.length ? `<div class="warnbox" style="margin-top:10px">${u.newer ? "" : WHYDOT}<b>After updating to version ${esc(P.version)}</b> (from ${esc(P.since)}), do these once:
       <div class="steps" style="margin-top:6px">${P.steps.map(x => `<div class="step todo"><div class="ic">→</div><div><div class="st">${esc(x.label)}</div></div>
         <div class="act"><button class="primary" data-after="${esc(x.key)}" ${b}>Run</button></div></div>`).join("")}</div>
       <div class="filters" style="margin-top:6px"><button id="up-seen">Done, hide this</button></div></div>` : "";
@@ -327,10 +437,10 @@ async function updateCard(force = false) {
   const chan = u.kind !== "zip" ? "" : `<div class="filters" style="margin-top:8px"><span class="small">Updates:</span>
       <div class="seg-toggle"><button data-chan="stable" class="${dev ? "" : "on"}">Stable</button><button data-chan="dev" class="${dev ? "on" : ""}">Dev</button></div>
       <span class="small muted">${dev ? "Dev: the newest work in progress, rebuilt after every change. New things arrive first, but may have bugs. Go back to Stable any time: you stay on this build until the next release is out, nothing is undone."
-        : "Stable: only finished releases. Choose Dev to try new things before they're released (they may have bugs)."}</span></div>`;
+        : `Stable: ${u.beta ? "newer betas and release candidates of this version, then " : ""}only finished releases. Choose Dev to try new things before they're released (they may have bugs).`}</span></div>`;
   const state = u.error ? `<span class="err">${esc(u.error)}</span>`
-    : u.newer && u.target?.dev ? `<b>A newer dev build is out: ${esc(u.latest)}</b> <span class="muted">(based on ${esc(u.target.version)}${u.published ? `, ${esc(u.published)}` : ""})</span>.`
-    : u.newer ? `<b>Version ${esc(u.latest)} is out</b>${u.published ? ` <span class="muted">(${esc(u.published)})</span>` : ""}.`
+    : u.newer && u.target?.dev ? `${WHYDOT}<b>A newer dev build is out: ${esc(u.latest)}</b> <span class="muted">(based on ${esc(u.target.version)}${u.published ? `, ${esc(u.published)}` : ""})</span>.`
+    : u.newer ? `${WHYDOT}<b>Version ${esc(u.latest)} is out</b>${u.published ? ` <span class="muted">(${esc(u.published)})</span>` : ""}.`
     : u.latest ? `Up to date${u.checked ? ` <span class="muted">(checked ${esc(u.checked)})</span>` : ""}.`
     : !u.auto ? `<span class="muted">Checking for updates when the page opens is off.</span>` : "";
   box.innerHTML = `<div class="card${u.newer ? " hl" : ""}"><div class="filters" style="margin-bottom:4px"><h3 style="margin:0">Puppi3's Track Analyzer ${esc(u.installed)}<span class="dim small">${esc(kind)}</span></h3><div class="spacer"></div>
@@ -355,7 +465,7 @@ async function updateCard(force = false) {
     .then(() => { el.textContent = "Copied"; setTimeout(() => { el.textContent = "Copy"; }, 1500); }));
   const saved = async (body, el) => {  // a setting that didn't save says so instead of looking saved
     try { await postJSON("/api/update/settings", body); await updateCard(); updateDot(); }
-    catch (err) { if (el.type === "checkbox") el.checked = !el.checked; el.closest(".card").insertAdjacentHTML("beforeend", `<div class="err small">${esc(err.message)}</div>`); }
+    catch (err) { if (el.type === "checkbox") el.checked = !el.checked; box.querySelectorAll("[data-chan]").forEach(x => { x.disabled = false; }); el.closest(".card").insertAdjacentHTML("beforeend", `<div class="err small">${esc(err.message)}</div>`); }
   };
   on("up-seen", e => saved({ seen: true }, e.currentTarget));
   box.querySelectorAll("[data-chan]").forEach(el => el.onclick = () => {
@@ -383,13 +493,18 @@ function updateDot() {
 // Cues and grid fixes are sync steps: Review & write… opens the sync preview with just those (one write, one undo).
 // Names and marked recolours keep their own preview and undo. Not in a snapshot or a tempo view.
 const TRAY_KINDS = [
-  { id: "cues", step: "cues", has: t => !!t.cues_approved, say: n => `cues on ${n} track${n === 1 ? "" : "s"}` },
+  { id: "cues", step: "cues", has: t => !!t.cues_approved && !t.cues_wait, say: n => `cues on ${n} track${n === 1 ? "" : "s"}` },
   { id: "grids", step: "grids", has: t => t.grid_approved != null, say: n => `${n} grid fix${n === 1 ? "" : "es"}` },
-  { id: "names", act: "names", has: t => !!t.names_from_dj, say: n => `${n} name${n === 1 ? "" : "s"} from ${DJ()}`,
+  { id: "names", act: "names", has: t => !!t.names_from_dj && !t.names_wait, say: n => `${n} name${n === 1 ? "" : "s"} from ${DJ()}`,
     tip: () => `Files with no artist or title tags: writes ${DJ()}'s names into them (shows what changes first)` },
   { id: "recolours", act: "colors_write_marked", has: t => t.colour_review?.marked === "approve" || !!t.colour_set, say: n => `${n} recolour${n === 1 ? "" : "s"}`,
     tip: () => `Tracks you gave another colour on the Tracks tab, or marked Approve on the Colours tab: writes the colours (shows what changes first)` },
 ];
+// A preview that found nothing to write: kind → what the bar counted then. It leaves them out until that changes.
+const TRAY_NONE = {};
+const traySig = (k, list) => JSON.stringify(list.filter(k.has).map(t => [t.path, t.cues_approved, t.grid_approved, t.names_from_dj, t.colour_set, t.colour_review?.marked]));
+// Approved cues a write would leave alone, with a reason (webread.rs cues_wait). "done": they're in the DJ app already.
+const trayStuck = list => list.filter(t => t.cues_approved && t.cues_wait && t.cues_wait !== "done");
 function trayDraw() {
   const box = $("#tray"); if (!box) return;
   const list = S.tracks?.native;
@@ -397,17 +512,17 @@ function trayDraw() {
     if (!SNAP && S.lib === "native" && !list) getTracks("native").then(trayDraw, () => {});  // cleared by a write: count again
     return trayShow(false);
   }
-  const kinds = TRAY_KINDS.map(k => ({ ...k, n: list.filter(k.has).length })).filter(k => k.n);
-  const total = kinds.reduce((a, k) => a + k.n, 0);
-  if (!total) return trayShow(false);
+  const kinds = TRAY_KINDS.map(k => ({ ...k, n: list.filter(k.has).length })).filter(k => k.n && TRAY_NONE[k.id] !== traySig(k, list));
+  const total = kinds.reduce((a, k) => a + k.n, 0), stuck = trayStuck(list);
+  if (!total && !stuck.length) return trayShow(false);
   const sync = kinds.filter(k => k.step), own = kinds.filter(k => k.act);
-  const key = JSON.stringify(kinds.map(k => [k.id, k.n]));
+  const key = JSON.stringify([kinds.map(k => [k.id, k.n]), stuck.map(t => [t.path, t.cues_wait])]);
   if (box.dataset.key !== key || box.hidden) {  // redrawn only when a count changed: the focus stays on its button
     box.dataset.key = key;
-    box.innerHTML = `<span class="count" aria-hidden="true">${total}</span>
-      <div class="what"><b>${total} change${total === 1 ? "" : "s"} ready for ${esc(DJ())}</b>
-        <div class="kinds">${kinds.map(k => `<span class="chip">${esc(k.say(k.n))}</span>`).join("")}</div></div>
-      <span class="small muted note-safe">Backed up first · undo after</span>
+    box.innerHTML = `<span class="count" aria-hidden="true">${total || stuck.length}</span>
+      <div class="what"><b>${total ? `${total} change${total === 1 ? "" : "s"} ready for ${esc(DJ())}` : `${stuck.length} track${stuck.length === 1 ? "" : "s"} to look at again`}</b>
+        <div class="kinds">${kinds.map(k => `<span class="chip">${esc(k.say(k.n))}</span>`).join("")}${stuck.length ? `<a class="chip warn" href="#tracks?q=cues:approved" data-tip="${esc(stuck.slice(0, 6).map(t => `${t.title || t.filename}: ${t.cues_wait}`).join("\n"))}">cues on ${stuck.length} track${stuck.length === 1 ? "" : "s"}: ${stuck.every(t => /beat grid changed/.test(t.cues_wait)) ? "beat grid changed, approve again" : "can't be written, see why"}</a>` : ""}</div></div>
+      ${total ? `<span class="small muted note-safe">Backed up first · undo after</span>` : ""}
       <span class="acts">${sync.length ? `<button class="primary" data-tray="sync" data-tip="${esc(`Shows what changes in ${DJ()} first (quit ${DJ()} to write): ${sync.map(k => k.say(k.n)).join(", ")}. One undo for all of it`)}">Review &amp; write…</button>` : ""}${own.map((k, i) =>
         `<button class="${!sync.length && !i ? "primary" : ""}" data-tray="${k.id}" data-tip="${esc(k.tip())}">${sync.length || own.length > 1 ? `Write ${esc(k.say(k.n))}…` : "Review &amp; write…"}</button>`).join("")}</span>`;
   }
@@ -419,7 +534,16 @@ function trayShow(on) {
   box.hidden = !on; document.body.classList.toggle("has-tray", on);
 }
 // after a write from the tray: count again (the tracks list and Setup's counts changed), and offer Undo for a while
-function trayAfter() { S.tracks = {}; SETUP = null; if (S.page === "tracks") S.reloadTracks?.(); else if (S.page === "colours") route(); trayDraw(); }
+function trayAfter() { S.tracks = {}; SETUP = null; if (S.page === "colours") route(); else reloadList(); trayDraw(); }
+// a preview from the bar found nothing for these kinds: count again, and what's still counted isn't there to write
+async function trayNone(kinds) {
+  if (!kinds.length) return;
+  S.tracks = {};
+  const list = await getTracks("native").catch(() => null); if (!list) return;
+  for (const k of kinds) TRAY_NONE[k.id] = traySig(k, list);
+  reloadList();
+  trayDraw();
+}
 function trayToast(j) {
   toast(`Written to ${esc(DJ())}.`, j.undo ? [[`Undo…`, () => writeDialog(j.undo, {}, trayAfter)]] : []);
 }
@@ -427,11 +551,13 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-tray]"); if (!b) return;
   const kind = b.dataset.tray, list = S.tracks?.native || [];
   if (kind === "sync") {
-    const only = TRAY_KINDS.filter(k => k.step && list.some(k.has)).map(k => k.step);
-    if (only.length) writeDialog("sync", { only }, trayAfter, trayToast);
+    const ks = TRAY_KINDS.filter(k => k.step && list.some(k.has)), only = ks.map(k => k.step);
+    // a step with nothing to do says so; any other reason it was skipped (a library it can't read) isn't "nothing"
+    const none = s => s && !s.changed && (typeof s.skipped !== "string" || /^nothing/i.test(s.skipped));
+    if (only.length) writeDialog("sync", { only }, trayAfter, trayToast, r => trayNone(ks.filter(k => none(r?.steps?.[k.step]))));
   } else {
     const k = TRAY_KINDS.find(x => x.id === kind);
-    if (k) writeDialog(k.act, {}, trayAfter, trayToast);
+    if (k) writeDialog(k.act, {}, trayAfter, trayToast, r => { if (nothingToDo(r)) trayNone([k]); });
   }
 });
 // A short message at the bottom with buttons, e.g. Undo after a write. It stays while the mouse or the focus is on it,
@@ -471,13 +597,13 @@ function changesCard() {
 }
 // Every way back is one the page has already: a job's own dialog, or what the cue, grid or edit undo sends
 function undoChange(c) {
-  const after = () => { S.tracks = {}; SETUP = null; trayDraw(); rerenderSetup(); };
+  const after = () => { S.tracks = {}; SETUP = null; trayDraw(); rerenderSetup(); reloadList(); };  // the dialog may end on another tab
   const way = { cues: ["/api/cues/undo", {}], grids: ["/api/grid/undo", {}], edit: ["/api/track/edit", { ...c.edit, undo: true }] }[c.undo];
   if (!way) return writeDialog(c.undo, {}, after);
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.appendChild(dlg);
   dlg.addEventListener("close", () => dlg.remove());
   dlg.innerHTML = `<h3>Undo</h3><div>${esc(c.label)}${c.size ? ` (${esc(c.size)})` : ""}, ${esc(HISTORY.when(c.at))}: put back as it was before.${c.undo === "edit" ? "" : ` What you approved waits to be written again.`} ${esc(DJ())} must be closed.</div>
-    <div class="err" hidden style="margin-top:8px"></div><div class="filters" style="margin-top:12px"><button class="primary" data-go>Undo it</button><button data-close>Close</button></div>`;
+    <div data-back></div><div class="err" hidden style="margin-top:8px"></div><div class="filters" style="margin-top:12px"><button class="primary" data-go>Undo it</button><button data-close>Close</button></div>`;
   dlg.querySelector("[data-close]").onclick = () => dlg.close();
   const go = dlg.querySelector("[data-go]"), err = dlg.querySelector(".err");
   go.onclick = async () => {
@@ -485,5 +611,6 @@ function undoChange(c) {
     try { await postJSON(way[0], way[1]); dlg.close(); after(); toast("Undone."); }
     catch (e) { go.disabled = false; err.textContent = forPage(e.message); err.hidden = false; }
   };
+  if (c.undo !== "edit") undoTable("traktor_undo", dlg.querySelector("[data-back]"));
   dlg.showModal();
 }
