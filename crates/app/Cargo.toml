@@ -105,6 +105,10 @@ name = "sync"
 required-features = ["stand-in"]
 
 [[test]]
+name = "page_stats"
+required-features = ["stand-in"]
+
+[[test]]
 name = "page_sync"
 required-features = ["stand-in"]
 
@@ -122,6 +126,10 @@ required-features = ["stand-in"]
 
 [[test]]
 name = "page_history"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_hype"
 required-features = ["stand-in"]
 
 [[test]]
