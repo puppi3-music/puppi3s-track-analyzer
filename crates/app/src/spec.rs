@@ -75,6 +75,7 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--include-recordings"], "include_recordings").help("also scan Traktor's own mix recordings (skipped by default)"));
         p.add(Arg::opt(&["--workers"], "workers").ty(Ty::Int).help("parallel analyzers (default: half your CPU cores, max 5)"));
         p.add(Arg::flag(&["--rescan"], "rescan").help("re-analyze files even if already scanned"));
+        p.add(Arg::flag(&["--no-grid-check"], "no_grid_check").help("don't check the beat grids of the tracks this scan analyses (and listen to them for cue points), which it does once grids have been checked (grids check)"));
         p.add(Arg::opt(&["--write-tags"], "write_tags").metavar("FIELDS").help("also write results into the files' tags, e.g. genre or genre,bpm,camelot (fields: genre,bpm,key,camelot)"));
         p.add(Arg::opt(&["--csv"], "csv").help("where to write the spreadsheet (default data/collection.csv)"));
     }

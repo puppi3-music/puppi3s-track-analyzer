@@ -100,6 +100,7 @@ dj-track-analyzer scan --traktor "/path/to/New tracks"</pre></div>
 <tr><td><code>--include-recordings</code></td><td>Also scans Traktor's own mix recordings.</td><td class="def">off</td></tr>
 <tr><td><code>--workers N</code></td><td>How many tracks to analyse at once.</td><td class="def">half the cores, at most 5</td></tr>
 <tr><td><code>--rescan</code></td><td>Analyses every file again, even ones already scanned.</td><td class="def">off</td></tr>
+<tr><td><code>--no-grid-check</code></td><td>Skips the beat-grid check after the scan. Once grids have been checked (<code>grids check</code>), a scan checks the grids of the tracks it analysed and listens to them for cue points; nothing is written to your DJ app.</td><td class="def">checks them</td></tr>
 <tr><td><code>--write-tags FIELDS</code></td><td>Also writes results into the files' own tags: any of <code>genre</code>, <code>bpm</code>, <code>key</code>, <code>camelot</code>, comma-separated (key or camelot, not both). The old tags are backed up first, so <code>untag</code> restores them.</td><td class="def">off</td></tr>
 <tr><td><code>--csv PATH</code></td><td>Writes the spreadsheet here.</td><td class="def"><code>collection.csv</code> in the data folder</td></tr>
 </tbody></table></div>
@@ -223,6 +224,7 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <tr><td><code>--include-recordings</code></td><td>scan</td><td class="def">off</td></tr>
 <tr><td><code>--json</code></td><td>keys</td><td class="def">off</td></tr>
 <tr><td><code>--json-only</code></td><td>analyze</td><td class="def">off</td></tr>
+<tr><td><code>--no-grid-check</code></td><td>scan</td><td class="def">off</td></tr>
 <tr><td><code>--native</code></td><td>stats, export</td><td class="def">off</td></tr>
 <tr><td><code>--nml PATH</code></td><td>scan</td><td class="def">found</td></tr>
 <tr><td><code>--no-maest</code></td><td>setup</td><td class="def">off</td></tr>

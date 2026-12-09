@@ -173,6 +173,7 @@ dj-track-analyzer cues apply</pre></div>
 <div class="cmd"><pre>dj-track-analyzer grids check</pre></div>
 <ul>
   <li>It looks at up to six 8-bar stretches per track where the kick plays. About 3 minutes for 470 tracks the first time, then only new and changed grids.</li>
+  <li>After this first check, <code>scan</code> checks the grids of the tracks it analyses itself, and listens to them for cue points (<code>scan --no-grid-check</code> skips it).</li>
   <li>Each track reads as <i>on the kicks</i> (within a few ms), off by a steady amount of 10 ms or more (e.g. <i>kick +14 ms</i>), <i>BPM drifts</i> or <i>couldn't tell</i>.</li>
   <li><i>BPM drifts</i> means the BPM in your DJ app is slightly off. Moving the grid can't fix that; fix the BPM there.</li>
   <li>Approve fixes beside <b>Beat grid</b>, under each track's waveform on the web page; the Tracks filter <b>Grid off the kicks or drifting</b> lists them.</li>

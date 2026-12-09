@@ -207,6 +207,9 @@ fn scan(o: &[(String, Json)], ctx: &Ctx) -> Result<Vec<String>> {
     if is_true(get(o, "rescan")) {
         a.push("--rescan".into());
     }
+    if is_true(get(o, "no_grid_check")) {
+        a.push("--no-grid-check".into());
+    }
     Ok(a)
 }
 

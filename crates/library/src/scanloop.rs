@@ -145,6 +145,8 @@ pub trait ScanHooks {
     fn summary_py(&mut self) -> Result<Json>;
     /// collection.apply_manual (Python's), where Rust's says Unsupported.
     fn apply_manual_py(&mut self) -> Result<()>;
+    /// A track this run analysed and saved without an error (the scan's beat-grid check takes these).
+    fn analysed(&mut self, _path: &str) {}
 }
 
 fn apply_manual(sql: &mut dyn Sql, h: &mut dyn ScanHooks, native_db: &str) -> Result<()> {
@@ -524,6 +526,7 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
                 errors += 1;
             } else {
                 save_prints(sql, h, std::slice::from_ref(&path))?;
+                h.analysed(&path);
             }
             let rate = done as f64 / (now() - t0).max(1e-6);
             let eta = if rate != 0.0 { (todo.len() - done) as f64 / rate } else { 0.0 };

@@ -220,6 +220,14 @@ fn name(p: &str) -> String {
 
 /// cues.measure(jobs, workers): every (path, bpm, grid_ms) with its bars cached (parallel, resumable).
 fn measure(jobs: &[(String, f64, f64)], workers: Option<i64>) -> Result<Vec<(String, Json)>, Error> {
+    match measure_until(jobs, workers)? {
+        Some(out) => Ok(out),
+        None => host::exit_interrupted(), // Python's KeyboardInterrupt: what's measured is in the cache
+    }
+}
+
+/// `measure`, None when Ctrl-C stopped it (the scan's beat-grid check ends quietly then).
+pub(super) fn measure_until(jobs: &[(String, f64, f64)], workers: Option<i64>) -> Result<Option<Vec<(String, Json)>>, Error> {
     let mut todo: Vec<Json> = vec![];
     for (p, bpm, g) in jobs {
         let pp = crate::py_path(p);
@@ -228,7 +236,7 @@ fn measure(jobs: &[(String, f64, f64)], workers: Option<i64>) -> Result<Vec<(Str
         }
     }
     if todo.is_empty() {
-        return Ok(vec![("measured".into(), Json::Int(0))]);
+        return Ok(Some(vec![("measured".into(), Json::Int(0))]));
     }
     let n = todo.len();
     let cpus = std::thread::available_parallelism().map_or(4, |c| c.get()) as i64;
@@ -251,14 +259,14 @@ fn measure(jobs: &[(String, f64, f64)], workers: Option<i64>) -> Result<Vec<(Str
         Ok(())
     })?;
     if !finished {
-        host::exit_interrupted();
+        return Ok(None);
     }
     let strs = |v: Vec<String>| Json::List(v.into_iter().map(Json::Str).collect());
-    Ok(vec![
+    Ok(Some(vec![
         ("measured".into(), Json::Int(done as i64)),
         ("errors".into(), strs(errors.into_iter().take(20).collect())),
         ("minutes".into(), Json::Float(np::py_round(t0.elapsed().as_secs_f64() / 60.0, 1))),
-    ])
+    ]))
 }
 
 /// cues.scan(nml, workers, rescan)

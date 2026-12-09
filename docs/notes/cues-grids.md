@@ -103,6 +103,14 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   entry (grid marker a bar later if it would go negative; refuses a cue that would), stamps MODIFIED, moves that
   track's `cue_plan` (new grid key) and `cue_ignore` along; `undo_write` restores the NML (`traktor.undo`) and both,
   from data/grids-last-written.json. The cue model's oof is per grid, so a moved track has no corrections until retrained.
+- The scan's grid check (2026-12-08, `grids::after_scan`, called by `scan_cmd` unless `--no-grid-check`; the page's
+  "Check beat grids too" beside Setup's scan, shown once grids are checked, sends `no_grid_check`): only once cache.db's
+  `gridcheck` has a row (grids checked before), and only for the tracks this run analysed without an error
+  (`ScanHooks::analysed`) that have a grid in the DJ app (matched NFC). Bars first (`cues::measure_until`: cue
+  suggestions, and the kick stretches `sections` picks; without bars it falls back to 20-80% of the track), then
+  `measure_all`; both skip what's cached. Ctrl-C or an error there leaves the scan done (logged, `grids` in the JSON:
+  `{stopped}` or check's summary + `no_grid`, `listened`). Its progress lines are indented, so the scan pace
+  (`SCANNED`, webjobs.rs) still counts the scan's own. Writes nothing to the DJ app.
 - The grid's row on the page (2026-12-07; it had its own section with a second waveform and player, which felt redundant):
   `box._gridRow`, kept as an element and put back under the waveform by `drawCues` (the one way to draw `#cuebox`). No
   waveform (not listened to yet) = `.nowave`: the reading and Approve only. Close look = `box._look` on the deck's own

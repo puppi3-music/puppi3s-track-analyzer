@@ -333,6 +333,7 @@ dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 | `--include-recordings` | Also scan your Traktor recordings and samples | off |
 | `--workers N` | Parallel analysers | half your cores, max 5 |
 | `--rescan` | Analyse everything again, even unchanged files (slow; some updates need it) | off |
+| `--no-grid-check` | Don't check the beat grids of the tracks just analysed (a scan does, and listens to them for cue points, once you've run `grids check`; nothing is written to Traktor) | they're checked |
 | `--write-tags genre` | Tag the files right after scanning (same fields as `tag --fields`) | off |
 | `--csv <file>` | Write the spreadsheet somewhere else | `collection.csv` in the data folder |
 
@@ -554,7 +555,7 @@ For a grid that's off:
 
 If the track has a stem file, the panel says whether the stem lines up with the track. Traktor uses one grid for both, so a stem that's off needs remaking first. (A grid set on a stem made without the MP3's 51.2 ms lead-in is off by exactly that, and the fix is set to it.)
 
-Then quit Traktor and press **Write grid fixes to Traktor…** (in the panel or at the top of the Tracks tab). It lists what moves and makes a backup. Then it moves each approved grid together with every cue, loop and marker of that track (so they stay on the beat), and your approved cues for it. It offers **Undo**, which also brings back your approvals. The Tracks filter **Grid off the kicks or drifting** lists the tracks to look at. Checking takes about 3 minutes for 470 tracks the first time, then only new and changed grids:
+Then quit Traktor and press **Write grid fixes to Traktor…** (in the panel or at the top of the Tracks tab). It lists what moves and makes a backup. Then it moves each approved grid together with every cue, loop and marker of that track (so they stay on the beat), and your approved cues for it. It offers **Undo**, which also brings back your approvals. The Tracks filter **Grid off the kicks or drifting** lists the tracks to look at. Checking takes about 3 minutes for 470 tracks the first time, then only new and changed grids. After that first check, every scan also checks the grids of the tracks it analyses and listens to them for cue points (`scan --no-grid-check`, or unticking **Check beat grids too** on the Setup tab, skips it):
 
 ```bash
 dj-track-analyzer grids check                    # measure every track with a beat grid (cached)

@@ -2352,7 +2352,20 @@ fn scan_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
         };
         let cp: *mut Con = &mut con;
         let mut h = scanhost::Hooks::new(cp, read, Some(csv), true);
-        let out = with_cx(|cx| library::scanloop::scan(unsafe { &mut *cp }, cx, &mut h, &o))?;
+        let mut out = with_cx(|cx| library::scanloop::scan(unsafe { &mut *cp }, cx, &mut h, &o))?;
+        // the beat grids of what it analysed, once grids have been checked (grids::after_scan); a failure there
+        // leaves the scan as done
+        if !truthy(ns, "no_grid_check") && !crate::workers::stopped() {
+            match grids::after_scan(&h.analysed, nml.as_deref(), workers) {
+                Ok(Some(g)) => {
+                    if let Json::Object(v) = &mut out {
+                        v.push(("grids".into(), g));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => host::log(&format!("Beat grids not checked: {}", system_exit(&e).unwrap_or_else(|| scanhost::err_text(&e)))),
+            }
+        }
         print_json(&out);
         Ok(())
     })

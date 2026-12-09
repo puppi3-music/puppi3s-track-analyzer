@@ -124,6 +124,35 @@ fn cues_scan_fresh_cache() {
     lib.cli(&["cues", "scan"]);
 }
 
+/// A scan checks the beat grids of the tracks it analysed (and listens to them for cues), once grids have been
+/// checked; never before, and not with --no-grid-check. Only the tracks with a grid in Traktor (here the first).
+#[test]
+fn scan_checks_grids_once_they_have_been_checked() {
+    let lib = library();
+    with_autogrid(&lib);
+    let path = lib.files[0].to_str().unwrap();
+    let cache = || rusqlite::Connection::open(lib.data.join("cache.db")).unwrap();
+    let bars = || cache().query_row("SELECT COUNT(*) FROM bars WHERE path=?", [path], |r| r.get::<_, i64>(0)).unwrap_or(0);
+    let scan = |extra: &[&str]| {
+        let mut a = vec!["scan", lib.music.to_str().unwrap(), "--workers", "1", "--nml", lib.nml.to_str().unwrap(), "--rescan"];
+        a.extend_from_slice(extra);
+        lib.cli(&a).json()
+    };
+    assert!(get(&scan(&[]), "grids").is_none(), "grids never checked: the scan leaves them alone");
+    assert_eq!(bars(), 0);
+    lib.cli(&["grids", "check", "--workers", "1", "--nml", lib.nml.to_str().unwrap()]);
+    assert!(get(&scan(&["--no-grid-check"]), "grids").is_none());
+    assert_eq!(bars(), 0);
+    let out = scan(&[]);
+    let g = at(&out, "grids");
+    assert_eq!((int(at(g, "tracks")), int(at(g, "listened")), int(at(g, "measured_now"))), (1, 1, 0), "{}", store::pyjson::dumps(g));
+    assert_eq!(int(at(g, "no_grid")), lib.files.len() as i64 - 1);
+    assert_eq!(bars(), 1);
+    // nothing new: both come from the cache
+    let g2 = scan(&[]);
+    assert_eq!((int(at(at(&g2, "grids"), "listened")), int(at(at(&g2, "grids"), "measured_now"))), (0, 0));
+}
+
 /// A fresh install: no data folder yet. The tempo status (and the page's /api/libraries, which shares it) read the
 /// folder for at-* views and failed with FileNotFoundError, so the launcher's page never answered.
 #[test]

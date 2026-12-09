@@ -85,7 +85,7 @@ function setupDot(part, why) {
 }
 const LEARN_BOX_AT = 20;
 let G_TRAKTOR = null;  // the Setup tab's Traktor choices for learning genres (/api/genres/traktor), read once per visit
-const SF = { folder: "", nmlPath: "", nmlPick: false, rbPath: "", rbPick: false, gfolder: "", gsrc: "", gpl: null, ggenres: null, bpm: "", noMaest: false, multi: true, colours: true, onlyTraktor: false, lexicon: null };  // lexicon: null until ticked/unticked here (then the tick follows Lexicon having the view)
+const SF = { folder: "", nmlPath: "", nmlPick: false, rbPath: "", rbPick: false, gfolder: "", gsrc: "", gpl: null, ggenres: null, bpm: "", noMaest: false, multi: true, colours: true, onlyTraktor: false, lexicon: null, scanGrids: true };  // lexicon: null until ticked/unticked here (then the tick follows Lexicon having the view)
 function step(state, n, title, body, actions = "") {
   return `<div class="step ${state}"><div class="ic">${state === "done" ? "✓" : n}</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div><div class="act">${actions}</div></div>`;
 }
@@ -168,9 +168,10 @@ const djApp = st => st.dj_app?.app || "traktor", djLib = st => djApp(st) === "re
 const djLibName = st => djApp(st) === "rekordbox" ? "Rekordbox's library" : "Traktor's collection";
 const djCounts = st => djApp(st) === "rekordbox" ? { coloured: st.dj_app.rekordbox?.coloured ?? 0, cued: st.dj_app.rekordbox?.cued ?? 0 } : st.traktor;  // the chosen app's own colours and cues
 const canColours = st => !!djLib(st) && djCounts(st).coloured >= 30 && st.scan.tracks >= 30, canCues = st => !!djLib(st) && djCounts(st).cued >= 30;
+const scanOpts = () => SF.scanGrids ? {} : { no_grid_check: true };  // Setup's "Check beat grids too", unticked
 const DO = {  // what a Setup button does, from any tab
   models: () => runJob("setup", { no_maest: SF.noMaest }),
-  scan: () => runJob("scan", { traktor: true }),
+  scan: () => runJob("scan", { traktor: true, ...scanOpts() }),
   colours: () => runJob("colors_train", RETRAIN.colours.opts),  // also refreshes the tempo views' colours
   cues: () => runJob("cues_train"),
   sync: () => writeDialog("sync", {}, () => getSetup(true).then(route)),
@@ -233,10 +234,12 @@ async function pageSetup(main, at) {
   const notScanned = sc.app_not_scanned || 0;  // counted from the chosen DJ app's library
   const scanState = !st.models.ready ? "blocked" : sc.tracks && !notScanned && !sc.changed_since_scan ? "done" : "todo";
   const scanFolder = `<input type="text" id="su-folder" aria-label="A folder to scan" placeholder="or a folder: ~/Music/Tracks" value="${esc(SF.folder)}">${jb("su-scan-dir", "Scan folder", !LIB && scanState === "todo", !st.models.ready && "disabled")}`;
+  // once grids are checked, a scan checks those of the tracks it analyses (scan --no-grid-check when unticked)
+  const scanGrids = st.grids?.checked ? `<label class="inline small" data-tip="After the scan, listens to the tracks it analysed for cue points and checks their beat grids. Nothing is written to ${APP}: fixes wait for your approval in the track's panel."><input type="checkbox" id="su-scan-grids" ${SF.scanGrids ? "checked" : ""}> Check beat grids too</label>` : "";
   const scanStep = step(scanState, 3, sc.tracks ? "Your music, scanned" : "Scan your music", scanBody + (st.models.ready ? "" : " <b>Download the models first.</b>"),
     !LIB ? scanFolder  // without a DJ app, the folder is the only way in: never folded
-      : simple ? jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled") + opt("scan", scanFolder)
-      : `${jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled")}
+      : simple ? jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled") + opt("scan", scanGrids + scanFolder)
+      : `${scanGrids}${jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled")}
      ${scanFolder}`);
   const hypeStep = sc.hype ? step("done", 4, "Hype scores", `${plural(sc.hype, "track")} scored 1-10 within your collection. New scans keep them up to date.`)
     : sc.tracks >= 20 ? step("todo", 4, "Score hype", "Ranks every track 1-10 by rave sound and energy within your collection. Takes seconds.", jb("su-hype", "Score hype", true))
@@ -336,7 +339,7 @@ async function pageSetup(main, at) {
      ${act("tempo", T.views.length ? `<label class="inline small"><input type="checkbox" id="su-lexicon" ${SF.lexicon ?? T.lexicon_loaded ? "checked" : ""}> Lexicon too</label>` : "", "")}`);
   const G = st.grids || {};
   const gridStep = !LIB ? "" : step(!sc.tracks ? "blocked" : G.checked && G.checked >= (G.tracks || 0) ? "done" : "todo", 11, "Beat grids",
-    `Optional: checks that ${APP}'s grid sits on the kicks, track by track. Grids that are off get a fix to approve in the track's panel (Tracks tab), with a click on the old and new grid to compare by ear; your cues move with the grid. About 3 minutes for 470 tracks; later only changed grids.
+    `Optional: checks that ${APP}'s grid sits on the kicks, track by track. Grids that are off get a fix to approve in the track's panel (Tracks tab), with a click on the old and new grid to compare by ear; your cues move with the grid. About 3 minutes for 470 tracks; later only changed grids. Once checked, each scan checks the grids of the tracks it analyses.
      ${G.checked ? `Checked ${G.checked} of ${G.tracks}: <b>${G.off} off</b>${G.drift ? `, ${G.drift} with a BPM that drifts (not fixable by moving the grid)` : ""}${G.approved ? `, ${G.approved} fix${G.approved > 1 ? "es" : ""} approved, not written yet` : ""}.` : ""}`,
     jb("su-grids", G.checked ? "Update beat-grids" : "Check the beat grids", !G.checked && !!sc.tracks,
       (!sc.tracks || (G.checked && G.checked >= (G.tracks || 0))) && "disabled", !sc.tracks ? "" : "Checking again wouldn't change anything: every grid is checked already, none is new or changed"));
@@ -398,7 +401,7 @@ async function pageSetup(main, at) {
   const go = runJob;
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };
   bindVal("su-nml-path", "nmlPath"); bindVal("su-rb-path", "rbPath"); bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");
-  bindVal("wr-colours", "colours", "checked"); bindVal("wr-only-traktor", "onlyTraktor", "checked"); bindVal("su-lexicon", "lexicon", "checked");
+  bindVal("wr-colours", "colours", "checked"); bindVal("wr-only-traktor", "onlyTraktor", "checked"); bindVal("su-lexicon", "lexicon", "checked"); bindVal("su-scan-grids", "scanGrids", "checked");
   const nml = async (body, btn) => {
     const msg = $("#su-nml-msg"), label = btn?.textContent;
     msg.hidden = true;
@@ -436,7 +439,7 @@ async function pageSetup(main, at) {
   on("su-strip", () => hideNextStep(false));
   on("su-maest", () => go("setup", {}));
   on("su-scan-tk", DO.scan);
-  on("su-scan-dir", () => SF.folder.trim() ? go("scan", { folders: [SF.folder.trim()] }) : $("#su-folder").focus());
+  on("su-scan-dir", () => SF.folder.trim() ? go("scan", { folders: [SF.folder.trim()], ...scanOpts() }) : $("#su-folder").focus());
   on("su-hype", () => go("hype"));
   on("su-colours", DO.colours);
   on("su-cues", DO.cues);

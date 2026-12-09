@@ -46,6 +46,7 @@ window.REF_INDEX = [
 {"k": "opt", "t": "--include-recordings", "a": "Library and analysis", "d": "With scan · default off", "u": "library.html?opt=--include-recordings#all-options"},
 {"k": "opt", "t": "--json", "a": "Library and analysis", "d": "With keys · default off", "u": "library.html?opt=--json#all-options"},
 {"k": "opt", "t": "--json-only", "a": "Library and analysis", "d": "With analyze · default off", "u": "library.html?opt=--json-only#all-options"},
+{"k": "opt", "t": "--no-grid-check", "a": "Library and analysis", "d": "With scan · default off", "u": "library.html?opt=--no-grid-check#all-options"},
 {"k": "opt", "t": "--native", "a": "Library and analysis", "d": "With stats, export · default off", "u": "library.html?opt=--native#all-options"},
 {"k": "opt", "t": "--nml PATH", "a": "Library and analysis", "d": "With scan · default found", "u": "library.html?opt=--nml#all-options"},
 {"k": "opt", "t": "--no-maest", "a": "Library and analysis", "d": "With setup · default off", "u": "library.html?opt=--no-maest#all-options"},

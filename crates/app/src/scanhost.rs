@@ -54,13 +54,15 @@ pub(super) struct Hooks {
     pub csv: Option<PathBuf>,
     /// whether files may be analysed (`scan`) or the scan must find nothing to do (`colors apply`)
     pub analyse: bool,
+    /// the tracks this run analysed without an error, in the order they finished
+    pub analysed: Vec<String>,
     pool: Pool,
 }
 
 impl Hooks {
     pub(super) fn new(con: *mut Con, read: Reads, csv: Option<PathBuf>, analyse: bool) -> Hooks {
         Hooks { con, cache: None, dj: Some(read.dj), left_out: read.left_out, rec: read.rec, info: read.info,
-                info_log: read.info_log, csv, analyse, pool: Pool::Off }
+                info_log: read.info_log, csv, analyse, analysed: vec![], pool: Pool::Off }
     }
 }
 
@@ -76,6 +78,9 @@ impl ScanHooks for Hooks {
     fn log(&mut self, m: &str) -> Result<(), Error> {
         host::log(m);
         Ok(())
+    }
+    fn analysed(&mut self, path: &str) {
+        self.analysed.push(path.to_string());
     }
 
     fn progress(&mut self, done: usize, total: usize, left: f64) {

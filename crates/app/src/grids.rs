@@ -750,11 +750,15 @@ fn name(p: &str) -> String {
 
 /// gridfix.results: {path: cached verdict} for the tracks as their grids are now.
 pub(super) fn results(nml: Option<&str>) -> Result<Vec<(String, Json)>, Error> {
-    let each = tracks(nml)?;
+    results_of(&tracks(nml)?)
+}
+
+/// `results` for these tracks (path, bpm, grid_ms).
+fn results_of(each: &[(String, f64, f64)]) -> Result<Vec<(String, Json)>, Error> {
     warm_offsets(&each.iter().map(|t| t.0.as_str()).collect::<Vec<_>>());
     let mut c = cache().map_err(Error::Unsupported)?;
     let mut out = vec![];
-    for (p, bpm, g) in &each {
+    for (p, bpm, g) in each {
         let k = key(p, *bpm, *g).map_err(Error::Unsupported)?;
         let rows = c.query("SELECT data FROM gridcheck WHERE k=?", &[Value::Text(k)]).map_err(sql)?;
         if let Some(r) = rows.first() {
@@ -768,6 +772,18 @@ pub(super) fn results(nml: Option<&str>) -> Result<Vec<(String, Json)>, Error> {
 /// gridfix.check
 fn check(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, Error> {
     let each = tracks(nml)?;
+    let Some((measured, errors)) = measure_all(&each, workers, rescan)? else {
+        // Python's KeyboardInterrupt, not caught: what's measured is in the cache
+        host::exit_interrupted();
+    };
+    let mut out = summary(&each, &results(nml)?, measured, errors)?;
+    out.push(("next".into(), Json::Str("Review them on the web page (Tracks → a track → Beat grid), then grids apply.".into())));
+    Ok(Json::Object(out))
+}
+
+/// check's measuring: each track whose grid has no fresh reading measured (all of them with `rescan`). The number
+/// measured and the errors, or None when Ctrl-C stopped it (what's measured is in the cache).
+fn measure_all(each: &[(String, f64, f64)], workers: Option<i64>, rescan: bool) -> Result<Option<(usize, Vec<String>)>, Error> {
     let have: HashMap<String, Value> = if rescan {
         HashMap::new()
     } else {
@@ -776,7 +792,7 @@ fn check(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, 
             .filter_map(|r| match &r[0] { Value::Text(k) => Some((k.clone(), r[1].clone())), _ => None }).collect()
     };
     let mut todo: Vec<Json> = vec![];
-    for (p, bpm, g) in &each {
+    for (p, bpm, g) in each {
         let fresh = !rescan && match have.get(&key(p, *bpm, *g).map_err(Error::Unsupported)?) {
             None | Some(Value::Null) => false,
             Some(d) => {
@@ -814,14 +830,17 @@ fn check(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, 
             Ok(())
         })?;
         if !finished {
-            // Python's KeyboardInterrupt, not caught: what's measured is in the cache
-            host::exit_interrupted();
+            return Ok(None);
         }
     }
-    let res = results(nml)?;
+    Ok(Some((todo.len(), errors)))
+}
+
+/// check's answer for `each` and their verdicts `res`: tracks, measured_now, errors, states, off, drift.
+fn summary(each: &[(String, f64, f64)], res: &[(String, Json)], measured: usize, errors: Vec<String>) -> Result<Vec<(String, Json)>, Error> {
     let mut states: Vec<(String, Json)> = vec![];
     let state = |r: &Json| match field(r, "state") { Some(Json::Str(s)) => s.clone(), _ => String::new() };
-    for (_, r) in &res {
+    for (_, r) in res {
         let s = state(r);
         match states.iter_mut().find(|(k, _)| *k == s) {
             Some((_, Json::Int(c))) => *c += 1,
@@ -829,22 +848,54 @@ fn check(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, 
         }
     }
     let mut off: Vec<(String, f64)> = vec![];
-    for (p, r) in &res {
+    for (p, r) in res {
         if state(r) == "off" {
             off.push((name(p), num(field(r, "offset_ms")).or_bad()?));
         }
     }
     off.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
     let strs = |v: Vec<String>| Json::List(v.into_iter().map(Json::Str).collect());
-    Ok(Json::Object(vec![
+    Ok(vec![
         ("tracks".into(), Json::Int(each.len() as i64)),
-        ("measured_now".into(), Json::Int(todo.len() as i64)),
+        ("measured_now".into(), Json::Int(measured as i64)),
         ("errors".into(), strs(errors.into_iter().take(20).collect())),
         ("states".into(), Json::Object(states)),
         ("off".into(), strs(off.iter().map(|(n, o)| format!("{n}: kick {} ms after the grid line", library::cues::fixed(*o, 0, true))).collect())),
         ("drift".into(), strs(res.iter().filter(|(_, r)| state(r) == "drift").map(|(p, _)| name(p)).collect())),
-        ("next".into(), Json::Str("Review them on the web page (Tracks → a track → Beat grid), then grids apply.".into())),
-    ]))
+    ])
+}
+
+/// The scan's beat-grid check (`scan`, unless --no-grid-check): once grids have been checked (cache.db's `gridcheck`
+/// has a reading), the tracks this scan analysed that have a grid in the DJ app are listened to for their bars (what
+/// `cues scan` measures: cue suggestions, and the kick stretches the check reads) and their grids checked, both only
+/// where nothing fresh is cached. Writes nothing to the DJ app: fixes wait for approval on the page. None when grids
+/// were never checked or nothing was analysed; Some({"stopped": true}) after Ctrl-C.
+pub(super) fn after_scan(analysed: &[String], nml: Option<&str>, workers: Option<i64>) -> Result<Option<Json>, Error> {
+    if analysed.is_empty() {
+        return Ok(None);
+    }
+    let checked = cache().map_err(Error::Unsupported)?
+        .query("SELECT 1 FROM gridcheck LIMIT 1", &[]).map_err(sql)?;
+    if checked.is_empty() {
+        return Ok(None);
+    }
+    let want: std::collections::HashSet<String> = analysed.iter().map(|p| library::text::nfc(p)).collect();
+    let each: Vec<(String, f64, f64)> = tracks(nml)?.into_iter().filter(|t| want.contains(&library::text::nfc(&t.0))).collect();
+    let no_grid = analysed.len().saturating_sub(each.len());
+    host::log(&format!("\nBeat grids of the {} scanned: {}{}. (scan --no-grid-check, or the page's \"Check beat grids too\", skips this.)",
+                       if analysed.len() == 1 { "track".to_string() } else { format!("{} tracks", analysed.len()) },
+                       if each.is_empty() { "none has a grid yet".to_string() } else { format!("checking {}", each.len()) },
+                       if no_grid > 0 && !each.is_empty() { format!(" ({no_grid} without a grid yet)") } else { String::new() }));
+    if each.is_empty() {
+        return Ok(Some(Json::Object(vec![("tracks".into(), Json::Int(0)), ("no_grid".into(), Json::Int(no_grid as i64))])));
+    }
+    let stopped = || Ok(Some(Json::Object(vec![("stopped".into(), Json::Bool(true))])));
+    let Some(heard) = super::cues::measure_until(&each, workers)? else { return stopped() };
+    let Some((measured, errors)) = measure_all(&each, workers, false)? else { return stopped() };
+    let mut out = summary(&each, &results_of(&each)?, measured, errors)?;
+    out.push(("no_grid".into(), Json::Int(no_grid as i64)));
+    out.push(("listened".into(), heard.into_iter().find(|(k, _)| k == "measured").map_or(Json::Int(0), |(_, v)| v)));
+    Ok(Some(Json::Object(out)))
 }
 
 // ---- stems -----------------------------------------------------------------------------------------------------

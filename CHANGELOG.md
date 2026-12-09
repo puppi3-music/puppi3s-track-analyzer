@@ -73,6 +73,9 @@ and release candidates, then 2.0.0.
 - On Simple, `dj-track-analyzer` lists the six everyday commands. `help --all` lists them all, and they all still run.
 - `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
   `--offset`), for an audio upload of the mix.
+- After the scan, the tracks it analysed have their beat grids checked and are listened to for cue points, once
+  you've checked the grids before (fixes still wait for your approval). Untick **Check beat grids too** beside Setup's
+  scan, or `scan --no-grid-check`, to skip it.
 
 **One program, nothing to install**
 - The analyzer is rewritten in Rust: one program, `dj-track-analyzer`, with the same results, commands and web page.
