@@ -3,7 +3,8 @@ Python 3.11 on a real folder tree: ntpath.splitdrive / normpath (the C nt._path_
 realpath / normcase (LCMapStringEx), str(PureWindowsPath(p)), .parent, .name and str(Path(p).resolve()), through a
 junction, a symbolic link (when this account may make one), a dangling link, other case, "..", "/" and missing parts.
 
-    python dsp/check_windows_paths.py      (Python 3.11, from the repo's root; builds and runs pathpy's nt_rules_dump)
+    python dsp/check_windows_paths.py              (Python 3.11, from the repo's root; builds and runs pathpy's nt_rules_dump)
+    python dsp/check_windows_paths.py --built DIR  (CI: runs the newest library test binary under DIR, builds nothing)
 """
 
 import ntpath
@@ -73,22 +74,34 @@ NAMES = ["splitdrive0", "splitdrive1", "normpath_py", "normpath", "join", "isabs
          "name", "realpath", "normcase", "resolve"]
 
 
+def command() -> list[str] | None:
+    """What runs nt_rules_dump: cargo, or with --built the test binary the suite made (a cargo call of its own would
+    build every crate again, OpenSSL too: scripts/app-build.sh's RUSTFLAGS aren't set here)."""
+    if sys.argv[1:2] != ["--built"]:
+        return ["cargo", "test", "--release", "-p", "library", "--lib", "nt_rules_dump", "--", "--ignored"]
+    found = sorted(Path(sys.argv[2]).resolve().rglob("library-*.exe"), key=lambda p: p.stat().st_mtime)
+    return [str(found[-1]), "nt_rules_dump", "--ignored"] if found else None
+
+
 def main() -> int:
     if sys.platform != "win32":
         print("Windows only")
         return 2
+    cmd = command()
+    if not cmd:
+        print("no library test binary in", sys.argv[2], "(did the tests build?)")
+        return 1
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / "Mixed Case"
         lines = cases(base, tree(base))
         f_in, f_out = Path(tmp) / "cases.txt", Path(tmp) / "out.txt"
         f_in.write_text("".join(f"{a}\tx\n" for a in lines), encoding="utf-8")
         env = {**os.environ, "NT_CASES": str(f_in), "NT_OUT": str(f_out), "NT_REAL": "1"}
-        r = subprocess.run(["cargo", "test", "--release", "-q", "-p", "library", "--lib", "nt_rules_dump", "--",
-                            "--ignored"], cwd=ROOT, env=env)
+        r = subprocess.run(cmd, cwd=CRATE, env=env)  # where cargo runs a test: relative cases resolve against it
         if r.returncode:
             return r.returncode
         got = f_out.read_text(encoding="utf-8").split("\n")[:-1]
-        os.chdir(CRATE)  # cargo runs the test there: relative cases resolve against it
+        os.chdir(CRATE)
         bad: dict[str, list] = {}
         for a, row in zip(lines, got):
             w = [x.replace("\\", "/").replace("\n", "\\n").replace("\t", "\\t") for x in want(a, "x")]

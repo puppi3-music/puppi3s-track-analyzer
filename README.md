@@ -576,7 +576,7 @@ The Mixes and Files tabs read `logs/`. To get a mix there:
 - Save one there yourself with `analyze <mix> --tracklist --out logs/<name>.json`.
 - Drop a JSON file saved elsewhere onto the page.
 
-Use `--logs <folder>` (repeatable) to read other folders, `--port` for another port and `--no-open` to keep the browser closed.
+Use `--logs <folder>` (repeatable) to read other folders, `--port` for another port and `--no-open` to keep the browser closed. The launchers take the same options from a terminal: `./"Start Puppi3's Track Analyzer.command" --no-open` (give files and folders by their full path).
 
 ---
 

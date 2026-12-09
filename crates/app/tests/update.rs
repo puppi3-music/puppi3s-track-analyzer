@@ -85,7 +85,7 @@ fn launchers_run_the_binary_with_its_own_ffmpeg() {
     }
     assert!(mac.contains("hw.optional.arm64")); // Intel Macs stay on 1.5, told so
     let win = String::from_utf8(launcher("bat")).unwrap();
-    assert!(win.contains("bin\\windows-x86_64\\dj-track-analyzer.exe") && win.contains("%APP% web %OPEN%"));
+    assert!(win.contains("bin\\windows-x86_64\\dj-track-analyzer.exe") && win.contains("%APP% web %OPEN% %*"));
     assert!(!win.contains("uv ") && !win.contains("TRACK_ANALYZER_PYTHON") && !win.contains(".venv"));
     assert!(!win.contains("av.libs") && !win.contains("tensorflow"));
 }
@@ -116,7 +116,7 @@ fn windows_launcher_stays_short() {
 /// `%APP% web` was just `web`, and the window closed).
 #[test]
 fn windows_launcher_runs_from_its_label() {
-    let win = String::from_utf8(launcher("bat")).unwrap().replace("\r\n", "\n");
+    let win = String::from_utf8(launcher("bat")).unwrap().replace("\r\n", "\n").replace("%*", ""); // none under 1.x
     let (_, after) = win.split_once("\n:run\n").unwrap();
     let used: std::collections::BTreeSet<&str> = after.split('%').skip(1).step_by(2)
         .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).collect();
@@ -129,6 +129,61 @@ fn windows_launcher_runs_from_its_label() {
     if !old.is_empty() {
         assert!(old.contains("set \"OPEN=\"") && old.contains("goto :run")); // what the test leans on
     }
+}
+
+/// The .command in a made-up app folder whose binary prints the arguments it was run with (one per line, in brackets)
+/// and, the first time one of them is `restart`, asks to be started again.
+#[cfg(unix)]
+fn run_launcher(lib: &Lib, args: &[&str]) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let app = lib.tmp.0.join("launched");
+    let script = app.join("Start Puppi3's Track Analyzer.command");
+    for system in ["macos-arm64", "linux-x86_64"] {
+        let bin = app.join("bin").join(system);
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("dj-track-analyzer");
+        std::fs::write(&exe, "#!/bin/sh\nprintf '[%s]\\n' \"$@\"\n\
+            case \"$*\" in *restart*) [ -e again ] || { : > again; exit 75; } ;; esac\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(&script, launcher("command")).unwrap();
+    let r = std::process::Command::new("bash").arg(&script).args(args).stdin(std::process::Stdio::null()).output().unwrap();
+    assert!(r.status.success(), "{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+    String::from_utf8(r.stdout).unwrap()
+}
+
+/// The .command's switches are `web`'s, spaces and all, also after a restart; --export starts no page.
+#[cfg(unix)]
+#[test]
+fn the_launcher_passes_its_switches_on() {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port().to_string(); // closed again
+    let lib = library();
+    let out = run_launcher(&lib, &["--port", &free, "--logs", "my logs"]);
+    assert!(out.contains(&format!("[web]\n[--port]\n[{free}]\n[--logs]\n[my logs]\n")), "{out}");
+    assert!(out.contains("opens in your browser"), "{out}");
+    let out = run_launcher(&lib, &["--no-open", &format!("--port={free}")]);
+    assert!(out.contains(&format!("[--no-open]\n[--port={free}]\n")) && !out.contains("opens in your browser"), "{out}");
+    let out = run_launcher(&lib, &["--export", "a b.html"]);
+    assert_eq!(out, "[web]\n[--export]\n[a b.html]\n");
+    let out = run_launcher(&lib, &["--port", &free, "--logs", "restart"]);
+    let again = out.split_once("Restarting").unwrap().1;
+    assert!(again.contains(&format!("[web]\n[--no-open]\n[--port]\n[{free}]\n[--logs]\n[restart]\n")), "{out}");
+}
+
+/// A page already on --port's port: --no-open leaves the browser closed and starts nothing.
+#[cfg(unix)]
+#[test]
+fn the_launcher_finds_the_page_on_its_port() {
+    use std::io::{Read, Write};
+    let page = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = page.local_addr().unwrap().port();
+    std::thread::spawn(move || for s in page.incoming() {
+        let mut s = s.unwrap();
+        let _ = s.read(&mut [0; 4096]);
+        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
+    });
+    let out = run_launcher(&library(), &["--port", &port.to_string(), "--no-open"]);
+    assert_eq!(out, format!("Puppi3's Track Analyzer is already running: http://127.0.0.1:{port}/\n"));
 }
 
 // ---- the 1.x shim (src/dj_track_analyzer/cli.py: a 1.x launcher's `uv run dj-track-analyzer`) ----

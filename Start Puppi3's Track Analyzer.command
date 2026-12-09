@@ -3,10 +3,23 @@
 # there (the first time it downloads the models).
 # Keep this window open while you use the page; close it (or press Ctrl-C) to stop.
 # On Linux, run it from a terminal: ./"Start Puppi3's Track Analyzer.command"
+# From a terminal it takes `web`'s switches, e.g. --no-open (don't open the page) or --port 8800.
 
 cd "$(dirname "$0")" || exit 1
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-URL="http://127.0.0.1:8766/"
+
+# `web` gets every switch as typed; these three also matter here
+PORT=8766 OPEN="" ONCE="" prev=""
+for a in "$@"; do
+  [ "$prev" = --port ] && PORT="$a"
+  case "$a" in
+    --port=*) PORT="${a#*=}" ;;
+    --no-open) OPEN="--no-open" ;;
+    --export | --export=* | -h | --help) ONCE=1 ;; # no page is started
+  esac
+  prev="$a"
+done
+URL="http://127.0.0.1:$PORT/"
 
 open_page() {
   if [ "$(uname)" = Darwin ]; then open "$1"; else xdg-open "$1" >/dev/null 2>&1 || echo "Open $1 in your browser."; fi
@@ -20,9 +33,13 @@ fail() {
   exit 1
 }
 
-if curl -fs -o /dev/null "${URL}api/libraries" 2>/dev/null; then
-  echo "Puppi3's Track Analyzer is already running: opening the page."
-  open_page "$URL"
+if [ -z "$ONCE" ] && curl -fs -o /dev/null "${URL}api/libraries" 2>/dev/null; then
+  if [ -n "$OPEN" ]; then
+    echo "Puppi3's Track Analyzer is already running: $URL"
+  else
+    echo "Puppi3's Track Analyzer is already running: opening the page."
+    open_page "$URL"
+  fi
   exit 0
 fi
 
@@ -48,12 +65,13 @@ APP="$PWD/bin/$SYS/dj-track-analyzer"
 case "$APP" in */target/release/*) "$APP" -h >/dev/null 2>&1 ||
   fail "target/release/dj-track-analyzer doesn't start (FFmpeg's libraries aren't beside it): build it with sh scripts/app-build.sh." ;; esac
 [ "$(uname)" = Darwin ] && xattr -dr com.apple.quarantine bin 2>/dev/null
-OPEN=""
+[ -n "$ONCE" ] && exec "$APP" web "$@"
 while :; do
-  echo "Starting Puppi3's Track Analyzer. The page opens in your browser."
+  if [ -n "$OPEN" ]; then echo "Starting Puppi3's Track Analyzer."
+  else echo "Starting Puppi3's Track Analyzer. The page opens in your browser."; fi
   echo "Keep this window open while you use it; close it (or press Ctrl-C) to stop."
   echo
-  "$APP" web $OPEN
+  "$APP" web $OPEN "$@"
   rc=$?
   [ "$rc" = 75 ] || exit "$rc"
   echo

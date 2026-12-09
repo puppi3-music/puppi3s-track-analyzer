@@ -109,9 +109,8 @@ jobs:
       - name: Windows path rules (Windows)
         if: runner.os == 'Windows' && !cancelled()
         shell: bash
-        run: |
-          python dsp/check_windows_paths.py
-          cargo test --profile "$APP_PROFILE" -q -p library --lib -- canonical_as_python name_rules_like_python  # Path.resolve's spelling (no \\?\ prefix); Path.name, basename, is_relative_to
+        # with the test binary the Tests step made: building its own took 20 minutes without a cache (a tag's run has none)
+        run: python dsp/check_windows_paths.py --built "target/$APP_PROFILE"
 
       - name: Launcher opens the page (Windows)
         if: runner.os == 'Windows' && !cancelled()  # needs only the build: a failed test step doesn't hide it
@@ -121,7 +120,7 @@ jobs:
           # the launchers run a checkout's target\release\ build: this run's (release-test) is in target\app-dist\
           New-Item -ItemType Directory -Force target\release | Out-Null
           Copy-Item target\app-dist\* target\release\ -Force
-          $p = Start-Process -FilePath "Start Puppi3's Track Analyzer.bat" -PassThru -NoNewWindow `
+          $p = Start-Process -FilePath "Start Puppi3's Track Analyzer.bat" -ArgumentList '--no-open --host 127.0.0.1' -PassThru -NoNewWindow `
                -RedirectStandardOutput launcher.log -RedirectStandardError launcher.err
           $ok = $false
           foreach ($i in 1..120) {
@@ -136,10 +135,12 @@ jobs:
           # the page came from the binary the build step made
           $bin = Get-CimInstance Win32_Process -Filter "Name = 'dj-track-analyzer.exe'" |
                  Where-Object { $_.ExecutablePath -like '*\target\release\dj-track-analyzer.exe' }
+          $sw = @($bin | Where-Object { $_.CommandLine -like '*--no-open --host 127.0.0.1*' })  # its switches passed on
           taskkill /T /F /PID $p.Id 2>$null | Out-Null
           Get-Content launcher.log, launcher.err -ErrorAction SilentlyContinue
           if (-not $ok) { throw "The launcher didn't open the page" }
           if (-not $bin) { throw "The launcher didn't run target\release\dj-track-analyzer.exe" }
+          if (-not $sw) { throw "The launcher didn't pass its switches on: $($bin.CommandLine)" }
 
       - name: Launcher opens the page (Linux)
         if: runner.os == 'Linux' && !cancelled()  # needs only the build: a failed test step doesn't hide it
