@@ -456,7 +456,7 @@ dj-track-analyzer edit                                                          
 
 **Cue points and a mix loop, learned from yours.** The analyzer can learn where you put cues. It measures every bar on Traktor's own beat grid (loudness, bass, kick, brightness, timbre), and learns from the tracks you cued yourself which bars you cue and where you put your mix loop.
 
-Each track's panel in the web page then shows its waveform with your cues on top and the suggestions below, plus a suggested loop. The waveform is coloured like DJ software (lows red, mids green, highs blue, ticks every 8 bars). Suggestions are named by what happens there: Intro, Drop, Breakdown, Kick in, Bass in, Lift, Outro, Phrase. Zoom in (+, pinch or ctrl+scroll) down to a single beat: close in, the waveform is cut from the audio at the screen's own resolution, down to single samples.
+Each track's panel in the web page then shows its waveform with your cues on top and the suggestions below, plus a suggested loop. The waveform is coloured like DJ software (lows red, mids green, highs blue, ticks every 8 bars). Suggestions are named by what happens there: Intro, Drop, Breakdown, Kick in, Bass in, Lift, Outro, Phrase. Zoom in (+, pinch, ⌘+scroll or Ctrl+scroll, double-click) down to a single beat: close in, the waveform is cut from the audio at the screen's own resolution, down to single samples.
 
 ```bash
 dj-track-analyzer cues train                   # learn from your cues (listens to the cued tracks first, ~13 min once)
@@ -491,7 +491,7 @@ A loop that's already saved isn't saved twice: it shows **✓ saved in** its fol
 - A ▶ next to each item in the approve list. Corrections get ▶ yours and ▶ there; ▶ there plays the bar picked in its list, so you can hear which bar the phrase starts on.
 - While something plays, its ▶ turns into ⏸, which stops it.
 
-Click the waveform to move the playhead (it plays on only if it was already playing). Keys: Space plays/pauses, 1-8 hit your cues, ←/→ jump a bar, shift+←/→ a phrase (8 bars). Only files in your scanned library can be played, and only on this computer; a snapshot file has no audio.
+Click the waveform to move the playhead (it plays on only if it was already playing). Keys: Space plays/pauses, 1-8 hit your cues, ←/→ jump a bar, shift+←/→ a phrase (8 bars), ⌘/Ctrl+scroll zooms the waveform. Only files in your scanned library can be played, and only on this computer; a snapshot file has no audio.
 
 Everything in the page runs on Traktor's timeline. Most MP3s start with a header frame and encoder padding (about 51 ms) that other decoders skip and Traktor plays. So the player, the waveform and the cue measurements shift those files to match Traktor's beat grid exactly (checked against Traktor's own captures). The first play of such a track takes a few seconds while a matching copy is prepared.
 
@@ -551,7 +551,7 @@ For a grid that's off:
 
 - **▶ Click on the grid now** and **▶ Click on the moved grid** loop four bars in the player with a click on each grid line, so you can hear which is right. Switch between them while it plays.
 - The box sets how far to move it.
-- **Approve** remembers it, and **The grid is right** stops proposing it (until the grid changes).
+- **Approve** remembers it, and **The grid is right** stops proposing it (until the grid changes): the panel then says "✓ marked as right", and **Take back** undoes it.
 
 If the track has a stem file, the panel says whether the stem lines up with the track. Traktor uses one grid for both, so a stem that's off needs remaking first. (A grid set on a stem made without the MP3's 51.2 ms lead-in is off by exactly that, and the fix is set to it.)
 

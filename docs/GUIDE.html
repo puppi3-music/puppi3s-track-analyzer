@@ -267,10 +267,11 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><kbd>X</kbd></td><td>Tick the track (Tracks tab)</td></tr>
 <tr><td><kbd>⌘</kbd> + click (Windows, Linux: <kbd>Ctrl</kbd> + click)</td><td>Tick a track without opening it (Tracks and Colours tabs)</td></tr>
 <tr><td><kbd>Shift</kbd> + click</td><td>Tick every track from the last one you clicked</td></tr>
-<tr><td rowspan="5"><b>A track's panel</b></td><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+<tr><td rowspan="6"><b>A track's panel</b></td><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
 <tr><td><kbd>1</kbd>–<kbd>8</kbd></td><td>Jump to that hot cue</td></tr>
 <tr><td><kbd>C</kbd></td><td>Add a cue where it plays</td></tr>
 <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Back / forward a bar (with <kbd>Shift</kbd>: 8 bars)</td></tr>
+<tr><td><kbd>⌘</kbd> + scroll (Windows, Linux: <kbd>Ctrl</kbd> + scroll)</td><td>Zoom the waveform in / out (or pinch; double-click zooms in, with <kbd>Shift</kbd> out)</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Close the panel</td></tr>
 </tbody></table></div>
 <p class="small">Do the single-letter keys get in your way? Turn them off at the foot of the same list.</p>
@@ -469,7 +470,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>Cue suggestions, loops and samples all trust your DJ app's beat grid. To check every grid once (about 3 minutes, later only new and changed ones), press <b>Check the beat grids</b> on the Setup tab. After that the button reads <b>Update beat-grids</b>, and is greyed out while no grid is new or changed. Each scan then checks the grids of the tracks it analyses too, and listens to them for cue points (untick <b>Check beat grids too</b> beside the scan to skip it). Nothing goes to your DJ app until you approve a fix.</p>
 <ol>
   <li>In the Tracks tab, filter on <b>Grid off the kicks or drifting</b> and open a track. Under its waveform, <b>Beat grid</b> says how far the kick lands from the grid lines, and <b>Check it closely</b> zooms in to show it.</li>
-  <li>Listen: <b>▶ Click on the grid now</b> and <b>▶ Click on the moved grid</b> loop four bars with a click on each grid line; switch between them while it plays. (To hear any other track's grid, tick <b>click on the beat</b> beside the volume.) Adjust the amount if needed, then <b>Approve</b>, or <b>The grid is right</b> to stop it being proposed.</li>
+  <li>Listen: <b>▶ Click on the grid now</b> and <b>▶ Click on the moved grid</b> loop four bars with a click on each grid line; switch between them while it plays. (To hear any other track's grid, tick <b>click on the beat</b> beside the volume.) Adjust the amount if needed, then <b>Approve</b>, or <b>The grid is right</b> to stop it being proposed (the panel then says “✓ marked as right”; <b>Take back</b> undoes it).</li>
   <li>If it says the track's stem file is off, remake the stem first: Traktor uses one grid for both. "BPM drifts" means Traktor's BPM is slightly off; fix that in Traktor, moving the grid won't.</li>
   <li>Quit Traktor and press <b>Write grid fixes to Traktor…</b>. It lists what moves, makes a backup, and moves each grid together with that track's cues and loops, so they stay on the beat. <b>Undo</b> puts it back.</li>
 </ol>

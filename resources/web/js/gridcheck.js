@@ -8,13 +8,14 @@ const gridSpot = g => gridLineAt(g, g.preview_ms ?? (g.section_starts_ms || [])[
 function renderGrid(g) {
   const n = g.agreeing ?? (g.sections || []).filter(x => x != null).length;  // the stretches that agreed with the reading
   const appr = g.approved != null;  // an approved fix stays visible (and can be taken back) whatever the check reads now
+  const ign = !appr && g.ignored && g.state === "off";  // you clicked "The grid is right": said so, with Take back
   const fix = appr || g.state === "off", chip = (cls, text) => `<span class="chip ${cls}">${text}</span>`;
   const say = appr && g.offset_ms == null ? [chip("warn", "fix approved"), `The check now reads ${g.state === "drift" ? `a BPM drift (${gridMs(g.drift_ms)} from start to end)` : "no steady kick"} on this grid, so it can't confirm the approved move: check it by ear, or take it back.`]
-    : fix ? [chip("warn", appr ? "fix approved" : `kick ${gridMs(g.offset_ms)}`), `The kick lands <b>${gridMs(g.offset_ms)}</b> ${g.offset_ms > 0 ? "after" : "before"} ${DJ()}'s grid lines, the same in ${n} stretches across the track.${g.lead_in ? ` That's the size of an MP3's lead-in (51.2 ms), what you get from a grid set on a stem file made without it, so the fix is set to exactly that.` : ""}`]
+    : fix ? [chip(ign ? "good" : "warn", appr ? "fix approved" : ign ? "✓ marked as right" : `kick ${gridMs(g.offset_ms)}`), `The kick lands <b>${gridMs(g.offset_ms)}</b> ${g.offset_ms > 0 ? "after" : "before"} ${DJ()}'s grid lines, the same in ${n} stretches across the track.${g.lead_in ? ` That's the size of an MP3's lead-in (51.2 ms), what you get from a grid set on a stem file made without it, so the fix is set to exactly that.` : ""}${ign ? " You said the grid is right, so it won't be proposed again (unless the grid changes in " + DJ() + ")." : ""}`]
     : g.state === "drift" ? [chip("warn", "BPM drifts"), `The kick moves ${gridMs(g.drift_ms)} against the grid from the start of the track to the end: ${DJ()}'s BPM looks slightly off. Moving the grid can't fix that; check the BPM in ${DJ()}.`]
     : g.state === "on" ? [chip("good", "on the kicks"), `The kick lands ${gridMs(g.offset_ms)} from the grid lines (${n} stretches measured).`]
     : [chip("", "couldn't tell"), "No steady kick to measure against the grid."];
-  const stem = fix ? g.stem : null;
+  const stem = fix && !ign ? g.stem : null;
   const stemNote = !stem ? "" : stem.matches === false
     ? `<div class="warnbox small" style="margin:0"><b>Its stem file is ${gridMs(stem.shift_ms)} off the track.</b> Traktor uses one grid for both, so they can't both be right: remake the stem first, then close and reopen this track to check again. <span class="mono dim">${esc(stem.stem.split(/[\\/]/).slice(-2).join("/"))}</span></div>`
     : stem.matches ? `<div class="small muted">Its stem file lines up with the track, so the moved grid fits both.</div>`
@@ -23,8 +24,10 @@ function renderGrid(g) {
   const read = v => v == null ? "no clear kick" : `kick ${gridMs(v)}`;
   const look = `<div class="gridpart small needwave" id="gr-lookbox" hidden>${spots.length ? `<select id="gr-at" aria-label="Where to look" data-tip="The stretches the check measured, with where it read the kick in each">${spots.map(([t, v]) =>
       `<option value="${t}" ${t === g.preview_ms ? "selected" : ""}>${mmss(t / 1000)} · ${read(v)}</option>`).join("")}</select>` : ""}
-      <span class="muted say">White lines: ${DJ()}'s grid.${fix ? " <b>Yellow dashed</b>: the grid moved by the amount below." : ""} The kick's attack (red) should start on the line.</span></div>`;
-  const fixes = !fix ? "" : `<div class="gridpart small">
+      <span class="muted say">White lines: ${DJ()}'s grid.${fix && !ign ? " <b>Yellow dashed</b>: the grid moved by the amount below." : ""} The kick's attack (red) should start on the line.</span></div>`;
+  const fixes = !fix ? "" : ign ? `<div class="gridpart small">
+      <button type="button" class="mini needwave" data-click="now" data-label="▶ Click on the grid now" data-tip="Four bars where the kick plays, looped, with a click on each of ${DJ()}'s grid lines">▶ Click on the grid now</button>
+      <button type="button" id="gr-unignore" data-tip="Not right after all: show the proposed fix again">Take back</button></div>` : `<div class="gridpart small">
       <button type="button" class="mini needwave" data-click="now" data-label="▶ Click on the grid now" data-tip="Four bars where the kick plays, looped, with a click on each of ${DJ()}'s grid lines as they are now">▶ Click on the grid now</button>
       <button type="button" class="mini needwave" data-click="moved" data-label="▶ Click on the moved grid" data-tip="The same bars with the click on the moved grid lines: it should land on the kick">▶ Click on the moved grid</button>
       <label class="inline">move it <input type="number" id="gr-shift" step="0.1" value="${esc(g.approved ?? g.suggested_ms)}" style="width:72px"> ms ${g.offset_ms > 0 ? "later" : "(negative: earlier)"}</label>
@@ -48,7 +51,8 @@ async function loadGrid(t, g) {
   q("#gr-shift")?.addEventListener("input", moved);
   q("#gr-approve")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: shift() }), "Approved"); } catch (e) { msg(e.message); } });
   q("#gr-unapprove")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/approve", { path: t.path, shift_ms: null }), "Taken back"); } catch (e) { msg(e.message); } });
-  q("#gr-ignore")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/ignore", { path: t.path, on: true }), "Marked as right"); } catch (e) { msg(e.message); } });
+  q("#gr-ignore")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/ignore", { path: t.path, on: true }), ""); } catch (e) { msg(e.message); } });
+  q("#gr-unignore")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/ignore", { path: t.path, on: false }), "Taken back"); } catch (e) { msg(e.message); } });
   q("#gr-write")?.addEventListener("click", () => writeGrids(async () => { S.tracks = {}; trayDraw(); await reopen(t.path, true); reloadList(); }));
   if (!q("#gr-shift")) CLICK.moved = false;  // no fix any more: the click is on the grid as it is
   moved(); deckClick(); gridLookUi(box); deckUi();
@@ -68,7 +72,6 @@ function gridLookUi(box) {
   const row = box._gridRow, b = row?.querySelector("#gr-look"); if (!b) return;
   b.textContent = box._look ? "Done checking" : "Check it closely"; b.setAttribute("aria-pressed", String(!!box._look)); b.classList.toggle("on", !!box._look);
   row.querySelector("#gr-lookbox").hidden = !box._look;
-  const f = box.querySelector("#dk-follow"); if (f) f.disabled = !!box._look;  // the close look stays put while it plays
 }
 // ▶ Click on the grid now / the moved grid: four bars looped in the deck. The other one while it plays only moves the click
 function gridHear(box, moved) {
@@ -470,11 +473,11 @@ function renderCues(c) {
     <div class="pads"><span class="small muted">${c.approved_view ? "Yours, with approved:" : "Yours:"}</span><span id="your-pads" style="display:contents">${yourPads(c, null)}</span>
       <span class="small muted" style="margin-left:8px">Suggested:</span>${c.cues.filter(q => !sugHidden(c, q)).map(q => `<button class="sug" data-t="${q.ms / 1000}">${esc(q.name)} · bar ${barLabel(c, q.bar).n}</button>`).join("")}
       </div>${loopPads(c)}`;
-  return `${deck}<div class="filters" style="margin:0 0 6px"><button data-zoom="in" data-tip="Zoom in, down to a single beat (or pinch / ctrl+scroll on the waveform, double-click)">+</button><button data-zoom="out" data-tip="Zoom out (shift+double-click)">−</button><button data-zoom="fit">Fit</button>
+  return `${deck}<div class="filters" style="margin:0 0 6px"><button data-zoom="in" data-tip="Zoom in, down to a single beat (or pinch / ${MAC ? "⌘" : "Ctrl"}+scroll on the waveform, double-click)">+</button><button data-zoom="out" data-tip="Zoom out (or pinch / ${MAC ? "⌘" : "Ctrl"}+scroll on the waveform, shift+double-click)">−</button><button data-zoom="fit" data-tip="Show the whole track">Fit</button>
     <span class="small muted" id="wavezoom"></span><span class="small dim" id="wavemove" hidden>drag or scroll sideways to move</span></div>
     <div class="wavewrap"><div class="wavehl" id="wavehl"></div><div class="wavebeat" id="wavebeat"></div><div class="playhead" id="ph"></div><div class="playhead ov" id="phov"></div><canvas id="wave" aria-label="Waveform with your cues (white, top) and suggested cues (blue, bottom)"></canvas></div>
     ${SNAP ? "" : `<div id="gridslot"></div>`}
-    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${SNAP ? "" : helpFold("keys", "Keys", `<div class="small dim">Space play/pause · 1–8 your cues · C cue here · ←/→ 1 bar · shift+←/→ 8 bars · click the waveform to jump</div>`)}
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${SNAP ? "" : helpFold("keys", "Keys", `<div class="small dim">Space play/pause · 1–8 your cues · C cue here · ←/→ 1 bar · shift+←/→ 8 bars · click the waveform to jump · ${MAC ? "⌘" : "Ctrl"}+scroll or pinch to zoom, double-click zooms in (shift: out)</div>`)}
     ${helpFold("legend", "Legend", `<div class="legend" style="margin-top:0"><span><i style="background:var(--text)"></i>your cues (numbered, top; loops shaded over their length, fades and load named)</span><span><i style="background:#6fb4ff"></i>suggested (named, bottom)</span>
     <span><i style="background:#f08a24;opacity:.6"></i>loop ideas (L1 = most like yours)</span>${(c.corrections || []).some(f => !fixSettled(c, f)) ? `<span><i style="background:#ffd23f"></i>proposed correction</span>` : ""}<span><i style="background:#ffd23f"></i>your cue moved (ticked or approved; grey = where it was)</span><span>colour: <i style="background:#ff5a4f"></i>lows · <i style="background:#5fe36b"></i>mids · <i style="background:#5aa8ff"></i>highs · grid: beat, bar, every 4 bars, 8-bar phrase, 32 bars</span></div>`)}</div>
     ${SNAP ? cueTable(c, c.cues) : approveBox(c)}<div class="note">${c.starter ? "Suggestions come from the starter model, learned from another DJ's cues. Learn your own in Setup to get suggestions like yours." : `Suggestions are learned from the cues you set yourself (trained ${esc(c.trained_at || "")}).`}</div>`;

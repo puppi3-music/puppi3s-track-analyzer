@@ -306,7 +306,12 @@ function deckUi() {
   const show = (el, on) => { const d = on ? "block" : "none"; if (el.style.display !== d) el.style.display = d; };
   if (!DECK.loaded && !DECK.src && t === 0) { show(ph, false); show(pho, false); return; }
   const W = w.W(), span = w.st.v1 - w.st.v0;
-  if (deckPlaying() && box.querySelector("#dk-follow")?.checked && !box._look && w.zoomed() && (t < w.st.v0 || t > w.st.v0 + span * 0.85)) w.setView(t - span * 0.15, t + span * 0.85);
+  // follow: the needle near the right edge (or off either side) flips the view so it's just in from the left, the
+  // close look included. At the track's end the view can't go further: setView would draw, come back here and loop
+  if (deckPlaying() && box.querySelector("#dk-follow")?.checked && w.zoomed() && (t < w.st.v0 || t > w.st.v0 + span * 0.85)) {
+    const v0 = Math.min(Math.max(0, t - span * 0.15), w.dur - span);
+    if (Math.abs(v0 - w.st.v0) > 1e-6) w.setView(v0, v0 + span);
+  }
   const x = w.X(t);
   show(ph, x >= 0 && x <= W); ph.style.transform = `translateX(${x}px)`;  // a transform moves it without a layout
   show(pho, true); pho.style.transform = `translateX(${t / w.dur * W}px)`;
