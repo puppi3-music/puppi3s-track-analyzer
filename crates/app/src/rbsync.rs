@@ -1877,6 +1877,8 @@ pub(super) fn sync(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String
         "tracks" => sync_tracks(dry, &known, true),
         "colours" => super::colors::sync_marked(nml, dry),
         "genres" => genres_step(dry),
+        "genre_picks" => super::genre_picks_step(dry, |a| sync_lib(dry, &SyncOpts { update_genres: true, make_smartlists: true, colors: false,
+                                                                               overwrite: false, min_conf: 0.0, analysed: Some(a) })),
         "hype" => {
             let h: HashMap<String, i64> = db().and_then(|mut c| hype_compute(&mut c))?.into_iter().collect();
             write_hype(&h, dry, false, false)

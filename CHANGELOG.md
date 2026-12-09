@@ -73,6 +73,8 @@ and release candidates, then 2.0.0.
 - On Simple, `dj-track-analyzer` lists the six everyday commands. `help --all` lists them all, and they all still run.
 - `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
   `--offset`), for an audio upload of the mix.
+- **Accept suggestions → Genres** on the Tracks tab: the ticked tracks' genres, as the table shows them, go into
+  Traktor or Rekordbox with the next **Review & write…** (your files' tags stay as they are).
 - After the scan, the tracks it analysed have their beat grids checked and are listened to for cue points, once
   you've checked the grids before (fixes still wait for your approval). Untick **Check beat grids too** beside Setup's
   scan, or `scan --no-grid-check`, to skip it.

@@ -302,7 +302,7 @@ pub fn parser(prog: &str) -> Parser {
         let p = ap.add_parser("sync", Some("everything into your DJ app in one go: genres, colours, hype, cues, grid fixes, crates"), None, None);
         p.add(Arg::opt(&["--nml"], "nml").help("path to collection.nml (Traktor; Rekordbox uses the Setup tab's database)"));
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("preview each step, write nothing"));
-        p.add(Arg::opt(&["--only"], "only").help("comma-separated steps: tracks,colours,genres,hype,cues,grids,crates,samples (with --copy: tracks,genres,colours,cues,grids,playlists,samples)"));
+        p.add(Arg::opt(&["--only"], "only").help("comma-separated steps: tracks,colours,genres,genre_picks,hype,cues,grids,crates,samples (with --copy: tracks,genres,colours,cues,grids,playlists,samples)"));
         p.add(Arg::flag(&["--copy"], "copy").help("copy the other DJ app's library (Traktor <-> Rekordbox) into the chosen one: tracks, genres, colours, hot cues, grids, playlists, samples; with --undo: undo the last copy"));
         p.add(Arg::flag(&["--undo"], "undo").help("put back the library from before the last sync"));
         p.add(Arg::flag(&["--force"], "force").help("with --undo: restore even if your DJ app changed the library since"));

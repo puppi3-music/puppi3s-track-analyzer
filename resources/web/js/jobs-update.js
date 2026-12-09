@@ -242,7 +242,7 @@ async function undoTable(action, box) {
   } catch (e) {}
 }
 // The sync's preview: each step that would change something, ticked, to choose what is written; the rest listed after
-const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", colours: "Colours you accepted or picked", genres: "Genres, and colours for tracks without one", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page" };
+const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", colours: "Colours you accepted or picked", genres: "Genres, and colours for tracks without one", genre_picks: "Genres you accepted (as the Tracks tab shows them; files' tags left as they are)", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page" };
 const COPY_STEPS = { tracks: "Tracks the other DJ app has and this one doesn't", genres: "Genres (the other DJ app's, where it has one)", colours: "Colours (the other DJ app's, where it has one)", cues: "Hot cues from the other DJ app (free slots only)", grids: "Beat grids from Traktor (replaces Rekordbox's; new, check a few tracks first)", playlists: "Playlists, in a \"From the other DJ app\" folder", samples: "Samples from the other DJ app (its sampler or loops folder)" };
 function syncSteps(r, st, copy) {
   const other = st?.dj_app?.app === "rekordbox" ? "Traktor" : "Rekordbox";
@@ -494,6 +494,7 @@ function updateDot() {
 // undo). Names go into the files, with their own preview and undo. Not in a snapshot or a tempo view.
 const TRAY_KINDS = [
   { id: "recolours", step: "colours", has: t => t.colour_review?.marked === "approve" || !!t.colour_set, say: n => `${n} colour${n === 1 ? "" : "s"}` },
+  { id: "genres", step: "genre_picks", has: t => !!t.genre_set, say: n => `${n} genre${n === 1 ? "" : "s"}` },
   { id: "cues", step: "cues", has: t => !!t.cues_approved && !t.cues_wait, say: n => `cues on ${n} track${n === 1 ? "" : "s"}` },
   { id: "grids", step: "grids", has: t => t.grid_approved != null, say: n => `${n} grid fix${n === 1 ? "" : "es"}` },
   { id: "names", act: "names", has: t => !!t.names_from_dj && !t.names_wait, say: n => `${n} name${n === 1 ? "" : "s"} from ${DJ()}`,
@@ -501,7 +502,7 @@ const TRAY_KINDS = [
 ];
 // A preview that found nothing to write: kind → what the bar counted then. It leaves them out until that changes.
 const TRAY_NONE = {};
-const traySig = (k, list) => JSON.stringify(list.filter(k.has).map(t => [t.path, t.cues_approved, t.grid_approved, t.names_from_dj, t.colour_set, t.colour_review?.marked]));
+const traySig = (k, list) => JSON.stringify(list.filter(k.has).map(t => [t.path, t.cues_approved, t.grid_approved, t.names_from_dj, t.colour_set, t.colour_review?.marked, t.genre_set]));
 // Approved cues a write would leave alone, with a reason (webread.rs cues_wait). "done": they're in the DJ app already.
 const trayStuck = list => list.filter(t => t.cues_approved && t.cues_wait && t.cues_wait !== "done");
 function trayDraw() {

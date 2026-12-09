@@ -3830,11 +3830,68 @@ fn traktor(ns: &Namespace, note: &dyn Fn()) -> R {
         let o = rbsync::SyncOpts { update_genres, make_smartlists, colors: colors_on, overwrite, min_conf, analysed };
         Json::Object(rbsync::sync_lib(dry, &o)?)
     } else {
-        traktor_sync(nml.as_deref(), dry, update_genres, make_smartlists, colors_on, overwrite, from_analysis, min_conf)?
+        let analysed = if from_analysis { Some(analysed_genres(&mut db()?)?) } else { None };
+        traktor_sync(nml.as_deref(), dry, update_genres, make_smartlists, colors_on, overwrite, analysed, min_conf)?
     };
     print_json(&out);
     say_if_nothing(&out, dry);
     Ok(Done::Code(ExitCode::SUCCESS))
+}
+
+/// The Tracks tab's Accept suggestions → Genres: tracks whose genre, as the analysis has it (`analysed_genres`), is to
+/// go into the DJ app at the next write (sync step `genre_picks`, after `genres` so they win over the files' tags).
+/// Table `genre_pick` in the normal library's collection.db.
+fn genre_pick_db() -> Result<Con, Error> {
+    std::fs::create_dir_all(host::home())?;
+    let mut con = Con::open(&db_path()).map_err(sql)?;
+    con.execute("CREATE TABLE IF NOT EXISTS genre_pick (path TEXT PRIMARY KEY)", &[]).map_err(sql)?;
+    Ok(con)
+}
+
+/// The tracks marked by `set_genre_picks`.
+pub(super) fn genre_picks() -> Result<Vec<String>, Error> {
+    if !db_path().exists() {
+        return Ok(vec![]);
+    }
+    Ok(genre_pick_db()?.query("SELECT path FROM genre_pick", &[]).map_err(sql)?.into_iter()
+        .filter_map(|r| match &r[0] { Value::Text(p) => Some(p.clone()), _ => None }).collect())
+}
+
+/// Mark (`on`) or unmark these tracks' genres for the next write. {marked: how many changed, picked: how many are
+/// marked now}. Only scanned tracks with a genre are marked.
+pub(super) fn set_genre_picks(paths: &[String], on: bool) -> Result<Json, Error> {
+    let have = if on { analysed_genres(&mut db()?)? } else { HashMap::new() };
+    let mut now: std::collections::HashSet<String> = genre_picks()?.into_iter().collect();
+    let mut con = genre_pick_db()?;
+    let mut n = 0;
+    for p in paths {
+        if on && have.contains_key(p) && now.insert(p.clone()) {
+            con.execute("INSERT OR IGNORE INTO genre_pick VALUES (?)", &[Value::Text(p.clone())]).map_err(sql)?;
+            n += 1;
+        } else if !on && now.remove(p) {
+            con.execute("DELETE FROM genre_pick WHERE path=?", &[Value::Text(p.clone())]).map_err(sql)?;
+            n += 1;
+        }
+    }
+    con.commit().map_err(sql)?;
+    Ok(Json::Object(vec![("marked".into(), Json::Int(n)), ("picked".into(), Json::Int(now.len() as i64))]))
+}
+
+/// The sync step `genre_picks` (either DJ app: `write` takes {path: genre}): the marked tracks' genres from the
+/// analysis, the files' tags left alone; the marks go once written.
+fn genre_picks_step(dry: bool, write: impl FnOnce(HashMap<String, String>) -> Result<Vec<(String, Json)>, Error>)
+                    -> Result<Vec<(String, Json)>, Error> {
+    let picks = genre_picks()?;
+    let all = analysed_genres(&mut db()?)?;
+    let these: HashMap<String, String> = picks.iter().filter_map(|p| all.get(p).map(|g| (p.clone(), g.clone()))).collect();
+    if these.is_empty() {
+        return tk::exit("nothing accepted to write");
+    }
+    let out = write(these)?;
+    if !dry {
+        set_genre_picks(&picks, false)?;
+    }
+    Ok(out)
 }
 
 /// sync's genres with genres_from_analysis: {path: the hand genre, else my_genre, else multi_genre} of the tracks
@@ -3890,8 +3947,11 @@ fn predicted_colours(con: &mut Con, min_conf: f64) -> Result<Vec<(String, i64)>,
 
 /// library.sync on Traktor (traktor.sync): its stats.
 #[allow(clippy::too_many_arguments)]
+/// `analysed`: the genres to write by path (from the analysis, files' tags left alone; a track not in it keeps its
+/// genre), else None for the files' genre tags.
 fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlists: bool, colors_on: bool, overwrite: bool,
-                from_analysis: bool, min_conf: f64) -> Result<Json, Error> {
+                analysed: Option<HashMap<String, String>>, min_conf: f64) -> Result<Json, Error> {
+    let from_analysis = analysed.is_some();
     let path = tk::find_collection(nml)?;
     tk::refuse_if_tempo_view(&path)?;
     tk::check_closed(dry, "these changes")?;
@@ -3907,7 +3967,7 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
     if scanned.is_empty() {
         return tk::exit("Nothing scanned yet. Run `dj-track-analyzer scan <music folder>` and `tag` first.");
     }
-    let analysed = if from_analysis { analysed_genres(&mut con)? } else { HashMap::new() };
+    let analysed = analysed.unwrap_or_default();
     let predicted: HashMap<String, i64> = if colors_on { predicted_colours(&mut con, min_conf)?.into_iter().collect() } else { HashMap::new() };
     let no_genre = if from_analysis { "no_genre_from_analysis" } else { "no_genre_tag_in_file" };
     let mut stats: Vec<(String, Json)> = vec![("collection".into(), Json::Str(path.display().to_string()))];
@@ -4023,7 +4083,7 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
 // ---- sync -------------------------------------------------------------------------------------------------------
 
 /// Colours you marked go before genres, which gives a track without a colour its predicted one.
-const SYNC_STEPS: [&str; 8] = ["tracks", "colours", "genres", "hype", "cues", "grids", "crates", "samples"];
+const SYNC_STEPS: [&str; 9] = ["tracks", "colours", "genres", "genre_picks", "hype", "cues", "grids", "crates", "samples"];
 const SYNC_LAST: &str = "sync-last.json";
 const GRIDS_WRITTEN: &str = "grids-last-written.json";
 const COPY_STEPS: [&str; 7] = ["tracks", "genres", "colours", "cues", "grids", "playlists", "samples"];
@@ -4777,7 +4837,11 @@ fn sync(ns: &Namespace, note: &dyn Fn()) -> R {
             let r = match s.as_str() {
                 "tracks" => sync_tracks(nml, dry, &known, true),
                 "colours" => colors::sync_marked(nml, dry),
-                "genres" => traktor_sync(nml, dry, true, true, true, false, false, 0.0).map(|j| match j {
+                "genre_picks" => genre_picks_step(dry, |a| traktor_sync(nml, dry, true, true, false, false, Some(a), 0.0).map(|j| match j {
+                    Json::Object(o) => o,
+                    _ => vec![],
+                })),
+                "genres" => traktor_sync(nml, dry, true, true, true, false, None, 0.0).map(|j| match j {
                     Json::Object(o) => o,
                     _ => vec![],
                 }),

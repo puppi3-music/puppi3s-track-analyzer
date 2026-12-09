@@ -618,3 +618,55 @@ fn colours_and_cues_are_written_together() {
     sync(&lib, &["--only", "tracks,colours,genres"]);
     assert_eq!(attr(info_of(&entries(&lib.nml), f), "COLOR"), Some("5"));
 }
+
+/// The Tracks tab's Accept suggestions → Genres (/api/genres/mark), written by the tray's sync step `genre_picks`:
+/// only the accepted track gets its analysed genre in the DJ app, a preview keeps the mark, a write clears it, and
+/// the files' tags stay as they are.
+fn genre_picks(lib: &Lib, genre_in_app: &dyn Fn(&Path) -> String) {
+    let (picked, other) = (&lib.files[0], &lib.files[1]);
+    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let want: String = c.query_row("SELECT genre FROM tracks WHERE path=?", [picked.to_str().unwrap()], |r| r.get(0)).unwrap();
+    drop(c);
+    assert!(!want.is_empty());
+    let (tag_before, other_before) = (tag(picked, "genre"), genre_in_app(other));
+    {
+        let web = lib.web();
+        let (code, j) = web.post("/api/genres/mark", &body(vec![("paths", Json::List(vec![Json::Str(picked.to_str().unwrap().into())])),
+                                                                 ("on", Json::Bool(true))]));
+        assert_eq!((code, int(at(&j, "marked")), int(at(&j, "picked"))), (200, 1, 1), "{}", store::pyjson::dumps(&j));
+        let tracks = web.get("/api/tracks");
+        let row = list(at(&tracks, "tracks")).iter().find(|t| str_of(at(t, "path")) == picked.to_str().unwrap()).unwrap();
+        assert!(str_of(at(row, "genre_set")).starts_with(&want), "{}", store::pyjson::dumps(row));
+    }
+    let prev = sync(lib, &["--only", "genre_picks", "--dry-run"]);
+    assert!(at(step(&prev, "genre_picks"), "changed").truthy(), "{}", store::pyjson::dumps(&prev));
+    let out = sync(lib, &["--only", "genre_picks"]);
+    assert_eq!(written(&out), ["genre_picks"], "{}", store::pyjson::dumps(&out));
+    assert!(genre_in_app(picked).starts_with(&want), "{} vs {want}", genre_in_app(picked));
+    assert_eq!(genre_in_app(other), other_before);
+    assert_eq!(tag(picked, "genre"), tag_before);
+    assert!(skipped(&sync(lib, &["--only", "genre_picks"]), "genre_picks").contains("nothing accepted"));
+}
+
+#[test]
+fn genre_picks_traktor() {
+    let lib = library();
+    lib.scan();
+    if skip_if_running() {
+        return;
+    }
+    let nml = lib.nml.clone();
+    genre_picks(&lib, &|f| attr(info_of(&entries(&nml), f), "GENRE").unwrap_or("").to_string());
+}
+
+#[test]
+fn genre_picks_rekordbox() {
+    let lib = library();
+    lib.scan();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    genre_picks(&lib, &|f| rb_row(&db, f).0);
+}

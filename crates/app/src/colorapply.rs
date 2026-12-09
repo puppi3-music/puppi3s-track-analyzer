@@ -95,7 +95,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
             let o = super::rbsync::SyncOpts { update_genres: false, make_smartlists: false, colors: true, overwrite: false, min_conf, analysed: None };
             Json::Object(super::rbsync::sync_lib(dry, &o)?)
         } else {
-            traktor_sync(nml, dry, false, false, true, false, false, min_conf)?
+            traktor_sync(nml, dry, false, false, true, false, None, min_conf)?
         };
         let analysed = match &scan {
             Json::Object(o) => o.iter().find(|(k, _)| k == "this_run").and_then(|(_, r)| jkey(r, "analyzed").cloned()),

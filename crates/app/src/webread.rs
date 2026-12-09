@@ -1631,6 +1631,14 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
         review_marks(&now)?
     };
     let picked: HashMap<String, (i64, i64)> = if is_view(&lib) || !db_path().exists() { HashMap::new() } else { colors::picks()?.into_iter().collect() };
+    // Accept suggestions → Genres: the genre the next write gives each marked track
+    let genre_picked: HashMap<String, String> = if is_view(&lib) { HashMap::new() } else {
+        let picks = genre_picks()?;
+        if picks.is_empty() { HashMap::new() } else {
+            let all = analysed_genres(&mut db()?)?;
+            picks.into_iter().filter_map(|p| all.get(&p).map(|g| (p, g.clone()))).collect()
+        }
+    };
     let approved = cue_plans()?;
     let fixes = correction_counts()?;
     let g: HashMap<String, std::rc::Rc<rbsync::TkTrack>> = match cues::cue_grids(None) {
@@ -1718,6 +1726,9 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
         }
         if let Some((_, to)) = picked.get(&p).filter(|(had, _)| colors::pick_stands(*had, rtext(r, "traktor_color").as_deref())) {
             r.push(("colour_set".into(), s(COLOR_NAMES[*to as usize - 1])));
+        }
+        if let Some(g) = genre_picked.get(&p) {
+            r.push(("genre_set".into(), s(g.clone())));
         }
     }
     let mut out = vec![("tracks".to_string(), Json::List(rows.into_iter().map(Json::Object).collect()))];

@@ -249,6 +249,12 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   (query.js `suggestedColour`: none in the DJ app, none picked, not held), new cues, or both; marked through /api/colours/mark like
   Set colour, so they wait in the tray and count as yours once written. `colour:suggested` lists them; /api/setup's `scan.uncoloured`
   counts the same tracks for the notice under the header (nextstep.js `colours`: only with your own colour model).
+  Its **Genres** (2026-12-09, `takeGenres`): POST /api/genres/mark {paths, on} → `set_genre_picks` (collection.db
+  `genre_pick`, paths only; only tracks `analysed_genres` has a genre for); /api/tracks gives those rows `genre_set`
+  (the genre to write: hand genre, else my_genre, else multi_genre, as `traktor --genres-from-analysis`), the Genre
+  cell a "to write" chip, the tray a `genres` kind → sync step `genre_picks` (`genre_picks_step`, both apps: genres
+  only, Smartlists rebuilt, no colours, files' tags untouched; marks cleared after a real write, not by the sync's undo).
+  It runs after `genres`, which takes the files' tags: a later full sync with Genres ticked puts a file's own tag back.
 - The docked panel, jobs' time left and Recent changes (docs/UX.md, 17-13). Dock (tracks.js): `docked()` = the Dock button's
   choice (`ta-dock`, `ta-dock-w` in localStorage) and 1440 px; `dockSync()` sets `body.docked` while the panel is open there, and
   `--dock-w`; `stack()` also sets `--head-h`. Docked, a click outside doesn't close the panel, another tab does. ‹ › call

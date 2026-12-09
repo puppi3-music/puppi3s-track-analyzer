@@ -132,8 +132,22 @@ async function takeColours(list, recolour) {
     undo: done.length ? async () => { await mark(done, null); await after(); } : null };
 }
 const undoButton = undo => undo ? [["Undo", async () => { try { await undo(); } catch (e) { toast(esc(e.message)); } }]] : [];
+// Give each track its genre as the table shows it, in the DJ app. Nothing is written: they go in the changes tray (sync
+// step genre_picks, which leaves the files' tags as they are)
+async function takeGenres(list) {
+  const paths = list.filter(t => t.dj && (t.my_genre || t.genre) && !t.genre_set).map(t => t.path), out = list.filter(t => !t.dj).length;
+  if (!paths.length) return toast(out ? `Not in ${esc(DJ())}, so ${esc(DJ())} can't be given their genre.` : "No genres to accept.");
+  const mark = async (ps, on) => { const d = await postJSON("/api/genres/mark", { paths: ps, on }); await S.reloadTracks?.(); trayDraw(); return d; };
+  try {
+    const d = await mark(paths, true), them = d.marked === 1 ? "it" : "them";
+    const says = [d.marked ? `${plural(d.marked, "track")} to get ${d.marked === 1 ? "its" : "their"} genre in ${DJ()}: write ${them} from the bar below. Your files' tags stay as they are.` : "No genres to accept.",
+      out ? `${out} not in ${DJ()}.` : ""].filter(Boolean).join(" ");
+    toast(esc(says), d.marked ? [["Undo", async () => { try { await mark(paths, false); } catch (e) { toast(esc(e.message)); } }]] : []);
+  } catch (e) { toast(esc(e.message)); }
+}
 async function acceptSuggested(list, what) {
   if (CUERUN) return;
+  if (what === "genres") return takeGenres(list);
   if (what === "cues") return approveSuggested(list);
   const c = await takeColours(list, what === "recolour");
   if (what === "both") await approveSuggested(list, c); else toast(esc(c.says), undoButton(c.undo));
@@ -207,7 +221,7 @@ const TCOLS = {
   bpm: { h: "BPM", r: 1, sort: SORTS.bpm, td: t => t.source_bpm ? `data-tip="own tempo ${Math.round(t.source_bpm)} BPM"` : "", cell: t => fmt(t.mix_bpm) },
   key: { h: "Key", sort: SORTS.key, td: t => t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? `data-tip="${DJ()} ${esc(t.traktor_camelot)}, ours ${esc(t.camelot)}"` : "",
     cell: t => `${esc(t.mix_camelot || "–")}${t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? ` <span class="dim small">(${esc(t.camelot)})</span>` : ""}` },
-  genre: { h: "Genre", sort: SORTS.genre, td: t => COMPACT() && t.genre_2 ? `data-tip="2nd genre: ${esc(t.genre_2)}"` : "", cell: t => `${esc(t.my_genre || t.genre || "–")}${t.held_genre ? lock("Genre") : ""}${t.genre_2 ? `<div class="dim small">${esc(t.genre_2)}</div>` : ""}${t.error && !t.error.startsWith("tags:") ? `<div class="chip bad" data-tip="${esc(t.error)}">error</div>` : ""}` },
+  genre: { h: "Genre", sort: SORTS.genre, td: t => COMPACT() && t.genre_2 ? `data-tip="2nd genre: ${esc(t.genre_2)}"` : "", cell: t => `${esc(t.my_genre || t.genre || "–")}${t.held_genre ? lock("Genre") : ""}${t.genre_set ? ` <span class="chip" data-tip="Goes into ${DJ()} at the next write (the bar at the bottom): ${esc(t.genre_set)}">to write</span>` : ""}${t.genre_2 ? `<div class="dim small">${esc(t.genre_2)}</div>` : ""}${t.error && !t.error.startsWith("tags:") ? `<div class="chip bad" data-tip="${esc(t.error)}">error</div>` : ""}` },
   hype: { h: "Hype", r: 1, hi: 1, sort: SORTS.hype, cell: t => hypeBadge(t.hype) },
   cues: { h: "Cues", r: 1, hi: 1, sort: SORTS.cues, td: t => `data-tip="${t.own_cues ? `${t.own_cues} cue${t.own_cues > 1 ? "s" : ""} set in ${DJ()}` : `no cues set in ${DJ()}`}${t.corrections ? ` · ${t.corrections} proposed correction${t.corrections > 1 ? "s" : ""}` : ""}${t.cues_approved ? ` · approved, not written yet: ${approvedText(t.cues_approved, true)}` : ""}"`,
     cell: t => `${t.own_cues ?? "–"}${t.corrections ? ` <span class="chip warn">${t.corrections} fix${t.corrections > 1 ? "es" : ""}</span>` : ""}${t.cues_approved ? ` <span class="chip good">${approvedText(t.cues_approved)}</span>` : ""}${S.fixesPending && t.own_cues ? ` <span class="dim small">counting…</span>` : ""}${t.grid_off != null ? ` <span class="chip warn" data-tip="${DJ()}'s beat grid is ${Math.abs(t.grid_off).toFixed(0)} ms ${t.grid_off > 0 ? "before" : "after"} the kicks: see Beat grid in the track's panel">grid ${t.grid_off > 0 ? "+" : ""}${t.grid_off.toFixed(0)} ms</span>` : t.grid_approved != null ? ` <span class="chip good" data-tip="Grid fix approved, not written yet">grid fix approved</span>` : t.grid_drift ? ` <span class="chip warn" data-tip="The kick drifts against the grid along the track: the BPM looks off">BPM drifts</span>` : ""}` },
@@ -543,7 +557,7 @@ async function pageTracks(main, open) {
     const guessed = all.filter(t => t.colour_guess && SEL.has(t.path)).map(t => t.path), native = S.lib === "native";  // a tempo view has no tray
     box.innerHTML = `<div class="selbar"><b>${n} selected</b>
       ${native ? `<button data-colour aria-haspopup="menu" aria-expanded="false" data-tip="Give them a colour. ${DJ()} gets it when you write the changes">Set colour ▾</button>
-      <button data-take aria-haspopup="menu" aria-expanded="false" data-tip="Take what's suggested for each: its colour, or new cues where hot-cue slots are free. ${DJ()} gets them when you write the changes">Accept suggestions ▾</button>` : ""}
+      <button data-take aria-haspopup="menu" aria-expanded="false" data-tip="Take what's suggested for each: its colour, its genre, or new cues where hot-cue slots are free. ${DJ()} gets them when you write the changes">Accept suggestions ▾</button>` : ""}
       <button data-copy data-tip="Title – Artist · BPM · key, a line each">Copy as text</button>
       <button data-csv data-tip="Save them as a spreadsheet file">Export CSV</button>
       ${guessed.length && !native ? `<button data-accept data-tip="${plural(guessed.length, "selected colour")} guessed by the app: they're right, learn from them">Guessed colours are right (${guessed.length})</button>` : ""}
@@ -559,7 +573,9 @@ async function pageTracks(main, open) {
     box.querySelector("[data-accept]")?.addEventListener("click", right);
     box.querySelector("[data-take]")?.addEventListener("click", e => {
       const list = ticked(), n = list.filter(suggestedColour).length, d = list.filter(CHECKS.differs).length, go = what => () => acceptSuggested(list, what);
+      const g = list.filter(t => t.dj && (t.my_genre || t.genre) && !t.genre_set).length;  // in the DJ app, a genre, not accepted yet
       smallMenu(e.currentTarget, [...(n ? [[`Colours (${plural(n, "track")} without one)`, go("colours")]] : []), ["New cues", go("cues")],
+        ...(g ? [[`Genres (${plural(g, "track")})`, go("genres")]] : []),
         ...(n ? [["Colours and new cues", go("both")]] : []), ...(d ? [[`Recolour ${plural(d, "track")} that ${d === 1 ? "sounds" : "sound"} like another colour`, go("recolour")]] : []),
         ...(guessed.length ? [[`Guessed colours are right (${guessed.length})`, right]] : [])]);
     });

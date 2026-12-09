@@ -677,6 +677,7 @@ One command (or the Setup tab's **Sync everything into …** button) writes ever
 | `tracks` | Points tracks whose file moved at the new file (found by file name, and size when the app stores it; two candidates → left alone and listed), and adds analysed tracks the app doesn't have yet |
 | `colours` | Colours you accepted or picked on the page, and the recolours you approved on its Colours tab |
 | `genres` | Genres, predicted colours for uncoloured tracks, genre Smartlists / smart playlists |
+| `genre_picks` | Genres you accepted on the Tracks tab (**Accept suggestions → Genres**): the genre the table shows, files' tags left as they are; runs after `genres`, so these win |
 | `hype` | Hype in the Comment |
 | `cues` | Cues you approved on the page; approved cues you deleted in the DJ app since are put back (only added cues, never moves) |
 | `grids` | Grid fixes you approved (Traktor only in the sync for now; use `grids apply` for Rekordbox) |
@@ -1166,7 +1167,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `grids check\|show\|apply [track] [--workers N] [--rescan] [--dry-run]` | Check that Traktor's beat grids sit on the kicks; `apply` moves the grids you approved in the web page, with their cues (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | `check`: app cache; `apply`: **Traktor** (undo: `traktor --undo`) |
 | `hold [--genre TEXT \| --colour TEXT] [--release]` | List, add or remove tracks whose genre / colour the writers leave alone | the hold list (app database) |
 | `edit [TRACK] [--colour C] [--key K] [--genre G] [--hype N] [--bpm N] [--clear FIELD] [--no-traktor] [--dry-run]` | Set a track's values by hand, or list the tracks edited by hand; `--clear colour`, `--clear genre`, `--clear hype` or `--clear bpm` goes back to the analysis (the panel's ✎ Edit does the same) | collection.nml (colour, key, genre, Hype in Comment; backup) + app database |
-| `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, colours, genres, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
+| `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, colours, genres, genre_picks, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
 | `sync --copy [--dry-run] [--only STEPS] [--undo]` | The other DJ app's tracks, genres, colours, hot cues, grids, playlists and samples into the chosen one | **Traktor or Rekordbox** (undo: `sync --copy --undo`) |
 
 ## Settings

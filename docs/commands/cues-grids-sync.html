@@ -258,7 +258,7 @@ dj-track-analyzer sync --undo</pre></div>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>--dry-run</code></td><td>Previews each step without touching anything.</td><td class="def">off</td></tr>
-<tr><td><code>--only STEPS</code></td><td>Only these steps, comma-separated, e.g. <code>tracks,cues</code>. Steps: <code>tracks</code> <code>colours</code> <code>genres</code> <code>hype</code> <code>cues</code> <code>grids</code> <code>crates</code> <code>samples</code>; with <code>--copy</code>: <code>tracks</code> <code>genres</code> <code>colours</code> <code>cues</code> <code>grids</code> <code>playlists</code> <code>samples</code>.</td><td class="def">all</td></tr>
+<tr><td><code>--only STEPS</code></td><td>Only these steps, comma-separated, e.g. <code>tracks,cues</code>. Steps: <code>tracks</code> <code>colours</code> <code>genres</code> <code>genre_picks</code> (genres accepted on the Tracks tab) <code>hype</code> <code>cues</code> <code>grids</code> <code>crates</code> <code>samples</code>; with <code>--copy</code>: <code>tracks</code> <code>genres</code> <code>colours</code> <code>cues</code> <code>grids</code> <code>playlists</code> <code>samples</code>.</td><td class="def">all</td></tr>
 <tr><td><code>--copy</code></td><td>Copies the other DJ app's library into the chosen one instead. With <code>--undo</code>: undoes the last copy.</td><td class="def">off</td></tr>
 <tr><td><code>--undo</code></td><td>Puts back the library from before the last sync (or copy, with <code>--copy</code>).</td><td class="def">off</td></tr>
 <tr><td><code>--force</code></td><td>With <code>--undo</code>: restores even if your DJ app changed the library since. Those changes are lost.</td><td class="def">off</td></tr>

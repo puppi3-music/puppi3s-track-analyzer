@@ -360,6 +360,18 @@ pub fn colour_mark(_: &Ctx, b: &Body) -> J {
     colors::set_plan(&paths, action.as_deref())
 }
 
+/// POST /api/genres/mark {paths, on}: the Tracks tab's Accept suggestions → Genres (on) and its Undo (off). Nothing is
+/// written: the changes tray writes them (sync step genre_picks).
+pub fn genre_mark(_: &Ctx, b: &Body) -> J {
+    let paths = strs(body(b, "paths")?)?;
+    let on = match get(b, "on") {
+        Some(Json::Bool(on)) => *on,
+        _ => return value_err("on: true or false."),
+    };
+    let _l = wr::lib_lock();
+    set_genre_picks(&paths, on)
+}
+
 // ---- cues --------------------------------------------------------------------------------------------------------------
 
 /// POST /api/cues/use: web.set_cue_mode(mode): cues.set_mode.
