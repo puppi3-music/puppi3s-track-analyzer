@@ -241,7 +241,8 @@ async function pageSetup(main, at) {
       : simple ? jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled") + opt("scan", scanGrids + scanFolder)
       : `${scanGrids}${jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled")}
      ${scanFolder}`);
-  const hypeStep = sc.hype ? step("done", 4, "Hype scores", `${plural(sc.hype, "track")} scored 1-10 within your collection. New scans keep them up to date.`)
+  const hypeStep = sc.hype ? step("done", 4, "Hype scores", `${plural(sc.hype, "track")} scored 1-10 within your collection. New scans keep them up to date.`,
+      LIB ? jb("su-hype-write", `Write to ${APP}…`) : "")
     : sc.tracks >= 20 ? step("todo", 4, "Score hype", "Ranks every track 1-10 by rave sound and energy within your collection. Takes seconds.", jb("su-hype", "Score hype", true))
     : step("blocked", 4, "Hype scores", "Needs 20 scanned tracks.");
   const LC = djCounts(st);
@@ -558,7 +559,7 @@ async function pageSetup(main, at) {
   on("wr-tag", () => writeDialog("tag", { multi: SF.multi }));
   on("wr-untag", () => writeDialog("untag"));
   on("wr-traktor", () => writeDialog("traktor", { colours: SF.colours, only_traktor: SF.onlyTraktor }));
-  on("wr-hype", () => writeDialog("hype_traktor"));
+  for (const id of ["wr-hype", "su-hype-write"]) on(id, () => writeDialog("hype_traktor"));
   on("wr-hype-rm", () => writeDialog("hype_remove"));
   on("wr-capply", () => writeDialog("colors_apply"));
   on("wr-recolour", () => writeDialog("colors_recolour"));
