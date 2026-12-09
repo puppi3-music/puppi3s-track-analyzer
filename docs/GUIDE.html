@@ -282,7 +282,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li><b>Write it</b> makes the change. Your DJ app's library is backed up first (Traktor's collection.nml, Rekordbox's master.db).</li>
   <li><b>Undo</b> puts it back, as long as the DJ app hasn't saved its library since (Traktor does when it quits).</li>
 </ol>
-<p>What you approve or mark along the way (cues, grid fixes, colours, track names) waits in a bar at the bottom of the page, <b>7 changes ready for Traktor</b> for example. <b>Review &amp; write…</b> there shows the preview.</p>
+<p>What you approve or mark along the way (cues, grid fixes, colours, track names) waits in a bar at the bottom of the page, <b>7 changes ready for Traktor</b> for example. <b>Review &amp; write…</b> there previews and writes the colours, cues and grid fixes together, with one undo. Track names go into your files, so they have a button of their own.</p>
 <div class="cards">
   <div class="card no"><b>Quit your DJ app before writing</b><p>Traktor or Rekordbox would overwrite or clash with the change, so the page refuses to write while the DJ app you picked on the Setup tab is open. Previews work either way, and the dialog offers <b>Check again</b> once you've quit.</p></div>
   <div class="card yes"><b>Fine with your DJ app open</b><p>These only read its files:</p>
@@ -325,6 +325,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>Gives new tracks a colour, and optionally a genre and hype. Needs a learned colour scale (<a href="#first">Setup</a>).</p>
 <ol>
   <li>Add them to Traktor, let Traktor analyse them, then quit Traktor. The page says when there are <b>tracks that aren't scanned yet</b>: <b>Scan now</b> analyses them without colouring them.</li>
+  <li><b>To choose which colours to take:</b> once they're scanned, the page says they have <b>no colour in Traktor yet</b>: press <b>Review them</b>. Tick the ones you like (the box at the top ticks them all), then <b>Accept suggestions → Colours</b>, or <b>Colours and new cues</b>. Then <b>Review &amp; write…</b> in the bar at the bottom. These count as your colours straight away. <b>To colour them all in one go instead</b>, carry on here:</li>
   <li>On the Setup tab, find <b>Colour new tracks</b> and press <b>Preview…</b>. It analyses the new tracks first (about 10–20 seconds each), then lists what it would set, e.g. <code>Track.mp3: no colour → Orange</code>. Colours you set yourself are never changed.</li>
   <li>Press <b>Write it</b>.</li>
   <li>Optional, genres: on the same tab, <b>Genre tags in your files</b>, then <b>Genres, colours and Smartlists in Traktor</b> (see <a href="#genres">Genres</a>).</li>
@@ -333,7 +334,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li>The colours it set are guesses, marked <b>?</b> in the Tracks tab. The colour model doesn't learn from them until you've checked them:
     <ul>
       <li>Wrong ones: change them in Traktor.</li>
-      <li>Right ones: on the Tracks tab pick <b>All tracks → Colour guessed by the app, not checked yet</b>, select them and press <b>Guessed colours are right</b>.</li>
+      <li>Right ones: on the Tracks tab pick <b>All tracks → Colour guessed by the app, not checked yet</b>, tick them and choose <b>Accept suggestions → Guessed colours are right</b>.</li>
       <li>Then <b>Update training</b> (Setup tab, <b>Your colour scale</b>).</li>
     </ul></li>
 </ol>
@@ -404,7 +405,7 @@ li > figure.shot { margin: 12px 0 4px; }
       <li>The menus list only choices that have tracks with your other filters: with key 11A on, only genres you have in 11A. The number by each is how many tracks it would list.</li>
       <li>Or type a filter into the search field: <code>bpm:124-128</code>, <code>key:8A~</code> (everything that mixes with 8A), <code>hype:&gt;=7</code>, <code>colour:red,orange</code>, <code>genre:"tech house"</code>, <code>added:30d</code> (the last 30 days). A <code>-</code> in front leaves those tracks out. Press space or Enter to turn it into a label; click a label to change it. <kbd>?</kbd> lists more.</li>
       <li><b>☆ Save view</b> keeps the filters and the sort under a name, above the list. Click the name to bring them back, and again to clear them; <b>⋯</b> beside it renames, changes or removes the view. You can also bookmark the page: the address holds the filters.</li>
-      <li>Tick tracks to do something with all of them, in the bar that appears: <b>Set colour</b>, <b>Approve suggested cues</b>, <b>Copy as text</b>, <b>Export CSV</b>, <b>Reanalyse</b>, <b>Hold</b>. Colours and cues wait for <b>Review &amp; write…</b>.</li>
+      <li>Tick tracks to do something with all of them, in the bar that appears: <b>Set colour</b>, <b>Accept suggestions</b> (each track's suggested colour, new cues, or both), <b>Copy as text</b>, <b>Export CSV</b>, <b>Reanalyse</b>, <b>Hold</b>. Colours and cues wait for <b>Review &amp; write…</b>.</li>
       <li>Click a column to sort.</li>
       <li>Right-click the column headers to pick which columns show. Besides the usual ones you can add your DJ app's own fields (label, comment, rating, play count, date added, release date, bitrate, size, remixer and more: the list follows the app chosen on the Setup tab) and this app's file name, folder, file type and loudness range. Drag a header to move its column. Every column sorts, and the page remembers your columns.</li>
     </ul></li>

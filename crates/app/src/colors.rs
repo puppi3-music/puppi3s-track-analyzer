@@ -1094,18 +1094,15 @@ pub(super) fn colors(ns: &Namespace, note: &dyn Fn()) -> R {
     };
     note();
     let (apply, dry) = (o.apply, o.dry);
-    let b = match review_bundle() {
-        // no model of your own that places colours on the scale: the colours picked on the Tracks tab can still be written
-        r if o.planned && apply && !picks()?.is_empty() && !r.as_ref().is_ok_and(|b| b.get("kind") != Some(&Json::Str("classes".into()))) => {
-            return written(|| {
-                let out = write_picks(o.nml, dry)?;
-                print_json(&out);
-                say_if_nothing(&out, dry);
-                Ok(())
-            });
-        }
-        r => r?,
-    };
+    if o.planned && apply && only_picks()? {
+        return written(|| {
+            let out = write_picks(o.nml, dry)?;
+            print_json(&out);
+            say_if_nothing(&out, dry);
+            Ok(())
+        });
+    }
+    let b = review_bundle()?;
     written(|| {
         let out = review(&b, o)?;
         print_json(&out);
@@ -1374,6 +1371,35 @@ fn colours_now() -> Result<HashMap<String, Option<String>>, Error> {
         out.insert(p.clone(), match &r[1] { Value::Text(s) => Some(s.clone()), Value::Null => None, _ => return bad_value() });
     }
     Ok(out)
+}
+
+/// No model of your own that places colours on the scale: the colours picked on the Tracks tab can still be written.
+fn only_picks() -> Result<bool, Error> {
+    Ok(!picks()?.is_empty() && !review_bundle().is_ok_and(|b| b.get("kind") != Some(&Json::Str("classes".into()))))
+}
+
+/// The sync's colours step: what `review --apply --planned` writes (the colours picked and the recolours approved on the
+/// page), its answer in a step's shape. A SystemExit when nothing is marked.
+pub(super) fn sync_marked(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, Error> {
+    const NOTHING: &str = "nothing marked to recolour";
+    if plans()?.is_empty() && picks()?.is_empty() {
+        return exit(NOTHING);
+    }
+    let out = if only_picks()? { write_picks(nml, dry)? } else {
+        let o = ReviewOpts { apply: true, dry, min_gap: 2.5, min_conf: 0.75, nml, ask: false, only: None, planned: true, limit: 25 };
+        review(&*review_bundle()?, o)?
+    };
+    let changed = jkey(&out, "changed").is_some_and(Json::truthy);
+    if !changed && jkey(&out, "traktor").is_none() {
+        return exit(NOTHING); // every mark was stale
+    }
+    let mut step = match jkey(&out, "traktor") { Some(Json::Object(t)) => t.clone(), _ => vec![] };
+    tk::put(&mut step, "changed", Json::Bool(changed));
+    if let Some(Json::List(k)) = jkey(&out, if dry { "would_keep_always" } else { "kept_always" }) && !k.is_empty() {
+        step.push(("note".into(), Json::Str(format!("{} always: {}", if dry { "Colours it would keep" } else { "Colours kept" },
+            k.iter().filter_map(|x| match x { Json::Str(x) => Some(x.as_str()), _ => None }).collect::<Vec<_>>().join(", ")))));
+    }
+    Ok(step)
 }
 
 /// `review --apply --planned` without a model of your own to review with: only the picks.

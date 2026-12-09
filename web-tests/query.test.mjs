@@ -109,7 +109,7 @@ test("a chip is made at a space, or with Enter; the words stay", () => {
 });
 test("the whole query as a line, and back", () => {
   for (const line of ["bpm:124-128", "bpm:>=124", "bpm:<=128", "key:8A~", 'genre:"Tech House"', "topgenre:Techno", "colour:red", "held:none", "cues:fixes", "grid:approved", "key:unsure",
-    "colour:guessed", "type:any is:error", "type:mix", "hype:>=7", '-genre:"tech house"', 'acid "deep rain" -x', "type:any genre:Techno colour:red bpm:124-128 key:8A hype:>=7 -stars:3 foo:bar acid"]) {
+    "colour:guessed", "colour:suggested", "type:any is:error", "type:mix", "hype:>=7", '-genre:"tech house"', 'acid "deep rain" -x', "type:any genre:Techno colour:red bpm:124-128 key:8A hype:>=7 -stars:3 foo:bar acid"]) {
     const F = QUERY.fromText(line, env);
     assert.equal(QUERY.toText(F), line);
     assert.deepEqual(plain(QUERY.fromText(QUERY.toText(F), env)), plain(F));
@@ -177,4 +177,11 @@ test("the wheel's keys that also work: the diagonals and two round, round the cl
   assert.equal(camelotAlso("12a").join(" "), "11B 1B 10A 2A");
   assert.equal(camelotAlso("13A").length + camelotAlso("").length, 0);
   assert.equal(camelotNeighbours("7A").join(" "), "7A 6A 8A 7B");  // what key:7A~ lists: no wider
+});
+
+test("a colour suggested for a track without one", () => {
+  const t = { type: "track", color: "Red", dj: {} }, n = (o, q = "colour:suggested") => QUERY.filter([{ ...t, ...o }], QUERY.fromText(q, {}), {}).rows.length;
+  assert.equal(n({}), 1);
+  for (const o of [{ traktor_color: "Blue" }, { colour_set: "Blue" }, { held_colour: true }, { color: null }, { dj: undefined }]) assert.equal(n(o), 0, JSON.stringify(o));
+  assert.equal(QUERY.fromText("colour:suggested", {}).cues, "suggested");
 });

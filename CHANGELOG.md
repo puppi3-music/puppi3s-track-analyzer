@@ -37,13 +37,15 @@ and release candidates, then 2.0.0.
 - **Tempo view**: picking a tempo on that tab shows it on Overview, Tracks and Hype too, as **View → This page shows** does.
 - **Cover art** on the track lists and the track panel (**View** hides it).
 - **Changes waiting to be written** are counted in a bar at the bottom of every tab, with **Review & write…** for a
-  preview first. Undo is on the message that follows, and later under **Recent changes** on Setup.
+  preview first. It writes colours, cues and grid fixes together, with one undo. Undo is on the message that follows, and later under **Recent changes** on Setup.
 - **Overview** says what stands out in your library, each line linking to those tracks, and its number tiles have small
   charts.
 - **What to do next**: until your first sync, a strip under the header names the next step and about how long it takes.
 - **New tracks**: when your DJ app has tracks that aren't scanned yet, a notice names them, with **Scan now**. The one about
-  tracks missing from Lexicon waits until they're scanned.
-- **Several tracks at once**: tick them to set their colour, hold them, approve suggested cues or analyse them again.
+  tracks missing from Lexicon waits until they're scanned. Then **Review them** lists the ones with no colour in your DJ
+  app yet, to accept the suggested colours of all or some.
+- **Several tracks at once**: tick them to set their colour, accept each one's suggested colour and cues, hold them or
+  analyse them again.
   ⌘-click (Ctrl-click on Windows and Linux) ticks a row, Shift-click every row from the last one clicked.
 - **Reanalyse one track**: in its panel, beside when it was last analysed. It says what changed.
 - **Mixes** in the list show their hype and colours as a strip; tick two to compare them:

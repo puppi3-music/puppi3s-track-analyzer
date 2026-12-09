@@ -178,8 +178,8 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   library's tracks list (`TRAY_KINDS`: `cues_approved`, `grid_approved`, `names_from_dj`, `colour_review.marked` =
   approve); `trayDraw()` runs from `navCounts()`, `route()`, `colourMarked()`, a cue approval, a write's end and
   wherever `S.tracks` is cleared (it fetches the list again when it's gone). Not in a snapshot or a tempo view; holds
-  aren't counted (a hold writes nothing). Cues and grids: Review & write… = `writeDialog("sync", { only })`, one
-  undo; names and recolours open their own job. `writeDialog(action, options, onDone, after)`: `after(j)` runs when
+  aren't counted (a hold writes nothing). Colours, cues and grids: Review & write… = `writeDialog("sync",
+  { only })`, one undo (the sync's `colours` step is `colors::sync_marked`); names open their own job. `writeDialog(action, options, onDone, after)`: `after(j)` runs when
   the dialog closes after `action` was written and not undone there (the tray's `toast()` with Undo). `toast(html,
   [[label, fn]])` (one at a time, 10 s unless hovered or focused, Escape). Simple hides Tracks' Write buttons; Full
   keeps them (Q3). `body.has-tray` pads the page so the tray covers nothing at the end. B3: `worded(items)` gives
@@ -245,6 +245,10 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   mark: `colour_set` on a track (native list only) and `cues_approved` feed the tray. `colourMarked(paths, action)` keeps the cached
   lists right for a colour's name too. `smallMenu` items take a third entry, a colour (its swatch). A dialog's `[data-go]` button has
   no value: the Overview's `[data-go]` listener skips those.
+- **Accept suggestions ▾** (Tracks' selection bar; tracks.js `takeColours`, `acceptSuggested`): each ticked track's own suggested colour
+  (query.js `suggestedColour`: none in the DJ app, none picked, not held), new cues, or both; marked through /api/colours/mark like
+  Set colour, so they wait in the tray and count as yours once written. `colour:suggested` lists them; /api/setup's `scan.uncoloured`
+  counts the same tracks for the notice under the header (nextstep.js `colours`: only with your own colour model).
 - The docked panel, jobs' time left and Recent changes (docs/UX.md, 17-13). Dock (tracks.js): `docked()` = the Dock button's
   choice (`ta-dock`, `ta-dock-w` in localStorage) and 1440 px; `dockSync()` sets `body.docked` while the panel is open there, and
   `--dock-w`; `stack()` also sets `--head-h`. Docked, a click outside doesn't close the panel, another tab does. ‹ › call

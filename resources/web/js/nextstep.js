@@ -41,5 +41,12 @@ const NEXT = (() => {
     if (!count || !sc.tracks || !st.models.ready || step === "scan" || step === "models") return null;
     return { count, names, app: st.dj_app?.app === "rekordbox" ? "Rekordbox" : "Traktor", key: count + ":" + names.join("|") };
   }
-  return { plan, time, fresh };
+  // Tracks with no colour in the DJ app and one suggested, for someone who colours their tracks (their own colour model):
+  // the same notice, when nothing is left to scan. Its × hides it until there are more
+  function colours(st, hidden) {
+    const count = st.scan.uncoloured || 0;
+    if (!count || !st.colours?.model || st.scan.app_not_scanned || plan(st) || count <= (hidden || 0)) return null;
+    return { count, app: st.dj_app?.app === "rekordbox" ? "Rekordbox" : "Traktor" };
+  }
+  return { plan, time, fresh, colours };
 })();

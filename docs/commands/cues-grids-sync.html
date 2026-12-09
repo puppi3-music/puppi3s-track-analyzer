@@ -240,6 +240,7 @@ dj-track-analyzer sync --undo</pre></div>
   <li>The steps, in order:
     <ul>
       <li><code>tracks</code>: tracks whose file moved are found again by file name; analysed tracks the DJ app lacks are added. Two candidates for one track: left alone and listed.</li>
+      <li><code>colours</code>: the colours you accepted or picked on the page, and the recolours you approved on its Colours tab.</li>
       <li><code>genres</code>: genres, predicted colours for uncoloured tracks, and genre Smartlists (smart playlists in Rekordbox).</li>
       <li><code>hype</code>: hype in the Comment field, as <a href="hype-sets.html#hype">hype --traktor</a> does.</li>
       <li><code>cues</code>: the cues you approved. Approved cues you since deleted in the DJ app are put back (added cues only, never moves).</li>
@@ -256,7 +257,7 @@ dj-track-analyzer sync --undo</pre></div>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>--dry-run</code></td><td>Previews each step without touching anything.</td><td class="def">off</td></tr>
-<tr><td><code>--only STEPS</code></td><td>Only these steps, comma-separated, e.g. <code>tracks,cues</code>. Steps: <code>tracks</code> <code>genres</code> <code>hype</code> <code>cues</code> <code>grids</code> <code>crates</code> <code>samples</code>; with <code>--copy</code>: <code>tracks</code> <code>genres</code> <code>colours</code> <code>cues</code> <code>grids</code> <code>playlists</code> <code>samples</code>.</td><td class="def">all</td></tr>
+<tr><td><code>--only STEPS</code></td><td>Only these steps, comma-separated, e.g. <code>tracks,cues</code>. Steps: <code>tracks</code> <code>colours</code> <code>genres</code> <code>hype</code> <code>cues</code> <code>grids</code> <code>crates</code> <code>samples</code>; with <code>--copy</code>: <code>tracks</code> <code>genres</code> <code>colours</code> <code>cues</code> <code>grids</code> <code>playlists</code> <code>samples</code>.</td><td class="def">all</td></tr>
 <tr><td><code>--copy</code></td><td>Copies the other DJ app's library into the chosen one instead. With <code>--undo</code>: undoes the last copy.</td><td class="def">off</td></tr>
 <tr><td><code>--undo</code></td><td>Puts back the library from before the last sync (or copy, with <code>--copy</code>).</td><td class="def">off</td></tr>
 <tr><td><code>--force</code></td><td>With <code>--undo</code>: restores even if your DJ app changed the library since. Those changes are lost.</td><td class="def">off</td></tr>

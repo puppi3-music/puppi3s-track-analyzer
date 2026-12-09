@@ -351,7 +351,7 @@ Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's 
 
 - **Simple or Full.** Simple shows what you need day to day and folds the rest away; Full shows everything. **View**, at the top right, switches. New libraries start on Simple, one from 1.x on Full.
 - **Find anything: ⌘K** (Ctrl+K on Windows and Linux): a track, a tab, a saved view, something to do, or a mix by its date, its name or a track you played in it.
-- **Changes waiting.** What you approve or mark (cues, grid fixes, colours, track names) is counted in a bar at the bottom of every tab. **Review & write…** there shows the preview.
+- **Changes waiting.** What you approve or mark (cues, grid fixes, colours, track names) is counted in a bar at the bottom of every tab. **Review & write…** there previews and writes the colours, cues and grid fixes together, with one undo; names have a button of their own.
 - **Recent changes**, on the Setup tab: what was written and when, with **Undo…** on the newest.
 - **Guide**, at the foot of the page or under **View**: how to do each thing, step by step. It comes with the app and works offline.
 
@@ -674,6 +674,7 @@ One command (or the Setup tab's **Sync everything into …** button) writes ever
 | Step | What it writes |
 |---|---|
 | `tracks` | Points tracks whose file moved at the new file (found by file name, and size when the app stores it; two candidates → left alone and listed), and adds analysed tracks the app doesn't have yet |
+| `colours` | Colours you accepted or picked on the page, and the recolours you approved on its Colours tab |
 | `genres` | Genres, predicted colours for uncoloured tracks, genre Smartlists / smart playlists |
 | `hype` | Hype in the Comment |
 | `cues` | Cues you approved on the page; approved cues you deleted in the DJ app since are put back (only added cues, never moves) |
@@ -814,7 +815,7 @@ After training, every scan predicts a `color`, a `position` (5.4 = Blue leaning 
 **What training learns from.** Every colour you set or accepted, whoever suggested it. A recolour you said yes to in `review --apply` counts as yours. A colour `apply` or `traktor` filled in (or replaced, with `--overwrite-colors`) is the model's own guess that nobody looked at, so `train` leaves it out. Learning from its own guesses would only make the model surer of its mistakes. Such a colour counts once you change it in Traktor, or accept it:
 
 - in a terminal: `colors guessed --accept "<part of the name>"` (or `all`)
-- on the Tracks tab: pick **All tracks → Colour guessed by the app, not checked yet**, select tracks and press **Guessed colours are right**
+- on the Tracks tab: pick **All tracks → Colour guessed by the app, not checked yet**, tick tracks and choose **Accept suggestions → Guessed colours are right**
 - in a track's panel: **It's right**
 
 The Setup tab shows how many colours and cued tracks are new or changed since you trained your own models, so you know when **Update training** has something to learn. A yellow dot on the Setup link means there is: the bar at the top of the tab says what, with a button to retrain and **Not now**, which clears the dot until something else changes. (It counts from the first training after this update.)
@@ -1164,7 +1165,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `grids check\|show\|apply [track] [--workers N] [--rescan] [--dry-run]` | Check that Traktor's beat grids sit on the kicks; `apply` moves the grids you approved in the web page, with their cues (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | `check`: app cache; `apply`: **Traktor** (undo: `traktor --undo`) |
 | `hold [--genre TEXT \| --colour TEXT] [--release]` | List, add or remove tracks whose genre / colour the writers leave alone | the hold list (app database) |
 | `edit [TRACK] [--colour C] [--key K] [--genre G] [--hype N] [--bpm N] [--clear FIELD] [--no-traktor] [--dry-run]` | Set a track's values by hand, or list the tracks edited by hand; `--clear colour`, `--clear genre`, `--clear hype` or `--clear bpm` goes back to the analysis (the panel's ✎ Edit does the same) | collection.nml (colour, key, genre, Hype in Comment; backup) + app database |
-| `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, genres, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
+| `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, colours, genres, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
 | `sync --copy [--dry-run] [--only STEPS] [--undo]` | The other DJ app's tracks, genres, colours, hot cues, grids, playlists and samples into the chosen one | **Traktor or Rekordbox** (undo: `sync --copy --undo`) |
 
 ## Settings

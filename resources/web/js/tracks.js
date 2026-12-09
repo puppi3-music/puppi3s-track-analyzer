@@ -117,18 +117,48 @@ function saveCsv(list) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
   toast(`${plural(list.length, "track")} saved as ${esc(a.download)}.`);
 }
-// Approve the new cues suggested on each track (PICKED.cues), one after the other: they go in the changes tray
+// Give each track the colour suggested for it (`recolour`: those that sound like another colour than yours). Nothing is
+// written: they go in the changes tray. → { says, undo }, undo null when nothing changed
+async function takeColours(list, recolour) {
+  const groups = new Map();  // what's marked → the tracks
+  for (const t of list) { const c = recolour ? CHECKS.differs(t) && "approve" : suggestedColour(t); if (c) groups.set(c, [...(groups.get(c) || []), t.path]); }
+  const done = [], mark = async (paths, action) => { await postJSON("/api/colours/mark", { paths, action }); colourMarked(paths, action); };
+  const after = async () => { SETUP = null; refreshSetupNote(); if (S.page === "tracks") S.redrawTracks?.(); const p = panelOpen() && $("#drawer").dataset.path; if (p && done.includes(p)) await reopen(p); };
+  let failed = "";
+  try { for (const [c, paths] of groups) { await mark(paths, c); done.push(...paths); } } catch (e) { failed = forPage(e.message); }
+  await after();
+  const its = done.length === 1 ? "its" : "their", them = done.length === 1 ? "it" : "them";
+  return { says: [done.length ? `${plural(done.length, "track")} to get ${its} ${recolour ? "new" : "suggested"} colour${done.length === 1 ? "" : "s"}: write ${them} from the bar below.` : failed ? "" : "No colours to accept.", failed].filter(Boolean).join(" "),
+    undo: done.length ? async () => { await mark(done, null); await after(); } : null };
+}
+const undoButton = undo => undo ? [["Undo", async () => { try { await undo(); } catch (e) { toast(esc(e.message)); } }]] : [];
+async function acceptSuggested(list, what) {
+  if (CUERUN) return;
+  if (what === "cues") return approveSuggested(list);
+  const c = await takeColours(list, what === "recolour");
+  if (what === "both") await approveSuggested(list, c); else toast(esc(c.says), undoButton(c.undo));
+}
+// Approve the new cues suggested on each track (PICKED.cues), one after the other: they go in the changes tray. A track that
+// hasn't been listened to for phrases is, first. `colours`:
+// takeColours' answer, said and undone with them
 let CUERUN = null;  // { at, of, stop } while it runs
-async function approveSuggested(list) {
+async function approveSuggested(list, colours) {
   if (CUERUN) return;
   const todo = list.filter(t => t.own_cues != null && !t.cues_approved), had = list.filter(t => t.cues_approved).length, done = [];
-  let cues = 0, none = 0, noGrid = list.length - todo.length - had, failed = null, note = null;
+  let cues = 0, none = 0, deaf = 0, noGrid = list.length - todo.length - had, failed = null, note = null;
   const run = CUERUN = { at: 0, of: todo.length, stop: false }, show = () => { if (S.page === "tracks") S.redrawSelbar?.(); };
   try {
     for (const t of todo) {
       if (run.stop) break;
       run.at++; show();
-      const c = await api("cues", { path: t.path }), add = PICKED.cues(c);
+      let c = await api("cues", { path: t.path });
+      if (c.need === "listen") {
+        run.listen = true; show();
+        try { await postJSON("/api/cues/rescan", { path: t.path }); c = await api("cues", { path: t.path }); }
+        catch (e) { deaf++; note = e.message; continue; }
+        finally { run.listen = false; }
+      }
+      const add = PICKED.cues(c);
       if (c.note) note = c.note;
       if (!add.length) { none++; continue; }
       const d = await postJSON("/api/cues/approve", { path: t.path, plan: { add, move: [], remove: [] } });
@@ -139,13 +169,13 @@ async function approveSuggested(list) {
   CUERUN = null;
   const after = async () => { trayDraw(); if (S.page === "tracks") S.redrawTracks?.(); const p = panelOpen() && $("#drawer").dataset.path; if (p && done.includes(p)) await reopen(p, true); };
   await after();
-  const says = [done.length ? `Approved ${plural(cues, "new cue")} on ${plural(done.length, "track")}: write them from the bar below.` : "Nothing new to approve.",
-    none && done.length ? `${none} had nothing to add.` : "", had ? `${had} already had cues approved.` : "", noGrid ? `${noGrid} without a beat grid in ${DJ()}.` : "",
+  const says = [colours?.says, done.length ? `Approved ${plural(cues, "new cue")} on ${plural(done.length, "track")}: write them from the bar below.` : colours ? "No new cues to approve." : "Nothing new to approve.",
+    none && done.length ? `${none} had nothing to add.` : "", deaf ? `${deaf} couldn't be listened to.` : "", had ? `${had} already had cues approved.` : "", noGrid ? `${noGrid} without a beat grid in ${DJ()}.` : "",
     !done.length && note ? forPage(note) : "", run.stop ? "Stopped." : "", failed ? forPage(failed) : ""].filter(Boolean).join(" ");
-  toast(esc(says), done.length ? [["Undo", async () => {
-    try { for (const p of done) cuesNow(p, null, await postJSON("/api/cues/approve", { path: p, plan: {} })); } catch (e) { toast(esc(e.message)); }
-    await after();
-  }]] : []);
+  toast(esc(says), undoButton(done.length || colours?.undo ? async () => {
+    try { await colours?.undo?.(); for (const p of done) cuesNow(p, null, await postJSON("/api/cues/approve", { path: p, plan: {} })); }
+    finally { await after(); }
+  } : null));
 }
 function cuesNow(path, approved, d) {  // a track's approved cues and corrections changed: the cached lists say so too
   for (const l of Object.values(S.tracks)) for (const x of l) if (x.path === path) {
@@ -365,7 +395,7 @@ async function pageTracks(main, open) {
       <label class="inline"><input type="checkbox" id="f-harm" ${TF.harmonic ? "checked" : ""}> mixes with it</label>
       <select id="f-type" aria-label="What to show"><option value="track">Tracks</option><option value="dj_mix">Mixes</option><option value="">Everything</option></select>
       <select id="f-held" aria-label="Held or not"><option value="">Held or not</option><option value="genre">Genre held</option><option value="colour">Colour held</option><option value="any">Anything held</option><option value="none">Nothing held</option></select>
-      <select id="f-cues" aria-label="Cues and grids"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="guess">Colour guessed by the app, not checked yet</option><option value="differs">Sounds like another colour than yours</option></optgroup></select>
+      <select id="f-cues" aria-label="Cues and grids"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="suggested">No colour in ${DJ()} yet, one suggested</option><option value="guess">Colour guessed by the app, not checked yet</option><option value="differs">Sounds like another colour than yours</option></optgroup></select>
       </span>${simple ? `<button id="f-more"></button>` : ""}
       <button id="f-cols" aria-haspopup="true" aria-expanded="false" style="margin-left:auto" data-tip="Pick the table's columns (or right-click its head). Comfortable or compact rows: View at the top">Columns</button>
     </div>
@@ -506,27 +536,33 @@ async function pageTracks(main, open) {
     const n = SEL.size, box = $("#selbar");
     if (SNAP || !n) { box.innerHTML = ""; stack(); return; }
     if (CUERUN) {  // approving suggested cues: how far, and Stop
-      box.innerHTML = `<div class="selbar"><b role="status">Approving suggested cues: ${CUERUN.at} of ${CUERUN.of}…</b><button data-stop>Stop</button></div>`;
+      box.innerHTML = `<div class="selbar"><b role="status">${CUERUN.listen ? "Listening for cues" : "Approving suggested cues"}: ${CUERUN.at} of ${CUERUN.of}…</b><button data-stop>Stop</button></div>`;
       stack(); box.querySelector("[data-stop]").onclick = () => { if (CUERUN) CUERUN.stop = true; };
       return;
     }
     const guessed = all.filter(t => t.colour_guess && SEL.has(t.path)).map(t => t.path), native = S.lib === "native";  // a tempo view has no tray
     box.innerHTML = `<div class="selbar"><b>${n} selected</b>
       ${native ? `<button data-colour aria-haspopup="menu" aria-expanded="false" data-tip="Give them a colour. ${DJ()} gets it when you write the changes">Set colour ▾</button>
-      <button data-cues data-tip="Approve the new cues the cue model suggests, where hot-cue slots are free. Your own cues stay. ${DJ()} gets them when you write the changes">Approve suggested cues</button>` : ""}
+      <button data-take aria-haspopup="menu" aria-expanded="false" data-tip="Take what's suggested for each: its colour, or new cues where hot-cue slots are free. ${DJ()} gets them when you write the changes">Accept suggestions ▾</button>` : ""}
       <button data-copy data-tip="Title – Artist · BPM · key, a line each">Copy as text</button>
       <button data-csv data-tip="Save them as a spreadsheet file">Export CSV</button>
-      ${guessed.length ? `<button data-accept data-tip="${plural(guessed.length, "selected colour")} guessed by the app: they're right, learn from them">Guessed colours are right (${guessed.length})</button>` : ""}
+      ${guessed.length && !native ? `<button data-accept data-tip="${plural(guessed.length, "selected colour")} guessed by the app: they're right, learn from them">Guessed colours are right (${guessed.length})</button>` : ""}
       ${native ? `<button data-again data-tip="Listen to them again: BPM, key, genre, mood, colour, hype and loudness. What you set by hand stays, and nothing is written to ${DJ()} or the files">Reanalyse</button>` : ""}
       <button data-hold aria-haspopup="menu" aria-expanded="false" data-tip="Keep their genre or colour as it is when writing to files, ${DJ()} or Lexicon">Hold ▾</button>
       <button data-clear>Clear selection</button><span class="small muted" id="selmsg"></span></div>`;
     stack();  // a phone: it sits above the tray and the tab bar
     box.querySelector("[data-clear]").onclick = () => { SEL.clear(); draw(); };
-    const acc = box.querySelector("[data-accept]");
-    if (acc) acc.onclick = async () => {
+    const right = async () => {
       try { await acceptColours(guessed); draw(); $("#selmsg").textContent = `${plural(guessed.length, "colour")} now count as yours`; }
       catch (e) { $("#selmsg").textContent = e.message; }
     };
+    box.querySelector("[data-accept]")?.addEventListener("click", right);
+    box.querySelector("[data-take]")?.addEventListener("click", e => {
+      const list = ticked(), n = list.filter(suggestedColour).length, d = list.filter(CHECKS.differs).length, go = what => () => acceptSuggested(list, what);
+      smallMenu(e.currentTarget, [...(n ? [[`Colours (${plural(n, "track")} without one)`, go("colours")]] : []), ["New cues", go("cues")],
+        ...(n ? [["Colours and new cues", go("both")]] : []), ...(d ? [[`Recolour ${plural(d, "track")} that ${d === 1 ? "sounds" : "sound"} like another colour`, go("recolour")]] : []),
+        ...(guessed.length ? [[`Guessed colours are right (${guessed.length})`, right]] : [])]);
+    });
     const held = async (kind, on) => {
       const paths = [...SEL], say = text => { const m = $("#selmsg"); if (m) m.textContent = text; };  // none: left the tab, or nothing ticked
       try {
@@ -541,7 +577,6 @@ async function pageTracks(main, open) {
     box.querySelector("[data-copy]").onclick = () => copyTracks(ticked());
     box.querySelector("[data-again]")?.addEventListener("click", () => reanalyse(ticked()));
     box.querySelector("[data-csv]").onclick = () => saveCsv(ticked());
-    box.querySelector("[data-cues]")?.addEventListener("click", () => approveSuggested(ticked()));
     box.querySelector("[data-colour]")?.addEventListener("click", e => { const list = ticked();
       smallMenu(e.currentTarget, [...COLOURS.map(c => [c, () => setColours(list, c), c]),
         ...(list.some(recolouring) ? [["Leave as it is", () => setColours(list.filter(recolouring), null)]] : [])]); });

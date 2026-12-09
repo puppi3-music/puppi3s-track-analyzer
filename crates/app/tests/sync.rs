@@ -570,3 +570,51 @@ fn approved_cues_with_nothing_to_write_say_why() {
     traktor_cues(&lib, &cue_v2("AutoGrid", 4, 180.0, -1));
     assert!(wait().is_some_and(|w| w.contains("beat grid changed")), "{:?}", wait());
 }
+
+/// The bar's one write: the colours picked and the cues approved on the page, in one preview, one sync and one undo.
+#[test]
+fn colours_and_cues_are_written_together() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    traktor_cues(&lib, &cue_v2("AutoGrid", 4, 100.0, -1));
+    let before = std::fs::read(&lib.nml).unwrap();
+    let t = String::from_utf8(before.clone()).unwrap();
+    let f = lib.files.iter().find(|f| t[..t.find("</ENTRY>").unwrap()].contains(&format!("FILE=\"{}\"", esc(f.file_name().unwrap().to_str().unwrap())))).unwrap();
+    let path = Json::Str(f.to_str().unwrap().into());
+    let web = lib.web();
+    let (code, j) = web.post("/api/cues/approve", &body(vec![("path", path.clone()),
+        ("plan", store::pyjson::loads(r#"{"add": [{"ms": 2500, "name": "Drop", "type": "cue"}]}"#).unwrap())]));
+    assert_eq!(code, 200, "{}", store::pyjson::dumps(&j));
+    let pick = || web.post("/api/colours/mark", &body(vec![("paths", Json::List(vec![path.clone()])), ("action", Json::Str("Blue".into()))])).0;
+    assert_eq!(pick(), 200);
+    let only = || Json::Object(vec![("only".into(), Json::List(["cues", "grids", "colours"].iter().map(|s| Json::Str(s.to_string())).collect()))]);
+    let field = |j: &Json, s: &str| store::pyjson::dumps(at(list(at(&list(at(step(at(j, "result"), s), "track_changes"))[0], "changes")).first().unwrap(), "field"));
+
+    let j = job(&web, "sync", only(), true);
+    assert_eq!((field(&j, "colours"), field(&j, "cues")), ("\"colour\"".into(), "\"cues\"".into()), "{}", store::pyjson::dumps(&j));
+    assert!(std::fs::read(&lib.nml).unwrap() == before);
+
+    let j = job(&web, "sync", only(), false);
+    assert!(!at(&j, "error").truthy(), "{}", store::pyjson::dumps(&j));
+    assert_eq!(written(at(&j, "result")), ["cues", "colours"], "{}", store::pyjson::dumps(&j));
+    let es = entries(&lib.nml);
+    assert_eq!(attr(info_of(&es, f), "COLOR"), Some("5"));
+    assert!(std::fs::read_to_string(&lib.nml).unwrap().contains("NAME=\"Drop\""));
+    let size = str_of(at(&list(at(&web.get("/api/history"), "changes"))[0], "size")).to_string();
+    assert!(size.contains("1 colour") && size.contains("cues on 1 track"), "{size}");
+    assert_eq!(skipped(&sync(&lib, &["--only", "colours", "--dry-run"]), "colours"), "nothing marked to recolour");
+
+    let j = job(&web, "sync_undo", Json::Object(vec![]), false);
+    assert!(!at(&j, "error").truthy(), "{}", store::pyjson::dumps(&j));
+    assert!(std::fs::read(&lib.nml).unwrap() == before);
+
+    // a whole sync writes the colour picked, not the one the model would give a track without one
+    rusqlite::Connection::open(lib.data.join("collection.db")).unwrap().execute("UPDATE tracks SET color='Red', color_confidence=1", []).unwrap();
+    assert_eq!(pick(), 200);
+    let prev = sync(&lib, &["--dry-run"]);
+    assert_eq!((n(step(&prev, "colours"), "colours_changed"), n(step(&prev, "genres"), "colours_set")), (1, 2), "{}", store::pyjson::dumps(&prev));
+    sync(&lib, &["--only", "tracks,colours,genres"]);
+    assert_eq!(attr(info_of(&entries(&lib.nml), f), "COLOR"), Some("5"));
+}

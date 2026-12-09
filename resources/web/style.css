@@ -352,6 +352,7 @@ table tr:is([style*="yellow"], [style*="orange"], [style*="green"]) > td:first-c
 .findings .sw { margin-right: 6px; }
 .selbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border-radius: var(--radius);
   background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
+#c-sel { position: sticky; top: calc(var(--head-h, 0px) + 8px); z-index: 4; }  /* in view down the whole list */
 .holds { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }
 button.on { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 td.cb, th.cb { width: 28px; padding-right: 0; }
@@ -690,7 +691,7 @@ nav .dot, .whydot { display: inline-block; width: 7px; height: 7px; border-radiu
 #setupnote li.now { color: var(--text); font-weight: 600; }
 #setupnote li.now .ic { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 #setupnote .say { flex: 1 1 240px; min-width: 0; color: var(--text-2); text-align: right; }
-#setupnote .btnlike { border-radius: 8px; padding: 5px 12px; background: var(--accent-strong); color: var(--on-accent); }
+#setupnote .btnlike, #newnote .btnlike { border-radius: 8px; padding: 5px 12px; background: var(--accent-strong); color: var(--on-accent); }
 #setupnote .banner-x { top: 50%; transform: translateY(-50%); }
 .jobbar { display: flex; gap: 10px; align-items: center; padding: 6px 20px; font-size: 12px; background: var(--accent-soft); border-top: 1px solid var(--line); flex-wrap: wrap; }
 .jobbar .progress { width: 160px; }

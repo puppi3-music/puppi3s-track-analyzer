@@ -3858,9 +3858,13 @@ fn analysed_genres(con: &mut Con) -> Result<HashMap<String, String>, Error> {
 /// sync's predicted colours: {path: our 1-7} where the model's confidence is at least min_conf.
 fn predicted_colours(con: &mut Con, min_conf: f64) -> Result<Vec<(String, i64)>, Error> {
     let mut predicted = vec![];
+    let picked: std::collections::HashSet<String> = colors::picks()?.into_iter().map(|x| x.0).collect(); // yours, not written yet
     for r in con.query("SELECT path, color, color_confidence FROM tracks WHERE color IS NOT NULL", &[]).map_err(sql)? {
         let (Value::Text(p), c) = (&r[0], &r[1]) else { return bad_value() };
         let Value::Text(c) = c else { continue };
+        if picked.contains(p) {
+            continue;
+        }
         let conf = vnum(&r[2])?.unwrap_or(0.0);
         if let Some(k) = COLOR_NAMES.iter().position(|n| n == c)
             && conf >= min_conf
@@ -4005,7 +4009,8 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
 
 // ---- sync -------------------------------------------------------------------------------------------------------
 
-const SYNC_STEPS: [&str; 7] = ["tracks", "genres", "hype", "cues", "grids", "crates", "samples"];
+/// Colours you marked go before genres, which gives a track without a colour its predicted one.
+const SYNC_STEPS: [&str; 8] = ["tracks", "colours", "genres", "hype", "cues", "grids", "crates", "samples"];
 const SYNC_LAST: &str = "sync-last.json";
 const GRIDS_WRITTEN: &str = "grids-last-written.json";
 const COPY_STEPS: [&str; 7] = ["tracks", "genres", "colours", "cues", "grids", "playlists", "samples"];
@@ -4758,6 +4763,7 @@ fn sync(ns: &Namespace, note: &dyn Fn()) -> R {
             host::log(&format!("Sync: {s}{}", if dry { " (preview)" } else { "" }));
             let r = match s.as_str() {
                 "tracks" => sync_tracks(nml, dry, &known, true),
+                "colours" => colors::sync_marked(nml, dry),
                 "genres" => traktor_sync(nml, dry, true, true, true, false, false, 0.0).map(|j| match j {
                     Json::Object(o) => o,
                     _ => vec![],

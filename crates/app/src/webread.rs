@@ -208,6 +208,28 @@ fn lexicon_known(db: &Path) -> Result<std::collections::HashSet<String>, Error> 
 
 // ---- /api/stats, /api/suggest, /api/hype ---------------------------------------------------------------------------
 
+/// The tracks with no colour in the DJ app and one suggested here: none picked yet, and their colour not held. The page's
+/// `colour:suggested` (query.js).
+fn uncoloured() -> Result<Vec<String>, Error> {
+    let read = || -> Result<Vec<String>, Error> {
+        let mut con = Con::open(&db_path()).map_err(sql)?;
+        let rows = con.query("SELECT path FROM tracks WHERE type = 'track' AND color IS NOT NULL AND traktor_color IS NULL", &[]).map_err(sql)?;
+        Ok(rows.into_iter().filter_map(|mut r| match r.swap_remove(0) { Value::Text(p) => Some(p), _ => None }).collect())
+    };
+    if read()?.is_empty() {
+        return Ok(vec![]);
+    }
+    if let Err(e) = colour_sync() { // some may have one by now
+        host::log(&format!("Colours not read for the count: {}", err_text(&e)));
+    }
+    let mut hc = hold_db()?;
+    let mut not: std::collections::HashSet<String> = colledit::held(&mut hc, "colour")?.into_iter()
+        .filter_map(|v| match v { Value::Text(p) => Some(p), _ => None }).collect();
+    hc.commit().map_err(sql)?;
+    not.extend(colors::picks()?.into_iter().map(|x| x.0));
+    Ok(read()?.into_iter().filter(|p| !not.contains(p)).collect())
+}
+
 /// web.colour_sync(): colors.sync_traktor_colours(), named for the page.
 pub(super) fn colour_sync() -> Result<(), Error> {
     let name = if tk::app()? == "rekordbox" { "Rekordbox" } else { "Traktor" };
@@ -2399,13 +2421,14 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
         };
     }
     let not_scanned = tk_set.iter().filter(|f| !scanned.contains(*f)).count() as i64;
+    let uncoloured = if native.exists() { uncoloured()?.iter().filter(|p| app_set.contains(*p)).count() as i64 } else { 0 };
     let mut left: Vec<String> = app_set.iter().filter(|f| !scanned.contains(f)).cloned().collect();
     let app_not = left.len() as i64;
     library::collection::sort_paths(&mut left, WIN)?; // the page's notice names the first few, the same ones each time
     let names = left.iter().take(5).map(|f| s(library::pathpy::basename(f, WIN))).collect();
     st.push(("scan".into(), obj(vec![("tracks", Json::Int(scanned.len() as i64)), ("errors", Json::Int(counts.errors)),
         ("hype", Json::Int(counts.hyped)), ("traktor_not_scanned", Json::Int(not_scanned)), ("app_not_scanned", Json::Int(app_not)),
-        ("app_not_scanned_names", Json::List(names)),
+        ("app_not_scanned_names", Json::List(names)), ("uncoloured", Json::Int(uncoloured)),
         ("app_tracks", Json::Int(app_set.len() as i64)), ("changed_since_scan", Json::Int(counts.changed)),
         ("traktor_tracks", Json::Int(tk_set.len() as i64))])));
     let stamp = |p: &Path| -> Json {

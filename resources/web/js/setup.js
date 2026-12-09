@@ -34,7 +34,7 @@ function nextStep() {
   const b = n.querySelector("button[data-next]"); if (b) b.onclick = () => DO[p.id]();
   n.querySelector("[data-next-x]").onclick = () => hideNextStep(true);
 }
-// New tracks in the DJ app that aren't scanned yet (nextstep.js `fresh`). Not on Setup, whose scan step says it, nor while
+// New tracks in the DJ app that aren't scanned yet (nextstep.js `fresh`), then those without a colour (`colours`). Not on Setup, whose scan step says it, nor while
 // a scan runs. Drawn on every poll of a job like the strip, so only a change touches the page.
 let NEWNOTE = "";
 function newNote() {
@@ -42,6 +42,18 @@ function newNote() {
   if (!SNAP && !SETUP) return;  // being read again: what's there stays until then
   const f = SNAP || S.page === "setup" ? null : NEXT.fresh(SETUP), j = jobRunning() ? JOB.job : null;
   let gone = false; try { gone = !!f && localStorage.getItem("ta-newnote-x") === f.key; } catch (e) {}
+  let seen = 0; try { seen = +localStorage.getItem("ta-colournote-x") || 0; } catch (e) {}
+  const c = SNAP || S.page === "setup" || S.lib !== "native" || j?.action === "scan" ? null : NEXT.colours(SETUP, seen);
+  if (c) {
+    const html = `<span><b>${plural(c.count, "track")} ${c.count === 1 ? "has" : "have"} no colour in ${c.app} yet</b>, and one suggested here. Tick the ones you like, then <b>Accept suggestions</b>.</span>
+      <a class="btnlike primary" href="#tracks?q=colour:suggested">Review ${c.count === 1 ? "it" : "them"}</a>
+      <button class="banner-x" title="Hide until there are more" aria-label="Hide">×</button>`;
+    n.hidden = false;
+    if (html === NEWNOTE) return;
+    NEWNOTE = n.innerHTML = html;
+    n.querySelector(".banner-x").onclick = () => { try { localStorage.setItem("ta-colournote-x", c.count); } catch (e) {} n.hidden = true; };
+    return;
+  }
   if (!f || gone || j?.action === "scan") { NEWNOTE = n.innerHTML = ""; n.hidden = true; return; }
   const one = f.count === 1, html = `<span><b>${plural(f.count, "track")} in ${f.app} ${one ? "isn't" : "aren't"} scanned yet</b>${f.names.length ? ` (${f.names.map(esc).join(", ")}${f.count > f.names.length ? ", …" : ""})` : ""}.</span>
     <button class="primary" data-scan ${j ? `disabled title="Wait for the job that's running"` : ""}>Scan now</button>

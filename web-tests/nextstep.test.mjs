@@ -42,6 +42,18 @@ test("new tracks in the DJ app get their own notice, after the first scan", () =
   assert.equal(fresh({}), null);
 });
 
+test("tracks without a colour get the notice, once everything is scanned", () => {
+  const colours = (o, n = 19, model = "2026-12-01", hidden = 0) => { const x = st(o); x.scan.uncoloured = n; x.colours = { model }; return NEXT.colours(x, hidden); };
+  const done = { tracks: 509, inApp: 509, left: 0, synced: true };
+  assert.deepEqual({ ...colours(done) }, { count: 19, app: "Traktor" });
+  assert.equal(colours(done, 0), null);
+  assert.equal(colours(done, 19, null), null);  // no colours of your own: nothing to suggest them for
+  assert.equal(colours({ ...done, left: 3 }), null);  // scan those first
+  assert.equal(colours({ ...done, synced: false }), null);  // the strip is there
+  assert.equal(colours(done, 19, "x", 19), null);  // hidden, until there are more
+  assert.equal(colours(done, 20, "x", 19).count, 20);
+});
+
 test("without a DJ app it ends at the scan", () => {
   assert.equal(line({ lib: null, inApp: 0 }), "+models >collection -scan");
   assert.equal(line({ lib: null, inApp: 0, tracks: 20 }), null);

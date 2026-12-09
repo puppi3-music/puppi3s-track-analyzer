@@ -242,7 +242,7 @@ async function undoTable(action, box) {
   } catch (e) {}
 }
 // The sync's preview: each step that would change something, ticked, to choose what is written; the rest listed after
-const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", genres: "Genres and colours", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page" };
+const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", colours: "Colours you accepted or picked", genres: "Genres, and colours for tracks without one", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page" };
 const COPY_STEPS = { tracks: "Tracks the other DJ app has and this one doesn't", genres: "Genres (the other DJ app's, where it has one)", colours: "Colours (the other DJ app's, where it has one)", cues: "Hot cues from the other DJ app (free slots only)", grids: "Beat grids from Traktor (replaces Rekordbox's; new, check a few tracks first)", playlists: "Playlists, in a \"From the other DJ app\" folder", samples: "Samples from the other DJ app (its sampler or loops folder)" };
 function syncSteps(r, st, copy) {
   const other = st?.dj_app?.app === "rekordbox" ? "Traktor" : "Rekordbox";
@@ -490,15 +490,14 @@ function updateDot() {
 
 // ---------- the changes tray (docs/UX.md B4) ----------
 // What is approved or marked on this page but not in the DJ app yet, counted from the normal library's tracks list.
-// Cues and grid fixes are sync steps: Review & write… opens the sync preview with just those (one write, one undo).
-// Names and marked recolours keep their own preview and undo. Not in a snapshot or a tempo view.
+// Colours, cues and grid fixes are sync steps: Review & write… opens the sync preview with just those (one write, one
+// undo). Names go into the files, with their own preview and undo. Not in a snapshot or a tempo view.
 const TRAY_KINDS = [
+  { id: "recolours", step: "colours", has: t => t.colour_review?.marked === "approve" || !!t.colour_set, say: n => `${n} colour${n === 1 ? "" : "s"}` },
   { id: "cues", step: "cues", has: t => !!t.cues_approved && !t.cues_wait, say: n => `cues on ${n} track${n === 1 ? "" : "s"}` },
   { id: "grids", step: "grids", has: t => t.grid_approved != null, say: n => `${n} grid fix${n === 1 ? "" : "es"}` },
   { id: "names", act: "names", has: t => !!t.names_from_dj && !t.names_wait, say: n => `${n} name${n === 1 ? "" : "s"} from ${DJ()}`,
     tip: () => `Files with no artist or title tags: writes ${DJ()}'s names into them (shows what changes first)` },
-  { id: "recolours", act: "colors_write_marked", has: t => t.colour_review?.marked === "approve" || !!t.colour_set, say: n => `${n} recolour${n === 1 ? "" : "s"}`,
-    tip: () => `Tracks you gave another colour on the Tracks tab, or marked Approve on the Colours tab: writes the colours (shows what changes first)` },
 ];
 // A preview that found nothing to write: kind → what the bar counted then. It leaves them out until that changes.
 const TRAY_NONE = {};

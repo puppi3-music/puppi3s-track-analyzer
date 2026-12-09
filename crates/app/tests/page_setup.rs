@@ -140,7 +140,6 @@ fn page_buttons() {
     assert!(matches!(get(at(&setup, "install"), "rubberband"), Some(Json::Str(_) | Json::Null)));
 }
 
-/// The next-step strip (docs/UX.md B1): hidden for good by its ×, done after a sync.
 /// The notice about new music: the tracks in Traktor's collection never scanned, named.
 #[test]
 fn tracks_not_scanned_are_named() {
@@ -159,6 +158,30 @@ fn tracks_not_scanned_are_named() {
     assert_eq!(left(&web), (0, vec![]));
 }
 
+/// The notice about tracks without a colour: the ones in Traktor that have none there and one suggested here, until one
+/// is picked or their colour is held.
+#[test]
+fn tracks_waiting_for_a_colour_are_counted() {
+    let lib = library();
+    lib.scan();
+    let web = lib.web();
+    let count = || int(at(at(&web.get("/api/setup"), "scan"), "uncoloured"));
+    let bare: Vec<String> = {
+        let d = web.get("/api/tracks");
+        list(at(&d, "tracks")).iter().filter(|t| str_of(at(t, "type")) == "track" && !get(t, "traktor_color").is_some_and(Json::truthy)
+            && get(t, "color").is_some_and(Json::truthy)).map(|t| str_of(at(t, "path")).to_string()).collect()
+    };
+    assert!(bare.len() >= 2, "{bare:?}");
+    assert_eq!(count(), bare.len() as i64);
+    let one = |p: &str| Json::List(vec![Json::Str(p.into())]);
+    let mark = |a: Json| web.post("/api/colours/mark", &body(vec![("paths", one(&bare[0])), ("action", a)])).0;
+    assert_eq!(mark(Json::Str("Red".into())), 200);
+    assert_eq!(count(), bare.len() as i64 - 1);
+    assert_eq!(mark(Json::Null), 200);
+    assert_eq!(count(), bare.len() as i64);
+}
+
+/// The next-step strip (docs/UX.md B1): hidden for good by its ×, done after a sync.
 #[test]
 fn next_step() {
     let lib = library();
