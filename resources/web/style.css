@@ -359,7 +359,10 @@ td.cb, th.cb { width: 28px; padding-right: 0; }
 /* Tracks' compact rows (docs/UX.md A9): one line each, the second line (artist, 2nd genre, the other key) in the
    cell's tooltip */
 #ttable.compact td { white-space: nowrap; }
-#ttable.compact .trk { display: inline-block; min-width: 0; max-width: 24em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+#ttable.compact .trk { display: inline-block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+/* the track column takes what the others leave and its names end in "…", so the table fits beside a docked panel
+   (or in a narrow window) instead of running under it */
+#ttable.compact td[data-c="track"] { max-width: 0; min-width: 14em; width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #ttable.compact .trk .t { display: inline; }
 #ttable.compact .trk.arted { display: inline-flex; align-items: center; gap: 8px; }
 #ttable.compact .trk.arted > div { overflow: hidden; text-overflow: ellipsis; }
@@ -509,7 +512,8 @@ button[aria-disabled="true"] { opacity: .5; cursor: default; }
   .drawer.docked .wide-btn { display: none; }
   .drawer.docked .drawer-head { flex-wrap: wrap; } .drawer.docked .drawer-head > div:first-of-type { flex-basis: 200px; }  /* narrow: the buttons on a row of their own, under the title */
   .drawer.docked .drawer-head .acts { margin-left: auto; }
-  body.docked main, body.docked footer.legal { margin-right: var(--dock-w); }
+  /* the page stays where it was (centred) if the panel leaves it room, else moves left just enough, else narrows */
+  body.docked main, body.docked footer.legal { margin-right: var(--dock-w); margin-left: max(0px, min((100% - 1400px) / 2, 100% - var(--dock-w) - 1400px)); }
   body.docked .tray, body.docked .toast { left: calc((100vw - var(--dock-w)) / 2); }
   body.docked .tray { width: min(1100px, calc(100vw - var(--dock-w) - 32px)); } body.docked .toast { max-width: calc(100vw - var(--dock-w) - 32px); }
   body.docked #dock-handle { display: block; position: fixed; z-index: 16; top: var(--head-h, 0px); bottom: 0; right: calc(var(--dock-w) - 6px); width: 12px;
