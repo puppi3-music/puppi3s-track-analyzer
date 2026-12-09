@@ -178,6 +178,10 @@ const DO = {  // what a Setup button does, from any tab
 };
 // The rows another tab's "do it in Setup" link opens (#setup/<name>): an element of the row, by id
 const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain", colours: "su-at-colours" };
+// the button that row is about: it flashes on arrival, so the link isn't taken for the "Scan" at the top
+const SETUP_FLASH = { tempo: "su-tempo", genres: "su-gtrain", colours: "su-colours" };
+// the tempo row's button names its BPM: "Scan new tracks" alone reads like the library's scan
+const tempoBtn = (have, bpm) => have ? `Scan new tracks at ${bpm} BPM` : `Scan ${bpm} BPM view`;
 async function pageSetup(main, at) {
   const me = S.routeId, st = await getSetup(true);
   if (me !== S.routeId) return;  // a newer page was picked meanwhile
@@ -327,14 +331,17 @@ async function pageSetup(main, at) {
     : step("todo", n, name, `${what} ${st.install[name] ? "" : st.mac ? `Install <a href="https://brew.sh" target="_blank" rel="noopener">Homebrew</a> first, then come back here.`
         : `Install it in a terminal: <code>${esc(st.install_hint[name])}</code>, then reload this page.`}`,
       st.install[name] ? jb(`su-install-${name}`, st.install[name]) : "");
-  const T = st.tempo, bpm = SF.bpm || (T.views[0] ?? 145), haveView = T.views.includes(+bpm);
+  // the BPM box, as the Tempo tab picks (tempoPick): the view the other tabs show (their "missing tracks" notes link
+  // here to scan it), then the one the DJ app has, then 145, then any; was the lowest, so "Scan new tracks" scanned another view
+  const T = st.tempo, shown = +(S.lib || "").replace(/^at-/, "");
+  const bpm = SF.bpm || ([shown, T.loaded, 145].find(b => b && T.views.includes(+b)) ?? T.views[0] ?? 145), haveView = T.views.includes(+bpm);
   const tempoOk = st.tools.rubberband && sc.tracks && st.models.ready;
   const tempoStep = step(!tempoOk ? "blocked" : haveView ? "done" : "todo", 10, "Tempo view",
     `Optional: your catalogue as heard stretched to the tempo you play at, with key lock: which genres, colours and hype change.
      About half an hour the first time for 490 tracks, resumable; later only new tracks. ${T.views.length ? `Scanned: ${T.views.map(v => `${v} BPM`).join(", ")}.` : ""}
      ${!st.tools.rubberband ? "<b>Needs rubberband (above).</b>" : ""} ${st.models.ready ? "" : "<b>Download the models first.</b>"} ${T.loaded ? `<b>${esc(T.loaded_app || APP)} has the ${T.loaded} BPM view loaded.</b>` : ""}`,
     `<label class="inline small">BPM <input type="number" id="su-bpm" value="${esc(bpm)}" min="60" max="250"></label>
-     ${jb("su-tempo", haveView ? "Scan new tracks" : "Scan tempo view", !haveView && tempoOk, !tempoOk && "disabled")}
+     ${jb("su-tempo", tempoBtn(haveView, esc(bpm)), !haveView && tempoOk, !tempoOk && "disabled")}
      ${T.loaded ? `<button id="su-native">Switch ${esc(T.loaded_app || APP)} back…</button>` : T.lexicon_loaded ? `<button id="su-native">Switch Lexicon back…</button>` : ""}
      ${!T.loaded && T.views.length ? `<button id="su-load">Load into ${APP}…</button>` : ""}
      ${act("tempo", T.views.length ? `<label class="inline small"><input type="checkbox" id="su-lexicon" ${SF.lexicon ?? T.lexicon_loaded ? "checked" : ""}> Lexicon too</label>` : "", "")}`);
@@ -550,7 +557,7 @@ async function pageSetup(main, at) {
   $("#su-bpm")?.addEventListener("input", e => {  // the button follows the BPM typed: a new view or new tracks for a scanned one
     const btn = $("#su-tempo"), have = T.views.includes(+e.target.value);
     if (!btn || btn.disabled) return;
-    btn.textContent = have ? "Scan new tracks" : "Scan tempo view"; btn.classList.toggle("primary", !have);
+    btn.textContent = tempoBtn(have, +e.target.value || "…"); btn.classList.toggle("primary", !have);
   });
   on("su-tempo", () => go("tempo_scan", { bpm: +($("#su-bpm").value || 145) }));
   const lex = () => !!$("#su-lexicon")?.checked;
@@ -575,7 +582,7 @@ async function pageSetup(main, at) {
     for (let d = row.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     history.replaceState(null, "", "#setup");
   }
-  Promise.all([updateCard(), changesShown]).then(() => { if (at === "changes") $("#changes")?.scrollIntoView({ block: "start" }); if (row?.isConnected) row.scrollIntoView({ block: "center" }); });  // once the card above it has its height
+  Promise.all([updateCard(), changesShown]).then(() => { if (at === "changes") $("#changes")?.scrollIntoView({ block: "start" }); if (row?.isConnected) { row.scrollIntoView({ block: "center" }); $("#" + SETUP_FLASH[at])?.classList.add("jump"); } });  // once the card above it has its height
   jobPanel();
   const back = had && document.getElementById(had.id);
   if (back && !back.disabled) { back.focus({ preventScroll: true }); if (had.from != null) back.setSelectionRange(had.from, had.to); }

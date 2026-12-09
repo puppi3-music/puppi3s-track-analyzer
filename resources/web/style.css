@@ -209,6 +209,7 @@ dialog.palette::backdrop { background: rgba(0,0,0,.35); }
 @container (max-width: 600px) { .mixbox { display: block; } .mixbox #mixwheel { margin-bottom: 12px; } .mixbox:not(:has(> #mixwheel[hidden])) :is(th, td):nth-child(5) { display: table-cell; } }
 @keyframes wjump { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
 #mixwheel.jump { border-radius: 12px; animation: wjump 1.2s ease-out; } @media (prefers-reduced-motion: reduce) { #mixwheel.jump { animation: none; } }
+button.jump { animation: wjump 1.2s ease-out 3; } @media (prefers-reduced-motion: reduce) { button.jump { animation: none; outline: 3px solid var(--accent); outline-offset: 2px; } }  /* Setup: the button another tab's link sent you to */
 .factsbox { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; } .factsbox .facts { flex: 1; min-width: 0; }
 .miniwheel { flex: none; width: 92px; margin-top: 12px; padding: 4px; border-radius: 10px; text-align: center; font-size: 12px; line-height: 1.35; color: var(--text-2); }
 .miniwheel:hover { background: var(--surface-2); text-decoration: none; }

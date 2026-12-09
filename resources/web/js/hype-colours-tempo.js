@@ -359,7 +359,7 @@ async function pageTempo(main, bpmArg) {
   const prettiest = `<div class="card"><h3>Turn prettiest at ${d.bpm} BPM</h3>${brief(d.prettiest_turns, heard ? `No track turns prettier at ${d.bpm} BPM.` : noShift)}</div>`;
   const most = `<div class="card"><h3>Most hype at ${d.bpm} BPM</h3>${brief(d.most_hype, noHype)}</div>`;
   const risers = `<div class="card"><h3>Biggest hype risers</h3>${brief(d.hype_risers, d.most_hype.length ? `No track gains hype at ${d.bpm} BPM.` : noHype)}</div>`;
-  const behind = d.view_missing ? ` <b>${plural(d.view_missing, "track")} of your normal library ${d.view_missing === 1 ? "isn't" : "aren't"} in this view yet</b>${SNAP ? "" : `: scan new tracks on <a href="#setup/tempo">Setup</a>`}.` : "";
+  const behind = d.view_missing ? ` <b>${plural(d.view_missing, "track")} of your normal library ${d.view_missing === 1 ? "isn't" : "aren't"} in this view yet</b>${SNAP ? "" : `: scan them in <a href="#setup/tempo">Setup's Tempo view step</a>`}.` : "";
   const apps = viewApps(S.libs);
   main.innerHTML = `
     <div class="page-head"><div><h2>Tempo view: ${d.bpm} BPM</h2><div class="muted">Your catalogue as heard stretched to ${d.bpm} BPM with key lock, compared with each track at its own tempo.${behind}</div></div>

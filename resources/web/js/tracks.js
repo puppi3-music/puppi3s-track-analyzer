@@ -381,7 +381,7 @@ function viewBehind() {
   const label = S.libs?.libraries.find(l => l.id === S.lib)?.label || "This tempo view";
   return `<div class="selbar"><span><b>${esc(label)} is missing ${plural(n, "track")} from your normal library</b>
     (added since the view was scanned), so this list, its counts and sorts leave them out.</span>
-    <span style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto"><button data-native>Show the normal library</button>${toSetup("Scan new tracks on Setup")}</span></div>`;
+    <span style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto"><button data-native>Show the normal library</button>${toSetup("Scan them: Setup, Tempo view step", "tempo")}</span></div>`;
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-native]")) setLib("native"); });
 async function pageTracks(main, open) {
