@@ -429,7 +429,8 @@ async function pageTracks(main, open) {
   S.searchTracks = drawSoon;  // the header's field (core.js L2) types into TF.q
   $("#f-cols").addEventListener("click", e => { const r = e.currentTarget.getBoundingClientRect(); colMenu(r.left, r.bottom + 4, draw, TSPEC, e.currentTarget); });
   bind("#f-genre", "genre", "change", el => { TF.genreTop = false; return el.value; }); bind("#f-colour", "colour", "change"); bind("#f-bmin", "bpmMin");
-  bind("#f-bmax", "bpmMax"); bind("#f-key", "key", "input", el => keyCode(el.value) || el.value);  // kept as the Camelot code once it's one bind("#f-harm", "harmonic", "change", el => el.checked); bind("#f-type", "type", "change"); bind("#f-held", "held", "change"); bind("#f-cues", "cues", "change");
+  bind("#f-bmax", "bpmMax"); bind("#f-key", "key", "input", el => keyCode(el.value) || el.value);  // kept as the Camelot code once it's one
+  bind("#f-harm", "harmonic", "change", el => el.checked); bind("#f-type", "type", "change"); bind("#f-held", "held", "change"); bind("#f-cues", "cues", "change");
   const moreOn = () => [TF.harmonic, TF.type !== TF0.type, TF.held, TF.cues].filter(Boolean).length;
   const moreLabel = () => { const b = $("#f-more"), open = FOLDS.has("tracks-filters"); if (!b) return;
     b.textContent = open ? "Fewer filters" : `More filters${moreOn() ? ` (${moreOn()} on)` : ""}`; b.setAttribute("aria-expanded", open); };
