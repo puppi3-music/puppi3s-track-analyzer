@@ -71,7 +71,7 @@ function wheelOverview() {
   const svg = document.querySelector("#main .wheel"), line = document.querySelector("#main .lockline"); if (!svg || !line) return;
   const k = S.wheelLock, n = k && +svg.querySelector(`[data-wheel="${k}"]`).dataset.mixes;
   wheelLock(svg, k, { big: k || svg.dataset.total, small: k ? `${n} mix with it` : "with a key", mid: k ? "Clear" : "" });
-  line.innerHTML = k ? `${n ? `<button data-lockall>Show all ${n}</button>` : ""}<div class="small muted">${wheelLegend()}<br>Click one to see just that key.</div>`
+  line.innerHTML = k ? `<div class="small muted">${wheelLegend()}<br>Click one to see just that key${n ? ` or <button class="linkish" data-lockall>show all ${n}</button>` : ""}.</div>`
     : `<div class="small muted">${wheelRings()}.<br>Click a key to see what mixes with it.</div>`;
 }
 function wheelUnlock() { S.wheelLock = null; wheelOverview(); }

@@ -46,6 +46,11 @@ addEventListener("resize", qHint);
 const sortText = () => (S.trackSort.dir < 0 ? "-" : "") + S.trackSort.key;
 function setSort(text) { const key = (text || "track").replace(/^-/, ""); if (Object.hasOwn(SORTS, key)) S.trackSort = { key, dir: text?.startsWith("-") ? -1 : 1 }; }
 let ownHash = null, hashTimer = 0;
+// The table scrolls inside itself and ends just above the footer, so the page doesn't scroll: its height is the window
+// less where it starts (--list-top, measured, rounded up so a fraction can't push the page a pixel over), its card's border and main's bottom padding (21px), the footer and the bottom bars. Measured again
+// when anything above it changes height: the header's banners, the query line, the learn bars, the selection bar.
+let fitWatch = null;
+const fitList = () => { const w = $("#ttable .tablewrap"); if (w && !PHONE.matches) $("#ttable").style.setProperty("--list-top", `${Math.ceil(w.getBoundingClientRect().top + scrollY)}px`); };
 const hashTrack = path => {
   clearTimeout(hashTimer); hashTimer = 0;
   if (S.page !== "tracks" || !/^#tracks(?:[/?]|$)/.test(location.hash)) return;
@@ -417,6 +422,8 @@ async function pageTracks(main, open) {
     <div id="t-learn"></div>
     <div id="selbar"></div>
     <div class="card" style="padding:0"><div id="ttable"></div></div>`;
+  fitWatch?.disconnect(); fitWatch = new ResizeObserver(fitList);
+  [$("header"), ...main.children].forEach(el => { if (!el.contains($("#ttable"))) fitWatch.observe(el); });
   retrainBars($("#t-learn"), ["cues", "colours"], {}, LEARN_BOX_AT);  // fewer: the Setup tab's dot (docs/UX.md B5)
   $("#t-write")?.addEventListener("click", () => writeToTraktor(() => S.reloadTracks()));
   $("#t-grids")?.addEventListener("click", () => writeGrids(() => S.reloadTracks()));
@@ -628,7 +635,6 @@ async function pageTracks(main, open) {
       const now = box.querySelector("form"); if (now) now.replaceWith(was); else viewForm = null;
       if (now && was.contains(at)) { at.focus({ preventScroll: true }); field.setSelectionRange(...sel); }
     }
-    $("#ttable").style.setProperty("--tq-h", html ? `${box.offsetHeight + 12}px` : "0px");  // the table gives up that much height
   }
   const useState = (F, sort) => { Object.assign(TF, F); if (sort !== undefined) setSort(sort); const w = $("#ttable .tablewrap"); if (w) w.scrollTop = 0; draw(); };
   const rowFocus = sel => (document.querySelector(`#tquery ${sel}`) || $("#q")).focus();
@@ -706,12 +712,12 @@ async function pageTracks(main, open) {
     if (!rows.some(t => t.path === focusPath)) focusPath = rows[0].path;
     drawn = Math.min(rows.length, Math.max(BATCH, keep));
     const heads = card ? cardHeads(TSPEC, cols) : colHeads(TSPEC, cols);
-    $("#ttable").innerHTML = `<div class="tablewrap" ${card ? "" : `style="max-height:calc(100vh - 230px - var(--tq-h, 0px));overflow:auto"`}><table>
+    $("#ttable").innerHTML = `<div class="tablewrap" ${card ? "" : `style="max-height:max(240px, calc(100dvh - var(--list-top, 260px) - 21px - var(--foot-h, 0px) - var(--pad-b, 0px)));overflow:auto"`}><table>
       <thead><tr>${SNAP ? "" : `<th class="cb"><input type="checkbox" id="selall" aria-label="Select every track shown" data-tip="Select every track shown" ${rows.every(t => SEL.has(t.path)) ? "checked" : ""}></th>`}${heads}</tr></thead>
       <tbody>${rows.slice(0, drawn).map(t => rowHtml(t, cols)).join("")}</tbody></table>
       <div id="tmore" class="tmore small muted"><span></span> <button data-all>Show all</button></div></div>`;
     const wrap = $("#ttable .tablewrap");
-    moreLine(); panelSteps();
+    fitList(); moreLine(); panelSteps();
     // a kept scroll (a redraw after a tick, a hold, a sort) and the row Tab stops on: their rows drawn first
     while (drawn < rows.length && wrap.scrollHeight < scroll + wrap.clientHeight) drawMore();
     wrap.scrollTop = scroll;

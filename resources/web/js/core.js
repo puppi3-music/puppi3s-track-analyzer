@@ -478,10 +478,11 @@ function stack() {
   const h = el => el ? el.getBoundingClientRect().height : 0, r = document.documentElement.style;
   const tray = h($("#tray")), sel = PHONE.matches ? h($("#selbar .selbar")) : 0;
   r.setProperty("--head-h", h($("header")) + "px");  // the docked panel starts under it
+  r.setProperty("--foot-h", Math.ceil(h($("footer.legal"))) + "px");  // rounded up: what's sized against it stays clear of it
   r.setProperty("--tab-h", (PHONE.matches ? h($("#tabbar")) : 0) + "px");
   r.setProperty("--tray-h", (tray ? tray + 8 : 0) + "px"); r.setProperty("--sel-h", (sel ? sel + 8 : 0) + "px");
 }
-new ResizeObserver(stack).observe($("header")); new ResizeObserver(stack).observe($("#tray")); new ResizeObserver(stack).observe($("#tabbar"));
+new ResizeObserver(stack).observe($("header")); new ResizeObserver(stack).observe($("footer.legal")); new ResizeObserver(stack).observe($("#tray")); new ResizeObserver(stack).observe($("#tabbar"));
 PHONE.addEventListener("change", () => { document.querySelector("dialog.sheet[open]")?.close(); if (S.page === "tracks" && $("#ttable")) S.redrawTracks?.(); else if (S.page === "hype") S.redrawHype?.(); stack(); });
 // A tab's dot is always explained on that tab, with this dot beside the words (a phone has no hover for its tip)
 const WHYDOT = `<span class="whydot" aria-hidden="true"></span>`;

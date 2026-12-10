@@ -34,7 +34,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
+body { display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
 a { color: var(--accent-strong); text-decoration: none; }
 /* keyboard focus: one ring everywhere (rows draw theirs inside, below) */
 :where(a, button, summary, select, input, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -83,7 +83,6 @@ header { position: sticky; top: 0; z-index: 20; background: var(--surface); bord
 .viewmenu .vitem kbd { padding: 2px 6px; min-width: 0; font-size: 11px; }
 .brand { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 .logo { display: inline-block; flex: none; width: 28px; height: 28px; vertical-align: middle; background: url(data:image/png;base64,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) center / contain no-repeat; }
-footer.legal .logo { width: 18px; height: 18px; margin-right: 6px; vertical-align: -4px; }
 .brand span { color: var(--text-3); font-weight: 500; }
 nav { display: flex; gap: 2px; flex-wrap: wrap; }
 nav a { padding: 6px 12px; border-radius: 8px; color: var(--text-2); font-weight: 500; }
@@ -109,8 +108,11 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; white-space:
 #loaded:hover { text-decoration: none; }
 #loaded:hover .chip { border-color: var(--text-3); }
 
-main { padding: 20px; max-width: 1400px; margin: 0 auto; }
-footer.legal { max-width: 1400px; margin: 0 auto; padding: 8px 20px 24px; color: var(--text-3); font-size: 12px; }
+/* the footer is a real one: body is a column at least the window's height and main takes what the header and footer
+   leave (the browser does the sum: measured heights added up came out a pixel over on a Retina screen). Over 760 px
+   it stays pinned at the window's bottom on long pages too (a phone has the tab bar there: it comes after the page) */
+main { flex: 1 0 auto; width: 100%; padding: 20px; max-width: 1400px; margin: 0 auto; }
+footer.legal { padding: 6px 20px; border-top: 1px solid var(--line); background: var(--surface); color: var(--text-3); font-size: 12px; text-align: center; text-wrap: balance; }
 footer.legal a { color: inherit; }
 .head-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; } .page-head > div:first-child:has(~ .head-btns) { flex: 1 1 320px; min-width: 0; }
 .page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
@@ -195,7 +197,7 @@ dialog.palette::backdrop { background: rgba(0,0,0,.35); }
 .wscale { display: flex; justify-content: center; align-items: center; gap: 7px; margin-top: 8px; } .wscale i { display: flex; border: 1px solid var(--line-strong); border-radius: 3px; overflow: hidden; } .wscale b { width: 16px; height: 10px; }
 .wkey { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; } .wkey span { display: inline-flex; align-items: center; gap: 6px; } .wkey svg { width: 22px; height: 14px; flex: none; }
 .wkey rect { fill: var(--surface-2); stroke: var(--text-2); stroke-width: 2.5; } .wkey .also { stroke-width: 2; stroke-dasharray: 4 3; }
-.lockline { min-height: 84px; } .lockline button { margin-bottom: 6px; }  /* the height of both its states, so a lock doesn't move the page */
+.lockline { min-height: 36px; } .lockline .wkey { vertical-align: top; }  /* two small lines, both its states: a lock doesn't move the page */
 /* locked to a key: the ones that don't work fade, the locked one has a dark ring, one picked out of it (the panel) a blue one */
 .wheel .off path { opacity: .4; } .wheel .off text { fill: var(--text-2); opacity: .75; } .wheel.locked .near path { stroke-width: 2.5; } .wheel.locked a:hover path { stroke-width: 3.5; }
 .wheel .rings path { fill: none; pointer-events: none; } .wheel .rings .rm { stroke: var(--text); stroke-width: 4.5; } .wheel .rings .r0 { stroke: var(--surface); stroke-width: 7; } .wheel .rings .r1 { stroke: var(--accent); stroke-width: 4; }
@@ -514,7 +516,8 @@ button[aria-disabled="true"] { opacity: .5; cursor: default; }
   .drawer.docked .drawer-head { flex-wrap: wrap; } .drawer.docked .drawer-head > div:first-of-type { flex-basis: 200px; }  /* narrow: the buttons on a row of their own, under the title */
   .drawer.docked .drawer-head .acts { margin-left: auto; }
   /* the page stays where it was (centred) if the panel leaves it room, else moves left just enough, else narrows */
-  body.docked main, body.docked footer.legal { margin-right: var(--dock-w); margin-left: max(0px, min((100% - 1400px) / 2, 100% - var(--dock-w) - 1400px)); }
+  body.docked footer.legal { margin-right: var(--dock-w); }
+  body.docked main { width: auto; margin-right: var(--dock-w); margin-left: max(0px, min((100% - 1400px) / 2, 100% - var(--dock-w) - 1400px)); }
   body.docked .tray, body.docked .toast { left: calc((100vw - var(--dock-w)) / 2); }
   body.docked .tray { width: min(1100px, calc(100vw - var(--dock-w) - 32px)); } body.docked .toast { max-width: calc(100vw - var(--dock-w) - 32px); }
   body.docked #dock-handle { display: block; position: fixed; z-index: 16; top: var(--head-h, 0px); bottom: 0; right: calc(var(--dock-w) - 6px); width: 12px;
@@ -666,11 +669,19 @@ textarea { width: 100%; min-height: 220px; font-family: var(--mono); font-size: 
 .tray .what { flex: 1 1 220px; min-width: 0; }
 .tray .kinds { display: flex; gap: 4px 6px; flex-wrap: wrap; margin-top: 3px; }
 .tray .acts { display: flex; gap: 6px; flex-wrap: wrap; }
-body.has-tray { padding-bottom: 84px; } :root:has(body.has-tray) { scroll-padding-bottom: 84px; }  /* what Tab goes to isn't under it */
+body.has-tray { --pad-b: 84px; } :root:has(body.has-tray) { scroll-padding-bottom: 84px; }  /* what Tab goes to isn't under it */
 .toast { position: fixed; z-index: 35; left: 50%; transform: translateX(-50%); bottom: calc(var(--tray-h, 0px) + 12px + env(safe-area-inset-bottom, 0px));  /* above the tray (stack() measures it) */
   width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 14px; border-radius: 10px;
   background: var(--text); color: var(--surface); box-shadow: 0 8px 28px rgba(0,0,0,.25); }
 .toast button { background: transparent; color: var(--surface); border-color: color-mix(in srgb, var(--surface) 60%, var(--text)); }
+@media (min-width: 761px) {
+  footer.legal { position: sticky; bottom: 0; z-index: 10; }
+  /* the tray and the toasts sit above it; the room kept for the tray is main's, so the footer stays at the bottom */
+  :root { scroll-padding-bottom: var(--foot-h, 0px); } :root:has(body.has-tray) { scroll-padding-bottom: calc(84px + var(--foot-h, 0px)); }
+  body.has-tray main { padding-bottom: calc(20px + var(--pad-b)); }
+  .tray { bottom: calc(12px + var(--foot-h, 0px) + env(safe-area-inset-bottom, 0px)); }
+  .toast { bottom: calc(var(--tray-h, 0px) + var(--foot-h, 0px) + 12px + env(safe-area-inset-bottom, 0px)); }
+}
 .toast :focus-visible { outline-color: var(--surface); }  /* the accent ring is under 3:1 on the toast in dark */
 .toast button.x { border: 0; font-size: 16px; padding: 0 6px; }
 @media (max-width: 760px) {
@@ -776,7 +787,7 @@ dialog.write .warnbox, .gridrow .warnbox, #updatecard .warnbox { background: col
   .drawer-head .wide-btn, .drawer-head [data-keys] { display: none; }
   .art.lg { width: 36px; height: 36px; border-radius: 6px; font-size: 12px; }
   main { padding: 16px; }
-  footer.legal { padding: 8px 16px 20px; }
+  footer.legal { padding: 8px 16px; }
   dialog.keysheet dl { grid-template-columns: 1fr; gap: 2px; } dialog.keysheet dt { white-space: normal; } dialog.keysheet dd { margin-bottom: 8px; }
   .sk-two { grid-template-columns: 1fr; } .sk-two i + i { display: none; }
   .split { grid-template-columns: minmax(0, 1fr); }
