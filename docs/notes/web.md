@@ -249,6 +249,11 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   (query.js `suggestedColour`: none in the DJ app, none picked, not held), new cues, or both; marked through /api/colours/mark like
   Set colour, so they wait in the tray and count as yours once written. `colour:suggested` lists them; /api/setup's `scan.uncoloured`
   counts the same tracks for the notice under the header (nextstep.js `colours`: only with your own colour model).
+- Both directions of "missing" on the Setup tab's scan step: `scan.app_not_scanned` (+ `_names`, first five) is the DJ
+  app's tracks never scanned (also the header notice); `scan.scanned_not_in_app` (+ `_names`) the scanned files the DJ
+  app lacks (a folder's scan), which writes leave out: setup.js `notInApp` says to add them there. Not counted when the
+  app's library wasn't read (none chosen, master.db locked that poll). While Traktor is open, `#su-tk-saves` says new
+  tracks show once it saves its collection (on quit); the 5 s app-running poll shows/hides it with `#app-open-warn`.
   Its **Genres** (2026-12-09, `takeGenres`): POST /api/genres/mark {paths, on} → `set_genre_picks` (collection.db
   `genre_pick`, paths only; only tracks `analysed_genres` has a genre for); /api/tracks gives those rows `genre_set`
   (the genre to write: hand genre, else my_genre, else multi_genre, as `traktor --genres-from-analysis`), the Genre

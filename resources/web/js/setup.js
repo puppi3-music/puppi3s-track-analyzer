@@ -37,6 +37,14 @@ function nextStep() {
 // New tracks in the DJ app that aren't scanned yet (nextstep.js `fresh`), then those without a colour (`colours`). Not on Setup, whose scan step says it, nor while
 // a scan runs. Drawn on every poll of a job like the strip, so only a change touches the page.
 let NEWNOTE = "";
+// Scanned files the DJ app doesn't have (a folder's scan): writes to it leave them out. Counted only when its library was read.
+function notInApp(sc) {
+  const n = sc.scanned_not_in_app || 0, names = sc.scanned_not_in_app_names || [];
+  if (!n || !sc.app_tracks) return "";
+  const app = DJ(), one = n === 1;
+  return ` <b>${plural(n, "scanned file")} ${one ? "isn't" : "aren't"} in ${app}</b>${names.length ? ` (${names.map(esc).join(", ")}${n > names.length ? ", …" : ""})` : ""}:
+    writes to ${app} leave ${one ? "it" : "them"} out. ${app === "Traktor" ? `Add ${one ? "it" : "them"} to Traktor, let it analyse ${one ? "it" : "them"}, then quit Traktor.` : `Add ${one ? "it" : "them"} to Rekordbox and let it analyse ${one ? "it" : "them"}.`}`;
+}
 function newNote() {
   const n = $("#newnote");
   if (!SNAP && !SETUP) return;  // being read again: what's there stays until then
@@ -232,7 +240,8 @@ async function pageSetup(main, at) {
     : traktorStep;
   const scanBody = !sc.tracks ? `Listens to every track once: BPM, key, genre, mood, loudness, instruments. On a test collection of about 470 tracks this took 33 minutes on an M1 Pro.
       You can stop any time: it keeps what's done and carries on next time.`
-    : `${plural(sc.tracks, "file")} scanned${sc.errors ? `, ${sc.errors} with errors (see the Tracks tab)` : ""}.${sc.app_tracks ? sc.app_not_scanned ? ` <b>${plural(sc.app_not_scanned, `${DJ()} track`)} not scanned yet.</b>` : ` Every ${DJ()} track is scanned.` : ""}
+    : `${plural(sc.tracks, "file")} scanned${sc.errors ? `, ${sc.errors} with errors (see the Tracks tab)` : ""}.${sc.app_tracks ? sc.app_not_scanned ? ` <b>${plural(sc.app_not_scanned, `${DJ()} track`)} not scanned yet.</b>` : ` Every ${DJ()} track is scanned.` : ""}${notInApp(sc)}
+      ${DJ() === "Traktor" ? `<span id="su-tk-saves" ${st.traktor_running ? "" : "hidden"}>Traktor is open: tracks you add in it show up here once it saves its collection, which it does when you quit it.</span>` : ""}
       ${sc.changed_since_scan ? ` <b>${plural(sc.changed_since_scan, "file")} changed on disk since the scan</b> (another tagger, ${APP} or a sync app): scan again so tags and ${APP} get their current results (quick: only those whose sound changed are analysed again).` : ""}
       Scan again after adding music: only new tracks and those whose sound changed are analysed.`;
   const notScanned = sc.app_not_scanned || 0;  // counted from the chosen DJ app's library
@@ -649,5 +658,5 @@ setInterval(async () => {
   let r; try { r = await api("app-running"); } catch { return; }
   if (r.running === SETUP.traktor_running) return;
   SETUP.traktor_running = r.running;
-  const w = document.getElementById("app-open-warn"); if (w) w.hidden = !r.running;  // just the warning, no redraw
+  for (const id of ["app-open-warn", "su-tk-saves"]) { const w = document.getElementById(id); if (w) w.hidden = !r.running; }  // just these, no redraw
 }, 5000);

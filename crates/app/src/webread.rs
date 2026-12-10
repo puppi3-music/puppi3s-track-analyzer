@@ -2437,9 +2437,16 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     let app_not = left.len() as i64;
     library::collection::sort_paths(&mut left, WIN)?; // the page's notice names the first few, the same ones each time
     let names = left.iter().take(5).map(|f| s(library::pathpy::basename(f, WIN))).collect();
+    // the other way: scanned files the DJ app doesn't have (a folder's scan), which writes to it leave out. Not counted
+    // when its library wasn't read (none chosen, or master.db locked this poll): every file would look missing
+    let mut extra: Vec<String> = if app_set.is_empty() { vec![] } else { counts.scanned.iter().filter(|f| !app_set.contains(*f)).cloned().collect() };
+    let not_in_app = extra.len() as i64;
+    library::collection::sort_paths(&mut extra, WIN)?;
+    let extra_names = extra.iter().take(5).map(|f| s(library::pathpy::basename(f, WIN))).collect();
     st.push(("scan".into(), obj(vec![("tracks", Json::Int(scanned.len() as i64)), ("errors", Json::Int(counts.errors)),
         ("hype", Json::Int(counts.hyped)), ("traktor_not_scanned", Json::Int(not_scanned)), ("app_not_scanned", Json::Int(app_not)),
-        ("app_not_scanned_names", Json::List(names)), ("uncoloured", Json::Int(uncoloured)),
+        ("app_not_scanned_names", Json::List(names)),
+        ("scanned_not_in_app", Json::Int(not_in_app)), ("scanned_not_in_app_names", Json::List(extra_names)), ("uncoloured", Json::Int(uncoloured)),
         ("app_tracks", Json::Int(app_set.len() as i64)), ("changed_since_scan", Json::Int(counts.changed)),
         ("traktor_tracks", Json::Int(tk_set.len() as i64))])));
     let stamp = |p: &Path| -> Json {

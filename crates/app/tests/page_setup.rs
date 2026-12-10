@@ -158,6 +158,24 @@ fn tracks_not_scanned_are_named() {
     assert_eq!(left(&web), (0, vec![]));
 }
 
+/// The other way: files a folder's scan found that Traktor's collection doesn't have (writes leave them out), named.
+#[test]
+fn scanned_files_not_in_the_dj_app_are_named() {
+    let lib = library();
+    let web = lib.web();
+    let extra = |web: &Web| {
+        let d = web.get("/api/setup");
+        let sc = at(&d, "scan");
+        let names = list(at(sc, "scanned_not_in_app_names")).iter().map(|n| str_of(n).to_string()).collect::<Vec<_>>();
+        (int(at(sc, "scanned_not_in_app")), names)
+    };
+    lib.scan();
+    assert_eq!(extra(&web), (0, vec![]));
+    write_flac(&lib.music.join("Only Here.flac"), 330.0, 3.0);
+    lib.scan();
+    assert_eq!(extra(&web), (1, vec!["Only Here.flac".to_string()]));
+}
+
 /// The notice about tracks without a colour: the ones in Traktor that have none there and one suggested here, until one
 /// is picked or their colour is held.
 #[test]
