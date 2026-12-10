@@ -272,10 +272,27 @@ DECK.audio.addEventListener("pause", () => deckUi());
 DECK.audio.addEventListener("canplay", () => { if (DECK.preparing) { DECK.preparing = false; deckUi(); } });
 DECK.audio.addEventListener("ended", () => { DECK.active = null; deckUi(); });
 DECK.audio.addEventListener("error", () => { DECK.preparing = false; DECK.waiting = false; if (DECK.loaded) deckMsg("This browser can't play this file"); });
+// Where the needle is drawn. The audio clocks move in steps (an <audio>'s currentTime by tens of ms in some
+// browsers, Web Audio's by output blocks), so a needle read straight from them stands still a frame or two and
+// then jumps. Between steps it runs on the frame clock at the playing speed, pulled gently toward the real time;
+// a jump (seek, loop back) snaps to it. The real time as is: paused; starting (the clock hasn't moved yet: the
+// sound isn't out); stalled (it hasn't moved for 150 ms: buffering, the track's end), or else the needle would
+// run ahead and snap back over and over; not drawn for a while (the panel closed, a backgrounded tab)
+const NEEDLE = { t: null, at: 0, raw: null, moved: 0, live: false };
+function needleTime(t) {
+  const n = NEEDLE, now = performance.now(), on = deckPlaying() && !DECK.waiting;
+  if (!on || n.t === null || now - n.at > 250) { Object.assign(n, { t: on ? t : null, at: now, raw: t, moved: now, live: false }); return t; }
+  if (t !== n.raw) { n.raw = t; n.moved = now; n.live = true; }
+  if (!n.live || now - n.moved > 150) { n.t = t; n.at = now; return t; }
+  const rate = DECK.src ? 1 / DECK.wa.k : DECK.audio.playbackRate / (DECK.loaded ? DECK.k : 1);  // track seconds per second
+  const guess = n.t + (now - n.at) / 1000 * rate, off = t - guess;
+  n.t = Math.abs(off) > 0.1 ? t : guess + off * 0.15; n.at = now;
+  return n.t;
+}
 function deckUi() {
   const c = DECK.c, box = DECK.box;
   if (!c || !box || !box.isConnected) return;
-  const t = deckTime();
+  let t = deckTime();
   const btn = box.querySelector("#dk-play");
   if (btn) {  // pressed, no sound yet (stretching, loading): say so on the button itself
     const txt = DECK.waiting ? "Starting…" : deckPlaying() ? "⏸ Pause" : "▶ Play";
@@ -306,6 +323,7 @@ function deckUi() {
   const show = (el, on) => { const d = on ? "block" : "none"; if (el.style.display !== d) el.style.display = d; };
   if (!DECK.loaded && !DECK.src && t === 0) { show(ph, false); show(pho, false); return; }
   const W = w.W(), span = w.st.v1 - w.st.v0;
+  t = needleTime(t);  // drawing only: seeks, cues and the time line above use the real clock
   // follow: the needle near the right edge (or off either side) flips the view so it's just in from the left, the
   // close look included. At the track's end the view can't go further: setView would draw, come back here and loop
   if (deckPlaying() && box.querySelector("#dk-follow")?.checked && w.zoomed() && (t < w.st.v0 || t > w.st.v0 + span * 0.85)) {
