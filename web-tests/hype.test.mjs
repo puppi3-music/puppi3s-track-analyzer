@@ -27,6 +27,7 @@ function page(more = {}) {
     api: async (path, q) => { asked.push(q); return answer(); }, ...more });
   let list = [{ path: "a", hype: 9 }], answer = () => ({ scored: 2, matches: list.length, filters: ["none"], order: "most hype first", tracks: list.map(t => ({ ...t })) });
   const run = code => vm.runInContext(code, box);
+  run(part("query", "// ---------- key notation", "function camelotNeighbours"));  // keys as View → Keys names them
   run(part("query", "function camelotNeighbours", "// the keys a step further"));
   run(part("core", "function snapHype", "function snapApi"));
   run(part("core", "function stepRow", "const KEY_LIST"));
@@ -103,8 +104,8 @@ test("a colour the app guessed is marked", () => {
 });
 test("a filter that can't be right gets a hint and isn't asked for", async () => {
   const p = page(), ask = F => { p.box.F = { colour: "", bpm: "", tolerance: 4, key: "", ...F }; return plain(p.run("hypeAsk(F)")); };
-  for (const key of ["abc", "8", "13A", "0A", "8C", "8AB", "-1A"]) { const a = ask({ key }); assert.match(a.bad.key, /1 to 12 and then A or B/, key); assert.equal(a.q.key, ""); }
-  for (const [key, as] of [["8a", "8A"], [" 12 B ", "12B"], ["08A", "8A"], ["1A", "1A"], ["", ""]]) { const a = ask({ key }); assert.deepEqual([a.bad, a.q.key], [{}, as], key); }
+  for (const key of ["abc", "8", "13A", "0A", "8C", "8AB", "-1A"]) { const a = ask({ key }); assert.match(a.bad.key, /Open Key 1m and Musical Am all work/, key); assert.equal(a.q.key, ""); }
+  for (const [key, as] of [["8a", "8A"], [" 12 B ", "12B"], ["08A", "8A"], ["1A", "1A"], ["", ""], ["1m", "8A"], ["12d", "7B"], ["Am", "8A"], ["f#m", "11A"], ["Db", "3B"]]) { const a = ask({ key }); assert.deepEqual([a.bad, a.q.key], [{}, as], key); }
   for (const bpm of ["-5", "0", "?"]) { const a = ask({ bpm }); assert.ok(a.bad.bpm, bpm); assert.equal(a.q.bpm, ""); }
   for (const tolerance of ["-1", "?"]) { const a = ask({ bpm: "128", tolerance }); assert.ok(a.bad.tolerance, tolerance); assert.deepEqual([a.q.bpm, a.q.tolerance], ["128", ""]); }
   assert.deepEqual(ask({ bpm: "127.5", tolerance: "0" }).bad, {});

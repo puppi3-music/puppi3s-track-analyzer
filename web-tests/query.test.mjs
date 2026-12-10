@@ -171,6 +171,22 @@ test("the menus' choices: what each would show with the other filters as they ar
   // from the Overview a genre is a track's top one
   assert.equal(names(at({ key: "11A", genre: "House", genreTop: true }).counts.genre), "House, Techno, Trance");
 });
+test("key notations: Camelot, Open Key and Musical name the same keys; typed keys read in any", () => {
+  const { keyName, keyCode, keysIn } = vm.runInContext("({ keyName, keyCode, keysIn })", box);
+  for (const l of ["A", "B"]) for (let n = 1; n <= 12; n++) for (const note of ["camelot", "open", "musical"])
+    for (const long of [false, true]) assert.equal(keyCode(keyName(`${n}${l}`, note, long)), `${n}${l}`, `${n}${l} ${note}`);
+  assert.deepEqual(["8A", "8B", "1A", "12B"].map(k => keyName(k, "open")), ["1m", "1d", "6m", "5d"]);
+  assert.deepEqual(["8A", "8B", "1A", "11A"].map(k => keyName(k, "musical")), ["Am", "C", "Abm", "F#m"]);
+  assert.equal(keyName("8A", "musical", true), "A minor");
+  for (const [typed, code] of [["am", "8A"], ["A minor", "8A"], ["Gbmaj", "2B"], ["bbm", "3A"], ["C♯m", "12A"], ["01d", "8B"], ["8 a", "8A"]]) assert.equal(keyCode(typed), code, typed);
+  for (const typed of ["h", "13A", "0m", "8C", ""]) assert.equal(keyCode(typed), null, typed);
+  is("key:am", "a"); is("key:1m~", "abc"); is("key:A minor", ""); is('key:"A minor"', "a"); is("key:1d", "c");
+  vm.runInContext('KEYNOTE = "open"', box);
+  try {
+    assert.equal(QUERY.toText(QUERY.fromText("key:8A~", env)), "key:1m~");
+    assert.equal(keysIn("BPM within ±4%, Camelot 8A, 7A, 9A, 8B, genre techno"), "BPM within ±4%, Open Key 1m, 12m, 2m, 1d, genre techno");
+  } finally { vm.runInContext('KEYNOTE = "camelot"', box); }
+});
 test("the wheel's keys that also work: the diagonals and two round, round the clock too", () => {
   assert.equal(camelotAlso("7A").join(" "), "6B 8B 5A 9A");
   assert.equal(camelotAlso("1B").join(" "), "12A 2A 11B 3B");

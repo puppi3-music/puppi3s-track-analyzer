@@ -274,6 +274,12 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   folder's `art/`, named by the path's sha1, the cache key on its first line; change `VERSION` when how one is made changes. The
   browser keeps one for an hour. `trackName()` draws `artTile(t)` (core.js; pure parts in `js/art.js`); `COVER` remembers which
   loaded (no flash of initials on a redraw) and which have none. View's Cover art: `ta-art`, `data-art="off"` on `<html>`, CSS only.
+- View → Keys (`ta-keynote`: camelot, open, musical; `KEYNOTE` in query.js): only names change. Every key underneath stays a
+  Camelot code (data, `TF.key`, `data-wheel`, what's sent to the server); `keyName(code)` shows one, `keyCode(text)` reads one
+  typed in any notation (query, Tracks and Hype Key boxes), `keysIn()` rewords the server's "Camelot 8A, 7A" sentences (the
+  suggest rule, Hype's filters), `keyRank()` sorts round the wheel from the notation's 1. The wheel turns so its own 1 is at one
+  o'clock (`wheelDeg`; Musical: C at the top); neighbours, outlines, arrow keys and counts are the Camelot ones. Changing it
+  redraws the tab and the open panel. Pure parts tested in web-tests/query.test.mjs.
   `rowEdge(colour)`: a row's colour edge, drawn only while its Colour column shows (the name beside it).
 - The audit's fixes (docs/UX.md, 17-15): a message the command line also prints reaches the page through `forPage()` (core.js;
   `errBox` calls it): a new one that names a command needs a line there, or a state of its own. `/api/cues` gives `need`

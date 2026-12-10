@@ -6,6 +6,40 @@
 // `q` (what's in the search field). QUERY.toText(TF) is all of it as one line (the address, a saved view) and
 // QUERY.fromText(line) reads it back.
 const TF0 = { q: "", genre: "", colour: "", key: "", harmonic: false, bpmMin: "", bpmMax: "", type: "track", held: "", cues: "", errors: false, genreTop: false, terms: [] };
+// ---------- key notation (View → Keys) ----------
+// Keys are Camelot codes everywhere underneath (8A: the data, the filters' state, the wheel's data-wheel, the server);
+// only what the page shows and reads changes. Camelot 8A, Open Key 1m, Musical Am: the same wheel, each its own names.
+// Typed keys are read in any of the three, whichever is picked.
+let KEYNOTE = "camelot";
+try { KEYNOTE = localStorage.getItem("ta-keynote") || "camelot"; } catch (e) {}
+const KEYNOTES = { camelot: "Camelot", open: "Open Key", musical: "Musical" };
+const KEY_MUSICAL = { A: "Ab Eb Bb F C G D A E B F# C#".split(" "), B: "B F# Db Ab Eb Bb F C G D A E".split(" ") };  // 1A…12A, 1B…12B
+const keyParts = code => { const m = String(code || "").trim().toUpperCase().match(/^0?(1[0-2]|[1-9])([AB])$/); return m ? [+m[1], m[2]] : null; };
+const openKeyNumber = n => (n + 4) % 12 + 1;  // Camelot 8 (C major, A minor) is Open Key 1
+// a Camelot code as the notation shows it (8A: 8A, 1m, Am); `long`: Musical spelled out (A minor). Not a code: as it was
+function keyName(code, note = KEYNOTE, long = false) {
+  const p = keyParts(code); if (!p) return code || "";
+  const [n, l] = p;
+  if (note === "open") return `${openKeyNumber(n)}${l === "A" ? "m" : "d"}`;
+  if (note === "musical") return KEY_MUSICAL[l][n - 1] + (long ? (l === "A" ? " minor" : " major") : l === "A" ? "m" : "");
+  return `${n}${l}`;
+}
+// the Camelot code of a key typed in any notation: 8A, 08a, 1m, 1d, Am, A minor, F#m, Gbmaj, C; null if it's none
+function keyCode(text) {
+  const s = String(text || "").trim().replace(/♯/g, "#").replace(/♭/g, "b");
+  let m = s.match(/^0?(1[0-2]|[1-9])\s*([abmd])$/i);
+  if (m) { const n = +m[1], l = m[2].toLowerCase(); return l === "a" || l === "b" ? `${n}${l.toUpperCase()}` : `${(n + 6) % 12 + 1}${l === "m" ? "A" : "B"}`; }
+  m = s.match(/^([a-g])([#b]?)\s*(m|min|minor|maj|major)?$/i); if (!m) return null;
+  const minor = !!m[3] && !/^maj/i.test(m[3]);
+  const pc = ({ c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()] + (m[2] === "#" ? 1 : m[2] ? -1 : 0) + (minor ? 3 : 0) + 12) % 12;  // a minor key: its relative major
+  return `${(pc * 7 % 12 + 7) % 12 + 1}${minor ? "A" : "B"}`;  // C major is 8B, a fifth up one more
+}
+// the keys in a server's sentence ("BPM within ±4%, Camelot 8A, 7A, 9A, 8B, genre …") as the notation shows them
+const keysIn = text => KEYNOTE === "camelot" ? text : String(text || "").replace(/\bCamelot ((?:(?:1[0-2]|[1-9])[AB](?:, (?=\d))?)+)/g,
+  (_, ks) => `${KEYNOTES[KEYNOTE]} ${ks.split(", ").map(k => keyName(k)).join(", ")}`);
+// where a key sorts: round the wheel from the notation's 1 (Musical from C, as Open Key), minor before major
+const keyRank = code => { const p = keyParts(code); if (!p) return 1e9; const n = KEYNOTE === "camelot" ? p[0] : openKeyNumber(p[0]); return n * 2 + (p[1] === "B"); };
+const keysInOrder = () => ["A", "B"].flatMap(l => Array.from({ length: 12 }, (_, i) => `${i + 1}${l}`)).sort((a, b) => keyRank(a) - keyRank(b));
 function camelotNeighbours(code) {
   const m = code.trim().toUpperCase().match(/^(\d{1,2})([AB])$/); if (!m) return [code.trim().toUpperCase()];
   const n = +m[1], l = m[2], w = x => (x - 1 + 12) % 12 + 1;
@@ -93,11 +127,11 @@ const QUERY = (() => {
   const FIELDS = {
     bpm: number(t => t.mix_bpm, "bpm:128, bpm:124-128 or bpm:>=130 (the BPM shown)", { menu: f => f.lo !== undefined || f.hi !== undefined ? { bpmMin: String(f.lo ?? ""), bpmMax: String(f.hi ?? "") } : null }),
     ownbpm: number(t => t.source_bpm || t.mix_bpm, "ownbpm:124-128 (the track's own tempo in a tempo view)"),
-    key: { eg: "key:8A, key:8A~ (mixes with 8A), key:8A,9A or key:unsure", read: s => {
+    key: { get eg() { const k = keyName("8A"), k2 = keyName("9A"); return `key:${k}, key:${k}~ (mixes with ${k}), key:${k},${k2} or key:unsure (${KEYNOTES[KEYNOTE]}; the other notations work too)`; }, read: s => {
       if (low(s) === "unsure") return check("key");
-      const m = s.replace(/\s/g, "").toUpperCase().match(/^0?([1-9]|1[0-2])([AB])(~?)$/); if (!m) return null;
-      const k = m[1] + m[2], keys = m[3] ? camelotNeighbours(k) : [k];
-      return { test: t => keys.includes(t.mix_camelot), menu: { key: k, harmonic: !!m[3] } };
+      const m = s.trim().match(/^(.*?)\s*(~?)$/), k = keyCode(m[1]); if (!k) return null;
+      const keys = m[2] ? camelotNeighbours(k) : [k];
+      return { test: t => keys.includes(t.mix_camelot), menu: { key: k, harmonic: !!m[2] } };
     } },
     colour: { eg: "colour:red, colour:red,orange, colour:none, colour:suggested (none in your DJ app yet), colour:guessed or colour:differs (sounds like another)", read: (s, env) => {
       if (low(s) === "guessed") return check("guess");
@@ -199,7 +233,7 @@ const QUERY = (() => {
   // picking Techno leaves, the other filters as they are (0 is left out, so a menu lists only what's there)
   const HELD = { genre: t => t.held_genre, colour: t => t.held_colour, any: t => t.held_genre || t.held_colour, none: t => !t.held_genre && !t.held_colour };
   function filter(list, F, env) {
-    const all = tests(F, env), k = F.key.trim().toUpperCase(), keys = k ? (F.harmonic ? camelotNeighbours(k) : [k]) : null;
+    const all = tests(F, env), k = keyCode(F.key) || F.key.trim().toUpperCase(), keys = k ? (F.harmonic ? camelotNeighbours(k) : [k]) : null;
     const rest = t => all.every(f => f(t)) && (F.bpmMin === "" || (t.mix_bpm ?? -1) >= +F.bpmMin) && (F.bpmMax === "" || (t.mix_bpm ?? 1e9) <= +F.bpmMax)
       && (!keys || keys.includes(t.mix_camelot)) && (!F.errors || t.error && !t.error.startsWith("tags:"));  // errors: as the error chip and the Overview's count
     // what a track is listed under in each menu. genreTop (from the Overview): only its top genre, as that tab counts
@@ -226,7 +260,7 @@ const QUERY = (() => {
     if (F.genre) put(`${F.genreTop ? "topgenre" : "genre"}:${quote(F.genre)}`, "genre", "genreTop");
     if (F.colour) put(`colour:${quote(F.colour.toLowerCase())}`, "colour");
     if (F.bpmMin !== "" || F.bpmMax !== "") put(F.bpmMax === "" ? `bpm:>=${F.bpmMin}` : F.bpmMin === "" ? `bpm:<=${F.bpmMax}` : `bpm:${F.bpmMin}-${F.bpmMax}`, "bpmMin", "bpmMax");
-    if (F.key.trim()) put(`key:${quote(F.key.trim().toUpperCase())}${F.harmonic ? "~" : ""}`, "key", "harmonic");
+    if (F.key.trim()) put(`key:${quote(keyCode(F.key) ? keyName(keyCode(F.key)) : F.key.trim().toUpperCase())}${F.harmonic ? "~" : ""}`, "key", "harmonic");
     if (F.held) put(`held:${F.held}`, "held");
     if (F.cues) put({ grid: "grid:off", grid_ok: "grid:approved", key: "key:unsure", guess: "colour:guessed", suggested: "colour:suggested", differs: "colour:differs" }[F.cues] || `cues:${F.cues}`, "cues");
     return out;

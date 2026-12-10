@@ -608,7 +608,7 @@ function scInfo(ts, extraTags = []) {
   const lo = Math.min(...b), hi = Math.max(...b);
   const tags = [...new Set([...g, ...g.map(x => GENRE_PARENT[x]).filter(Boolean), ...extraTags, "DJ mix"])].map(x => /\s/.test(x) ? `"${x}"` : x);
   return [`Genre: ${g.join(" / ") || "–"}`, `BPM: ${b.length ? (lo === hi ? lo : `${lo}–${hi}`) : "–"}`,
-    ...(k.length ? [`Key: ${k.join(" → ")}`] : []), `Tags: ${tags.join(" ")}`].join("\n");
+    ...(k.length ? [`Key: ${k.map(x => keyName(x)).join(" → ")}`] : []), `Tags: ${tags.join(" ")}`].join("\n");
 }
 async function saExport(b) {
   const at = b.dataset.saExport, el = b.closest("[data-sa-at]"), out = el.querySelector("[data-sa-out]"), j = saAdj(SA_SHOWN.find(x => x.at === at));
@@ -968,7 +968,7 @@ document.addEventListener("click", e => {
 // One segment of a mix's timeline. view: "hype" or "loudness" (from lo to hi LUFS); fade: a style that fades it (a genre,
 // style or mood picked, solid = one is), picked: that one's line in the tip; grow: its width, against the others'
 function mixBar(s, pl, { view, lo, hi, fade = "", solid = false, picked = "", grow }) {
-  const tip = `${s.start}–${s.end}${picked ? `\n${picked}` : ""}\n${pl.hype != null ? `hype ${pl.hype.toFixed(1)} · ` : ""}${s.lufs} LUFS\n${s.dj_genre || "–"} · ${s.bpm ?? "–"} BPM · ${s.camelot || "–"} (${s.key || ""})\n${(s.styles || []).join(", ")}${s.mood ? `\nmood: ${Object.entries(s.mood).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${pct(v)}`).join(" · ")}` : ""}${pl.tracks.length ? "\n♪ " + pl.tracks.join("\n♪ ") : s.tracks?.length ? "\n♪ " + s.tracks.join("\n♪ ") : ""}`;
+  const tip = `${s.start}–${s.end}${picked ? `\n${picked}` : ""}\n${pl.hype != null ? `hype ${pl.hype.toFixed(1)} · ` : ""}${s.lufs} LUFS\n${s.dj_genre || "–"} · ${s.bpm ?? "–"} BPM · ${keyName(s.camelot) || "–"}${KEYNOTE === "musical" ? "" : ` (${s.key || ""})`}\n${(s.styles || []).join(", ")}${s.mood ? `\nmood: ${Object.entries(s.mood).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${pct(v)}`).join(" · ")}` : ""}${pl.tracks.length ? "\n♪ " + pl.tracks.join("\n♪ ") : s.tracks?.length ? "\n♪ " + s.tracks.join("\n♪ ") : ""}`;
   const none = view === "hype" && pl.hype == null, height = view === "hype" ? pl.hype * 10 : ((s.lufs ?? lo) - lo) / (hi - lo || 1) * 100;
   return `<div class="seg ${none ? "none" : pl.guessed && !solid ? "pred" : ""}" style="${none ? "" : `height:${height}%;${pl.colour ? `background:var(--c-${pl.colour.toLowerCase()});` : ""}`}${fade}${grow ? `flex-grow:${grow};` : ""}" data-tip="${esc(tip)}"></div>`;
 }
@@ -984,7 +984,7 @@ function mixFacts(xs, diffs, moods) {
     ...(one || diffs.some(x => x.key === "bpm") ? [["Tempo", x => x.n.bpm ? `${Math.round(x.n.bpm)} BPM` : "–", "bpm"]] : []),
     ...(one ? [] : [["Mood", x => moods.map(m => `${esc(m)} ${pct(x.n.mood[m])}`).join(", ") || "–", ...(moods.filter(m => diffs.some(x => x.key === m)).slice(0, 1))]]),
     ["Vocals", x => x.n.vocals == null ? "–" : `${pct(x.n.vocals)} of the mix`, "vocals"],
-    ...(xs.some(x => x.tracks.length) ? [["Keys", x => keys(x.n.keys), "inKey", "Each change of track, key to key as heard. In key: the same key or one step on the Camelot wheel."],
+    ...(xs.some(x => x.tracks.length) ? [["Keys", x => keys(x.n.keys), "inKey", `Each change of track, key to key as heard. In key: the same key or one step on the ${KEYNOTE === "musical" ? "circle of fifths" : `${KEYNOTES[KEYNOTE]} wheel`}.`],
       ["A new track", x => x.n.pace ? `every ${clockS(x.n.pace.usual)} or so (from ${clockS(x.n.pace.min)} to ${clockS(x.n.pace.max)})` : "–", "pace", "How long after one track starts the next one does: the middle value, the shortest and the longest."]] : []),
     ["Loudness", x => x.n.lufs == null ? "–" : `${x.n.lufs.toFixed(1)} ${term("lufs")}${inCopy(x.d, "lufs")}`, "lufs"],
     [term("peak"), x => `${x.d.peak ? peakDb(x.d.peak) : "not measured"}${inCopy(x.d, "true_db")}${x.d.peak ? `, ${peakClips(x.d.peak)}` : ""}`, "clips"],
@@ -1039,8 +1039,8 @@ function pairNames(two) {
 function pairTracks(two) {
   const both = MIXPAIR.shared(two[0].tracks, two[1].tracks), twin = [new Map(both), new Map(both.map(([i, j]) => [j, i]))];
   const key = t => { const k = tKey(t); if (!k) return "–";
-    const tip = [t.transition ? `From the track before, key to key as heard: ${t.transition}` : "", t.heard_camelot && t.camelot && t.heard_camelot !== t.camelot ? `Its own key is ${t.camelot}` : ""].filter(Boolean).join("\n");
-    return `<span class="chip ${t.transition === "clash" ? "bad" : t.transition === "two steps" ? "warn" : t.transition ? "good" : ""}" ${tip ? `data-tip="${esc(tip)}"` : ""}>${esc(k)}</span>`; };
+    const tip = [t.transition ? `From the track before, key to key as heard: ${t.transition}` : "", t.heard_camelot && t.camelot && t.heard_camelot !== t.camelot ? `Its own key is ${keyName(t.camelot)}` : ""].filter(Boolean).join("\n");
+    return `<span class="chip ${t.transition === "clash" ? "bad" : t.transition === "two steps" ? "warn" : t.transition ? "good" : ""}" ${tip ? `data-tip="${esc(tip)}"` : ""}>${esc(keyName(k))}</span>`; };
   const side = (x, s) => { const lib = x.d.library || {}, rows = x.tracks.map((t, i) => ({ t, i, at: twin[s].get(i) }));
     return `<div><div class="pair-h"><a href="${mixLink(x.f.id)}">${esc(x.name)}</a></div>${!rows.length ? `<div class="dim small">This mix has no tracklist.</div>`
       : table([{ h: "Start", f: r => esc(r.t.start) },
@@ -1116,20 +1116,20 @@ function renderMix(d) {
         ${view === "hype" || plays.some(x => x.colour) ? `<span>height = ${view === "hype" ? `${term("hype")} 1-10` : "loudness"}${plays.some(x => x.colour) ? ` · colour = your ${DJ()} colour of the track playing longest${plays.some(x => x.guessed) ? " (faded: the model's guess)" : ""}` : ""}</span>` : ""}
         ${view === "hype" && plays.some(x => x.hype == null) ? `<span><i style="background:var(--line-strong)"></i>track not in your library</span>` : ""}
         ${hl.length ? `<span><i style="background:var(--text)"></i>contains a video clip suggestion</span>` : ""}${clipSecs.length ? `<span><i style="background:var(--bad)"></i>the recording distorts</span>` : ""}${MIXRUN.pieces(d).length ? `<span><i style="background:var(--good)"></i>possible sub-mix (click to go to it)</span>` : ""}${canHype || d.tracklist ? "" : `<span>${d.tracklist_skipped ? "No tracklist check (see above), so no hype or colours of what you played." : "Analyse it with the tracklist check to see the hype and colours of what you played."}</span>`}</div>
-      <details style="margin-top:10px"><summary class="small muted">Table</summary>${table([{ h: "Time", f: s => `${esc(s.start)}–${esc(s.end)}` }, { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(s.camelot || "–") },
+      <details style="margin-top:10px"><summary class="small muted">Table</summary>${table([{ h: "Time", f: s => `${esc(s.start)}–${esc(s.end)}` }, { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(keyName(s.camelot) || "–") },
         { h: "LUFS", r: 1, f: s => fmt(s.lufs, 1) }, ...(canHype ? [{ h: "Hype", r: 1, f: s => { const pl = plays[tl.indexOf(s)]; return pl.hype == null ? "–" : `${sw(pl.colour, pl.guessed)} ${fmt(pl.hype, 1)}`; } }] : []), { h: "Genre", f: s => esc(s.dj_genre || "–") }, { h: "Styles", f: s => `<span class="small">${esc((s.styles || []).join(", "))}</span>` }, { h: "Tracks", f: s => `<span class="small">${esc((s.tracks || []).join(" · "))}</span>` }], tl)}</details></div>` : ""}
     ${tlist ? `<div class="card" data-foldable><h3>Tracklist check <span class="dim small">against ${DJ()}'s history</span></h3>
       <dl class="facts"><dt>History</dt><dd class="mono" style="word-break:break-all">${esc(tlist.history)}</dd><dt>Recording start</dt><dd>${esc(tlist.recording_start)}</dd>
       ${kl ? `<dt>Key lock</dt><dd><b>${esc(kl.verdict)}</b> · ${esc(kl.summary)}${SIMPLE() ? "" : ` <span class="dim small">(${esc(kl.basis)}; blend lag ${kl.blend_lag_seconds} s)</span>`}</dd>` : ""}
       ${kl?.matches_per_lag && !SIMPLE() ? `<dt>Blend lag</dt><dd>${Object.entries(kl.matches_per_lag).map(([lag, n]) => `<span class="${+lag === kl.blend_lag_seconds ? "" : "dim"}">${lag} s: ${n}</span>`).join(" · ")} <span class="dim small">keys matching at each lag; a clear winner means the tracks' stretches are placed right</span></dd>` : ""}
-      ${tlist.transitions ? `<dt>Changes</dt><dd>${Object.entries(tlist.transitions).map(([k, n]) => `${n} ${esc(k)}`).join(", ")} <span class="dim small">key to key as heard, on the ${term("camelot", "Camelot wheel")}</span></dd>` : ""}
+      ${tlist.transitions ? `<dt>Changes</dt><dd>${Object.entries(tlist.transitions).map(([k, n]) => `${n} ${esc(k)}`).join(", ")} <span class="dim small">key to key as heard, on the ${term("camelot", KEYNOTE === "musical" ? "circle of fifths" : `${KEYNOTES[KEYNOTE]} wheel`)}</span></dd>` : ""}
       ${tlist.overlap_share != null ? `<dt>Overlap</dt><dd>${pct(tlist.overlap_share)} of the mix has two or more decks playing</dd>` : ""}</dl>
       ${kl && SIMPLE() ? measured(`<div class="note">Key lock judged on ${esc(kl.basis)}. Blend lag ${kl.blend_lag_seconds} s${kl.matches_per_lag ? `: keys matching at each lag ${Object.entries(kl.matches_per_lag).map(([lag, n]) => `${lag} s: ${n}`).join(" · ")}; a clear winner means the tracks' stretches are placed right` : ""}.</div>`) : ""}
       ${table([{ h: "#", r: 1, f: t => t.n }, { h: "Start", f: t => esc(t.start) }, { h: "Deck", f: t => esc(t.deck || "") }, { h: "Track", f: t => trackName(t, false, false) },
         ...(canHype ? [{ h: "Hype", r: 1, f: t => lib[t.n] ? `<span class="nowrap">${sw(lib[t.n].colour, lib[t.n].guessed)} ${lib[t.n].hype ?? "–"}</span>` : "–" }] : []),
         { h: "BPM", f: playedBpm },
-        { h: "Key", f: t => `${esc(t.camelot || "–")}${t.heard_camelot && t.heard_camelot !== t.camelot ? ` <span class="dim small">heard ${esc(t.heard_camelot)}</span>` : ""} ${keyChip(t)}`
-          + (t.library_camelot && t.library_camelot !== t.camelot ? `<div class="dim small" data-tip="Our key (the CNN's, of the track alone) differs from ${DJ()}'s">ours ${esc(t.library_camelot)}</div>` : "")
+        { h: "Key", f: t => `${esc(keyName(t.camelot) || "–")}${t.heard_camelot && t.heard_camelot !== t.camelot ? ` <span class="dim small">heard ${esc(keyName(t.heard_camelot))}</span>` : ""} ${keyChip(t)}`
+          + (t.library_camelot && t.library_camelot !== t.camelot ? `<div class="dim small" data-tip="Our key (the CNN's, of the track alone) differs from ${DJ()}'s">ours ${esc(keyName(t.library_camelot))}</div>` : "")
           + (t.transition ? `<div class="small"><span class="chip ${t.transition === "clash" ? "bad" : t.transition === "two steps" ? "warn" : "good"}" data-tip="From the track before, key to key as heard">${esc(t.transition)}</span></div>` : "") },
         ...(tlist.tracks?.some(t => t.heard_mood) ? [{ h: "Mood", f: moodCell }] : []),
         { h: "Genre", f: t => `${esc(t.library_genre || "–")}${t.genre && t.genre !== t.library_genre ? ` → <b>${esc(t.genre)}</b>` : ""}${t.genre_uncorrected && t.genre_uncorrected !== t.genre ? `<div class="dim small">ungated ${esc(t.genre_uncorrected)}</div>` : ""}${SIMPLE() && mixingOf(t) ? `<details class="cellfold"><summary class="small muted">Mixing</summary><span class="small">${mixingOf(t)}</span></details>` : ""}` },

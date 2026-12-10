@@ -14,7 +14,8 @@ const HSPEC = { store: "ta-cols-hype", sortKey: "hypeSort", def: ["hype", "stars
       cell: t => colour(t.colour, !t.colour_is_yours) + (t.tr?.colour_guess ? guessMark() : "") },  // the app's own guess isn't your colour yet
     track: { h: "Track", fixed: 1, say: ["sorted by track, A to Z", "sorted by track, Z to A"], sort: SORTS.track, cell: trackName },
     bpm: { h: "BPM", r: 1, say: ["slowest first", "fastest first"], sort: t => t.bpm ?? 1e9, cell: t => fmt(t.bpm) },
-    key: { h: "Key", say: ["sorted by key, from 1A", "sorted by key, from 12B"], sort: t => SORTS.key({ mix_camelot: t.camelot }), cell: t => esc(t.camelot || "–") },
+    key: { h: "Key", get say() { const e = keysInOrder(); return [`sorted by key, from ${keyName(e[0])}`, `sorted by key, from ${keyName(e.at(-1))}`]; },
+      sort: t => SORTS.key({ mix_camelot: t.camelot }), cell: t => esc(keyName(t.camelot) || "–") },
     ...trackCols(["hype", "colour", "track", "bpm", "key", "dj_rating", "dj_plays"]),
   } };
 // the order the list is in: a clicked header's, else the one it came in (`came`)
@@ -25,8 +26,8 @@ function hypeOrder(came) {
 // The filters as the server takes them, and what's wrong with a field ({field: hint}): a wrong one isn't asked for
 function hypeAsk(F) {
   const bad = {}, text = v => String(v ?? "").trim();
-  const key = text(F.key).toUpperCase().replace(/\s+/g, "").replace(/^0(?=\d)/, ""), bpm = text(F.bpm), tol = text(F.tolerance);
-  if (key && !/^(1[0-2]|[1-9])[AB]$/.test(key)) bad.key = "Key: type a Camelot key, 1 to 12 and then A or B, such as 8A.";
+  const typed = text(F.key), key = keyCode(typed) || "", bpm = text(F.bpm), tol = text(F.tolerance);  // any notation (query.js); the server takes Camelot
+  if (typed && !key) bad.key = `Key: type a key such as ${keyName("8A")} (Camelot 8A, Open Key 1m and Musical Am all work).`;
   if (bpm && !(+bpm > 0)) bad.bpm = "BPM: type a number above 0, such as 128.";
   if (tol && !(+tol >= 0)) bad.tolerance = "±%: type 0 or more, such as 4.";
   return { bad, q: { colour: F.colour, bpm: bad.bpm ? "" : bpm, tolerance: bad.tolerance ? "" : tol, key: bad.key ? "" : key, gems: F.gems ? 1 : 0, least: F.least ? 1 : 0 } };
@@ -39,7 +40,7 @@ async function pageHype(main) {
     <div class="filters">
       <select id="h-colour" aria-label="Colour"><option value="">Any colour</option>${COLOURS.map(c => `<option ${c === HF.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
       <label class="inline">BPM <input type="number" id="h-bpm" min="1" aria-describedby="h-hint" value="${esc(HF.bpm)}" placeholder="any"> ± <input type="number" id="h-tol" min="0" aria-label="How far from that BPM, in %" aria-describedby="h-hint" value="${esc(HF.tolerance)}" style="width:56px">%</label>
-      <label class="inline">Mixes with key <input type="text" id="h-key" aria-describedby="h-hint" value="${esc(HF.key)}" placeholder="8A" style="width:56px"></label>
+      <label class="inline">Mixes with key <input type="text" id="h-key" aria-describedby="h-hint" value="${esc(keyCode(HF.key) ? keyName(keyCode(HF.key)) : HF.key)}" placeholder="${keyName("8A")}" style="width:56px"></label>
       <label class="inline" data-tip="hype 8+ but 4 stars or fewer, or played at most once"><input type="checkbox" id="h-gems" ${HF.gems ? "checked" : ""}> gems</label>
       <label class="inline"><input type="checkbox" id="h-least" ${HF.least ? "checked" : ""}> least hype first</label>
     </div><div id="h-hint" class="small" role="status"></div><div id="h-behind"></div><div id="hres">${skeleton("rows")}</div>`;
@@ -55,7 +56,7 @@ async function pageHype(main) {
     // Simple: the first 25 rows (in the order picked), a fold below the table shows the rest in the same table
     const rows = d.tracks, cut = SIMPLE() && rows.length > HYPE_TOP ? HYPE_TOP : 0;
     const at = box.contains(document.activeElement) && document.activeElement.closest("tr[data-path]")?.dataset.path, left = box.querySelector(".tablewrap")?.scrollLeft;
-    box.innerHTML = `<div class="muted small" style="margin-bottom:8px">${d.filters.join() === "none" ? `${d.scored} tracks` : `${d.matches} of ${d.scored} tracks match (${esc(d.filters.join(", "))})`}; ${esc(hypeOrder(d.order))}</div>
+    box.innerHTML = `<div class="muted small" style="margin-bottom:8px">${d.filters.join() === "none" ? `${d.scored} tracks` : `${d.matches} of ${d.scored} tracks match (${esc(keysIn(d.filters.join(", ")))})`}; ${esc(hypeOrder(d.order))}</div>
       <div class="card" style="padding:0">${colTable(HSPEC, colSort(HSPEC, [...rows]), { rowAttr: (t, i) => `class="click${cut && i >= cut ? " past" : ""}" data-path="${esc(t.path)}"`, cards: CARD_COLS, edge: t => t.colour })}</div>
       ${cut ? `<details class="more rest" data-more="hype" ${FOLDS.has("hype") ? "open" : ""}><summary><span class="nowrap">All ${rows.length} tracks</span>
         <span class="hint">the first ${cut} are shown; the filters above still search all of them</span></summary></details>` : ""}`;
@@ -80,7 +81,7 @@ async function pageHype(main) {
     if (ask !== seq || !box.isConnected) return;
     waiting = false;
     if (!n.scored) { d = null; box.innerHTML = empty("No hype scores yet", "Hype ranks every track 1-10 by rave sound and energy within your collection. It needs 20 scanned tracks and takes seconds.", toSetup("Score hype")); return; }
-    if (!n.matches) { d = null; box.innerHTML = empty("No tracks match", `None of the ${n.scored} scored tracks match ${esc(n.filters.join(", "))}.`); return; }
+    if (!n.matches) { d = null; box.innerHTML = empty("No tracks match", `None of the ${n.scored} scored tracks match ${esc(keysIn(n.filters.join(", ")))}.`); return; }
     if (d) { const was = new Map(d.tracks.map(t => [t.path, t.tr])); for (const t of n.tracks) t.tr = was.get(t.path); }  // those columns don't blink while the Tracks list comes
     d = n; join(); draw();
   }

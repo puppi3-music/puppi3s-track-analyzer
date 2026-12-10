@@ -5,9 +5,9 @@
 const PICKED = (() => {
   const name = t => t.title || t.filename || "";
   // Title – Artist · BPM · key, what's missing left out
-  const line = t => [[name(t), t.artist].filter(Boolean).join(" – "), t.mix_bpm, t.mix_camelot].filter(Boolean).join(" · ");
+  const line = t => [[name(t), t.artist].filter(Boolean).join(" – "), t.mix_bpm, keyName(t.mix_camelot)].filter(Boolean).join(" · ");
   const length = s => { if (s == null) return ""; const n = Math.round(s); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
-  const COLUMNS = [["Title", name], ["Artist", t => t.artist], ["Album", t => t.album], ["BPM", t => t.mix_bpm], ["Key", t => t.mix_camelot],
+  const COLUMNS = [["Title", name], ["Artist", t => t.artist], ["Album", t => t.album], ["BPM", t => t.mix_bpm], ["Key", t => keyName(t.mix_camelot)],
     ["Genre", t => t.my_genre || t.genre], ["Colour", t => t.traktor_color || t.color], ["Hype", t => t.hype], ["Length", t => length(t.duration_sec)],
     ["Loudness (LUFS)", t => t.lufs], ["Stars", t => t.dj?.rating], ["File", t => t.path]];
   const cell = v => { const s = String(v ?? ""); return /[",\r\n]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

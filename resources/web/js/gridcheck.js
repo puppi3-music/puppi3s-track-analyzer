@@ -200,8 +200,8 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
       <button class="dock-btn" id="dr-dock"></button><button id="dr-close" aria-label="Close" data-tip="Close (Esc)">✕</button></div></div>
     <div class="factsbox"><dl class="facts">
       <dt>BPM</dt><dd>${ed(t, "bpm", fmt(t.mix_bpm))}${t.traktor_bpm != null ? ` <span class="dim small">${bpmAgree(t) ? `${DJ()} and ours agree` : `${DJ()} ${fmt(Math.round(t.traktor_bpm))} · ours ${fmt(t.bpm != null ? Math.round(t.bpm) : null)}`}</span>` : ""}${t.source_bpm ? ` <span class="dim small">· own tempo ${Math.round(t.source_bpm)}</span>` : ""}</dd>
-      <dt>Key</dt><dd>${ed(t, "key", esc(t.mix_camelot || "–"))} <span class="dim small">${t.traktor_camelot && t.traktor_camelot === t.camelot && t.camelot === t.mix_camelot
-        ? `${esc(t.key || "–")} · ${DJ()} and ours agree` : `${t.traktor_camelot ? `${DJ()} ${esc(t.traktor_camelot)} · ` : ""}ours ${esc(t.camelot || "–")} (${esc(t.key || "–")})`}</span></dd>
+      <dt>Key</dt><dd>${ed(t, "key", esc(keyName(t.mix_camelot) || "–"))} <span class="dim small">${t.traktor_camelot && t.traktor_camelot === t.camelot && t.camelot === t.mix_camelot
+        ? `${KEYNOTE === "musical" ? "" : `${esc(t.key || "–")} · `}${DJ()} and ours agree` : `${t.traktor_camelot ? `${DJ()} ${esc(keyName(t.traktor_camelot))} · ` : ""}ours ${esc(keyName(t.camelot) || "–")}${KEYNOTE === "musical" ? "" : ` (${esc(t.key || "–")})`}`}</span></dd>
       <dt>Colour</dt><dd>${ed(t, "colour", colour(colourOf(t), !t.traktor_color) + guessOk(t) + (t.held_colour ? lock("Colour") : ""))}${colourNotes(t)}${t.kept ? ` <span class="chip">kept always</span>` : ""}${colourReview(t)}</dd>
       <dt>Genre</dt><dd>${ed(t, "genre", esc(t.my_genre || t.genre || "–") + (t.held_genre ? lock("Genre") : ""), all)}</dd>
       <dt>Hype</dt><dd>${ed(t, "hype", hypeBadge(t.hype))} <span class="dim small">${t.hype != null ? "of 10, " : ""}compared with your collection</span></dd>
@@ -311,7 +311,7 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
     const all = wheelSum(n, camelotNeighbours(own)), was = JSON.stringify(n);
     if (was !== mixCounts) {
       const at = wheel.contains(document.activeElement) ? document.activeElement.dataset.wheel : null;
-      wheel.innerHTML = wheelSvg(n, `Tracks in each key: ${own} and the keys that work with it are outlined. ← → go round, ↑ ↓ change ring`, at || own) + wheelScale("tracks") + `<div class="small muted wheel-note">${wheelLegend()}<br>Click one to list just that key.</div>`;
+      wheel.innerHTML = wheelSvg(n, `Tracks in each key: ${keyName(own)} and the keys that work with it are outlined. ← → go round, ↑ ↓ change ring`, at || own) + wheelScale("tracks") + `<div class="small muted wheel-note">${wheelLegend()}<br>Click one to list just that key.</div>`;
       mixCounts = was; if (at) wheel.querySelector(`[data-wheel="${at}"]`).focus({ preventScroll: true });
     }
     wheel.hidden = false;
@@ -335,9 +335,9 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
       if (!fresh()) return;
       box.className = "";
       const all = drawWheel(r.keys);
-      box.innerHTML = `<div class="dim small" style="margin-bottom:6px">${esc(r.rule)} · ${r.matches} match${r.matches === 1 ? "" : "es"}${mixKey ? ` · <button class="linkish" data-mixall>Show all ${all}</button>` : ""}</div>` + (r.tracks.length ? table([
+      box.innerHTML = `<div class="dim small" style="margin-bottom:6px">${esc(keysIn(r.rule))} · ${r.matches} match${r.matches === 1 ? "" : "es"}${mixKey ? ` · <button class="linkish" data-mixall>Show all ${all}</button>` : ""}</div>` + (r.tracks.length ? table([
         { h: "", f: s => sw(s.traktor_color || s.color, !s.traktor_color) }, { h: "Track", f: trackName },
-        { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(s.camelot || "–") }, { h: "Genre", f: s => esc(s.genre || "–") },
+        { h: "BPM", r: 1, f: s => fmt(s.bpm) }, { h: "Key", f: s => esc(keyName(s.camelot) || "–") }, { h: "Genre", f: s => esc(s.genre || "–") },
       ], r.tracks, { rowAttr: s => `class="click" data-path="${esc(s.path)}"` }) : "");
       box.onclick = e => { if (e.target.closest("[data-mixall]")) { pickKey(null); return; } const tr = e.target.closest("tr[data-path]"); if (tr) openTrack(tr.dataset.path); };
     } catch (e) { if (fresh()) { box.className = ""; box.innerHTML = errBox(e); } }
@@ -363,7 +363,7 @@ function ed(t, f, shown, all = []) {
   const opts = (list, cur) => `${now ? "" : `<option value="">–</option>`}${list.map(x => `<option${x === cur ? " selected" : ""}>${esc(x)}</option>`).join("")}`;
   const reset = mine ? ` <button type="button" class="mini" data-clear="${f}" aria-label="${f === "bpm" ? "BPM" : f[0].toUpperCase() + f.slice(1)} back to the analysis" data-tip="Back to the analysis">↺</button>` : "";
   if (f === "colour") return `<select data-ed="colour" id="ed-colour" aria-label="Colour">${now ? "" : `<option value="">–</option>`}${COLOURS.map(c => `<option data-sw="${c}"${c === v ? " selected" : ""}>${c}</option>`).join("")}</select>`;  // pickMenu draws it, with its swatches
-  if (f === "key") return `<select data-ed="key" aria-label="Key">${opts(CAMELOTS, v)}</select>`;
+  if (f === "key") return `<select data-ed="key" aria-label="Key">${now ? "" : `<option value="">–</option>`}${CAMELOTS.map(x => `<option value="${x}"${x === v ? " selected" : ""}>${esc(keyName(x))}</option>`).join("")}</select>`;  // the value stays Camelot
   if (f === "hype") return `<select data-ed="hype" aria-label="Hype">${opts([...Array(10)].map((_, i) => String(i + 1)), v)}</select>${reset}`;
   if (f === "bpm") return `<input data-ed="bpm" type="number" aria-label="BPM" min="40" max="300" step="1" value="${esc(v)}" style="width:80px">${reset}`;
   const genres = [...new Set(all.flatMap(x => [x.genre, x.genre_2, x.genre_3, x.my_genre]).filter(Boolean))].sort();

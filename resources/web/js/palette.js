@@ -120,7 +120,7 @@ function openPalette() {
   let items = [], at = 0;
   const row = (i, n) => `<div class="pal-row${i.off ? " off" : ""}" role="option" id="pal-${n}" data-n="${n}" aria-selected="false"${i.off ? ` aria-disabled="true"` : ""}>`
     + `<span class="pal-l"><span class="pal-t">${paletteMark(i.label, i.at || [])}</span>${i.artist ? `<span class="pal-a">${paletteMark(i.artist, i.at, i.label.length + 1)}</span>` : ""}${i.sub ? `<span class="pal-a">${paletteMark(i.sub, i.subAt || [])}${i.more ? ` and ${i.more} more` : ""}</span>` : ""}${i.off || i.note ? `<span class="pal-a">${esc(i.off || i.note)}</span>` : ""}</span>`
-    + (i.t ? `<span class="pal-r">${[i.t.mix_bpm != null ? `${fmt(i.t.mix_bpm)} BPM` : "", esc(i.t.mix_camelot || "")].filter(Boolean).join(" · ")}${i.t.hype != null ? ` ${hypeBadge(i.t.hype)}` : ""}</span>`
+    + (i.t ? `<span class="pal-r">${[i.t.mix_bpm != null ? `${fmt(i.t.mix_bpm)} BPM` : "", esc(keyName(i.t.mix_camelot))].filter(Boolean).join(" · ")}${i.t.hype != null ? ` ${hypeBadge(i.t.hype)}` : ""}</span>`
       : i.side ? `<span class="pal-r">${esc(i.side)}</span>` : i.keys ? `<span class="pal-r">${i.keys.map(k => `<kbd>${k}</kbd>`).join(" ")}</span>` : "") + `</div>`;
   const pick = (n, scroll = true) => {
     list.querySelector("[aria-selected=true]")?.setAttribute("aria-selected", "false");

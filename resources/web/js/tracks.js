@@ -201,8 +201,7 @@ function cuesNow(path, approved, d) {  // a track's approved cues and correction
 const UNBIASED_TIP = "Judged without knowing your colour (from training's cross-validation), so a colour you set by mistake doesn't pull it your way";
 const colourPos = t => t.traktor_color ? COLOURS.indexOf(t.traktor_color) + 1 : t.color_position ?? 99;
 const SORTS = {
-  track: t => `${t.artist || ""} ${t.title || t.filename}`.toLowerCase(), bpm: t => t.mix_bpm ?? 1e9, key: t => {
-    const m = (t.mix_camelot || "").match(/(\d+)([AB])/); return m ? +m[1] * 2 + (m[2] === "B") : 1e9; },
+  track: t => `${t.artist || ""} ${t.title || t.filename}`.toLowerCase(), bpm: t => t.mix_bpm ?? 1e9, key: t => keyRank(t.mix_camelot),  // round the wheel from the notation's 1 (query.js)
   genre: t => (t.my_genre || t.genre || "~").toLowerCase(), colour: colourPos, cues: t => -((t.corrections || 0) * 100 + (t.own_cues || 0)), hype: t => -(t.hype ?? -1), lufs: t => -(t.lufs ?? -99), length: t => t.duration_sec ?? 0,
 };
 // ---- the Tracks table's columns: right-click the header row to show / hide them, drag a header to move it ----
@@ -219,8 +218,8 @@ const TCOLS = {
   colour: { h: "Colour", sort: SORTS.colour, cell: t => `${colour(colourOf(t), !t.traktor_color)}${t.colour_guess ? guessMark() : ""}${t.colour_set ? ` <span class="chip warn nowrap" data-tip="The colour you picked: not in ${DJ()} until you write it, from the bar at the bottom">→&nbsp;${sw(t.colour_set)}${esc(t.colour_set)}</span>` : ""}${t.held_colour ? lock("Colour") : ""}` },
   track: { h: "Track", fixed: 1, sort: SORTS.track, cell: t => `${trackName(t, COMPACT())}${t.names_from_dj ? ` <span class="chip" data-tip="The file has no ${t.names_from_dj.join(" or ")} tag: this is ${DJ()}'s. ${SIMPLE() ? "The changes tray at the bottom of the page" : "The button at the top"} writes it into the file.">${DJ()}'s name</span>` : ""}${t.type === "track" && !t.own_cues ? ` <span class="chip" data-tip="${t.own_cues === 0 ? `No cue points or loops set in ${DJ()}` : `Not in ${DJ()}'s collection (or no beat grid)`}">no cues</span>` : ""}` },
   bpm: { h: "BPM", r: 1, sort: SORTS.bpm, td: t => t.source_bpm ? `data-tip="own tempo ${Math.round(t.source_bpm)} BPM"` : "", cell: t => fmt(t.mix_bpm) },
-  key: { h: "Key", sort: SORTS.key, td: t => t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? `data-tip="${DJ()} ${esc(t.traktor_camelot)}, ours ${esc(t.camelot)}"` : "",
-    cell: t => `${esc(t.mix_camelot || "–")}${t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? ` <span class="dim small">(${esc(t.camelot)})</span>` : ""}` },
+  key: { h: "Key", sort: SORTS.key, td: t => t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? `data-tip="${DJ()} ${esc(keyName(t.traktor_camelot))}, ours ${esc(keyName(t.camelot))}"` : "",
+    cell: t => `${esc(keyName(t.mix_camelot) || "–")}${t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? ` <span class="dim small">(${esc(keyName(t.camelot))})</span>` : ""}` },
   genre: { h: "Genre", sort: SORTS.genre, td: t => COMPACT() && t.genre_2 ? `data-tip="2nd genre: ${esc(t.genre_2)}"` : "", cell: t => `${esc(t.my_genre || t.genre || "–")}${t.held_genre ? lock("Genre") : ""}${t.genre_set ? ` <span class="chip" data-tip="Goes into ${DJ()} at the next write (the bar at the bottom): ${esc(t.genre_set)}">to write</span>` : ""}${t.genre_2 ? `<div class="dim small">${esc(t.genre_2)}</div>` : ""}${t.error && !t.error.startsWith("tags:") ? `<div class="chip bad" data-tip="${esc(t.error)}">error</div>` : ""}` },
   hype: { h: "Hype", r: 1, hi: 1, sort: SORTS.hype, cell: t => hypeBadge(t.hype) },
   cues: { h: "Cues", r: 1, hi: 1, sort: SORTS.cues, td: t => `data-tip="${t.own_cues ? `${t.own_cues} cue${t.own_cues > 1 ? "s" : ""} set in ${DJ()}` : `no cues set in ${DJ()}`}${t.corrections ? ` · ${t.corrections} proposed correction${t.corrections > 1 ? "s" : ""}` : ""}${t.cues_approved ? ` · approved, not written yet: ${approvedText(t.cues_approved, true)}` : ""}"`,
@@ -404,7 +403,7 @@ async function pageTracks(main, open) {
       <select id="f-genre" aria-label="Genre"><option value="">All genres</option>${genres.map(g => `<option ${g === TF.genre ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
       <select id="f-colour" aria-label="Colour"><option value="">All colours</option>${[...COLOURS, ...(TF.colour && !COLOURS.includes(TF.colour) ? [TF.colour] : [])].map(c => `<option ${c === TF.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
       <label class="inline">BPM <input type="number" id="f-bmin" aria-label="Lowest BPM" placeholder="min" value="${esc(TF.bpmMin)}"> – <input type="number" id="f-bmax" aria-label="Highest BPM" placeholder="max" value="${esc(TF.bpmMax)}"></label>
-      <label class="inline">Key <input type="text" id="f-key" placeholder="8A" style="width:56px" value="${esc(TF.key)}"></label>
+      <label class="inline">Key <input type="text" id="f-key" placeholder="${keyName("8A")}" style="width:56px" value="${esc(keyName(TF.key))}" data-tip="A key in any notation: ${["8A", "1m", "Am"].join(", ")}"></label>
       <span id="f-more-box" style="display:${!simple || FOLDS.has("tracks-filters") ? "contents" : "none"}">
       <label class="inline"><input type="checkbox" id="f-harm" ${TF.harmonic ? "checked" : ""}> mixes with it</label>
       <select id="f-type" aria-label="What to show"><option value="track">Tracks</option><option value="dj_mix">Mixes</option><option value="">Everything</option></select>
@@ -430,7 +429,7 @@ async function pageTracks(main, open) {
   S.searchTracks = drawSoon;  // the header's field (core.js L2) types into TF.q
   $("#f-cols").addEventListener("click", e => { const r = e.currentTarget.getBoundingClientRect(); colMenu(r.left, r.bottom + 4, draw, TSPEC, e.currentTarget); });
   bind("#f-genre", "genre", "change", el => { TF.genreTop = false; return el.value; }); bind("#f-colour", "colour", "change"); bind("#f-bmin", "bpmMin");
-  bind("#f-bmax", "bpmMax"); bind("#f-key", "key"); bind("#f-harm", "harmonic", "change", el => el.checked); bind("#f-type", "type", "change"); bind("#f-held", "held", "change"); bind("#f-cues", "cues", "change");
+  bind("#f-bmax", "bpmMax"); bind("#f-key", "key", "input", el => keyCode(el.value) || el.value);  // kept as the Camelot code once it's one bind("#f-harm", "harmonic", "change", el => el.checked); bind("#f-type", "type", "change"); bind("#f-held", "held", "change"); bind("#f-cues", "cues", "change");
   const moreOn = () => [TF.harmonic, TF.type !== TF0.type, TF.held, TF.cues].filter(Boolean).length;
   const moreLabel = () => { const b = $("#f-more"), open = FOLDS.has("tracks-filters"); if (!b) return;
     b.textContent = open ? "Fewer filters" : `More filters${moreOn() ? ` (${moreOn()} on)` : ""}`; b.setAttribute("aria-expanded", open); };
@@ -462,7 +461,8 @@ async function pageTracks(main, open) {
   };
   // the menus show the filter's state, whatever set it (typed, a saved view, the address, Clear filters)
   const syncMenus = () => {
-    for (const [id, k] of [["#f-genre", "genre"], ["#f-colour", "colour"], ["#f-bmin", "bpmMin"], ["#f-bmax", "bpmMax"], ["#f-key", "key"], ["#f-type", "type"], ["#f-held", "held"], ["#f-cues", "cues"]]) if ($(id).value !== TF[k]) $(id).value = TF[k];
+    for (const [id, k] of [["#f-genre", "genre"], ["#f-colour", "colour"], ["#f-bmin", "bpmMin"], ["#f-bmax", "bpmMax"], ["#f-type", "type"], ["#f-held", "held"], ["#f-cues", "cues"]]) if ($(id).value !== TF[k]) $(id).value = TF[k];
+    if ((keyCode($("#f-key").value) || $("#f-key").value) !== TF.key) $("#f-key").value = keyName(TF.key);  // as typed while it means the same
     $("#f-harm").checked = TF.harmonic; moreLabel(); pickSync();
   };
   // the phone's filters (B6): the same .filters element moves into a sheet while it's open (its controls keep their

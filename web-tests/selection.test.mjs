@@ -6,6 +6,8 @@ import vm from "node:vm";
 
 const file = new URL("../resources/web/js/selection.js", import.meta.url);
 const box = vm.createContext({});
+const q = fs.readFileSync(new URL("../resources/web/js/query.js", import.meta.url), "utf8");
+vm.runInContext(q.slice(q.indexOf("// ---------- key notation"), q.indexOf("function camelotNeighbours")), box);  // keyName: keys as View → Keys names them
 vm.runInContext('"use strict";\n' + fs.readFileSync(file, "utf8"), box, { filename: "selection.js" });
 const PICKED = vm.runInContext("PICKED", box);
 const plain = v => JSON.parse(JSON.stringify(v));

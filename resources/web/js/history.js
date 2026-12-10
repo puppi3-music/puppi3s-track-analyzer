@@ -23,7 +23,7 @@ const HISTORY = (() => {
     // what a track's new analysis says that the one before didn't: "BPM 125 → 126"
     changed(was, now) {
       const n = v => v == null ? null : Math.round(v), say = v => v == null || v === "" ? "none" : v;
-      return [["BPM", n(was.bpm), n(now.bpm)], ["key", was.camelot, now.camelot], ["genre", was.genre, now.genre], ["predicted colour", was.color, now.color],
+      return [["BPM", n(was.bpm), n(now.bpm)], ["key", keyName(was.camelot), keyName(now.camelot)], ["genre", was.genre, now.genre], ["predicted colour", was.color, now.color],
         ["hype", was.hype, now.hype]].filter(([, a, b]) => say(a) !== say(b)).map(([k, a, b]) => `${k} ${say(a)} → ${say(b)}`);
     },
     // a track's scanned_at ("2026-11-25 15:02"), as when() says it

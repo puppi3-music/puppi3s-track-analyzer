@@ -85,7 +85,7 @@ function snapHype(h, p) {
   const tracks = src.tracks.filter(t => (!p.colour || (t.colour || "").toLowerCase() === p.colour.toLowerCase())
     && (!bpm || (t.bpm && Math.abs(t.bpm - bpm) <= bpm * tol / 100)) && (!keys || keys.includes(t.camelot)));
   if (p.gems == 1 && p.least == 1) tracks.sort((a, b) => a.hype - b.hype);  // the gems come most hype first; ties as they were
-  const filters = [p.colour && `colour ${p.colour}`, bpm && `BPM ${bpm} ±${tol}%`, keys && `Camelot ${keys.join(", ")}`,
+  const filters = [p.colour && `colour ${p.colour}`, bpm && `BPM ${bpm} ±${tol}%`, keys && `Camelot ${keys.join(", ")}`,  // as the server words it: the page rewords (keysIn)
     p.gems == 1 && "gems: hype 8+ but 4 stars or fewer, or played at most once"].filter(Boolean);
   return { scored: src.scored, matches: tracks.length, showing: tracks.length, order: p.least == 1 ? "least hype first" : "most hype first",
     filters: filters.length ? filters : ["none"], tracks };
@@ -282,7 +282,11 @@ function scoreSentence(items) {
 const measured = html => !html.trim() ? "" : SIMPLE() ? `<details class="howfold"><summary class="small muted">How this was measured</summary>${html}</details>` : html;
 // Jargon with a short definition: a dotted underline, the definition in #tip on hover, keyboard focus or a tap
 const GLOSSARY = {
-  camelot: ["Camelot", "a key as a number and a letter (8A). Keys next to each other on the wheel (7A, 9A, 8B) mix without clashing."],
+  get camelot() {  // as View → Keys names them (query.js)
+    const k = ["8A", "7A", "9A", "8B"].map(x => keyName(x));
+    return KEYNOTE === "musical" ? ["circle of fifths", `the 24 keys round a wheel, each a fifth from the next. Keys next to each other (${k[0]} with ${k.slice(1).join(", ")}) mix without clashing. View → Keys picks Camelot, Open Key or Musical.`]
+      : [KEYNOTES[KEYNOTE] || "Camelot", `a key as a number and a letter (${k[0]}). Keys next to each other on the wheel (${k.slice(1).join(", ")}) mix without clashing. View → Keys picks Camelot, Open Key or Musical.`];
+  },
   peak: ["Peak", "the highest level of the sound wave, between the recording's samples too (its true peak, so it can be over 0 dB). Streaming guides recommend -1 dB or lower."],
   lufs: ["LUFS", "loudness as the ear hears it, over the whole recording. 0 is the loudest; −8 is louder than −14."],
   lu: ["LU", "loudness units. The range says how far the loudness moves between the quiet and the loud parts: small is steady."],
@@ -382,6 +386,11 @@ function setCovers(on) {
   try { if (on) localStorage.removeItem("ta-art"); else localStorage.setItem("ta-art", "off"); } catch (e) {}
   viewFill();
 }
+function setKeynote(v) {  // View → Keys: how the page names keys (query.js); everything drawn again in it
+  if (!KEYNOTES[v] || v === KEYNOTE) return;
+  KEYNOTE = v; try { if (v === "camelot") localStorage.removeItem("ta-keynote"); else localStorage.setItem("ta-keynote", v); } catch (e) {}
+  viewFill(); route(); if (openWant) reopen(openWant);
+}
 let viewMenu = null;
 function viewHtml() {
   const L = S.libs, seg = (key, label, opts, on, note = "") => `<div class="vrow" role="group" aria-label="${label}"><span aria-hidden="true">${label}</span>
@@ -390,6 +399,7 @@ function viewHtml() {
       `On Overview, Tracks and Hype.${SNAP ? "" : ` ${esc(VIEWAPP())} has ${L.loaded_view ? `the ${esc(L.loaded_view)} BPM view` : "no tempo view"} loaded.`}`) : "")
     + (L?.mode ? seg("mode", "Mode", [["simple", "Simple"], ["full", "Full"]], L.mode, "Simple folds the rest of each tab under Details.") : "")
     + seg("rows", "Track rows", [["comfortable", "Comfortable"], ["compact", "Compact"]], ROWS, "Compact: one line a track; the rest shows on hover.")
+    + seg("keynote", "Keys", Object.entries(KEYNOTES), KEYNOTE, `${["8A", "1m", "Am"].join(", ")}: the wheel and every key on the page. Typing a key takes any of them.`)
     + seg("art", "Cover art", [["on", "Show"], ["off", "Hide"]], COVERS ? "on" : "off")
     + seg("theme", "Theme", [["", "System"], ["light", "Light"], ["dark", "Dark"]], document.documentElement.dataset.theme || "")
     + `<div class="sep" role="separator"></div>`
@@ -433,7 +443,7 @@ document.addEventListener("click", e => {
   const m = e.target.closest(".viewmenu"); if (!m) return;
   const b = e.target.closest("button, a"); if (!b) return;
   const d = b.dataset;
-  if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("art" in d) setCovers(d.art === "on"); else if ("theme" in d) setTheme(d.theme);
+  if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("art" in d) setCovers(d.art === "on"); else if ("keynote" in d) setKeynote(d.keynote); else if ("theme" in d) setTheme(d.theme);
   else viewClose();  // Export downloads; Keyboard keys opens its list (the click goes on to its handler)
 });
 document.addEventListener("keydown", e => {  // before the page-wide keys: none of them acts in the menu
@@ -560,7 +570,7 @@ const KEY_LIST = () => [
     [["←", "→"], "Back / forward a bar (with Shift: 8 bars)"], [[MAC ? "⌘ scroll" : "Ctrl scroll"], "Zoom the waveform in / out (or pinch; double-click zooms in, with Shift out)"],
     [["Esc"], "Close the panel"]]],
   ["Filters you can type in the search field", [[["bpm:124-128"], "The BPM shown (<code>ownbpm:</code> the track's own). Also <code>hype:&gt;=7</code> <code>stars:5</code> <code>cues:&lt;3</code> <code>lufs:</code> <code>len:</code> <code>plays:</code>"],
-    [["key:8A~"], "Mixes with 8A (without the ~: only 8A)"], [["colour:red,orange"], "Any of these"], [['genre:"tech house"'], "Quotes around words with a space"],
+    [[`key:${keyName("8A")}~`], `Mixes with ${keyName("8A")} (without the ~: only ${keyName("8A")}; any notation works)`], [["colour:red,orange"], "Any of these"], [['genre:"tech house"'], "Quotes around words with a space"],
     [["added:30d"], `Added to ${esc(DJ())} in the last 30 days, or <code>added:2026-11</code>`], [["-genre:techno"], "Leaves them out. Works on a word too"],
     [["Space", "or", "Enter"], "Turns what you typed into a chip; click a chip to change it"]]],
 ];
