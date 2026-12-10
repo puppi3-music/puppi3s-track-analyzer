@@ -20,7 +20,7 @@ fn rb(lib: &Lib) -> PathBuf {
 /// (genre, colour ID, comment) of the track at `f`, as the app reads master.db.
 fn row(db: &Path, f: &Path) -> (String, i64, String) {
     let rows = library::rekordbox::load(db).unwrap();
-    let t = rows.tracks.iter().find(|t| matches!(&t[1].1, library::rekordbox::Val::Text(p) if p == f.to_str().unwrap()))
+    let t = rows.tracks.iter().find(|t| matches!(&t[1].1, library::rekordbox::Val::Text(p) if *p == rb_path(f)))
         .unwrap_or_else(|| panic!("{} not in master.db", f.display()));
     let text = |k: &str| match &t.iter().find(|x| x.0 == k).unwrap().1 {
         library::rekordbox::Val::Text(s) => s.clone(),
@@ -282,4 +282,22 @@ fn hype_counts_comments_and_your_text() {
     assert!(told.contains(r#"{"field": "hype", "from": "3", "to": ""}"#) && told.contains(r#""from": "5""#), "{told}");
     assert!(int(at(&j, "comment_updated")) == 2 && int(at(&j, "kept_your_text")) == 1, "{}", store::pyjson::dumps(&j));
     assert_eq!(row(&db, &lib.files[0]).2, "my note");
+}
+
+/// A genre row Rekordbox marked deleted (rb_local_deleted) isn't given to a track: the sync made a live one (the
+/// track showed no genre in Rekordbox).
+#[test]
+fn sync_skips_deleted_genre_rows() {
+    let lib = library();
+    let db = rb(&lib);
+    sync(&lib, &[]);
+    let c = rb_open(&db);
+    c.execute("UPDATE djmdGenre SET rb_local_deleted = 1", []).unwrap();
+    c.execute("UPDATE djmdContent SET GenreID = NULL", []).unwrap();
+    drop(c);
+    let g = step(&sync(&lib, &[])).clone();
+    assert_eq!(int(at(&g, "genres_updated")), TRACKS.len() as i64, "{}", store::pyjson::dumps(&g));
+    let dead = rb_query(&db, "SELECT count(*) FROM djmdContent c JOIN djmdGenre g ON g.ID = c.GenreID WHERE g.rb_local_deleted = 1");
+    assert_eq!(dead, [["0".to_string()]]);
+    assert!(row(&db, &lib.files[0]).0 != "", "{:?}", row(&db, &lib.files[0]));
 }

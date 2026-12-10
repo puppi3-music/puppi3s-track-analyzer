@@ -2892,7 +2892,7 @@ fn set_json(d: &sp::Built) -> Vec<(String, Json)> {
 fn set_to_traktor(d: &sp::Built, name: &str, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
         let paths: Vec<String> = d.rows.iter().map(|r| r.path.clone()).collect();
-        let mut out = rbsync::write_playlists(&[(name.to_string(), Some(paths))], sp::FOLDER, None, dry, true, "the set playlist")?;
+        let mut out = rbsync::write_playlists(&[(name.to_string(), Some(paths))], sp::FOLDER, None, dry, true, "the set playlist", false)?;
         let missing: std::collections::HashSet<String> = match jget(&Json::Object(out.clone()), "missing") {
             Some(Json::List(l)) => l.iter().filter_map(|v| jstr(Some(v))).collect(),
             _ => Default::default(),
@@ -2933,7 +2933,7 @@ fn set_to_traktor(d: &sp::Built, name: &str, nml: Option<&str>, dry: bool) -> Re
 /// remove(name, nml, dry_run) for Traktor.
 fn set_remove(name: &str, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
-        let out = rbsync::write_playlists(&[(name.to_string(), None)], sp::FOLDER, None, dry, true, "removing the playlist")?;
+        let out = rbsync::write_playlists(&[(name.to_string(), None)], sp::FOLDER, None, dry, true, "removing the playlist", false)?;
         if matches!(jget(&Json::Object(out.clone()), "removed"), Some(Json::List(l)) if l.is_empty()) {
             return tk::exit(format!("No playlist '{name}' in Rekordbox's '{}' folder", sp::FOLDER));
         }
@@ -3106,7 +3106,7 @@ fn crates_undo(tempo: Option<f64>) -> String {
 fn crates_to_traktor(cs: &[Crate], tempo: Option<f64>, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
         let lists = cs.iter().map(|c| (c.name.clone(), Some(c.tracks.iter().map(|t| t.path.clone()).collect()))).collect();
-        let mut out = rbsync::write_playlists(&rbsync::dedup(lists), CRATE_FOLDER, None, dry, false, "the crate playlists")?;
+        let mut out = rbsync::write_playlists(&rbsync::dedup(lists), CRATE_FOLDER, None, dry, false, "the crate playlists", false)?;
         let n = jget(&Json::Object(out.clone()), "not_in_rekordbox").cloned().unwrap_or(Json::Int(0));
         tk::put(&mut out, "not_in_traktor", n);
         tk::put(&mut out, "undo", Json::Str(crates_undo(tempo)));
@@ -3142,7 +3142,7 @@ fn crates_to_traktor(cs: &[Crate], tempo: Option<f64>, nml: Option<&str>, dry: b
 fn crates_remove(tempo: Option<f64>, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
         let lists = rbsync::dedup(CRATES.iter().map(|(n, _, _)| (crate_name(n, tempo), None)).collect());
-        let out = rbsync::write_playlists(&lists, CRATE_FOLDER, None, dry, true, "removing the crates")?;
+        let out = rbsync::write_playlists(&lists, CRATE_FOLDER, None, dry, true, "removing the crates", false)?;
         if matches!(jget(&Json::Object(out.clone()), "removed"), Some(Json::List(l)) if l.is_empty()) {
             return tk::exit(format!("No crate playlists for this library in Rekordbox's '{CRATE_FOLDER}' folder"));
         }
@@ -5008,7 +5008,8 @@ fn rb_values(src: &Result<RbSource, String>) -> Result<Values, Error> {
             library::rekordbox::Val::Int(c) => rb_to_our(*c),
             _ => return bad_value(),
         };
-        values_put(&mut out, &mut at, (library::text::nfc(p), p.clone(), genre, colour));
+        // keyed as Traktor's are (tk_values): Rekordbox writes "C:/Music/a.mp3", Traktor's location "C:\Music\a.mp3"
+        values_put(&mut out, &mut at, (rbsync::norm(p), p.clone(), genre, colour));
     }
     Ok(out)
 }
@@ -5350,11 +5351,16 @@ fn copy_playlists(nml: Option<&str>, dry: bool, src: &Result<RbSource, String>, 
         missing -= later;
     }
     let items: Vec<(String, i64)> = written.iter().map(|(n, v)| (n.clone(), match v { Json::Int(i) => *i, _ => 0 })).collect();
+    // a playlist gone from Rekordbox (or renamed there) goes from the folder too, as the copy into Rekordbox does
+    let (new, removed) = sp::prune_folder(&new, folder, &lists.iter().map(|p| p.path.clone()).collect::<Vec<_>>())?;
     let mut stats = vec![("folder".to_string(), Json::Str(folder.into())), ("playlists".into(), Json::Object(written)),
+                         ("removed".into(), Json::List(removed.iter().cloned().map(Json::Str).collect())),
                          ("not_in_this_app".into(), Json::Int(missing))];
     tk::save(&path, &text, &new, &mut stats, dry, tk::BACKUP_PREFIX)?;
     stats.push(("playlists_copied".into(), Json::Int(items.len() as i64)));
-    stats.push(("changes".into(), Json::List(library::plans::listed(folder, &items).into_iter().map(Json::Str).collect())));
+    let mut changes = library::plans::listed(folder, &items);
+    changes.extend(removed.iter().map(|n| format!("{folder} / {n}: removed")));
+    stats.push(("changes".into(), Json::List(changes.into_iter().map(Json::Str).collect())));
     Ok(stats)
 }
 

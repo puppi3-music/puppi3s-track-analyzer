@@ -711,7 +711,7 @@ async function writeToTraktor(onDone) {
         `<button data-undo>Undo</button>`);
       dlg.querySelector("[data-undo]").onclick = async ev => {
         const btn = ev.currentTarget; btn.disabled = true;
-        try { const u = await postJSON("/api/cues/undo", {}); S.tracks = {}; trayDraw();
+        try { const u = await postJSON("/api/cues/undo", { backup: r.backup || "" }); S.tracks = {}; trayDraw();
           show(`<div><b>Undone.</b> ${DJ() === "Rekordbox" ? "master.db is" : "collection.nml is"} back to how it was${u.approvals_restored ? `, and your ${u.approvals_restored} approval${u.approvals_restored > 1 ? "s are" : " is"} back` : ""}.</div>`, "");
           onDone?.(); }
         catch (err) { btn.disabled = false; fail(err); }

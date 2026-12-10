@@ -38,7 +38,7 @@ pub fn scan(t: &str) -> Result<Scan> {
         let tag = &e[a..b];
         let loc = attrs(tag);
         let cands = location_paths(&loc);
-        if cands.iter().any(|c| c.contains("/TraktorContent/")) {
+        if cands.iter().any(|c| crate::traktor::in_traktor_content(c)) {
             continue;
         }
         if let Some(found) = cands.iter().find(|c| std::path::Path::new(c.as_str()).is_file()) {
@@ -170,7 +170,11 @@ pub fn edit(t: &str, moves: &[(String, String)], adds: &[Add], vols: &[(String, 
         let old_key = pkey_of(old);
         text = text.replacen(old.as_str(), &loc_tag(&loc), 1);
         let new_key = format!("{}{}{}", loc[2], loc[0], loc[1]);
-        text = text.replace(&format!("KEY=\"{}\"", esc(&old_key)), &format!("KEY=\"{}\"", esc(&new_key)));
+        // the playlists' keys as Traktor writes them (">" raw) and as this app's writes do ("&gt;")
+        let new_attr = format!("KEY=\"{}\"", esc(&new_key));
+        for old_attr in [format!("KEY=\"{}\"", esc(&old_key).replace("&gt;", ">")), format!("KEY=\"{}\"", esc(&old_key))] {
+            text = text.replace(&old_attr, &new_attr);
+        }
     }
     let mut entries = String::new();
     let mut added = 0;
@@ -196,4 +200,22 @@ pub fn edit(t: &str, moves: &[(String, String)], adds: &[Add], vols: &[(String, 
         text = bump_entries(&text, added)?;
     }
     Ok(Edit { text, no_volume, added })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A moved file with ">" in its name: Traktor writes the playlist's KEY with ">" raw, so the rewrite looked for
+    /// "&gt;" and left the playlist pointing at the old place.
+    #[test]
+    fn a_move_rewrites_playlist_keys_traktor_wrote_raw() {
+        let old = r#"<LOCATION DIR="/:Music/:" FILE="a &gt; b.mp3" VOLUME="HD" VOLUMEID="v1">"#;
+        let nml = format!("<COLLECTION ENTRIES=\"1\"><ENTRY>{old}</LOCATION></ENTRY></COLLECTION>\n<PLAYLISTS>\
+            <ENTRY><PRIMARYKEY TYPE=\"TRACK\" KEY=\"HD/:Music/:a > b.mp3\"></PRIMARYKEY></ENTRY>\
+            <ENTRY><PRIMARYKEY TYPE=\"TRACK\" KEY=\"HD/:Music/:a &gt; b.mp3\"></PRIMARYKEY></ENTRY></PLAYLISTS>");
+        let e = edit(&nml, &[(old.to_string(), "/New/a > b.mp3".to_string())], &[], &[(String::new(), "HD\0v1".to_string())]).unwrap();
+        assert!(!e.text.contains("/:Music/:"), "{}", e.text);
+        assert_eq!(e.text.matches("KEY=\"HD/:New/:a &gt; b.mp3\"").count(), 2, "{}", e.text);
+    }
 }

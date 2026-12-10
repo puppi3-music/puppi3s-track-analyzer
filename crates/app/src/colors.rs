@@ -1142,7 +1142,9 @@ pub(super) fn rb_colours() -> Result<Colours, Error> {
 /// dict's order, coloured entries).
 pub(super) fn read_traktor_colors(nml: Option<&str>) -> Result<Colours, Error> {
     if tk::app()? == "rekordbox" {
-        return rb_colours(); // Python's reads the chosen app's, whatever `nml` says
+        // Python's reads the chosen app's, whatever `nml` says; a tempo view's colours aren't yours, as on Traktor
+        super::rbsync::refuse_if_tempo_view(&super::rbsync::find(None)?)?;
+        return rb_colours();
     }
     let path = tk::find_collection(nml)?;
     tk::refuse_if_tempo_view(&path)?;

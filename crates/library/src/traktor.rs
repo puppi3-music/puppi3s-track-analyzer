@@ -608,7 +608,7 @@ pub fn collection_tracks(path: &Path, exts: &[String]) -> Result<(Vec<String>, u
     let mut missing = 0;
     for loc in findall_tags(collection_part(&text), "LOCATION") {
         let cands = location_paths(&attrs(loc));
-        if cands.iter().any(|c| c.contains("/TraktorContent/")) {
+        if cands.iter().any(|c| in_traktor_content(c)) {
             continue;
         }
         let Some(found) = cands.into_iter().find(|c| Path::new(c).is_file()) else {
@@ -830,7 +830,7 @@ fn collection_files(d: &Doc, exts: &[String]) -> Result<Vec<(String, (String, At
         let la = &d.els[loc].attrs;
         let Some(found) = location_paths(la).into_iter().find(|c| Path::new(c).is_file()) else { continue };
         let ext = py::splitext_ext(&found).to_lowercase();
-        if !exts.contains(&ext) || found.contains("/TraktorContent/") {
+        if !exts.contains(&ext) || in_traktor_content(&found) {
             continue;
         }
         let info = d.find(e, "INFO").map(|x| d.els[x].attrs.clone()).unwrap_or_default();
@@ -997,6 +997,12 @@ pub fn collection_version(path: &Path) -> Version {
     };
     let traktor = app.map(|a| a.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("."));
     Version { traktor, format: fmt, untested }
+}
+
+/// Whether a path is in Traktor's own content folder (its factory loops and demo tracks, left out of scans): either
+/// separator, as Windows paths have backslashes.
+pub fn in_traktor_content(p: &str) -> bool {
+    p.contains("/TraktorContent/") || p.contains("\\TraktorContent\\")
 }
 
 #[cfg(test)]

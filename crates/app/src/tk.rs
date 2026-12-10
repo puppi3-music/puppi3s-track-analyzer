@@ -190,6 +190,12 @@ pub fn tempo_view_in(path: &Path) -> Result<Option<Json>> {
     if path.to_str() == Some(coll.as_str()) {
         return Ok(Some(st));
     }
+    // The same file by another spelling (a relative path, "..", a symlink)
+    if let (Ok(a), Ok(b)) = (std::fs::canonicalize(path), std::fs::canonicalize(&coll))
+        && a == b
+    {
+        return Ok(Some(st));
+    }
     if library::pathpy::exists(&coll)? {
         return Ok(None);
     }
@@ -213,9 +219,22 @@ pub fn refuse_if_tempo_view(path: &Path) -> Result<()> {
 pub fn untested_note(path: &Path) -> Option<String> {
     let v = tr::collection_version(path);
     match v.untested {
-        Some("format") => Some(format!("Note: this collection's file format (NML version {}) is newer than the analyzer \
-            has been tested with (20). Check the changes in Traktor; the backup and undo work as always.",
-            v.format.as_deref().unwrap_or("None"))),
+        Some("format") => {
+            // Older or newer by the number (Traktor 3 wrote 19); a version that isn't a number, or none found, said so
+            let what = match v.format.as_deref() {
+                None => "this collection's file format (its NML version) couldn't be read, so it may not be one the \
+                         analyzer has been tested with (20)".to_string(),
+                Some(f) => {
+                    let side = match f.trim().parse::<i64>() {
+                        Ok(n) if n < 20 => "older than the one",
+                        Ok(_) => "newer than the one",
+                        Err(_) => "not the one",
+                    };
+                    format!("this collection's file format (NML version {f}) is {side} the analyzer has been tested with (20)")
+                }
+            };
+            Some(format!("Note: {what}. Check the changes in Traktor; the backup and undo work as always."))
+        }
         Some("newer") => Some(format!("Note: Traktor {} isn't verified with the analyzer yet (tested up to 4.5.0). Its \
             collection format is the same, so it should work; if anything looks wrong, undo and report it.",
             v.traktor.as_deref().unwrap_or("None"))),

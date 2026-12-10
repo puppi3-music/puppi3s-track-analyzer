@@ -76,6 +76,16 @@ pub fn rb_insert(c: &rusqlite::Connection, table: &str, cols: &[(&str, Value)]) 
         .unwrap();
 }
 
+/// A path as Rekordbox writes it in FolderPath: forward slashes, also on Windows ("C:/Music/a.mp3").
+pub fn rb_path(f: &Path) -> String {
+    f.to_str().unwrap().replace('\\', "/")
+}
+
+/// A FolderPath as the app reads it (rekordbox.norm_path): "C:\Music\a.mp3" again on Windows.
+pub fn from_rb(p: &str) -> String {
+    if cfg!(windows) { p.replace('/', "\\") } else { p.to_string() }
+}
+
 pub fn text(s: &str) -> Value {
     Value::Text(s.to_string())
 }
@@ -98,7 +108,7 @@ pub fn make_master_db(folder: &Path, files: &[PathBuf], colours: &[(usize, i64)]
         let colour = colours.iter().find(|x| x.0 == i).map_or(0, |x| x.1);
         rb_insert(&c, "djmdContent", &[
             ("ID", text(&(i + 1).to_string())), ("UUID", text(&format!("uuid-{}", i + 1))),
-            ("FolderPath", text(f.to_str().unwrap())), ("Title", text(f.file_stem().unwrap().to_str().unwrap())),
+            ("FolderPath", text(&rb_path(f))), ("Title", text(f.file_stem().unwrap().to_str().unwrap())),
             ("Commnt", text(if i == 0 { "my note" } else { "" })), ("ColorID", text(&colour.to_string())),
             ("BPM", bpm.map_or(Value::Null, Value::Integer)), ("SampleRate", Value::Integer(44100)),
         ]);

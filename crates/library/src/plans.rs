@@ -84,7 +84,7 @@ pub fn sorted_out(paths: &[String], rec: &[String], loops: &[String], sampler: &
     all.sort();
     let (mut tracks, mut samples, mut n_rec) = (vec![], vec![], 0);
     for p in all {
-        if p.contains("/TraktorContent/") {
+        if crate::traktor::in_traktor_content(p) {
             continue;
         }
         if is_relative_to(p, sampler) || loops.iter().any(|d| is_relative_to(p, d)) {

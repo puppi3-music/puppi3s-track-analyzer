@@ -617,3 +617,53 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   unless `openWant` is that track, and a handler's `check()` nothing once its fields are gone. Edits not saved stay until you come back (`EDITS`, in memory). + Cue on
   a loop idea's beat ticked it as a loop, a hand-set cue dragged onto a suggestion vanished (`tickAdd`), "move my cue here" didn't reach the waveform or
   pads (a change event that doesn't bubble). Late slot answers of an older drawing landed on the newer (`box._slotAsk`). "genre None" in the mix rule.
+- Traktor and Rekordbox audit (2026-12): a Rekordbox write that failed after its backup left the backup unmarked as
+  the latest one, so the next undo refused ("can't check…") and the failed write counted toward the 10 kept: now
+  `rbwrite::drop_if_unchanged` removes it when nothing was written, else marks it. Undo's check is
+  `state_sha1` (master.db, plus the -wal when its first frame's salts match the header: Rekordbox quit without a
+  checkpoint); before, undo passed and deleted that -wal. The prune counts only the same master.db's backups, and
+  undone (`.restored`) ones apart from ones to undo. Cue plans skip an MP3 cue in the first frame (~26 ms): its
+  Rekordbox time would be negative (rounded to 0 it would be added again on each run, the plan matching within
+  1 ms). Rows with `rb_local_deleted` are left out of playlists, playlist songs, cues and history too, and the
+  writer's playlist lookup. Traktor: `sync --genres-from-analysis` stamps the entries it changes
+  (`stamp_if_unchanged`, as hype does), or Traktor's re-read of a file whose mtime moved put the file's genre back.
+  The NML version note says older/newer/unreadable (it called Traktor 3's 19 "newer"). The factory-content skip
+  (`traktor::in_traktor_content`) takes backslash paths. The tempo-view lock also matches the collection by
+  resolved path.
+- **Rekordbox audit, pass 2 (2026-12-09, Rust only)**: a tempo view loaded in Rekordbox locked only the one-track
+  edit: a sync, the copy, crates, set playlists, cue and colour writes went into master.db over the view (and the
+  sync read the view's colours back into the analyzer as yours), and colour training read them. `rbsync::write`
+  refuses now (`refuse_if_tempo_view`, matched by master.db's path, as Traktor's lock is), but for the view's own
+  load and switch back (`VIEW_WRITES`); sync and copy refuse up front (`view_lock`), `read_traktor_colors` too. Test:
+  rekordbox_sets.rs `tempo_view_swap_and_back`. Windows: the copy keyed Rekordbox's paths with nfc ("C:/Music/a.mp3")
+  and Traktor's location ("C:\Music\a.mp3"), so genres and colours matched nothing: `rb_values` keys with
+  `rbsync::norm`, and set_colors / set_genres look rows up by `norm` too. The tests' master.db held backslash
+  FolderPaths, which hid it: `make_master_db` writes forward slashes as Rekordbox does (`rb_path`, `from_rb`), so
+  sync.rs `copy_traktor_into_rekordbox` covers it on Windows CI. `sync` / `sync --copy` with Rekordbox chosen
+  passed `--nml` (Traktor's collection, per its help) as master.db to probe, cues, grids, playlists and the copy's
+  reads, and the copy read Traktor from the Setup tab's collection: `--nml` is the Traktor collection copied from now,
+  master.db always the Setup tab's. Test: sync.rs `copy_into_rekordbox_reads_the_collection_given`. Two samples
+  with one file name: the second mapped to the first's copy in the sampler and was never added, without a word;
+  `sample_copies` names it "name (2).ext" (a copy with the same bytes is used again). Test: sync.rs
+  `samples_rekordbox_with_one_name`. `sync_tracks` counted refused adds as added and reported a change (and kept a
+  backup) when every add failed: only what went in counts now. Test: sync.rs `tracks_rekordbox_counts_only_what_went_in`. The writer's
+  `Session::cues` and `genre_first` read rows marked rb_local_deleted: a deleted cue in the slot of one to move was
+  moved instead, and a track could be given a deleted genre (`add_genre`'s check skips them too). Tests:
+  rekordbox_cues.rs `write_cues_leaves_deleted_rows_alone`, rekordbox_write.rs `sync_skips_deleted_genre_rows`.
+  The page's Undo after writing cues restored the newest backup, whoever wrote it: it sends its write's `backup`,
+  and `/api/cues/undo` refuses when that isn't the one undo would put back (`rbsync::next_undo`,
+  `write::latest_backup`). Test: rekordbox_cues.rs `page_cue_undo_refuses_after_another_write`. A playlist gone
+  from Traktor stayed in "From Traktor (Track Analyzer)" for good: the copy prunes the folder's others
+  (`write_playlists`' `prune`). Test: sync.rs `copy_removes_playlists_gone_from_traktor`. Traktor too: relinking a
+  moved file rewrote playlist KEYs spelled with `&gt;`, but Traktor writes ">" raw in attributes (checked on a real
+  collection.nml: no `&gt;` at all), so a playlist kept a moved track's old key: both spellings are rewritten
+  (library/tracks.rs `a_move_rewrites_playlist_keys_traktor_wrote_raw`). Left as is: `rbsync::info` (hype's stars,
+  plays, colour) reads a loaded view as Traktor's `hype_traktor_info` does.
+- **The copy into Traktor kept playlists gone from Rekordbox (fixed 2026-12-09, Rust only)**: "From Rekordbox (Track
+  Analyzer)" was only added to, so a playlist deleted or renamed in Rekordbox stayed for good (the old name beside
+  the new). The copy prunes the folder's other children now (`setplan::prune_folder`; "removed" and "…: removed" in
+  its changes), as the copy into Rekordbox does. Not when Rekordbox has no playlists at all: the step stops first,
+  on both sides. `with_playlist` (sets, crates, the copy) found a playlist by our own spelling of its NAME, `&gt;`,
+  but Traktor writes ">" raw, so one Traktor had saved again got a twin on the next write: children are matched by
+  the parsed tag now (`node_name`, `search_tag`: a plain `find('>')` stops inside the quoted name). Test: sync.rs
+  `copy_removes_playlists_gone_from_rekordbox`.

@@ -220,3 +220,48 @@ fn write_cues_steps_over_a_cue_with_no_time() {
     let got: Vec<(i64, String)> = cue_rows(&db).into_iter().map(|q| (q.0, q.2)).collect();
     assert_eq!(got, [(3000, "Drop".into())]);
 }
+
+/// A cue row Rekordbox marked deleted (rb_local_deleted) in the slot of the one to move: the writer found the
+/// deleted one first and moved it, leaving the cue you see where it was.
+#[test]
+fn write_cues_leaves_deleted_rows_alone() {
+    let lib = library();
+    let db = make_master_db(&lib.tmp.0.join("deleted"), &lib.files[..1], &[], Some(12000), &[
+        cue("1", 2500, -1, 1, "Gone"),
+        cue("1", 2500, -1, 1, "Drop"),
+    ]);
+    rb_open(&db).execute("UPDATE djmdCue SET rb_local_deleted = 1 WHERE Comment = 'Gone'", []).unwrap();
+    grid_all(&db, 0.5);
+    lib.choose_rekordbox(&db);
+    let web = lib.web();
+    approve(&web, &path0(&lib), r#"{"move": [{"hotcue": 0, "from_ms": 2500, "to_ms": 3000}]}"#);
+    drop(web);
+    let out = lib.cli(&["cues", "apply"]).json();
+    assert!(at(&out, "changed").truthy(), "{}", store::pyjson::dumps(&out));
+    let got: Vec<(i64, String)> = cue_rows(&db).into_iter().map(|q| (q.0, q.2)).collect();
+    assert_eq!(got, [(2500, "Gone".into()), (3000, "Drop".into())]);
+}
+
+/// The page's Undo after writing cues puts back that write's backup only: after another write (here a colour
+/// edit) it refuses instead of undoing that one.
+#[test]
+fn page_cue_undo_refuses_after_another_write() {
+    let lib = library();
+    lib.scan(); // the edit needs the track scanned
+    let db = rb(&lib);
+    let p = path0(&lib);
+    let web = lib.web();
+    approve(&web, &p, r#"{"add": [{"ms": 8500, "name": "Break", "type": "cue"}]}"#);
+    let (code, w) = web.post("/api/cues/write", r#"{"dry_run": false}"#);
+    assert!(code == 200 && at(&w, "changed").truthy(), "{}", store::pyjson::dumps(&w));
+    let backup = store::pyjson::dumps(at(&w, "backup"));
+    lib.cli(&["edit", &p, "--colour", "Red"]);
+    let after_edit = std::fs::read(&db).unwrap();
+    let (code, u) = web.post("/api/cues/undo", &format!("{{\"backup\": {backup}}}"));
+    assert!(code != 200 && store::pyjson::dumps(&u).contains("written again since"), "{code} {}", store::pyjson::dumps(&u));
+    assert!(std::fs::read(&db).unwrap() == after_edit, "the undo changed master.db");
+    lib.cli(&["traktor", "--undo"]); // the edit's
+    let (code, u) = web.post("/api/cues/undo", &format!("{{\"backup\": {backup}}}"));
+    assert!(code == 200 && int(at(&u, "approvals_restored")) == 1, "{code} {}", store::pyjson::dumps(&u));
+    assert!(!cue_rows(&db).iter().any(|q| q.2 == "Break"), "{:?}", cue_rows(&db));
+}

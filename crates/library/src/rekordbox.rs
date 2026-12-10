@@ -109,6 +109,12 @@ pub fn rows(c: &Connection, sql: &str) -> Res<Vec<HashMap<String, Val>>> {
     Ok(out)
 }
 
+/// A row Rekordbox marks as deleted (rb_local_deleted) instead of removing it: left out of every read, not only
+/// tracks'.
+fn deleted(r: &HashMap<String, Val>) -> bool {
+    get(r, "rb_local_deleted").truthy()
+}
+
 fn get<'a>(r: &'a HashMap<String, Val>, k: &str) -> &'a Val {
     static NULL: Val = Val::Null;
     r.get(k).unwrap_or(&NULL)
@@ -204,6 +210,7 @@ pub fn load(path: &Path) -> Res<Rows> {
     let or_zero = |v: &Val| if v.truthy() { v.clone() } else { Val::Int(0) };
     let playlists = rows(&c, "SELECT * FROM djmdPlaylist")?
         .iter()
+        .filter(|r| !deleted(r))
         .map(|p| {
             Ok(vec![
                 ("id", Val::Text(get(p, "ID").key()?)),
@@ -216,6 +223,7 @@ pub fn load(path: &Path) -> Res<Rows> {
         .collect::<Res<_>>()?;
     let songs = rows(&c, "SELECT * FROM djmdSongPlaylist")?
         .iter()
+        .filter(|r| !deleted(r))
         .map(|s| {
             Ok(vec![
                 ("playlist", Val::Text(get(s, "PlaylistID").key()?)),
@@ -226,6 +234,7 @@ pub fn load(path: &Path) -> Res<Rows> {
         .collect::<Res<_>>()?;
     let cues = rows(&c, "SELECT * FROM djmdCue")?
         .iter()
+        .filter(|r| !deleted(r))
         .map(|q| {
             Ok(vec![
                 ("track", Val::Text(get(q, "ContentID").key()?)),
@@ -389,6 +398,9 @@ pub fn grids_on(c: &Connection, path: &Path, ungridded: bool, norm: impl Fn(&str
         by_id.insert(get(&r, "ID").key()?, i);
     }
     for q in rows(c, "SELECT * FROM djmdCue")? {
+        if deleted(&q) {
+            continue;
+        }
         let Some(&i) = by_id.get(&get(&q, "ContentID").key()?) else { continue };
         let Some(in_ms) = get(&q, "InMsec").int()? else { continue };
         let out_ms = get(&q, "OutMsec").int()?;
@@ -414,10 +426,10 @@ pub fn history_rows(path: &Path) -> Res<Vec<(Val, Val, Vec<Row>)>> {
     for r in rows(&c, "SELECT * FROM djmdContent")? {
         contents.insert(get(&r, "ID").key()?, r);
     }
-    let songs = rows(&c, "SELECT * FROM djmdSongHistory")?;
+    let songs: Vec<_> = rows(&c, "SELECT * FROM djmdSongHistory")?.into_iter().filter(|r| !deleted(r)).collect();
     let mut out = vec![];
     for h in rows(&c, "SELECT * FROM djmdHistory")? {
-        if *get(&h, "Attribute") == Val::Int(1) {
+        if *get(&h, "Attribute") == Val::Int(1) || deleted(&h) {
             continue;
         }
         let hid = get(&h, "ID").key()?;

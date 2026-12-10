@@ -701,6 +701,13 @@ pub fn sync(t: &str, a: &SyncIn) -> Result<SyncPass> {
                     } else {
                         let (e, old) = set_info_attr(&entry, "GENRE", &g)?;
                         entry = e;
+                        if a.analysed.is_some() {
+                            // A genre only Traktor has (the file keeps its own): the entry's date mark set to the
+                            // file's, as hype and the page's edits do, or Traktor reads the file's tags again when the
+                            // file's date has moved (a sync tool touched it) and puts the file's genre back. Not when
+                            // the file's tags differ from Traktor's: then that read is wanted.
+                            entry = stamp_if_unchanged(&entry, &paths)?.0;
+                        }
                         c[2] += 1;
                         if examples.len() < 15 {
                             let old = old.filter(|o| !o.is_empty()).unwrap_or_else(|| "(empty)".into());

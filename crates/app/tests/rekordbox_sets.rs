@@ -31,7 +31,7 @@ fn playlists(db: &Path) -> Vec<(String, (Option<String>, Vec<String>))> {
     lists.into_iter().map(|r| {
         let songs = rb_query(db, &format!("SELECT c.FolderPath FROM djmdSongPlaylist s JOIN djmdContent c ON c.ID = s.ContentID \
                                            WHERE s.PlaylistID = '{}' ORDER BY s.TrackNo", r[0]));
-        (r[1].clone(), ((!r[2].is_empty()).then(|| r[2].clone()), songs.into_iter().map(|s| s[0].clone()).collect()))
+        (r[1].clone(), ((!r[2].is_empty()).then(|| r[2].clone()), songs.into_iter().map(|s| from_rb(&s[0])).collect()))
     }).collect()
 }
 
@@ -210,6 +210,15 @@ fn tempo_view_swap_and_back() {
     assert_eq!(now[0], "Techno");
     assert_ne!(now[1], "2");
     assert!(now[2].contains("Hype 07"), "{now:?}");
+    // while the view is in master.db nothing else writes into it: only the page's one-track edit refused before (a
+    // sync wrote over it and read the view's colours back as yours)
+    let (loaded, backups) = (std::fs::read(&db).unwrap(), lib.rb_backups());
+    let f0 = lib.files[0].to_str().unwrap();
+    for a in [&["sync", "--only", "genres"][..], &["sync", "--copy", "--only", "genres"], &["edit", f0, "--genre", "House"]] {
+        let r = lib.run(a);
+        assert!(r.code != 0 && r.both().contains("145 BPM view is loaded in Rekordbox"), "{a:?}: {}", r.both());
+    }
+    assert!(std::fs::read(&db).unwrap() == loaded && lib.rb_backups() == backups, "{:?}", lib.rb_backups());
     let back = lib.cli(&["tempo", "native"]).json();
     assert_eq!((int(at(&back, "restored")), int(at(&back, "kept_your_changes"))), (3, 0), "{}", store::pyjson::dumps(&back));
     assert_eq!(first(&db), before);

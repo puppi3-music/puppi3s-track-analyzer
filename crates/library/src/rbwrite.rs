@@ -887,9 +887,11 @@ impl Session {
         Ok(())
     }
 
-    /// `get_genre(Name=name).first()`: its ID.
+    /// `get_genre(Name=name).first()`: its ID. Not a row marked deleted (rb_local_deleted): a track given it showed
+    /// no genre in Rekordbox.
     pub fn genre_first(&self, name: &str) -> WRes<Option<String>> {
-        let v: Option<Val> = self.c.query_row("SELECT ID FROM djmdGenre WHERE Name = ?1 LIMIT 1", [name],
+        let v: Option<Val> = self.c.query_row("SELECT ID FROM djmdGenre WHERE Name = ?1 AND coalesce(rb_local_deleted, 0) = 0 \
+                                               ORDER BY rowid LIMIT 1", [name],
                                               |r| Ok(Val::from_sql(r.get_ref(0)?))).optional().map_err(sq)?;
         v.map(|v| text_id(&v, "a genre ID")).transpose()
     }
@@ -934,9 +936,11 @@ impl Session {
         rb::grids_on(&self.c, &self.path, ungridded, norm).map_err(un)
     }
 
-    /// get_cue(ContentID=id), in row order.
+    /// get_cue(ContentID=id), in row order. Not the rows marked deleted (rb_local_deleted), which the reader leaves out
+    /// too: one held its hot-cue slot, so a planned cue was left out, and a grid fix moved it.
     pub fn cues(&self, content: &str) -> WRes<Vec<Cue>> {
-        let mut st = self.c.prepare("SELECT ID, Kind, InMsec, OutMsec FROM djmdCue WHERE ContentID = ?1 ORDER BY rowid")
+        let mut st = self.c.prepare("SELECT ID, Kind, InMsec, OutMsec FROM djmdCue WHERE ContentID = ?1 \
+                                     AND coalesce(rb_local_deleted, 0) = 0 ORDER BY rowid")
             .map_err(sq)?;
         let v = st.query_map([content], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(sq)?
             .map(|x| x.map(|(id, kind, in_ms, out_ms)| Cue { id, kind, in_ms, out_ms }))
@@ -994,7 +998,9 @@ impl Session {
 
     /// add_genre(name): its ID.
     pub fn add_genre(&mut self, name: &str) -> WRes<String> {
-        let n: i64 = self.c.query_row("SELECT count(*) FROM djmdGenre WHERE Name = ?1", [name], |r| r.get(0)).map_err(sq)?;
+        // a deleted one doesn't count (genre_first doesn't find it)
+        let n: i64 = self.c.query_row("SELECT count(*) FROM djmdGenre WHERE Name = ?1 AND coalesce(rb_local_deleted, 0) = 0",
+                                      [name], |r| r.get(0)).map_err(sq)?;
         if n > 0 {
             return Err(val_err(format!("Genre '{name}' already exists in database")));
         }
@@ -1008,8 +1014,9 @@ impl Session {
     }
 
     pub fn playlists(&self) -> WRes<Vec<Playlist>> {
-        let rows = rb::rows(&self.c, "SELECT ID, Seq, Name, Attribute, ParentID, SmartList FROM djmdPlaylist ORDER BY rowid")
-            .map_err(un)?;
+        // Not ones marked deleted (rb_local_deleted): a write found its playlist by name and would fill a hidden one
+        let rows = rb::rows(&self.c, "SELECT ID, Seq, Name, Attribute, ParentID, SmartList FROM djmdPlaylist \
+                                      WHERE coalesce(rb_local_deleted, 0) = 0 ORDER BY rowid").map_err(un)?;
         rows.into_iter().map(|r| {
             Ok(Playlist { id: text_id(&r["ID"], "a playlist ID")?, seq: int_or_null(&r["Seq"], "Seq")?, name: r["Name"].clone(),
                           attribute: int_or_null(&r["Attribute"], "Attribute")?.unwrap_or(0),
@@ -1339,15 +1346,65 @@ pub fn backup(path: &Path, dir: &Path, stamp: &str, keep: usize) -> WRes<PathBuf
             crate::write::copy2(&folder.join(&name), &dest.join(&name)).map_err(|e| io(format!("{e:?}")))?;
         }
     }
-    std::fs::write(dest.join(SOURCE), resolved(path)?).map_err(io)?;
-    let mut all: Vec<PathBuf> = std::fs::read_dir(dir).map_err(io)?.filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_dir()).collect();
-    all.sort_by_cached_key(|b| backup_order(b));
-    let cut = all.len().saturating_sub(keep);
-    for old in &all[..cut] {
-        std::fs::remove_dir_all(old).map_err(io)?;
+    let me = resolved(path)?;
+    std::fs::write(dest.join(SOURCE), &me).map_err(io)?;
+    // The prune: this master.db's backups only (another library's, a test copy's, keep their undo), the ones still
+    // to undo and the undone (".restored") ones each kept to `keep`, so undone ones don't push out ones to undo
+    let (mut live, mut done) = (vec![], vec![]);
+    for e in std::fs::read_dir(dir).map_err(io)? {
+        let b = e.map_err(io)?.path();
+        if b.is_dir() && std::fs::read_to_string(b.join(SOURCE)).is_ok_and(|s| s.trim() == me) {
+            let restored = b.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".restored"));
+            if restored { done.push(b) } else { live.push(b) }
+        }
+    }
+    for mut all in [live, done] {
+        all.sort_by_cached_key(|b| backup_order(b));
+        let cut = all.len().saturating_sub(keep);
+        for old in &all[..cut] {
+            std::fs::remove_dir_all(old).map_err(io)?;
+        }
     }
     Ok(dest)
+}
+
+/// Whether master.db-wal holds frames SQLite would read: its first frame's salts match the header's (after a
+/// checkpoint restarts the log, frames left in the file carry the old salts and don't count).
+fn wal_has_frames(wal: &Path) -> bool {
+    let Ok(b) = std::fs::read(wal) else { return false };
+    b.len() >= 32 + 24 && b[16..24] == b[32 + 8..32 + 16]
+}
+
+/// What undo's check compares: master.db's sha1, and the -wal's after a "+" when it holds frames (changes saved
+/// there and not yet copied into master.db: Rekordbox quit without a checkpoint). A mark made before the -wal
+/// counted is master.db's alone, the same text whenever no -wal holds frames.
+fn state_sha1(path: &Path) -> WRes<String> {
+    let h = crate::write::sha1_file(path).map_err(|e| io(format!("{e:?}")))?;
+    let wal = path.with_file_name(SIDE_FILES[0]);
+    if !wal_has_frames(&wal) {
+        return Ok(h);
+    }
+    Ok(format!("{h}+{}", crate::write::sha1_file(&wal).map_err(|e| io(format!("{e:?}")))?))
+}
+
+/// After a write that failed: its backup removed when master.db and the playlist file are as the backup has them
+/// (nothing was written; left, it would be the latest backup, one undo couldn't check); else marked like a finished
+/// write's, so undo can put back what the failed write left half done. True when removed.
+pub fn drop_if_unchanged(saved: &Path, path: &Path) -> WRes<bool> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let same = |name: &str| -> WRes<bool> {
+        let (a, b) = (saved.join(name), folder.join(name));
+        Ok(match (a.is_file(), b.is_file()) {
+            (true, true) => std::fs::read(&a).map_err(io)? == std::fs::read(&b).map_err(io)?,
+            (x, y) => x == y,
+        })
+    };
+    if same("master.db")? && same(SIDE_FILES[2])? && !wal_has_frames(&folder.join(SIDE_FILES[0])) {
+        std::fs::remove_dir_all(saved).map_err(io)?;
+        return Ok(true);
+    }
+    mark_written(saved, path)?;
+    Ok(false)
 }
 
 fn rb_name(path: &Path) -> String {
@@ -1356,10 +1413,9 @@ fn rb_name(path: &Path) -> String {
     "master.db".to_string()
 }
 
-/// The mark undo checks: master.db's sha1 as we left it.
+/// The mark undo checks: master.db (and a -wal holding frames) as we left it.
 pub fn mark_written(saved: &Path, path: &Path) -> WRes<()> {
-    let h = crate::write::sha1_file(path).map_err(|e| io(format!("{e:?}")))?;
-    std::fs::write(saved.join(WRITTEN), h).map_err(io)
+    std::fs::write(saved.join(WRITTEN), state_sha1(path)?).map_err(io)
 }
 
 /// rekordbox._save_anlz: after a committed grid write, the ANLZ files it changes copied into the backup's anlz/
@@ -1398,7 +1454,7 @@ pub fn undo(path: &Path, dir: &Path, force: bool) -> WRes<PathBuf> {
                                      Restoring would lose anything Rekordbox saved since then. Run again with --force to \
                                      restore anyway.")));
         }
-        let h = crate::write::sha1_file(path).map_err(|e| io(format!("{e:?}")))?;
+        let h = state_sha1(path)?;
         if std::fs::read_to_string(&mark).map_err(io)?.trim() != h {
             return Err(exit(format!("{pname} has changed since Puppi3's Track Analyzer wrote it (Rekordbox saved plays, \
                                      cues or edits). Restoring backup {lname} would lose those. Run again with --force to \
@@ -1495,6 +1551,65 @@ mod tests {
         let kept: Vec<String> = backups(&db, &bk).unwrap().iter()
             .map(|b| b.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(kept, want[1..]); // the oldest pruned
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    /// The prune keeps another master.db's backups, and undone ones don't push out ones still to undo.
+    #[test]
+    fn prune_keeps_other_libraries_backups() {
+        let tmp = std::env::temp_dir().join(format!("rb-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (a, b) = (tmp.join("a").join("master.db"), tmp.join("b").join("master.db"));
+        for db in [&a, &b] {
+            std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+            std::fs::write(db, "x").unwrap();
+        }
+        let bk = tmp.join("bk");
+        let theirs = backup(&b, &bk, "20261130-110000", 2).unwrap();
+        let undone = backup(&a, &bk, "20261130-110001", 2).unwrap();
+        std::fs::rename(&undone, bk.join("20261130-110001.restored")).unwrap();
+        for s in ["20261130-120000", "20261130-120001", "20261130-120002"] {
+            backup(&a, &bk, s, 2).unwrap();
+        }
+        assert!(theirs.is_dir());
+        assert!(bk.join("20261130-110001.restored").is_dir());
+        let kept: Vec<String> = backups(&a, &bk).unwrap().iter()
+            .map(|b| b.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(kept, ["20261130-120001", "20261130-120002"]);
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    /// A failed write's backup: removed when nothing changed, else marked so undo can check it. A -wal holding
+    /// frames (Rekordbox quit without copying them in) counts as a change for undo's check.
+    #[test]
+    fn failed_write_backup_and_wal_check() {
+        let tmp = std::env::temp_dir().join(format!("rb-failed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let db = tmp.join("rb").join("master.db");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, "x").unwrap();
+        let bk = tmp.join("bk");
+        let saved = backup(&db, &bk, "20261130-120000", 10).unwrap();
+        assert!(drop_if_unchanged(&saved, &db).unwrap());
+        assert!(!saved.exists());
+        let saved = backup(&db, &bk, "20261130-120001", 10).unwrap();
+        std::fs::write(&db, "y").unwrap();
+        assert!(!drop_if_unchanged(&saved, &db).unwrap());
+        assert!(saved.join(WRITTEN).is_file());
+        // a -wal whose first frame carries the header's salts: undo refuses; frames from before a restart don't count
+        let wal = db.with_file_name(SIDE_FILES[0]);
+        let mut w = vec![0u8; 32 + 24 + 8];
+        w[16..24].copy_from_slice(b"saltsalt");
+        w[40..48].copy_from_slice(b"oldsalts");
+        std::fs::write(&wal, &w).unwrap();
+        undo(&db, &bk, false).unwrap();  // stale frames: the mark matches, undo goes ahead
+        std::fs::write(&db, "y").unwrap();
+        let saved = backup(&db, &bk, "20261130-120002", 10).unwrap();
+        mark_written(&saved, &db).unwrap();
+        w[40..48].copy_from_slice(b"saltsalt");
+        std::fs::write(&wal, &w).unwrap();
+        let e = undo(&db, &bk, false).unwrap_err();
+        assert!(format!("{e:?}").contains("has changed since"), "{e:?}");
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

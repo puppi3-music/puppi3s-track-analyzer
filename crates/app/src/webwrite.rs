@@ -595,9 +595,22 @@ pub fn write_cues(_: &Ctx, b: &Body) -> J {
     Ok(Json::Object(o))
 }
 
-/// traktor.undo() / rekordbox.undo(): {restored_from, collection}.
-fn app_undo() -> J {
-    let (rf, coll) = if tk::app()? == "rekordbox" {
+/// traktor.undo() / rekordbox.undo(): {restored_from, collection}. With `expect` (the backup the page's write made)
+/// it refuses unless that is the backup undo would put back: the newest one, else another write made since (from
+/// the CLI, another tab, a sync) was undone in its place.
+fn app_undo(expect: Option<&str>) -> J {
+    let rb = tk::app()? == "rekordbox";
+    if let Some(want) = expect {
+        let next = if rb { rbsync::next_undo()? } else {
+            library::write::latest_backup(&tk::find_collection(None)?, tk::BACKUP_PREFIX).map(|b| b.display().to_string())
+        };
+        if next.as_deref() != Some(want) {
+            return tk::exit(format!("Not undone: {} was written again since (the backup undo would put back now is {}). \
+                Undo the latest change from Recent changes on the Setup tab.", if rb { "master.db" } else { "collection.nml" },
+                next.as_deref().map_or("none", |b| library::write::path_name(b))));
+        }
+    }
+    let (rf, coll) = if rb {
         let rf = rbsync::undo(None, false)?;
         (rf, rbsync::find(None)?.display().to_string())
     } else {
@@ -607,9 +620,14 @@ fn app_undo() -> J {
 }
 
 /// POST /api/cues/undo: web.undo_write(): the library from before the last write and the approvals it used.
-pub fn undo_cues(_: &Ctx, _: &Body) -> J {
+pub fn undo_cues(_: &Ctx, b: &Body) -> J {
     super::webjobs::refuse_busy("Wait for it to finish first.")?;
-    let out = app_undo().map_err(exit_as_value)?;
+    let expect = match get(b, "backup") {
+        Some(Json::Str(x)) if !x.is_empty() => Some(x.clone()),
+        None | Some(Json::Null) | Some(Json::Str(_)) => None,
+        Some(_) => return bad_value(),
+    };
+    let out = app_undo(expect.as_deref()).map_err(exit_as_value)?;
     let Json::Object(mut o) = out else { unreachable!() };
     let f = host::home().join(WRITTEN_PLANS);
     let saved = std::fs::read_to_string(&f).ok().and_then(|t| pyjson::loads(&t).ok());

@@ -8,6 +8,7 @@
 
 mod common;
 use common::*;
+use rusqlite::types::Value;
 use std::path::{Path, PathBuf};
 
 /// The made-up library scanned and tagged, hype 9 on every track (a "Peak" crate for the crates step).
@@ -441,7 +442,7 @@ fn other_db(lib: &Lib, db: &Path) {
 /// (genre, colour ID) of the track at `f` in master.db.
 fn rb_row(db: &Path, f: &Path) -> (String, String) {
     let r = rb_query(db, &format!("SELECT IFNULL(g.Name, ''), c.ColorID FROM djmdContent c LEFT JOIN djmdGenre g ON g.ID = c.GenreID \
-                                   WHERE c.FolderPath = '{}'", f.to_str().unwrap().replace('\'', "''")));
+                                   WHERE c.FolderPath = '{}'", rb_path(f).replace('\'', "''")));
     (r[0][0].clone(), r[0][1].clone())
 }
 
@@ -515,6 +516,42 @@ fn copy_samples_rekordbox_into_traktor() {
     let prev = sync(&lib, &["--copy", "--dry-run", "--only", "tracks,samples"]);
     skipped(&prev, "tracks");
     assert_eq!(n(step(&prev, "samples"), "added"), 1, "{}", store::pyjson::dumps(step(&prev, "samples")));
+}
+
+/// A playlist gone from Rekordbox (here renamed) goes from Traktor's "From Rekordbox (Track Analyzer)" folder too;
+/// one Traktor saved again (">" raw in its name) is replaced, not given a twin.
+#[test]
+fn copy_removes_playlists_gone_from_rekordbox() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    let c = rb_open(&db);
+    for (id, name) in [("501", "Warmers"), ("502", "A > B")] {
+        rb_insert(&c, "djmdPlaylist", &[("ID", Value::Text(id.into())), ("Seq", Value::Integer(1)),
+                                        ("Name", text(name)), ("Attribute", Value::Integer(0)), ("ParentID", text("root"))]);
+        rb_insert(&c, "djmdSongPlaylist", &[("ID", text(&format!("sp{id}"))), ("PlaylistID", text(id)), ("ContentID", text("1")),
+                                            ("TrackNo", Value::Integer(1))]);
+    }
+    drop(c);
+    other_db(&lib, &db);
+    let out = sync(&lib, &["--copy", "--only", "playlists"]);
+    assert_eq!(store::pyjson::dumps(at(step(&out, "playlists"), "playlists")), "{\"Warmers\": 1, \"A > B\": 1}", "{}", store::pyjson::dumps(&out));
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    assert!(t.contains("NAME=\"Warmers\"") && t.contains("NAME=\"A &gt; B\""));
+    std::fs::write(&lib.nml, t.replace("A &gt; B", "A > B")).unwrap(); // as Traktor writes it
+    rb_open(&db).execute("UPDATE djmdPlaylist SET Name = 'Openers' WHERE ID = '501'", []).unwrap();
+    let out = sync(&lib, &["--copy", "--only", "playlists"]);
+    let p = step(&out, "playlists");
+    assert_eq!(list(at(p, "removed")).iter().map(str_of).collect::<Vec<_>>(), ["Warmers"], "{}", store::pyjson::dumps(p));
+    assert!(list(at(p, "changes")).iter().map(str_of).any(|c| c == "From Rekordbox (Track Analyzer) / Warmers: removed"));
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    assert!(!t.contains("NAME=\"Warmers\"") && t.contains("NAME=\"Openers\""));
+    assert_eq!(t.matches("NAME=\"A &gt; B\"").count() + t.matches("NAME=\"A > B\"").count(), 1, "a twin");
+    let again = sync(&lib, &["--copy", "--dry-run", "--only", "playlists"]);
+    let p = step(&again, "playlists"); // nothing left to do
+    assert!(!at(p, "changed").truthy() && list(at(p, "removed")).is_empty(), "{}", store::pyjson::dumps(p));
 }
 
 /// --nml: the slots free in that collection count, not in the one chosen on the Setup tab (a copy with --nml once
@@ -669,4 +706,93 @@ fn genre_picks_rekordbox() {
     let db = lib.master_db(&[], None, &[]);
     lib.choose_rekordbox(&db);
     genre_picks(&lib, &|f| rb_row(&db, f).0);
+}
+
+/// With Rekordbox chosen, `sync --copy --nml` copies from that Traktor collection (its help: "path to collection.nml
+/// (Traktor; ...)"); it was opened as master.db and Traktor read from the Setup tab's.
+#[test]
+fn copy_into_rekordbox_reads_the_collection_given() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let other = lib.tmp.0.join("other").join("collection.nml");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    std::fs::write(&other, t.replacen("FILESIZE=\"200\"", "GENRE=\"Dub\" FILESIZE=\"200\"", 1)).unwrap();
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files, &[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let out = sync(&lib, &["--copy", "--only", "genres", "--nml", other.to_str().unwrap()]);
+    assert_eq!(n(step(&out, "genres"), "genres_changed"), 1, "{}", store::pyjson::dumps(&out));
+    assert_eq!(rb_row(&db, &lib.files[0]).0, "Dub");
+}
+
+/// A playlist gone from Traktor goes from the copy's "From Traktor" folder too (it stayed for good).
+#[test]
+fn copy_removes_playlists_gone_from_traktor() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files, &[], None, &[]);
+    lib.choose_rekordbox(&db);
+    sync(&lib, &["--copy", "--only", "playlists"]);
+    let names = || { let mut v: Vec<String> = rb_query(&db, "SELECT Name FROM djmdPlaylist").into_iter().map(|r| r[0].clone()).collect(); v.sort(); v };
+    assert_eq!(names(), ["Chill", "From Traktor (Track Analyzer)"]);
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    assert!(t.contains("NAME=\"Chill\""));
+    std::fs::write(&lib.nml, t.replace("NAME=\"Chill\"", "NAME=\"Calm\"")).unwrap();
+    let out = sync(&lib, &["--copy", "--only", "playlists"]);
+    let p = step(&out, "playlists");
+    assert_eq!(list(at(p, "removed")).iter().map(str_of).collect::<Vec<_>>(), ["Chill"], "{}", store::pyjson::dumps(p));
+    assert_eq!(names(), ["Calm", "From Traktor (Track Analyzer)"]);
+}
+
+/// A track Rekordbox refuses to add (its path is on a row marked deleted) isn't counted as added, and a write that
+/// added nothing changed nothing: no backup, nothing for the undo.
+#[test]
+fn tracks_rekordbox_counts_only_what_went_in() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files, &[], None, &[]);
+    rb_open(&db).execute("UPDATE djmdContent SET rb_local_deleted = 1 WHERE ID = '2'", []).unwrap();
+    lib.choose_rekordbox(&db);
+    let before = std::fs::read(&db).unwrap();
+    let out = sync(&lib, &["--only", "tracks"]);
+    let tr = step(&out, "tracks");
+    let show = store::pyjson::dumps(tr);
+    assert!(n(tr, "added") == 0 && list(at(tr, "not_added")).len() == 1, "{show}");
+    assert!(!at(tr, "changed").truthy() && get(tr, "backup").is_none() && list(at(tr, "examples")).is_empty(), "{show}");
+    assert!(std::fs::read(&db).unwrap() == before && lib.rb_backups().is_empty());
+}
+
+/// Two saved samples with one file name each get a copy in Rekordbox's sampler: the second was mapped to the
+/// first's copy and never added. A copy with the same bytes is used again on the next run.
+#[test]
+fn samples_rekordbox_with_one_name() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    saved_samples(&lib, &lib.tmp.0.join("Samples"));
+    let twin = lib.tmp.0.join("More").join("A - Loop 1.wav");
+    write_wav(&twin);
+    let mut b = std::fs::read(&twin).unwrap();
+    b.extend([1, 2]); // other bytes
+    std::fs::write(&twin, b).unwrap();
+    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    c.execute("INSERT INTO saved_sample (file, src_name, start, len) VALUES (?1, 'y.flac', 1.0, 2.0)", [twin.to_str().unwrap()]).unwrap();
+    let out = sync(&lib, &["--only", "samples"]);
+    assert_eq!(n(step(&out, "samples"), "added"), 3, "{}", store::pyjson::dumps(&out));
+    let dir = lib.home.join("Music").join("rekordbox").join("Sampler").join("Track Analyzer loops");
+    let mut copies: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    copies.sort();
+    assert_eq!(copies, ["A - Loop 1 (2).wav", "A - Loop 1.wav", "B - Loop 2.wav"]);
+    let sizes: Vec<u64> = ["A - Loop 1.wav", "A - Loop 1 (2).wav"].iter().map(|f| std::fs::metadata(dir.join(f)).unwrap().len()).collect();
+    assert_ne!(sizes[0], sizes[1]);
+    assert!(skipped(&sync(&lib, &["--dry-run", "--only", "samples"]), "samples").contains("already in"));
 }

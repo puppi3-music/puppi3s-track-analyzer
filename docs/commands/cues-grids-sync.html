@@ -251,7 +251,7 @@ dj-track-analyzer sync --undo</pre></div>
     </ul></li>
   <li>A step with nothing to do is listed with its reason and skipped. Set playlists aren't rebuilt: each has its own arc and name (<a href="hype-sets.html#set">set --traktor</a>).</li>
   <li><code>--undo</code> puts back the library from before the whole sync, every step at once. It refuses if the DJ app changed the library since; <code>--force</code> restores anyway and loses those changes.</li>
-  <li><code>--copy</code> steps: <code>tracks</code> it lacks; <code>genres</code> and <code>colours</code> (the other app's win where it has one; an empty one never erases yours); <code>cues</code> (hot cues and loops into free slots, nothing of yours moves); <code>grids</code> (Traktor's into Rekordbox only); <code>playlists</code> (in a <b>From … (Track Analyzer)</b> folder); <code>samples</code>. Recordings are never copied. A copy has its own undo, separate from the sync's.</li>
+  <li><code>--copy</code> steps: <code>tracks</code> it lacks; <code>genres</code> and <code>colours</code> (the other app's win where it has one; an empty one never erases yours); <code>cues</code> (hot cues and loops into free slots, nothing of yours moves); <code>grids</code> (Traktor's into Rekordbox only); <code>playlists</code> (in a <b>From … (Track Analyzer)</b> folder; a playlist gone from the other app goes from that folder too); <code>samples</code>. Recordings are never copied. A copy has its own undo, separate from the sync's.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -262,7 +262,7 @@ dj-track-analyzer sync --undo</pre></div>
 <tr><td><code>--copy</code></td><td>Copies the other DJ app's library into the chosen one instead. With <code>--undo</code>: undoes the last copy.</td><td class="def">off</td></tr>
 <tr><td><code>--undo</code></td><td>Puts back the library from before the last sync (or copy, with <code>--copy</code>).</td><td class="def">off</td></tr>
 <tr><td><code>--force</code></td><td>With <code>--undo</code>: restores even if your DJ app changed the library since. Those changes are lost.</td><td class="def">off</td></tr>
-<tr><td><code>--nml PATH</code></td><td>Uses this <code>collection.nml</code> (Traktor). Rekordbox uses the database chosen on the Setup tab.</td><td class="def">found</td></tr>
+<tr><td><code>--nml PATH</code></td><td>Uses this <code>collection.nml</code> (Traktor; with Rekordbox chosen, the one <code>--copy</code> copies from). Rekordbox uses the database chosen on the Setup tab.</td><td class="def">found</td></tr>
 <tr><td><code>--json</code></td><td>Prints the full result as JSON.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
