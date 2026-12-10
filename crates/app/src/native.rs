@@ -3497,21 +3497,38 @@ fn tempo_nml(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> R {
     Ok(Done::Code(ExitCode::SUCCESS))
 }
 
+const TAG_WARNING: &str = "Traktor is set to write tags to your files (Preferences → File Management). While the view is \
+    loaded it could write the view's genres into the files, and `tempo native` only restores collection.nml. Turn that \
+    off first, or pass --force.";
+
+/// The DJ app holding the view in a tempo state: "Rekordbox" or "Traktor".
+fn state_app(st: &Json) -> &'static str {
+    if matches!(jget(st, "app"), Some(Json::Str(a)) if a == "rekordbox") { "Rekordbox" } else { "Traktor" }
+}
+
+/// A load refused while a view is loaded: the Tempo view tab's buttons that do it instead.
+fn already_loaded<T>(st: &Json, bpm: f64) -> Result<T, Error> {
+    let (app, was, g) = (state_app(st), tk::g(jget(st, "bpm").unwrap_or(&Json::Null))?, tt::fmt_g(bpm));
+    let head = format!("The {was} BPM view is already loaded in {app} ({})", jtext(jget(st, "collection")));
+    if jget(st, "bpm").and_then(jnum) == Some(bpm) {
+        return tk::exit(format!("{head}."));
+    }
+    let straight = if app == "Traktor" { format!(", or go straight to this one with Switch Traktor to {g} BPM… there") } else { String::new() };
+    tk::exit(format!("{head}. Switch back first (Switch {app} back to normal… on the Tempo view tab){straight}."))
+}
+
 /// tempo.load(bpm, nml, dry_run, force) on Traktor.
 fn tempo_load(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
     let dry = truthy(ns, "dry_run");
     let path = tk::find_collection(opt_str(ns, "nml")?.as_deref())?;
     tk::check_closed(dry, "these changes")?;
-    let warning = "Traktor is set to write tags to your files (Preferences → File Management). While the view is loaded \
-        it could write the view's genres into the files, and `tempo native` only restores collection.nml. Turn that off \
-        first, or pass --force.";
+    let warning = TAG_WARNING;
     let tag_warning = tag_writing_on(&path)?;
     if tag_warning && !dry && !truthy(ns, "force") {
         return tk::exit(warning);
     }
     if let Some(st) = tk::tempo_state()? {
-        return tk::exit(format!("The {} BPM view is already loaded ({}). Switch back first: dj-track-analyzer tempo native",
-                                tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?, jtext(jget(&st, "collection"))));
+        return already_loaded(&st, bpm);
     }
     let g = tt::fmt_g(bpm);
     let text = library::traktor::read_text(&path)?;
@@ -3540,6 +3557,153 @@ fn tempo_load(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
         stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view. Back to normal: dj-track-analyzer tempo native"))));
     }
     Ok(Json::Object(stats))
+}
+
+/// `tempo load --switch` / `--previous` on Traktor: the view loaded now taken out and another put in, in one
+/// write, so the preview shows what really changes and one backup holds the collection before. `to`: the view to
+/// load; None: the one before the last switch (the state's `previous`, a list), which is how a switch is undone.
+fn switch_views(ns: &Namespace, to: Option<f64>, say: &dyn Fn()) -> Result<Json, Error> {
+    let dry = truthy(ns, "dry_run");
+    let Some(st) = tk::tempo_state()? else {
+        return match to {
+            Some(b) => load_any(ns, b, say),  // nothing loaded: a plain load
+            None => tk::exit("No tempo view is loaded, so there's no view to switch back to."),
+        };
+    };
+    let was_j = jget(&st, "bpm").cloned().unwrap_or(Json::Null);
+    let was = tk::g(&was_j)?;
+    if state_app(&st) != "Traktor" {
+        return tk::exit(format!("Rekordbox has the {was} BPM view loaded. Going straight from one view to another works in \
+            Traktor only: switch Rekordbox back to normal first (Switch Rekordbox back to normal… on the Tempo view tab)."));
+    }
+    let mut previous = match jget(&st, "previous") {
+        None | Some(Json::Null) => vec![],
+        Some(Json::List(l)) => l.clone(),
+        _ => return bad_value(),
+    };
+    let (bpm, bpm_j) = match to {
+        Some(b) => (b, get(ns, "bpm").clone()),
+        None => match previous.pop() {
+            Some(p) => (jnum(&p).ok_or_else(|| Error::Py("ValueError: a tempo view's BPM that isn't a number".into()))?, p),
+            None => return tk::exit(format!("Traktor's {was} BPM view wasn't switched to from another view, so there's none \
+                to go back to. Switch Traktor back to normal… on the Tempo view tab instead.")),
+        },
+    };
+    if jnum(&was_j) == Some(bpm) {
+        return already_loaded(&st, bpm);
+    }
+    if to.is_some() {
+        previous.push(was_j.clone());
+    }
+    let g = tt::fmt_g(bpm);
+    let path = match opt_str(ns, "nml")?.filter(|n| !n.is_empty()) {
+        Some(n) => tk::find_collection(Some(&n))?,
+        None => view_collection(&st)?,
+    };
+    tk::check_closed(dry, "these changes")?;
+    let tag_warning = tag_writing_on(&path)?;
+    if tag_warning && !dry && !truthy(ns, "force") {
+        return tk::exit(TAG_WARNING);
+    }
+    let text = library::traktor::read_text(&path)?;
+    say();
+    host::log(&format!("Traktor: from the {was} BPM view to the {g} BPM view's genres, colours and hype in {}…",
+                       path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())));
+    let back = unload_text(&st, &text, &path)?;
+    let (new_text, tracks, native_folder, mut stats) = build_view(&back.text, bpm, &bpm_j, &path)?;
+    stats.push(("switched".into(), Json::Str(format!("{was} BPM view → {g} BPM view"))));
+    for (k, v) in back.stats.into_iter().filter(|(k, _)| k == "kept_your_changes" || k == "kept") {
+        stats.push((k, v));
+    }
+    if tag_warning {
+        stats.push(("warning".into(), Json::Str(TAG_WARNING.into())));
+    }
+    if !dry {
+        save_view_left(&was, &text)?;
+    }
+    tk::save(&path, &text, &new_text, &mut stats, dry, TEMPO_BACKUP_PREFIX)?;
+    // the clock: yours as it was before the first view went in
+    let yours = match back.clock {
+        Some(y) => Some(y),
+        None => library::write::setting(&path, MASTER_TEMPO),
+    };
+    if let Some(y) = &yours {
+        let now = library::write::setting(&path, MASTER_TEMPO).unwrap_or_else(|| y.clone());
+        stats.push(("clock".into(), Json::Str(format!("{now} → {g} BPM"))));
+    }
+    if !dry {
+        let mut state: Vec<(String, Json)> = vec![("bpm".into(), bpm_j), ("collection".into(), Json::Str(path.display().to_string())),
+            ("loaded_at".into(), Json::Str(library::collection::now_minute()?)), ("tracks".into(), Json::Object(tracks)),
+            ("native_folder".into(), ostr(&native_folder))];
+        if let Some(y) = &yours {
+            library::write::set_setting(&path, MASTER_TEMPO, &g, "before-tempo-view-")?;
+            state.push(("clock".into(), Json::List(vec![Json::Str(y.clone()), Json::Str(g.clone())])));
+        }
+        if !previous.is_empty() {
+            state.push(("previous".into(), Json::List(previous)));
+        }
+        std::fs::write(host::home().join(tk::TEMPO_STATE), pyjson::dumps_utf8(&Json::Object(state)))?;
+        std::fs::write(view_home(bpm).join("collection.nml"), &new_text)?;
+        stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view"))));
+    }
+    if host::home().join(LEXICON_STATE).exists() {
+        stats.push(("note".into(), Json::Str("Lexicon still has a tempo view loaded: switch it on the Tempo view tab too.".into())));
+    }
+    Ok(Json::Object(stats))
+}
+
+/// The view as you left it, kept in its folder when it is taken out (the folder is gone if the data folder was copied
+/// without it).
+fn save_view_left(g: &str, text: &str) -> Result<(), Error> {
+    let vh = host::home().join(format!("at-{g}"));
+    std::fs::create_dir_all(&vh)?;
+    std::fs::write(vh.join("collection.nml"), text)?;
+    Ok(())
+}
+
+/// What `tempo native` puts back in a collection's text: the view in `st` taken out.
+struct Unloaded {
+    text: String,
+    stats: Vec<(String, Json)>,
+    /// your own clock, if the view moved it
+    clock: Option<String>,
+}
+
+fn unload_text(st: &Json, text: &str, path: &Path) -> Result<Unloaded, Error> {
+    let bpm_j = jget(st, "bpm").cloned().unwrap_or(Json::Null);
+    let g = tk::g(&bpm_j)?;
+    let Some(Json::Object(tr)) = jget(st, "tracks") else { return bad_value() };
+    let mut tracks = HashMap::new();
+    for (k, v) in tr {
+        tracks.insert(k.clone(), change_list(v)?);
+    }
+    let native_folder = match jget(st, "native_folder") {
+        None | Some(Json::Null) => None,
+        Some(Json::Str(s)) => Some(s.clone()).filter(|s| !s.is_empty()),
+        _ => return bad_value(),
+    };
+    let clock = match jget(st, "clock") {
+        None | Some(Json::Null) => None,
+        Some(Json::List(l)) if !l.is_empty() => match &l[0] { Json::Str(s) => Some(s.clone()), _ => return bad_value() },
+        Some(Json::List(_)) => None,
+        _ => return bad_value(),
+    };
+    if !(text.find("<COLLECTION").is_some_and(|c0| text[c0..].contains("</COLLECTION>"))) {
+        return tk::exit(format!("{} doesn't look like a Traktor collection (no COLLECTION section).", path.display()));
+    }
+    let p = tt::unload_pass(text, &tracks)?;
+    let mut new_text = p.text;
+    let fname = folder_name(&g);
+    if let Some(nf) = native_folder.as_deref().filter(|_| !new_text.contains(&format!("NAME=\"{}\"", library::traktor::esc(GENRE_FOLDER)))) {
+        let (t, swapped) = library::traktor::swap_root_folder(&new_text, &fname, nf)?;
+        new_text = if swapped.is_none() { library::traktor::insert_root_node(&t, nf)? } else { t };
+    } else {
+        new_text = library::traktor::remove_root_folder(&new_text, &fname)?.0;
+    }
+    let stats: Vec<(String, Json)> = vec![("collection".into(), Json::Str(path.display().to_string())), ("bpm".into(), bpm_j),
+        ("restored".into(), Json::Int(p.restored)), ("kept_your_changes".into(), Json::Int(p.kept_your_changes)),
+        ("kept".into(), Json::List(p.kept.into_iter().map(Json::Str).collect()))];
+    Ok(Unloaded { text: new_text, stats, clock })
 }
 
 fn change_list(v: &Json) -> Result<Vec<tt::Change>, Error> {
@@ -3592,46 +3756,12 @@ fn tempo_native(ns: &Namespace, say: &dyn Fn()) -> Result<Json, Error> {
         None => view_collection(&st)?,
     };
     tk::check_closed(dry, "these changes")?;
-    let bpm_j = jget(&st, "bpm").cloned().unwrap_or(Json::Null);
-    let g = tk::g(&bpm_j)?;
-    let Some(Json::Object(tr)) = jget(&st, "tracks") else { return bad_value() };
-    let mut tracks = HashMap::new();
-    for (k, v) in tr {
-        tracks.insert(k.clone(), change_list(v)?);
-    }
-    let native_folder = match jget(&st, "native_folder") {
-        None | Some(Json::Null) => None,
-        Some(Json::Str(s)) => Some(s.clone()).filter(|s| !s.is_empty()),
-        _ => return bad_value(),
-    };
-    let clock = match jget(&st, "clock") {
-        None | Some(Json::Null) => None,
-        Some(Json::List(l)) if !l.is_empty() => match &l[0] { Json::Str(s) => Some(s.clone()), _ => return bad_value() },
-        Some(Json::List(_)) => None,
-        _ => return bad_value(),
-    };
+    let g = tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?;
     say();
     let text = library::traktor::read_text(&path)?;
-    if !(text.find("<COLLECTION").is_some_and(|c0| text[c0..].contains("</COLLECTION>"))) {
-        return tk::exit(format!("{} doesn't look like a Traktor collection (no COLLECTION section).", path.display()));
-    }
-    let p = tt::unload_pass(&text, &tracks)?;
-    let mut new_text = p.text;
-    let fname = folder_name(&g);
-    if let Some(nf) = native_folder.as_deref().filter(|_| !new_text.contains(&format!("NAME=\"{}\"", library::traktor::esc(GENRE_FOLDER)))) {
-        let (t, swapped) = library::traktor::swap_root_folder(&new_text, &fname, nf)?;
-        new_text = if swapped.is_none() { library::traktor::insert_root_node(&t, nf)? } else { t };
-    } else {
-        new_text = library::traktor::remove_root_folder(&new_text, &fname)?.0;
-    }
-    let mut stats: Vec<(String, Json)> = vec![("collection".into(), Json::Str(path.display().to_string())), ("bpm".into(), bpm_j.clone()),
-        ("restored".into(), Json::Int(p.restored)), ("kept_your_changes".into(), Json::Int(p.kept_your_changes)),
-        ("kept".into(), Json::List(p.kept.into_iter().map(Json::Str).collect()))];
+    let Unloaded { text: new_text, mut stats, clock } = unload_text(&st, &text, &path)?;
     if !dry {
-        // the view as you left it (the folder is gone if the data folder was copied without it)
-        let vh = host::home().join(format!("at-{g}"));
-        std::fs::create_dir_all(&vh)?;
-        std::fs::write(vh.join("collection.nml"), &text)?;
+        save_view_left(&g, &text)?;
     }
     tk::save(&path, &text, &new_text, &mut stats, dry, TEMPO_BACKUP_PREFIX)?;
     if let Some(y) = clock {
@@ -3653,8 +3783,7 @@ fn tempo_native(ns: &Namespace, say: &dyn Fn()) -> Result<Json, Error> {
 fn tempo_load_rb(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
     let dry = truthy(ns, "dry_run");
     if let Some(st) = tk::tempo_state()? {
-        return tk::exit(format!("The {} BPM view is already loaded ({}). Switch back first: dj-track-analyzer tempo native",
-                                tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?, jtext(jget(&st, "collection"))));
+        return already_loaded(&st, bpm);
     }
     let g = tt::fmt_g(bpm);
     let mut con = view_db(bpm)?;
@@ -3730,6 +3859,12 @@ fn load_any(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
 /// the view.
 fn tempo_switch(ns: &Namespace, action: &str, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
     let lex = truthy(ns, "lexicon");
+    if action == "load" && (truthy(ns, "switch") || truthy(ns, "previous")) {
+        if lex {
+            return tk::exit("Going straight from one tempo view to another works in Traktor only, without --lexicon.");
+        }
+        return switch_views(ns, (!truthy(ns, "previous")).then_some(bpm), say);
+    }
     if action == "load" {
         return if lex { lexicon::load_with(ns, bpm, say) } else { load_any(ns, bpm, say) };
     }

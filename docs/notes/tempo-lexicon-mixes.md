@@ -128,6 +128,14 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   Rescanned with the track's own level (2026-12-08, 490 tracks at 135 / 145 / 165): every colour within 0.1 of 0, `tempo report` has 91 / 125 / 143
   on another colour (held ones stay), −0.35 / −0.34 / −0.30 a +10 %, LUFS within 0.1 of the track's on average; 28-29 min a tempo. Round trip byte-identical (except an old "Hype NN" in INFO RATING, which `load` strips for good); real Traktor 4
   opened, rewrote and closed a loaded NML and `native` still matched every value.
+- Switch (2026-12-09, Traktor only): `tempo load --switch` = native then load in one write (`native.rs::switch_views`:
+  `unload_text` then `build_view` on its result, so the preview is the real change and one backup holds the collection
+  before); the clock keeps yours from the state. The state's `previous` (a list, a stack) gets the view it came from;
+  `tempo load --previous` (job `tempo_switch_undo`, the undo of `tempo_switch`) pops it. Rekordbox refuses: its preview
+  can't stack two changes in master.db. Not `--back`: `tempo … --b 2.5` was an abbreviation of `--bpm` (CLI goldens).
+  A plain load while a view is loaded refuses, naming the Tempo view tab's buttons (`already_loaded`). The page's header
+  line (libNote) offers Load / Switch / back to normal when the page shows another tempo than the DJ app has
+  (`tempoMatch`); never writes by itself.
 - Backups: `collection.nml.before-tempo-view-…`, `Traktor Settings.tsi.before-tempo-view-…` (`traktor --undo`
   ignores them). `traktor.refuse_if_tempo_view` blocks sync/write_hype/set_colors/undo while loaded.
 - Traktor re-reads file tags on deck load / Check Consistency when the file's mtime ≠ ENTRY MODIFIED_DATE/TIME

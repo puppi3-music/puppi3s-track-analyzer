@@ -27,8 +27,8 @@ const ENDED_KEEP: usize = 10;
 /// traktor --undo has no preview; the page asks first
 const NO_DRY_RUN: [&str; 4] = ["traktor_undo", "sync_undo", "copy_undo", "install"];
 /// jobs.TOUCHES_TRAKTOR (= EITHER_APP: each writes to the chosen DJ app): in a container these need "closed" first
-const TOUCHES_TRAKTOR: [&str; 15] = ["names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo",
-    "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native"];
+const TOUCHES_TRAKTOR: [&str; 17] = ["names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo",
+    "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native", "tempo_switch", "tempo_switch_undo"];
 /// jobs.STEPS["analyze_mix"]: a mix analysis' stages stand in for [n/total] lines
 const MIX_STEPS: [&str; 6] = ["decoding", "measuring loudness", "running the style model", "moods, instruments",
     "building the timeline", "checking against the tracklist"];

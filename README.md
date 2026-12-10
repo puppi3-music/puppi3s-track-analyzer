@@ -424,6 +424,7 @@ The writers are there too, each with **Preview…** first (the command's `--dry-
 | Recolour clear disagreements | `colors review --apply --yes` (also on the Colours tab) | `traktor --undo` |
 | Recolour or keep the listed tracks you pick | Mark rows **Approve** / **Keep** in the Colours tab (or tick several), then **Write…** (`colors review --apply --planned`; one by one: `--track PATH`) | `traktor --undo` |
 | Load into Traktor (tempo view) | `tempo load` (`--lexicon` when ticked; also on the Tempo view tab) | `tempo native` |
+| Switch Traktor to another tempo view | `tempo load --bpm 165 --switch` (Tempo view tab, or the header line's button) | `tempo load --previous` |
 | Undo the last change to Traktor | `traktor --undo` (refuses if Traktor saved since; no `--force` from the page) | |
 
 With Rekordbox chosen, the buttons say Rekordbox instead of Traktor. The writers refuse while your DJ app is open, exactly as in a terminal; the preview says so and offers **Check again**. The Hype tab has the Comment button as well.
@@ -970,6 +971,17 @@ dj-track-analyzer tempo load                         # switch Traktor to the vie
 dj-track-analyzer tempo native                       # switch back (this is the undo)
 ```
 
+With a view already loaded, `load` refuses. To go from that view straight to another tempo (Traktor only), use
+`--switch`: one write, and the preview shows what really changes. `--previous` is its undo, back to the view Traktor
+had before. On the page: **Switch Traktor to 165 BPM…** on the Tempo view tab, or the button in the line under the
+header when the page shows another tempo than Traktor has.
+
+```bash
+dj-track-analyzer tempo load --bpm 165 --switch --dry-run   # preview
+dj-track-analyzer tempo load --bpm 165 --switch             # from the loaded view straight to 165
+dj-track-analyzer tempo load --previous                     # undo: back to the view before
+```
+
 While loaded, Traktor shows per track:
 - **Genre**: the genres heard at the view tempo.
 - **Colour**: *your* colour, moved by how far the model thinks the track shifts at that tempo next to the rest of your collection (your Blue, one step harder → Green). Uncoloured tracks stay uncoloured.
@@ -998,6 +1010,8 @@ Safety while the view is loaded:
 | `--out <file>` | `export`, `nml` | Write somewhere else | `at-<bpm>/` |
 | `--dry-run` | `load`, `native` | Show what would change | off |
 | `--force` | `load` | Load even while Traktor writes tags to files | off |
+| `--switch` | `load` | Go straight from the loaded view to this one, in one write (Traktor only, not with `--lexicon`); with no view loaded, a plain load | off |
+| `--previous` | `load` | Load the view Traktor had before the last `--switch` again (that switch's undo); `--bpm` is ignored | off |
 | `--lexicon` | `load`, `native` | Switch Lexicon too (below) | off |
 | `--nml <path>` | all | Another collection | newest Traktor folder |
 

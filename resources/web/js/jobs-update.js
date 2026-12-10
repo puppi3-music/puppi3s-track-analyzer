@@ -157,7 +157,7 @@ function jobBar() {
 
 // What a writer reported, readably: the counts, notes, a few examples, and everything else folded away.
 const HIDE = new Set(["dry_run", "app", "undone", "changed", "collection", "examples", "changes", "smartlists", "backup", "undo", "fields", "note", "warning",
-  "now_loaded", "clock", "track_changes", "list_changes", "smartlist_folder", "kept", "restored_from", "restart", "after_steps", "moved_to", "moved", "not_moved"]);
+  "now_loaded", "switched", "clock", "track_changes", "list_changes", "smartlist_folder", "kept", "restored_from", "restart", "after_steps", "moved_to", "moved", "not_moved"]);
 const LABELS = { would_write: "files that would get a new tag", written: "files tagged", would_restore: "files that would get their old tags back",
   would_mark_up_to_date: "files that have their names already, so only the analyzer and your DJ app catch up", marked_up_to_date: "files that had their names already: the analyzer and your DJ app caught up",
   restored: "files given their old tags back", skipped_changed_since_scan: "skipped: changed on disk since the scan (scan again first)",
@@ -186,7 +186,7 @@ function resultSummary(r, depth = 0, act = "", dry = true) {
   return `${table}
     ${nums.length ? `<ul style="max-height:none">${nums.map(([k, v]) => `<li>${esc(human(k))}: <b>${v}</b></li>`).join("")}</ul>` : ""}
     ${r.warning ? `<div class="warnbox">${esc(forPage(r.warning))}</div>` : ""}
-    ${[typeof r.skipped === "string" && r.skipped && `Skipped: ${r.skipped}`, r.skipped_why, r.undone && `Put back: ${r.undone.join(", ")}`, r.note, r.clock && `Clock: ${r.clock}`, r.now_loaded && `Now loaded: ${r.now_loaded}`, !list_changes && r.smartlist_folder && `Smartlist folder: ${r.smartlist_folder}`]
+    ${[typeof r.skipped === "string" && r.skipped && `Skipped: ${r.skipped}`, r.skipped_why, r.undone && `Put back: ${r.undone.join(", ")}`, r.switched && `Switched: ${r.switched}`, r.note, r.clock && `Clock: ${r.clock}`, r.now_loaded && `Now loaded: ${r.now_loaded}`, !list_changes && r.smartlist_folder && `Smartlist folder: ${r.smartlist_folder}`]
       .filter(Boolean).map(t => `<div class="small">${esc(t)}</div>`).join("")}
     ${left.length ? `<div class="small" style="margin-top:6px"><b>Left alone</b></div><ul>${left.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${!list_changes && Array.isArray(r.smartlists) && r.smartlists.length ? `<div class="small muted">${r.smartlists.length} Smartlists: ${esc(r.smartlists.join(", "))}</div>` : ""}
@@ -260,7 +260,7 @@ function nothingToDo(r) {  // as the CLI's say_if_nothing
   const counts = ["written", "would_write", "would_mark_up_to_date", "marked_up_to_date", "restored", "would_restore", "top_genre_changed"].filter(k => k in r).map(k => r[k]);
   return (flags.length && !flags.some(Boolean)) || (!flags.length && counts.length && !counts.some(Boolean));
 }
-const TOUCHES_TRAKTOR = new Set(["names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo", "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native"]);
+const TOUCHES_TRAKTOR = new Set(["names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo", "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native", "tempo_switch", "tempo_switch_undo"]);
 const NAMES = new Set(["names", "names_undo"]);  // file tags, plus Traktor's stamps
 const NO_PREVIEW = new Set(["traktor_undo", "sync_undo", "copy_undo"]);
 const MULTI = new Set(["sync", "copy"]);  // several steps: the preview ticks which to write

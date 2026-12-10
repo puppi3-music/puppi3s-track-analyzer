@@ -344,6 +344,56 @@ fn set_manual_genre(lib: &Lib, path: &std::path::Path, value: &str) {
     con.execute("UPDATE tracks SET genre=?1, my_genre=?1 WHERE path=?2", [value, p]).unwrap();
 }
 
+/// Straight from one tempo view to another (the page's "Switch Traktor to 165 BPM…"): one write whose preview shows
+/// what really changes, and its undo (`tempo load --previous`) back to the view before, as it was; then back to normal,
+/// as it was before any view. A plain load while a view is loaded points to the page's buttons.
+#[test]
+fn switch_between_tempo_views_and_back() {
+    let lib = library();
+    lib.scan();
+    let first = lib.files[0].to_str().unwrap();
+    for (b, genre) in [("145", "Techno"), ("165", "Trance")] {
+        lib.cli(&["tempo", "scan", "--bpm", b, "--workers", "1"]);
+        let c = rusqlite::Connection::open(lib.data.join(format!("at-{b}")).join("collection.db")).unwrap();
+        c.execute("UPDATE tracks SET genre = NULL, genre_2 = NULL, genre_3 = NULL, hype = NULL, color_position = 2.0, \
+                   native_color_position = 2.0", []).unwrap();
+        assert_eq!(c.execute("UPDATE tracks SET genre = ?1 WHERE path = ?2", [genre, first]).unwrap(), 1);
+    }
+    let read = || std::fs::read_to_string(&lib.nml).unwrap();
+    let genre = || attr(info_of(&lib.entries(), &lib.files[0]), "GENRE").map(str::to_string);
+    let state = || store::pyjson::loads(&std::fs::read_to_string(lib.data.join("tempo-loaded.json")).unwrap()).unwrap();
+    let original = read();
+    lib.cli(&["tempo", "load", "--bpm", "145"]);
+    let at145 = read();
+    assert_eq!(genre().as_deref(), Some("Techno"));
+
+    let r = lib.run(&["tempo", "load", "--bpm", "165"]);
+    assert!(r.code != 0 && r.both().contains("Switch Traktor back to normal… on the Tempo view tab")
+            && r.both().contains("Switch Traktor to 165 BPM…") && !r.both().contains("dj-track-analyzer tempo"), "{}", r.both());
+
+    let pre = lib.job_json(&["tempo", "load", "--bpm", "165", "--switch", "--dry-run"]);
+    let show = store::pyjson::dumps(&pre);
+    assert_eq!(str_of(at(&pre, "switched")), "145 BPM view → 165 BPM view", "{show}");
+    assert!(matches!(at(&pre, "changed"), Json::Bool(true)) && show.contains("Trance"), "{show}");
+    assert_eq!(read(), at145, "a preview writes nothing");
+
+    lib.cli(&["tempo", "load", "--bpm", "165", "--switch"]);
+    let at165 = read();
+    assert_eq!(genre().as_deref(), Some("Trance"));
+    assert!(at165.contains("Genres @165 (Track Analyzer)") && !at165.contains("Genres @145 (Track Analyzer)"));
+    let st = state();
+    assert_eq!((num(at(&st, "bpm")), list(at(&st, "previous")).iter().map(num).collect::<Vec<_>>()), (165.0, vec![145.0]));
+
+    lib.cli(&["tempo", "load", "--previous"]);
+    assert_eq!(read(), at145, "the switch's undo: the 145 BPM view as it was");
+    assert!(get(&state(), "previous").is_none());
+    let r = lib.run(&["tempo", "load", "--previous"]);
+    assert!(r.code != 0 && r.both().contains("wasn't switched to from another view"), "{}", r.both());
+
+    lib.cli(&["tempo", "native"]);
+    assert_eq!(read(), original);
+}
+
 /// The tempo view loaded, then collection.nml moved (another computer, another folder): switching back finds it
 /// through the collection chosen on the Setup tab, and the normal writers still see the view there.
 #[test]

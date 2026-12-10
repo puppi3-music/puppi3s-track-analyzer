@@ -32,6 +32,10 @@ function libNote() {
     : `${esc(VIEWAPP())}'s Genre, Colour and Comment show the tracks as heard at <b>${v} BPM</b>.`);  // the chip before it names the view
   if (usesLib && shown) parts.push(`This page shows <b>every track at ${esc(shown)} BPM</b>: as heard stretched to that tempo with key lock.`);
   if (!SNAP && usesLib && shown && shown !== v) parts.push(`${v ? esc(VIEWAPP()) : DJ()} itself has ${v ? `the ${v} BPM ${term("tempo")}` : `<b>no ${term("tempo")}</b> loaded (each track's own values)`}.`);
+  // where to change it back: the View menu's row, or the link (data-native: tracks.js's handler)
+  if (!SNAP && usesLib && shown) parts.push(`To change what this page shows: <b>View</b> → This page shows → <button class="linkish" data-native>Own BPM</button>.`);
+  // the DJ app holding another tempo than this page shows: one button to match it (a preview first, never by itself)
+  if (!SNAP && usesLib && (shown || null) !== (v ? +v : null)) parts.push(tempoMatchBtn(shown, "mini"));
   $("#libtext").innerHTML = parts.join(" "); n.hidden = !parts.length && $("#loaded").hidden;  // the chip leads the line (docs/UX.md L2)
 }
 function loadedChips() {  // what Traktor (and Lexicon, if you use it) has loaded right now, on every tab

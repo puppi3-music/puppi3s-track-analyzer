@@ -84,7 +84,7 @@ pub(super) struct Write<'a> {
 }
 
 /// The jobs whose undo leaves no put-back backup to know it by: the undo says so itself.
-const SAYS_UNDONE: [&str; 3] = ["untag", "names_undo", "tempo_native"];
+const SAYS_UNDONE: [&str; 4] = ["untag", "names_undo", "tempo_native", "tempo_switch_undo"];
 /// Undoes that put the DJ app's backup back: the backup says so. update: the update card has its own way back.
 const NOT_NOTED: [&str; 5] = ["traktor_undo", "sync_undo", "copy_undo", "update", "update_undo"];
 
@@ -282,6 +282,9 @@ fn undoable(e: &Json, backups: &[Backup], app: &str) -> bool {
         "" => false,
         "untag" => true,
         "names_undo" | "tempo_native" | "edit" => text(e, "app") == app,
+        // a switch: while the view it came from is still the one to go back to
+        "tempo_switch_undo" => text(e, "app") == app && tk::tempo_state().ok().flatten()
+            .is_some_and(|st| matches!(jget(&st, "previous"), Some(Json::List(l)) if !l.is_empty())),
         "sync_undo" => record(SYNC_LAST),
         "copy_undo" => record(COPY_LAST),
         // the plain undo puts the newest backup back: it has to be this change's

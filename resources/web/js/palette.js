@@ -27,6 +27,7 @@ function paletteActions() {
   for (const l of L?.libraries || []) if (l.id !== S.lib) add(l.bpm ? `Show tracks as at ${l.bpm} BPM` : "Show tracks at their own BPM", () => setLib(l.id), { also: "tempo view this page shows normal", note: "on this page only" });
   if (L?.loaded_view || L?.lexicon_view) add(`Switch ${viewApps(L).join(" and ")} back to normal…`, tempoNative, { also: `tempo view unload ${L.loaded_view || L.lexicon_view} BPM`, note: "shows what changes first" });
   if (!L?.loaded_view) for (const l of L?.libraries || []) if (l.bpm) add(`Load the ${l.bpm} BPM view into ${DJ()}…`, () => tempoLoad(l.bpm), { also: "tempo view", note: "shows what changes first" });
+  if (L?.loaded_view && VIEWAPP() === "Traktor") for (const l of L.libraries || []) if (l.bpm && l.bpm !== +L.loaded_view) add(`Switch Traktor to the ${l.bpm} BPM view…`, () => tempoSwitch(l.bpm), { also: "tempo view load", note: "shows what changes first" });
   add("Export snapshot", () => { const a = document.createElement("a"); a.href = "/export"; a.download = ""; document.body.append(a); a.click(); a.remove(); }, { also: "save download html share", note: "every tab in one HTML file" });
   if (L?.mode) add(SIMPLE() ? "Switch to Full" : "Switch to Simple", () => setMode(SIMPLE() ? "full" : "simple"), { also: "mode view" });
   const now = document.documentElement.dataset.theme || "";

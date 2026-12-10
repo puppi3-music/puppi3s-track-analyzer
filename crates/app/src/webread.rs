@@ -2526,9 +2526,9 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
 }
 
 /// jobs.UNDO.
-pub(super) const UNDO: [(&str, &str); 11] = [("update", "update_undo"), ("tag", "untag"), ("traktor", "traktor_undo"), ("hype_traktor", "traktor_undo"),
+pub(super) const UNDO: [(&str, &str); 12] = [("update", "update_undo"), ("tag", "untag"), ("traktor", "traktor_undo"), ("hype_traktor", "traktor_undo"),
     ("colors_apply", "traktor_undo"), ("colors_recolour", "traktor_undo"), ("colors_write_marked", "traktor_undo"),
-    ("tempo_load", "tempo_native"), ("sync", "sync_undo"), ("copy", "copy_undo"), ("names", "names_undo")];
+    ("tempo_load", "tempo_native"), ("tempo_switch", "tempo_switch_undo"), ("sync", "sync_undo"), ("copy", "copy_undo"), ("names", "names_undo")];
 
 /// str(OSError): "[Errno 2] No such file or directory: '…'" as Rust words it (the message without the type).
 fn os_error_str(e: &std::io::Error) -> String {

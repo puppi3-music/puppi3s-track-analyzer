@@ -27,7 +27,7 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 | Timeline of a DJ mix (genre per 2 min) | `analyze` on a file over 12 min | ✅ |
 | Clip suggestions from a recorded mix, previews and full-quality clips cut from the finished video | `analyze --highlights`, `clips` | ✅ |
 | Undo changes to Traktor | `traktor --undo` | ✅ |
-| The catalogue as heard at one tempo with key lock (145 by default, `--bpm` for any): genres, colours, hype; own CSV + NML; swap Traktor to it and back | `tempo scan / report / load / native` | ✅ |
+| The catalogue as heard at one tempo with key lock (145 by default, `--bpm` for any): genres, colours, hype; own CSV + NML; swap Traktor to it and back, or straight from one view to another | `tempo scan / report / load / native`, `load --switch` / `--previous` | ✅ |
 | Redo a tempo view's genres, colours, hype after rule or colour changes (seconds) | `tempo refresh` | ✅ |
 | The same view in Lexicon (genre, colour, hype in Comment and Energy, smartlists) | `tempo load --lexicon` / `native --lexicon` | 🧪 load tested on real Lexicon; `native --lexicon` only against a stand-in API |
 | Everything in a local web page: charts, track list, hype, colours, tempo view, mixes; a snapshot file to share | `web` | ✅ |

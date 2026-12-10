@@ -128,3 +128,13 @@ test("stepping to a row in a closed fold opens the fold", () => {
   p.run('stepRow(1, "c")');
   assert.deepEqual([p.focused.at(-1), more.open], ["d", true]);
 });
+
+test("the header's tempo button: load, switch straight from one view to another (Traktor), or back to normal", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(part("hype-colours-tempo", "function tempoMatch", "const tempoMatchBtn") + "this.tempoMatch = tempoMatch;", ctx);
+  const m = (want, loaded, app = "Traktor") => plain(ctx.tempoMatch(want, { loaded_view: loaded }, "Traktor", app));
+  assert.deepEqual(m(145, null), { act: "load", text: "Load 145 BPM into Traktor…" });
+  assert.deepEqual(m(165, 145), { act: "switch", text: "Switch Traktor to 165 BPM…" });
+  assert.deepEqual(m(null, 145), { act: "native", text: "Switch Traktor back to normal…" });
+  assert.deepEqual(m(165, 145, "Rekordbox"), { act: "native", text: "Switch Rekordbox back to normal…" });  // no straight switch there
+});

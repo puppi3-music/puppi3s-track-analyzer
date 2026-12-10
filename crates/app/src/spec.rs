@@ -202,6 +202,8 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("load / native: show what would change"));
         p.add(Arg::flag(&["--force"], "force").help("load: even while Traktor is set to write tags to your files"));
         p.add(Arg::flag(&["--lexicon"], "lexicon").help("load / native: switch Lexicon too (Lexicon open, Settings → Integrations → Local API on)"));
+        p.add(Arg::flag(&["--switch"], "switch").help("load: go straight from the view Traktor has loaded to this one, in one step"));
+        p.add(Arg::flag(&["--previous"], "previous").help("load: the view loaded before the last --switch again (its undo)"));
         p.add(Arg::opt(&["--limit"], "limit").ty(Ty::Int).default(Json::Int(15)).help("report: tracks per list"));
         p.add(Arg::flag(&["--json"], "json").help("report: print JSON"));
     }

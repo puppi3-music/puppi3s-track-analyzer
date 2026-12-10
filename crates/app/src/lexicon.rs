@@ -317,8 +317,8 @@ fn backup(tag: &str) -> Result<String, Error> {
 /// lexicon.load(bpm, folder, view_db(bpm), shifted_colour, dry_run): its stats.
 fn load(bpm: f64, bpm_j: &Json, folder: &str, dry: bool) -> Result<Json, Error> {
     if let Some(st) = loaded()? {
-        return tk::exit(format!("The {} BPM view is already loaded in Lexicon (since {}). Switch back first: \
-                                 dj-track-analyzer tempo native --lexicon", tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?,
+        return tk::exit(format!("The {} BPM view is already loaded in Lexicon (since {}). Switch back first (Switch \
+                                 … back to normal… on the Tempo view tab).", tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?,
                                 py_str(jget(&st, "loaded_at").unwrap_or(&Json::Null))));
     }
     // build
@@ -467,8 +467,8 @@ pub(super) fn load_with(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json
         && jget(st, "bpm").and_then(jnum) != Some(bpm)
     {
         let was = tk::g(jget(st, "bpm").unwrap_or(&Json::Null))?;
-        return tk::exit(format!("Traktor has the {was} BPM view loaded. Use --bpm {was}, or switch back first: \
-                                 dj-track-analyzer tempo native"));
+        return tk::exit(format!("Traktor has the {was} BPM view loaded. Load that one into Lexicon too, or switch \
+                                 Traktor back first (Switch Traktor back to normal… on the Tempo view tab)."));
     }
     let traktor = match st {
         Some(_) => Json::Str(format!("{g} BPM view already loaded, left as is")),
