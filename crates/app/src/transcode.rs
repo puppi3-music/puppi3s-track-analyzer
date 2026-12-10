@@ -234,6 +234,8 @@ fn make(rec: &Path, out: &[(&'static str, PathBuf)], want: &Want, mp3: &Want, kn
         x.extend(a(&["-map", "0:a:0", "-af", af, "-f", "null", "-"]));
         x
     };
+    // A 16-bit recording gives a 16-bit WAV and FLAC (24-bit ones are a third bigger, with nothing heard for it); others 24-bit.
+    let sixteen = probe(rec, &["-select_streams", "a:0", "-show_entries", "stream=sample_fmt"])?.starts_with("s16");
     let (mut filters, mut length, mut measured) = (vec![], dur, None);
     let mut cut = None;
     if known.is_some() {
@@ -300,15 +302,21 @@ fn make(rec: &Path, out: &[(&'static str, PathBuf)], want: &Want, mp3: &Want, kn
     args.push(rec.into());
     let parts = Parts(out.iter().map(|(_, f)| f.with_file_name(format!(".{}.part", f.file_name().unwrap_or_default().to_string_lossy()))).collect());
     for ((format, _), tmp) in out.iter().zip(&parts.0) {
-        let filters = if *format == "mp3" { &own } else { &filters };
+        let mut filters = if *format == "mp3" { own.clone() } else { filters.clone() };
+        // back to 16 bits after a gain: dithered, not just rounded (a plain cut stays the recording's samples)
+        if sixteen && *format != "mp3" && filters.iter().any(|f| !f.starts_with("atrim") && !f.starts_with("asetpts")) {
+            filters.push("aresample=osf=s16:dither_method=triangular".into());
+        }
         args.extend(a(&["-map", "0:a", "-map_metadata", "0"]));
         if !filters.is_empty() {
             args.extend(a(&["-af", &filters.join(",")]));
         }
-        args.extend(match *format {
-            "mp3" => a(&["-c:a", "libmp3lame", "-b:a", &format!("{}k", want.bitrate), "-id3v2_version", "3"]),
-            "flac" => a(&["-c:a", "flac", "-compression_level", "8"]),
-            _ => a(&["-c:a", "pcm_s24le", "-rf64", "auto"]), // as fine as the FLAC
+        args.extend(match (*format, sixteen) {
+            ("mp3", _) => a(&["-c:a", "libmp3lame", "-b:a", &format!("{}k", want.bitrate), "-id3v2_version", "3"]),
+            ("flac", true) => a(&["-c:a", "flac", "-compression_level", "8", "-sample_fmt", "s16"]),
+            ("flac", false) => a(&["-c:a", "flac", "-compression_level", "8"]),
+            (_, true) => a(&["-c:a", "pcm_s16le", "-rf64", "auto"]), // as fine as the FLAC
+            (_, false) => a(&["-c:a", "pcm_s24le", "-rf64", "auto"]),
         });
         args.extend(a(&["-f", format]));
         args.push(tmp.into());

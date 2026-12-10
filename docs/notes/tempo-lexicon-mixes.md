@@ -14,6 +14,8 @@
 - `mixes --transcode` (`crates/app/src/transcode.rs`, job `mix_transcode`): the passes of a shell script it replaces, its FLAC and MP3 bit for bit:
   silencedetect, loudnorm (measuring), then one ffmpeg with an output per format, each its own `-af` (an asplit would share
   one sample format). The gain is plain `volume` when it fits under the ceiling, else loudnorm limits (aiming 0.5 dB under it).
+  WAV and FLAC keep a 16-bit recording's 16 bits (TPDF-dithered after a gain; a plain silence cut stays bit-exact), else 24-bit:
+  a 24-bit FLAC of a gained 16-bit hour came out 14% bigger than Traktor's WAV (820 vs 720 MB), the 16-bit one ~470 MB (2026-12-10).
   LAME raises the true peak (0.6 dB on a limited hour at 320 kbps), so the MP3 can have its own levels (`--mp3-lufs`, `--mp3-ceiling`; the dialog's default
   is 0.4 dB under the rest's, the command's the same as the rest's). One over the higher of the two ceilings gets `again` in `mix-copies.json`: the job's
   options to make it with (`lower`: limited lower by what it was over plus 0.1 dB, which cost 0.1 LUFS; a plain gain that much quieter), and the page asks

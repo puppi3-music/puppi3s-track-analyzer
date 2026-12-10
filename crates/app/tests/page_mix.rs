@@ -365,6 +365,12 @@ fn transcoding_a_mix() {
     let got = copies(&web, "0/a.json");
     assert!(got.len() == 3 && got.iter().all(|x| !x.1 && (num(&x.2) + 14.0).abs() < 0.15), "{got:?}");
     assert!((wav_seconds(&f("a transcoded.wav")) - 10.0).abs() < 0.05);
+    // a 16-bit recording: 16-bit files (24-bit FLACs came out bigger than the recording)
+    let wav = std::fs::read(f("a transcoded.wav")).unwrap();
+    let fmt = wav.windows(4).position(|w| w == b"fmt ").unwrap();
+    assert_eq!(u16::from_le_bytes([wav[fmt + 22], wav[fmt + 23]]), 16);
+    let fl = std::fs::read(f("a.flac")).unwrap(); // STREAMINFO, the first block
+    assert_eq!((((fl[20] & 1) << 4) | (fl[21] >> 4)) + 1, 16);
 
     // again: what's there stays unless asked
     let flac = std::fs::read(f("a.flac")).unwrap();
