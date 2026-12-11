@@ -1,4 +1,4 @@
-"""Compare the CLI surface in the code with what README.md, docs/GUIDE.html and docs/IDEAS.md mention.
+"""Compare the CLI surface in the code with what README.md, docs/GUIDE.html and docs/IDEAS.md mention (the guide counts with its command line page, docs/commands/terminal.html).
 
 Run from the repo's root, with the binary built:  python3 .claude/skills/update-docs/scripts/doc_drift.py
 Read-only. Prints the real CLI (commands, options, defaults; read from the binary, cli_spec.py), then what each doc is missing,
@@ -9,6 +9,7 @@ import re
 from cli_spec import ROOT, spec
 
 DOCS = ["README.md", "docs/GUIDE.html", "docs/IDEAS.md"]
+TERMINAL = "docs/commands/terminal.html"  # the guide's command line
 NOT_OURS = {"--directory", "--version", "--project", "--python", "--extra", "--inexact",  # uv / tool flags the docs may show
             "--rm", "--help"}  # docker compose run --rm; argparse's own
 
@@ -16,6 +17,8 @@ NOT_OURS = {"--directory", "--version", "--project", "--python", "--extra", "--i
 def main() -> None:
     cli = spec()
     docs = {d: (ROOT / d).read_text() if (ROOT / d).exists() else "" for d in DOCS}
+    guide = docs["docs/GUIDE.html"]
+    docs["docs/GUIDE.html"] += (ROOT / TERMINAL).read_text()
 
     print("== CLI in the code ==")
     for cmd, opts in cli.items():
@@ -59,7 +62,7 @@ def main() -> None:
         print(f"  {d}: {', '.join(stale) or 'none'}")
 
     print("\n== docs/GUIDE.html links ==")
-    g = docs["docs/GUIDE.html"]
+    g = guide
     ids = set(re.findall(r'\bid="([^"]+)"', g))
     bad = [h for h in re.findall(r'href="#([^"]+)"', g) if h not in ids]
     files = [f for f in re.findall(r'href="([^"#:]+)"', g) if not (ROOT / "docs" / f).exists()]

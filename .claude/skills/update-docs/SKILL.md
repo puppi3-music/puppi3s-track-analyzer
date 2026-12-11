@@ -14,7 +14,7 @@ on *behaviour* (not just wording), that may be a bug: ask the user which is righ
 | Doc | Reader | Job |
 |---|---|---|
 | `README.md` | someone installing or looking something up | Install, every command and option, how the analysis works, LLM setup, settings. The full reference. |
-| `docs/GUIDE.html` | the user on a normal day, in a browser | Task-first: "I bought new tracks" → what to run, what you'll see, how to read it, how to undo. Self-contained (no external files besides Google Fonts). |
+| `docs/GUIDE.html` | the user on a normal day, in a browser | Task-first: "I bought new tracks" → what to run, what you'll see, how to read it, how to undo. Opens from disk and offline: nothing from the web; its look, menu and search are `docs/commands/ref.css`, `ref.js`, `search.js`, shared with the command reference. What a tab's filters, columns and buttons do is on its own page, `docs/commands/tabs.html`; the tasks as commands, all commands, useful options and reading the output are on `docs/commands/terminal.html`. |
 | `docs/IDEAS.md` | the user planning | What exists (short), ideas by theme with status. Not a manual. |
 | `CLAUDE.md` | Claude, for any contributor (public), loaded every session | Short: overview, working style, a one-line-per-file map pointing at the notes. Keep it under ~6 KB; detail goes in docs/notes. No personal details. |
 | `docs/notes/*.md` | Claude, read on demand (public) | Per-module architecture, verified technical facts, `bugs.md` (bugs not to reintroduce), `tried.md` (no gain). Dense is fine. New facts go in the matching file. |
@@ -65,11 +65,11 @@ One or two items per fresh session is cheaper than all of them in one long sessi
 pass cost 60k tokens as the context grew 55k → 95k).
 
 1. **Commands**: `python3 .claude/skills/update-docs/scripts/guide_commands.py` parses every command in
-   GUIDE.html with the real parser. Rejections from placeholders (`X`, `a|b`, pipes) are expected.
+   GUIDE.html with the real parser; run it with `docs/commands/terminal.html` too. Rejections from placeholders (`X`, `a|b`, pipes) are expected.
 2. **Options and links**: `doc_drift.py` (step 1). For the command reference (`docs/commands/*.html`, one page per area):
    `python3 .claude/skills/update-docs/scripts/ref_coverage.py` lists every command, action and option its page misses.
-   After changing a reference page, rebuild its search index with `ref_index.py` (`--check` says if it's stale; a test fails if so).
-3. **Button, tab, filter and step names**: `python3 .claude/skills/update-docs/scripts/guide_labels.py` lists bold
+   After changing the guide or a reference page, rebuild the search index with `ref_index.py` (`--check` says if it's stale; a test fails if so).
+3. **Button, tab, filter and step names**: `python3 .claude/skills/update-docs/scripts/guide_labels.py` (then with `docs/commands/tabs.html`) lists bold
    names not found in the page (`${…}` counts as a wildcard). Prose labels are noise; names the page builds from
    a variable alone (`Scan ${APPLIB}`) need a manual grep.
 4. **The Setup tab's steps**: every `step(…, n, "Title"` in `resources/web/js/setup.js` appears in the guide's Setup list.
@@ -128,9 +128,19 @@ dropping a section), ask the user first; they prefer to decide.
 
 **docs/GUIDE.html** (opened locally in a browser): load the `artifact-design` skill first and follow its
 craft guidance (type scale, spacing, colour tokens, dark mode, phone width). Keep what already works:
-- the colour-scale strip (Traktor Red → Magenta), the sticky nav, copy buttons on commands, light/dark via
+- the opening (search, "New here?", every task as a link), the top bar, the menu beside the text, copy buttons on commands, light/dark via
   `:root` tokens + `prefers-color-scheme` + a `data-theme` toggle.
-- Fully self-contained: inline CSS/JS only, works from `file://`, no CDN dependencies.
+- A task (`h3.task`) has one line on what it's for, a `.glance` line (Takes / Needs / Undo; leave out a time nobody measured), one
+  short path of steps, beside a picture when `docs/img/` has a fitting one (`.side`, `ol.do`, `.crop`), and everything else in `.folds`:
+  `<details id="<task>-…">`, its title worded as the reader would ask. Every fold needs an id: the search lists it by its title and
+  `ref.js` opens it when a link leads there. The menu, the opening's lists and the heading use the same name.
+- What a tab shows, its filters, columns and buttons go on `docs/commands/tabs.html` ("What's on each tab"), by tab; the task links there
+  (`.lookup`), and the tab links back to its tasks. Its pictures carry numbers (`.pins`, placed in % of the picture) for the list under them:
+  move them when a picture in `docs/img/` is taken again. What moves off the guide's page goes in `MOVED` in `ref.js`, so its old address works.
+- Commands go on `docs/commands/terminal.html` ("Command line"): a task there has the guide's own name and order, `id="cli-<task>"`.
+- The app's colours and the system's typeface, in `docs/commands/ref.css` (one look for the guide and the command
+  reference). Works from `file://`: no CDN, no web fonts, no `fetch`.
+- A new task goes in the menu and in the opening's lists too. Old `#anchors` keep working.
 - Readable measure (~70 ch), clear hierarchy, cards for "do / don't", tables for options and outputs.
 - After editing, open it (`open docs/GUIDE.html`) or screenshot it if a browser tool is available, in both light
   and dark and at phone width. Check the console for JS errors.

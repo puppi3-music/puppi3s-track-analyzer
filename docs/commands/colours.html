@@ -4,15 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Colours · Command reference · Puppi3's Track Analyzer</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=JetBrains+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
 </head>
 <body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="../GUIDE.html"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="../GUIDE.html">Guide</a><a href="tabs.html">What's on each tab</a><a href="terminal.html" aria-current="true">Command line</a></nav>
+  <div class="rs" data-ref-search=""></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
 <div class="layout">
 <nav class="toc" aria-label="Command reference">
-  <div class="brand"><i style="background:var(--red)"></i><i style="background:var(--orange)"></i><i style="background:var(--yellow)"></i><i style="background:var(--green)"></i><i style="background:var(--blue)"></i><i style="background:var(--violet)"></i><i style="background:var(--magenta)"></i><a href="index.html">Commands</a></div>
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
   <a href="index.html">All areas</a>
   <a href="colours.html" aria-current="page">Colours</a>
   <a class="sub" href="#before">Before you start</a>
@@ -30,8 +35,11 @@
   <a href="tempo.html">Tempo view</a>
   <a href="mixes.html">Mixes and clips</a>
   <a href="app.html">The app itself</a>
-  <div class="group">Guide</div>
-  <a href="../GUIDE.html#cli">Tasks from a terminal</a>
+  <div class="group">Command line</div>
+  <a href="terminal.html#cli-tasks">Tasks from a terminal</a>
+  <a href="terminal.html#commands">All commands in a table</a>
+  <a href="terminal.html#results">Reading the output</a>
+  </div>
 </nav>
 
 <main>
@@ -41,7 +49,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>dj-track-analyzer colors &lt;action&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command as <code>dj-track-analyzer colors &lt;action&gt;</code>, in any folder. <a href="index.html#running">Running a command</a> shows how to set that up once.</li>
   <li>Scan your tracks first (<code>scan --traktor</code>): the colour model learns from the analysis of each track's sound.</li>
   <li>Your colours are read from your DJ app: Traktor's <code>collection.nml</code>, or Rekordbox's library. Quit the app first so your latest changes are saved.</li>
   <li>While a <a href="tempo.html">tempo view</a> is loaded into Traktor, the colours there aren't yours, so these commands refuse. Switch back first with <code>tempo native</code>.</li>
@@ -155,7 +163,7 @@ dj-track-analyzer colors review --kept --forget "part of the name"</pre></div>
   <li class="ok"><b>Read only</b>, fine with your DJ app open</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer colors explain</pre></div>
-<p>It prints tables, starting with the number of coloured tracks per colour. How to read them: <a href="../GUIDE.html#res-explain">Reading <code>colors explain</code></a> in the guide.</p>
+<p>It prints tables, starting with the number of coloured tracks per colour. How to read them: <a href="terminal.html#res-explain">Reading <code>colors explain</code></a>.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
@@ -262,7 +270,6 @@ dj-track-analyzer colors switch --use both</pre></div>
 <footer class="legal">Puppi3's Track Analyzer · <a href="index.html">Command reference</a> · <a href="../GUIDE.html">Guide</a></footer>
 </main>
 </div>
-<button class="theme" id="theme" type="button" aria-label="Switch light or dark">◐ Theme</button>
 <script src="ref.js"></script>
 </body>
 </html>

@@ -4,15 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mixes and clips · Command reference · Puppi3's Track Analyzer</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=JetBrains+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
 </head>
 <body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="../GUIDE.html"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="../GUIDE.html">Guide</a><a href="tabs.html">What's on each tab</a><a href="terminal.html" aria-current="true">Command line</a></nav>
+  <div class="rs" data-ref-search=""></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
 <div class="layout">
 <nav class="toc" aria-label="Command reference">
-  <div class="brand"><i style="background:var(--red)"></i><i style="background:var(--orange)"></i><i style="background:var(--yellow)"></i><i style="background:var(--green)"></i><i style="background:var(--blue)"></i><i style="background:var(--violet)"></i><i style="background:var(--magenta)"></i><a href="index.html">Commands</a></div>
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
   <a href="index.html">All areas</a>
   <a href="colours.html">Colours</a>
   <a href="library.html">Library and analysis</a>
@@ -30,8 +35,11 @@
   <a class="sub" href="#clips-describe">clips describe</a>
   <a class="sub" href="#all-options">All options</a>
   <a href="app.html">The app itself</a>
-  <div class="group">Guide</div>
-  <a href="../GUIDE.html#cli">Tasks from a terminal</a>
+  <div class="group">Command line</div>
+  <a href="terminal.html#cli-tasks">Tasks from a terminal</a>
+  <a href="terminal.html#commands">All commands in a table</a>
+  <a href="terminal.html#results">Reading the output</a>
+  </div>
 </nav>
 
 <main>
@@ -41,7 +49,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command as <code>dj-track-analyzer &lt;command&gt;</code>, in any folder. <a href="index.html#running">Running a command</a> shows how to set that up once.</li>
   <li>Any file over 12 minutes is treated as a DJ mix by <a href="library.html#analyze">analyze</a>: it gets a timeline and a readable summary after the JSON. The options on this page add the rest.</li>
   <li>The tracklist check needs Traktor's history file of the session. Traktor writes it when it closes, so close Traktor once after the set. Its own recordings carry their start time in the name (<code>Recording_2026-01-31_22h00m00s.wav</code>); for any other name give <code>--start</code>.</li>
   <li><b>Scan your music first</b> (<a href="library.html#scan">scan</a>): the per-track check compares the mix with each track alone. With a <a href="tempo.html">tempo view</a> near the tempo you played, it also shows what your mixing changed.</li>
@@ -262,7 +270,6 @@ dj-track-analyzer clips describe logs/mix.json clip-1.mp4 clip-2.mp4 --offset 0:
 <footer class="legal">Puppi3's Track Analyzer · <a href="index.html">Command reference</a> · <a href="../GUIDE.html">Guide</a></footer>
 </main>
 </div>
-<button class="theme" id="theme" type="button" aria-label="Switch light or dark">◐ Theme</button>
 <script src="ref.js"></script>
 </body>
 </html>

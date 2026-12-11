@@ -1,10 +1,14 @@
-"""Take the README's screenshots (docs/img/) from your own scanned library, with every track name, artist, album and
+"""Take the README's and the guide's screenshots (docs/img/) from your own scanned library, with every track name, artist, album and
 file path replaced by made-up ones in the browser first. Starts the built binary's `web` on a spare port (nothing
 opened, nothing written; sh scripts/app-build.sh first), then drives headless Chrome (readme_shots.mjs; needs
-Chrome/Brave/Chromium and node 22+). Plain python3, from anywhere.
+Chrome/Brave/Chromium and node 22+; with ffmpeg the files come out half the size). Plain python3, from anywhere.
 
     python3 scripts/readme_shots.py                   # the first track with your own cues
     python3 scripts/readme_shots.py --track "Title"   # a track whose path contains this
+    python3 scripts/readme_shots.py --only hype,mixes --out /tmp/shots
+
+The pictures, each -light and -dark: overview, new-tracks, sync, genres, hype, tempo, mixes, track, cues. Tempo needs a
+scanned tempo view and mixes an analysed mix.
 
 Look at every picture before committing: the swap covers what the page shows today, not text added later.
 """
@@ -22,6 +26,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SHOTS = ["overview", "new-tracks", "sync", "genres", "hype", "tempo", "mixes", "track", "cues"]
 OUT = HERE.parent / "docs" / "img"
 
 
@@ -49,11 +54,26 @@ def start() -> str:
     raise SystemExit("the app didn't start")
 
 
+def shrink(pictures: list[Path]) -> None:
+    """Each PNG with a palette of its own 255 colours: half the size, and it looks the same. They ship in the app."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return print("  no ffmpeg on the PATH: the pictures stay twice the size they could be")
+    for p in pictures:
+        small = p.with_suffix(".small.png")
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(p), "-vf", "split[a][b];[a]palettegen=max_colors=255:reserve_transparent=0:"
+                        "stats_mode=full[p];[b][p]paletteuse=dither=none", str(small)], check=True)
+        small.replace(p) if small.stat().st_size < p.stat().st_size else small.unlink()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--track", help="text in the path of the track to show (default: the first with your own cues)")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--only", help="just these pictures, with commas (track also takes cues): " + ", ".join(SHOTS))
     a = ap.parse_args()
+    if wrong := set((a.only or "").split(",")) - {"", *SHOTS}:
+        raise SystemExit(f"no such picture: {', '.join(sorted(wrong))}")
     chrome = next((p for p in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                                "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
                                shutil.which("chromium") or "", shutil.which("google-chrome") or ""] if p and Path(p).exists()), None)
@@ -68,7 +88,9 @@ def main() -> None:
     if not tracks:
         raise SystemExit("no scanned track with your own cues" + (f" matches {a.track!r}" if a.track else ""))
     a.out.mkdir(parents=True, exist_ok=True)
-    subprocess.run([node, str(HERE / "readme_shots.mjs"), chrome, base, str(a.out), tracks[0]], check=True, timeout=600)
+    began = time.time()
+    subprocess.run([node, str(HERE / "readme_shots.mjs"), chrome, base, str(a.out), tracks[0], a.only or ""], check=True, timeout=600)
+    shrink([p for p in a.out.glob("*.png") if p.stat().st_mtime >= began - 1])
 
 
 if __name__ == "__main__":

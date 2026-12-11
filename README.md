@@ -340,7 +340,7 @@ dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 | `--csv <file>` | Write the spreadsheet somewhere else | `collection.csv` in the data folder |
 
 **Results:**
-- `collection.csv` in the [data folder](#where-your-data-is), a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/#results)). Write it again any time with `dj-track-analyzer export [file]`.
+- `collection.csv` in the [data folder](#where-your-data-is), a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/commands/terminal.html#res-csv)). Write it again any time with `dj-track-analyzer export [file]`.
 - A database that the hype and colour tools read.
 - `dj-track-analyzer stats`: tracks per genre with average BPM, common keys, a BPM histogram, tracks per colour.
 
@@ -1227,7 +1227,7 @@ puppi3s-track-analyzer/
 │   ├── GUIDE.html          day-to-day guide, web page first (published on GitHub Pages)
 │   ├── commands/           the command reference, a page per area
 │   ├── IDEAS.md            features, ideas, what was tried
-│   └── img/                the README's screenshots
+│   └── img/                the README's and the guide's screenshots
 ├── scripts/                app-build.sh (the build), readme_shots.py (the screenshots, names made up)
 ├── data/                   a clone's models, caches, database and trained models (not in git; elsewhere the data folder)
 ├── logs/                   a clone's saved command output (`… 2>&1 | tee logs/scan.txt`), not in git
@@ -1238,12 +1238,12 @@ puppi3s-track-analyzer/
 
 ## Good to know
 
-- **Accuracy.** BPM and key are measured from the audio, as whole BPMs and one key per track. The BPM is Essentia's, then moved by up to 2.6 to the tempo that fits the beat of the whole track best: on a test collection of 509 tracks, 506 got the BPM Traktor has, against 449 with Essentia's alone. A track where no tempo stands out keeps Essentia's, and a mix's segments always have it. The Setup tab's **BPM measured** (at **Your music, scanned**) switches to Essentia's at once; after switching back, scan again. Traktor's BPM wins where it has one. The key comes from a small neural network, [MusicalKeyCNN](https://github.com/puppi3-music/MusicalKeyCNN-CKA). It agreed with Traktor's key on 75% of a test collection of about 470 tracks, against 58% for Essentia's key-finder (which mixed up major and minor of the same root on 19%). Neither is ground truth, and Traktor's key wins where it has one. Genres and colours are model predictions: read the scores as confidence.
+- **Accuracy.** BPM and key are measured from the audio, as whole BPMs and one key per track. The BPM is Essentia's, then moved by up to 2.6 to the tempo that fits the beat of the whole track best: on a test collection of 509 tracks, 506 got the BPM Traktor has, against 449 with Essentia's alone. A track where no tempo stands out keeps Essentia's, and a mix's segments always have it. The Setup tab's **BPM measured** (at **Your music, scanned**) switches to Essentia's at once; after switching back, scan again. Traktor's BPM wins where it has one. The key comes from a small neural network, [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN). It agreed with Traktor's key on 75% of a test collection of about 470 tracks, against 58% for Essentia's key-finder (which mixed up major and minor of the same root on 19%). Neither is ground truth, and Traktor's key wins where it has one. Genres and colours are model predictions: read the scores as confidence.
 - **Surround (5.1) files** are mixed down to stereo with FFmpeg's standard downmix.
 - **Licences.** This project and Essentia are AGPL.
   - The models it downloads (EffNet, MAEST and the heads on top of them) are by the Music Technology Group of Universitat Pompeu Fabra, from [Essentia's models](https://essentia.upf.edu/models/) (Setup downloads an unchanged copy from [this repo's `models-essentia-1` release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-essentia-1) first), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use only (MTG licenses them for other uses). Personal use is fine.
   - `dsp/` re-implements parts of Essentia (AGPL), FFTW (GPL) and libsamplerate (BSD) so that it gives their results. Each is credited, with its licence, in [`dsp/NOTICE.md`](dsp/NOTICE.md).
-  - The key model (`crates/features`' KeyNet and its weights `resources/starter/keynet.npz`) is from [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN), Copyright (c) 2025 Alexander Sommer, MIT License (full text in [`resources/starter/keynet.LICENSE`](resources/starter/keynet.LICENSE)). It's taken via the fork [MusicalKeyCNN-CKA](https://github.com/puppi3-music/MusicalKeyCNN-CKA); its design is KeyNet by Korzeniowski & Widmer (ISMIR 2018).
+  - The key model (`crates/features`' KeyNet and its weights `resources/starter/keynet.npz`) is from [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN), Copyright (c) 2025 Alexander Sommer, MIT License (full text in [`resources/starter/keynet.LICENSE`](resources/starter/keynet.LICENSE)). It's taken via the fork [MusicalKeyCNN-CKA](https://github.com/a1ex90/MusicalKeyCNN); its design is KeyNet by Korzeniowski & Widmer (ISMIR 2018).
   - Demucs and its weights are MIT, © Meta Platforms; ONNX Runtime, which runs it, is MIT, © Microsoft. TensorFlow is Apache-2.0, © Google; FFmpeg is LGPL-3.0 or later, and the x264 and x265 it's built with are GPL-2.0 or later, used as GPL-3.0.
 
   Every third-party project, package and licence is listed in [`THIRD-PARTY.md`](THIRD-PARTY.md).

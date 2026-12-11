@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What's on each tab · Puppi3's Track Analyzer Guide</title>
+<link rel="stylesheet" href="ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
+</head>
+<body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="../GUIDE.html"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="../GUIDE.html">Guide</a><a href="tabs.html" aria-current="page">What's on each tab</a><a href="terminal.html">Command line</a></nav>
+  <div class="rs" data-ref-search="" data-guide></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
+  <a class="h" href="#tab-overview">Overview</a>
+  <a class="sub" href="#overview-keys">The key wheel</a>
+  <a class="sub" href="#overview-notes">The sentences on the Overview</a>
+  <a class="h" href="#tab-tracks">Tracks</a>
+  <a class="sub" href="#tracks-filter">Search and filters</a>
+  <a class="sub" href="#tracks-columns">Sort, and choose the columns</a>
+  <a class="sub" href="#tracks-many">Change many tracks at once</a>
+  <a class="h" href="#tab-panel">A track's panel</a>
+  <a class="sub" href="#panel-cues">Cues and phrases</a>
+  <a class="h" href="#tab-hype">Hype</a>
+  <a class="sub" href="#hype-columns">The Hype list's filters and columns</a>
+  <a class="h" href="#tab-colours">Colours</a>
+  <a class="sub" href="#check-colours-gap">The tracks that disagree</a>
+  <a class="sub" href="#read-colours">The Colours tab's other cards</a>
+  <a class="h" href="#tab-tempo">Tempo view</a>
+  <a class="sub" href="#tempo-tab">What the Tempo view shows</a>
+  <a class="h" href="#tab-mixes">Mixes</a>
+  <a class="sub" href="#mixes-shows">What a mix shows</a>
+  <a class="sub" href="#mixes-list">Sort the list, and delete older copies</a>
+  <a class="sub" href="#mixes-sub-how">How sub-mixes are picked, and their options</a>
+  <a class="h" href="#tab-files">Files</a>
+  <a class="h" href="#tab-setup">Setup</a>
+  <a class="h" href="#find">Finding anything</a>
+  <a class="h" href="#view">Simple, Full and View</a>
+  <a class="h" href="#keys">Keyboard keys</a>
+  <a class="h" href="#reading">What the numbers and marks mean</a>
+  </div>
+</nav>
+
+<main>
+<h1 id="top">What's on each tab</h1>
+<p class="lede">Every tab of the app's page: what it shows, and what its filters, columns and buttons do. Want to get something done? <a href="../GUIDE.html#tasks">The tasks</a> say how, step by step.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Tab</th><th>What it's for</th></tr></thead>
+<tbody>
+<tr><td><a href="#tab-overview"><b>Overview</b></a></td><td>Your collection at a glance: genres, BPM, colours, keys. Click a bar, column or tile to list those tracks.</td></tr>
+<tr><td><a href="#tab-tracks"><b>Tracks</b></a></td><td>Search, filter and sort every track. Click one for <a href="#tab-panel">its panel</a>: analysis, what mixes well with it, waveform, cue points and beat grid.</td></tr>
+<tr><td><a href="#tab-hype"><b>Hype</b></a></td><td>Tracks by hype (1–10), filtered by colour, BPM and key.</td></tr>
+<tr><td><a href="#tab-colours"><b>Colours</b></a></td><td>What your colours mean, and the tracks whose sound disagrees with the colour you gave them.</td></tr>
+<tr><td><a href="#tab-tempo"><b>Tempo view</b></a></td><td>Your catalogue as heard at the tempo you play at (once you've scanned one).</td></tr>
+<tr><td><a href="#tab-mixes"><b>Mixes</b></a> / <a href="#tab-files"><b>Files</b></a></td><td>Saved analyses of your recorded mixes, and other saved results.</td></tr>
+<tr><td><a href="#tab-setup"><b>Setup</b></a></td><td>A checklist from a fresh install to everything in Traktor, with a button for each step.</td></tr>
+</tbody></table></div>
+<p>On a phone the tabs are in a bar at the bottom, the rarer ones under <b>More</b>. While a tempo view is loaded in Traktor or Lexicon, a label under the tabs says so on every tab (see <a href="../GUIDE.html#tempo">Hear it at my play tempo</a>).</p>
+
+<h2 id="tab-overview">Overview</h2>
+<p>Your whole collection at a glance. With a <a href="../GUIDE.html#tempo">tempo view</a> picked under <b>View</b>, it shows that instead. The <b>Tempo views</b> card, at the end, says which views you've scanned and whether one is loaded (on Simple: under <b>Details</b>).</p>
+<figure class="shot pinned"><div class="pins">
+  <div class="cut" style="aspect-ratio:1990/1535"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/overview-dark.png">
+    <img src="../img/overview-light.png" alt="The Overview tab: the tabs, search and View at the top; four number tiles; then cards for genres, BPM, colours and the key wheel">
+  </picture></div>
+  <span class="pad" style="left:23.5%;top:0.0%" aria-hidden="true">1</span>
+  <span class="pad" style="left:80.4%;top:0.0%" aria-hidden="true">2</span>
+  <span class="pad" style="left:94.7%;top:0.0%" aria-hidden="true">3</span>
+  <span class="pad" style="left:1.5%;top:12.7%" aria-hidden="true">4</span>
+  <span class="pad" style="left:1.5%;top:25.2%" aria-hidden="true">5</span>
+  <span class="pad" style="left:50.6%;top:25.2%" aria-hidden="true">6</span>
+  <span class="pad" style="left:1.5%;top:58.0%" aria-hidden="true">7</span>
+  <span class="pad" style="left:50.6%;top:48.7%" aria-hidden="true">8</span>
+</div></figure>
+<ol class="pinlist">
+  <li><b>Tabs.</b> The number on Tracks is how many you have. A dot says why it's there when you point at it: corrections to your cues on Tracks, something to do on Setup.</li>
+  <li><b>Search or do…</b> Jump to a track, a mix, a tab or a button by typing its name: <a href="#find">Finding anything</a>.</li>
+  <li><b>View.</b> Simple or Full, how keys are named, and the tempo you're looking at: <a href="#view">Simple, Full and View</a>.</li>
+  <li><b>Numbers.</b> Your tracks, genres, the BPM most of them are at, and the last one analysed. Click one to see what it counts; the last one goes to Setup, to scan new music.</li>
+  <li><b>Genres.</b> Tracks per genre, with their average BPM. Click a bar to list them.</li>
+  <li><b>BPM.</b> Where your collection sits. Click a column to list those tracks.</li>
+  <li><b>Colours.</b> The colours you set, and the predicted one where you haven't.</li>
+  <li><b>Keys.</b> How many tracks you have in each key. Click one to see <a href="#overview-keys">what mixes with it</a>.</li>
+</ol>
+
+<h3 id="overview-keys">The key wheel</h3>
+<p><b>Keys</b> on the Overview is a Camelot wheel, or Open Key or Musical as <b>View</b> → <b>Keys</b> names them (the scale under it shows which blue means more tracks). Point at a key to see its name and what mixes with it: a solid outline mixes smoothly, a dashed one is a bigger change.</p>
+<p>Click it to keep it there, then click an outlined key to see just its tracks, or <b>Show all</b> for every track that mixes. Click <b>clear</b> in the middle or press <kbd>Esc</kbd> to let go of it.</p>
+
+<h3 id="overview-notes">The sentences on the Overview</h3>
+<p>On Simple, a few sentences say what stands out, like <i>"Most of your tracks are 120–129 BPM"</i> or <i>"16 tracks have no cue points yet"</i>. Each links to those tracks. With nothing to say, there are none.</p>
+
+<h2 id="tab-tracks">Tracks</h2>
+<p>Every track, to search, filter and sort. Click one for <a href="#tab-panel">its panel</a>.</p>
+<figure class="shot pinned"><div class="pins">
+  <div class="cut" style="aspect-ratio:1100/800"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/new-tracks-dark.png">
+    <img src="../img/new-tracks-light.png" alt="The Tracks tab listing the tracks without a colour in Traktor: a notice at the top, the filters, then the list with five tracks ticked and the Accept suggestions menu open" loading="lazy">
+  </picture></div>
+  <span class="pad" style="left:0%;top:9.4%" aria-hidden="true">1</span>
+  <span class="pad" style="left:0.2%;top:31.9%" aria-hidden="true">2</span>
+  <span class="pad" style="left:89%;top:38.5%" aria-hidden="true">3</span>
+  <span class="pad" style="left:35.5%;top:44.4%" aria-hidden="true">4</span>
+  <span class="pad" style="left:0.2%;top:50.5%" aria-hidden="true">5</span>
+  <span class="pad" style="left:14%;top:61.6%" aria-hidden="true">6</span>
+</div></figure>
+<ol class="pinlist">
+  <li><b>A notice</b> when new tracks aren't scanned yet or have no colour: <a href="../GUIDE.html#new-tracks">I bought new tracks</a>.</li>
+  <li><b>Filters.</b> Genre, colour, BPM, key and more: <a href="#tracks-filter">Search and filters</a>.</li>
+  <li><b>Columns.</b> Pick what the list shows: <a href="#tracks-columns">Sort, and choose the columns</a>.</li>
+  <li><b>Labels.</b> A filter in use. <b>✕</b> takes it off, <b>Save view</b> keeps the set of them.</li>
+  <li><b>The bar for ticked tracks.</b> It shows once you tick one: <a href="#tracks-many">Change many tracks at once</a>.</li>
+  <li><b>Colour.</b> With a <b>?</b> it's the app's suggestion: your DJ app has none for the track yet.</li>
+</ol>
+<p class="lookup">In the guide: <a href="../GUIDE.html#understand">Understand my collection</a> · <a href="../GUIDE.html#understand-views">Save a set of filters</a> · <a href="../GUIDE.html#hold">Keep a genre or colour</a></p>
+
+<h3 id="tracks-filter">Search and filters</h3>
+<ul>
+  <li><b>Search</b> artist, title, file, album or folder: every word you type has to be somewhere in them. Put quotes around words that belong together.</li>
+  <li><b>Filter</b> by genre, colour, BPM range or key. Each filter in use shows as a label above the list: <b>✕</b> takes it off. <b>mixes with it</b> shows every key that mixes with the one you pick.</li>
+  <li>The menu that starts at <b>All tracks</b> narrows to tracks with or without cues, grids to check and more.</li>
+  <li>The menus list only choices that have tracks with your other filters: with key 11A on, only genres you have in 11A. The number by each is how many tracks it would list.</li>
+  <li><b>Or type a filter</b> into the search field: <code>bpm:124-128</code>, <code>key:8A~</code> (everything that mixes with 8A), <code>hype:&gt;=7</code>, <code>colour:red,orange</code>, <code>genre:"tech house"</code>, <code>added:30d</code> (the last 30 days). A <code>-</code> in front leaves those tracks out. Press space or Enter to turn it into a label; click a label to change it. <kbd>?</kbd> lists more.</li>
+</ul>
+<p>On Simple, <b>mixes with it</b> and the last three menus (tracks or mixes, held or not, cues and grids) are under <b>More filters</b>. On a phone, all of them are behind <b>Filters</b>.</p>
+
+<h3 id="tracks-columns">Sort, and choose the columns</h3>
+<p>Click a column to sort. Right-click the column headers to pick which columns show, and drag a header to move its column. Every column sorts, and the page remembers your columns.</p>
+<p>Besides the usual ones you can add your DJ app's own fields (label, comment, rating, play count, date added, release date, bitrate, size, remixer and more: the list follows the app chosen on the Setup tab) and this app's file name, folder, file type and loudness range.</p>
+<p>The <b>Columns</b> button, at the end of the filters, opens the same list of columns.</p>
+
+<h3 id="tracks-many">Change many tracks at once</h3>
+<p>Tick tracks to do something with all of them, in the bar that appears:</p>
+<ul>
+  <li><b>Set colour</b></li>
+  <li><b>Accept suggestions</b>: each track's suggested colour, new cues, or both; or <b>Genres</b>: the genre the table shows goes into your DJ app, and your files' tags stay as they are</li>
+  <li><b>Copy as text</b>, <b>Export CSV</b>, <b>Reanalyse</b>, <b>Hold</b></li>
+</ul>
+<p>Colours, genres and cues wait in the bar at the bottom until you press <b>Review &amp; write…</b> there.</p>
+
+<h2 id="tab-panel">A track's panel</h2>
+<p>Click a track in any list to open it.</p>
+<figure class="shot pinned"><div class="pins">
+  <div class="cut" style="aspect-ratio:1932/1918"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/track-dark.png">
+    <img src="../img/track-light.png" alt="A track's panel: BPM and key from Traktor and from the analyzer, colour with the model's guess and confidence, hype, loudness, the colour scale with your colour and the model's position, then genres, Discogs styles, moods and instruments">
+  </picture></div>
+  <span class="pad" style="left:72.5%;top:0.7%" aria-hidden="true">1</span>
+  <span class="pad" style="left:82.4%;top:0.7%" aria-hidden="true">2</span>
+  <span class="pad" style="left:90.2%;top:0.7%" aria-hidden="true">3</span>
+  <span class="pad" style="left:0.0%;top:16.1%" aria-hidden="true">4</span>
+  <span class="pad" style="left:90.7%;top:9.4%" aria-hidden="true">5</span>
+  <span class="pad" style="left:0.0%;top:30.8%" aria-hidden="true">6</span>
+  <span class="pad" style="left:0.0%;top:56.9%" aria-hidden="true">7</span>
+  <span class="pad" style="left:0.0%;top:86.7%" aria-hidden="true">8</span>
+</div><figcaption>A track's panel: Traktor's BPM and key next to the analyzer's, your colour next to the model's, hype, and what the models hear.</figcaption></figure>
+<ol class="pinlist">
+  <li><b>‹ ›</b> The track before and after it in the list.</li>
+  <li><b>✎ Edit</b> changes BPM, key, colour, genre or hype by hand. Colour, key and genre go into Traktor too (Rekordbox: colour and genre).</li>
+  <li><b>⇤ Wide</b> and <b>⇥ Narrow</b>. The <b>?</b> beside Edit lists the keyboard keys.</li>
+  <li><b>The facts.</b> Traktor's BPM and key next to the analyzer's, the colour with what the model says, genre, hype, loudness and length. <b>Reanalyse</b> listens to the track again; what you set by hand stays.</li>
+  <li><b>Keys that mix with it.</b></li>
+  <li><b>Genre and style.</b> How strongly each genre and Discogs style is heard, and the genre tag in your file.</li>
+  <li><b>Mood and instruments.</b> Compare tracks with each other; the instruments aren't absolute amounts.</li>
+  <li><b>Colour scale.</b> Your colour, and where the model places the track between Red (hardest) and Magenta (prettiest).</li>
+</ol>
+<p><b>⇤ Wide</b> gives the waveform more room. On a wide window, <b>Dock</b> keeps the panel beside the list, so you can go through your tracks with it open: <b>‹ ›</b> (or <kbd>J</kbd> <kbd>K</kbd>) step through them, and dragging its edge resizes it. A page refresh keeps your filters, sort, scroll position and the open track.</p>
+<p>Further down are <b>Mixes well with</b> (<a href="../GUIDE.html#understand-next">find what mixes with a track</a>), <b>Cues and phrases</b> (below), <b>Hold genre or colour</b> (<a href="../GUIDE.html#hold">keep a genre or colour</a>) and <b>File</b>, with the album and where the file is.</p>
+
+<h3 id="panel-cues">Cues and phrases</h3>
+<p>In the panel, under the facts: the waveform, your cue points and the suggested ones, and whether the beat grid fits.</p>
+<figure class="shot pinned"><div class="pins">
+  <div class="cut" style="aspect-ratio:2000/974"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/cues-dark.png">
+    <img src="../img/cues-light.png" alt="A track's waveform coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, six loop ideas L1-L6 described by their sound, and whether the beat grid is on the kicks">
+  </picture></div>
+  <span class="pad" style="left:0.0%;top:10.5%" aria-hidden="true">1</span>
+  <span class="pad" style="left:49%;top:5.5%" aria-hidden="true">2</span>
+  <span class="pad" style="left:79.5%;top:6.4%" aria-hidden="true">3</span>
+  <span class="pad" style="left:0.0%;top:17.5%" aria-hidden="true">4</span>
+  <span class="pad" style="left:32.8%;top:21%" aria-hidden="true">5</span>
+  <span class="pad" style="left:0.0%;top:29.7%" aria-hidden="true">6</span>
+  <span class="pad" style="left:0.0%;top:42.4%" aria-hidden="true">7</span>
+  <span class="pad" style="left:0.0%;top:61.1%" aria-hidden="true">8</span>
+  <span class="pad" style="left:0.0%;top:89.2%" aria-hidden="true">9</span>
+</div><figcaption>Cues and phrases, in a track's panel: one track with its own cues and the suggested ones. (Track names in these pictures are made up.)</figcaption></figure>
+<ol class="pinlist">
+  <li><b>▶ Play</b>, with the time.</li>
+  <li><b>How it plays:</b> the volume; <b>at 135 BPM</b> plays it as a tempo view hears it; <b>follow when zoomed</b> keeps the playhead in sight; <b>click on the beat</b> adds a click on every beat of the grid, to hear whether it lands on the kick.</li>
+  <li><b>+ Cue</b> adds one where it plays. <b>Rescan track</b> measures the track again and reads its grid and cues from Traktor again.</li>
+  <li><b>Yours.</b> A pad for each of your hot cues.</li>
+  <li><b>Suggested.</b> Where the model would put cues, with the bar.</li>
+  <li><b>Loop ideas.</b> Up to six, named by what plays in them.</li>
+  <li><b>+ − Fit</b> zoom the waveform in, out, and back to the whole track.</li>
+  <li><b>The waveform.</b> Your cues on top, the suggested ones below: <a href="../GUIDE.html#cues-read">how to read it</a>.</li>
+  <li><b>Beat grid.</b> Whether the grid lines are on the kicks. <b>Check it closely</b> zooms in on them: <a href="../GUIDE.html#grids">Fix my beat grids</a>.</li>
+</ol>
+<p class="lookup">In the guide: <a href="../GUIDE.html#cues">Cue points like mine</a> · <a href="../GUIDE.html#cues-tune">Correct, move, add or delete a cue</a> · <a href="../GUIDE.html#cues-sample">Save a loop as a sample</a></p>
+
+<h2 id="tab-hype">Hype</h2>
+<p>Your tracks by hype, 1 to 10 within your own collection (<a href="#reading">how it's worked out</a>). On Simple, the list starts with the first 25; <b>All … tracks</b> under it opens the rest.</p>
+<figure class="shot pinned"><div class="pins">
+  <div class="cut" style="aspect-ratio:1200/660"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/hype-dark.png">
+    <img src="../img/hype-light.png" alt="The Hype tab: filters for colour, BPM and key, the gems and least hype first boxes, and the tracks from most hype down with stars, plays, colour, BPM and key" loading="lazy">
+  </picture></div>
+  <span class="pad" style="left:0.2%;top:23%" aria-hidden="true">1</span>
+  <span class="pad" style="left:78.6%;top:15.5%" aria-hidden="true">2</span>
+  <span class="pad" style="left:3.2%;top:34.4%" aria-hidden="true">3</span>
+  <span class="pad" style="left:40%;top:47%" aria-hidden="true">4</span>
+</div></figure>
+<ol class="pinlist">
+  <li><b>Filters.</b> Narrow the list to what fits next: <a href="#hype-columns">what each one does</a>.</li>
+  <li><b>Write to Traktor's Comment…</b> puts the scores into Traktor, to sort by them there.</li>
+  <li><b>The headers.</b> Click one to sort, right-click to pick columns.</li>
+  <li><b>A track.</b> Click it to open <a href="#tab-panel">its panel</a> and listen.</li>
+</ol>
+
+<h3 id="hype-columns">The Hype list's filters and columns</h3>
+<ul>
+  <li><b>Colour:</b> only the tracks of one colour.</li>
+  <li><b>BPM:</b> it finds tracks within 4%; change that beside the box.</li>
+  <li><b>Mixes with key:</b> only the tracks whose key mixes with the one you type.</li>
+  <li><b>gems:</b> very hype (8+) but rated 4★ or less, or played at most once.</li>
+  <li><b>least hype first</b> turns the list around.</li>
+  <li><b>Columns:</b> right-click the list's headers to pick columns, as on the Tracks tab: besides hype, stars, plays, colour, BPM and key you can add any Tracks-tab column (genre, LUFS, your DJ app's label, comment, date added and more). Drag a header to move it, click one to sort. Each list remembers its own columns.</li>
+  <li><b>Write to Traktor's Comment…</b> puts each track's hype into Traktor: <a href="../GUIDE.html#hype-traktor">See hype in Traktor</a>.</li>
+</ul>
+<p class="lookup">In the guide: <a href="../GUIDE.html#hype">Find hype tracks</a> · <a href="../GUIDE.html#hype-gems">Find tracks I underrate</a> · <a href="../GUIDE.html#sets">Plan a set, or make crates</a></p>
+
+<h2 id="tab-colours">Colours</h2>
+<p>What your colours mean, how well the app has learned them, and the tracks whose sound disagrees with the colour you gave them.</p>
+<p class="lookup">In the guide: <a href="../GUIDE.html#check-colours">Check my colours</a> · <a href="../GUIDE.html#recoloured">I recoloured some tracks</a></p>
+
+<h3 id="check-colours-gap">The tracks that disagree</h3>
+<p><b>Tracks that disagree with their colour</b> lists your colour (<b>Yours</b>) next to what the track <b>Sounds like</b>.</p>
+<p><b>Gap</b> is how many colours apart yours and the model's are, <b>Confidence</b> how sure the model is. The model judged each track without seeing its colour.</p>
+<p>Right-click the list's headers to pick columns (confidence, position on your scale, and any Tracks-tab column such as BPM, genre or your DJ app's comment); drag a header to move it, click one to sort.</p>
+
+<h3 id="read-colours">The Colours tab's other cards</h3>
+<ul>
+  <li><b>Average error per colour</b>, <b>within one colour</b>, <b>exactly right</b>: how well the scale fits, tested on tracks it didn't learn from. The error is worked out per colour and averaged, so a small colour like Violet counts as much as Red. On the test collection the scale was 1.10 colours off on average, against 1.59 for guessing the middle colour for every track.</li>
+  <li><b>Profile per colour:</b> the average of each measurement per colour, darker = highest of the row. <b>ρ</b> is how strongly it moves with your scale: + means more of it toward Magenta, − toward Red. Around ±0.3 or more is a real pattern; under ±0.1 is basically nothing. <b>plays (median)</b> and <b>purchased</b> describe how you use the tracks, not how they sound.</li>
+  <li><b>Where in a set:</b> from Traktor's History, how often each colour is played in the first, middle and last third of a session.</li>
+  <li><b>Strongest links to the scale:</b> the measurements that move most with your colours, strongest first; → Magenta means more of it in prettier tracks, → Red in harder ones.</li>
+  <li><b>Playlists:</b> your playlists with 3 or more coloured tracks, from hardest to prettiest by average colour. <b>Stands out</b> marks a colour that appears there at more than twice its usual rate (at least 2 tracks).</li>
+  <li><b>Artists:</b> whether one artist's tracks get similar colours (closer than random means yes), and the average colour of your most frequent artists.</li>
+  <li><b>Kept always:</b> the tracks you marked <b>Keep</b>, with the date. <b>Recolour them in Traktor…</b> and the recolour step in Setup skip them. <b>Forget</b> on a row takes the track off the list, so the review can suggest a new colour for it again.</li>
+</ul>
+
+<h2 id="tab-tempo">Tempo view</h2>
+<p>Your catalogue as heard at the tempo you play at, once you've scanned one. With several, pick the tempo at the top.</p>
+<figure class="shot pinned"><div class="pins">
+  <div class="cut" style="aspect-ratio:1000/660"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/tempo-dark.png">
+    <img src="../img/tempo-light.png" alt="The Tempo view tab at 145 BPM: five number tiles, then the genres at own tempo beside the genres at 145 BPM" loading="lazy">
+  </picture></div>
+  <span class="pad" style="left:86.8%;top:15.8%" aria-hidden="true">1</span>
+  <span class="pad" style="left:0.2%;top:23.2%" aria-hidden="true">2</span>
+  <span class="pad" style="left:2.1%;top:28.7%" aria-hidden="true">3</span>
+  <span class="pad" style="left:2.1%;top:46%" aria-hidden="true">4</span>
+  <span class="pad" style="left:51%;top:46%" aria-hidden="true">5</span>
+</div></figure>
+<ol class="pinlist">
+  <li><b>The tempo</b> you're looking at, when you've scanned more than one.</li>
+  <li><b>Load into Traktor…</b> shows the view in Traktor too, until you switch back: <a href="../GUIDE.html#tempo-load">Put the view into Traktor</a>.</li>
+  <li><b>Numbers.</b> How far the tempo moved, and how many tracks got another genre or colour there.</li>
+  <li><b>Genres at own tempo.</b></li>
+  <li><b>Genres at the view's tempo.</b> The same tracks, as the models hear them sped up: <a href="../GUIDE.html#tempo-trust">How far to trust it</a>.</li>
+</ol>
+
+<h3 id="tempo-tab">What the Tempo view shows</h3>
+<ul>
+  <li>genres at own tempo next to genres at the view tempo, and the most common changes</li>
+  <li>your colours at that tempo</li>
+  <li>the tracks that turn hardest (<b>Turn hardest</b>) or prettiest (<b>Turn prettiest</b>)</li>
+  <li>the tracks with the most hype there, and the biggest hype risers</li>
+</ul>
+<p>On Simple, your colours and the tracks with the most hype are in view and the rest is under <b>Details</b>.</p>
+<p class="lookup">In the guide: <a href="../GUIDE.html#tempo">Hear it at my play tempo</a> · <a href="../GUIDE.html#tempo-trust">How far to trust it</a> · <a href="../GUIDE.html#tempo-browse">Which tabs follow the view</a></p>
+
+<h2 id="tab-mixes">Mixes</h2>
+<p>Saved analyses of your recorded mixes: the list at the side, the one you click beside it.</p>
+<figure class="shot pinned"><div class="pins">
+  <div class="cut" style="aspect-ratio:1400/1094"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/mixes-dark.png">
+    <img src="../img/mixes-light.png" alt="The Mixes tab: the list of mixes at the left, and the open mix with its numbers, genre, mood, styles and a timeline of bars in the colours of the tracks played" loading="lazy">
+  </picture></div>
+  <span class="pad" style="left:0.9%;top:13.2%" aria-hidden="true">1</span>
+  <span class="pad" style="left:11.5%;top:8.2%" aria-hidden="true">2</span>
+  <span class="pad" style="left:0%;top:20.5%" aria-hidden="true">3</span>
+  <span class="pad" style="left:75.5%;top:11.5%" aria-hidden="true">4</span>
+  <span class="pad" style="left:22.6%;top:15.9%" aria-hidden="true">5</span>
+  <span class="pad" style="left:22.6%;top:47.3%" aria-hidden="true">6</span>
+  <span class="pad" style="left:22.6%;top:72.1%" aria-hidden="true">7</span>
+</div></figure>
+<ol class="pinlist">
+  <li><b>Analyse a mix…</b> Pick recordings or drop a file: <a href="../GUIDE.html#mixes">My recorded mixes</a>.</li>
+  <li><b>All N mixes</b> adds them up: <a href="../GUIDE.html#mixes-all">All my mixes together</a>.</li>
+  <li><b>Your mixes.</b> The strip is the set from start to end: height is hype, colour is the track's; grey is loudness, where there's no tracklist. Tick two to <a href="../GUIDE.html#mixes-compare">compare them</a>.</li>
+  <li><b>Transcode…</b> <a href="../GUIDE.html#mixes-upload">makes a file to upload</a>; <b>Reanalyse…</b> listens again; <b>Delete…</b> moves the result away, not your recording.</li>
+  <li><b>In numbers.</b> The set summed up, and whether its files are ready to upload.</li>
+  <li><b>Genre, mood and styles</b> of the whole mix. Click one to light up where it is.</li>
+  <li><b>Timeline.</b> A bar per stretch. Green under it is a possible sub-mix, black (white when dark) a video clip suggestion.</li>
+</ol>
+<p class="lookup">In the guide: <a href="../GUIDE.html#mixes">My recorded mixes</a> · <a href="../GUIDE.html#mixes-compare">Compare two sets</a> · <a href="../GUIDE.html#mixes-all">All my mixes together</a> · <a href="../GUIDE.html#mixes-upload">Make a file to upload</a></p>
+
+<h3 id="mixes-shows">What a mix shows</h3>
+<ul>
+  <li><b>In numbers:</b> hype, colours, tempo, vocals, how many changes of track stay in key, how often a new track comes in, loudness and peak</li>
+  <li>its genre and mood</li>
+  <li>a timeline of the set: each stretch coloured and sized by the hype and Traktor colour of the track you played, or by loudness. Click one of the mix's genres, styles or moods to light up the stretches and tracks where it is</li>
+  <li>a check of the tracklist against Traktor's history: key heard vs Traktor's, the tempo each track was played at, key lock</li>
+  <li>clip ideas</li>
+  <li>possible sub-mixes (standalone pieces): long blends that work as their own track, to post on SoundCloud (<a href="../GUIDE.html#mixes-sub">how to find them</a>)</li>
+</ul>
+
+<h3 id="mixes-list">Sort the list, and delete older copies</h3>
+<p><b>Sort</b> above the list puts your mixes in order: newest analysed, played newest or oldest first, or longest or shortest first. The page remembers your choice.</p>
+<p>Each result is saved in <code>logs/</code> (replacing an earlier analysis of that recording) and opens on the tab. A result saved somewhere else can be dropped onto the tab.</p>
+<p>When the same recording is saved more than once, the older saves say <b>older copy</b> (the overview only counts the newest). Open one and press <b>Delete…</b> to move its file to <code>logs/deleted/</code>, from where you can move it back.</p>
+
+<h3 id="mixes-sub-how">How sub-mixes are picked, and their options</h3>
+<ul>
+  <li><b>Tracks counted:</b> the two of the change and the track before or after them.</li>
+  <li><b>Short edits:</b> blends of 64 bars or more (counted in whole phrases, about 1:46 at 145 BPM) that fall short of 2:30. A moment from the set to post as one.</li>
+  <li><b>How you mix:</b> <b>I blend most of the time</b> (the default) counts a track as playing up to 12 dB under its own level; <b>Clean changes</b> only up to 6 dB, so only blends with both tracks near full level are found.</li>
+  <li><b>Near its own level:</b> no more than 12 dB under it (6 dB with Clean changes). Lower (down to 16 dB under) also counts if it's steady, changing by 1 dB or less from bar to bar, as a track played bass-down or filtered does. A track that isn't playing never reads steady like that.</li>
+  <li><b>Tracks with a stem file</b> are measured per stem, each weighted by how loud it is there. A live stem cut or bass swap then lowers the level by that stem's share instead of reading as a fade.</li>
+  <li><b>Separate tracks without a stem file</b> (off): splits those tracks into stems over the stretch where they play. Slow, a few minutes per track. Without it they're measured whole.</li>
+</ul>
+
+<h2 id="tab-files">Files</h2>
+<p>Any saved result (JSON) in the same folders as your mixes, as it was saved. Click one to open it, or drop a file from somewhere else on the tab. A mix opens nicely on the <a href="#tab-mixes">Mixes tab</a> too. Only on Full.</p>
+
+<h2 id="tab-setup">Setup</h2>
+<p>A checklist from a fresh install to everything in your DJ app. Each step says whether it's done and has its button; they run in the background, so you can use the other tabs meanwhile.</p>
+<ul>
+  <li><b>Get started:</b> the models, your DJ app, the scan and the hype scores.</li>
+  <li><b>Learn from your own work</b> and <b>Extra tools</b>, both optional: your colour scale, cue points and genres; ffmpeg, Rubber Band, the tempo view and the check of your beat grids. On Simple they're under <b>More</b>, at the end.</li>
+  <li><b>Into your files and Traktor:</b> everything that writes, each with a preview first.</li>
+  <li><b>Recent changes:</b> what was written and when, with <b>Undo…</b> on the newest one.</li>
+  <li>At the bottom, your data folder and <b>Quit the analyzer</b>.</li>
+</ul>
+<p class="lookup">In the guide: <a href="../GUIDE.html#first">The Setup tab, step by step</a> · <a href="../GUIDE.html#undo">Undo and safety</a> · <a href="../GUIDE.html#update">Updating the app</a></p>
+
+<h2 id="find">Finding anything</h2>
+<p>Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux) on any tab, or click <b>Search or do…</b> at the top. Type a few letters of what you want and press <kbd>Enter</kbd>:</p>
+<ul>
+  <li>a <b>track</b>, by title, artist or file name</li>
+  <li>a <b>mix</b> you've analysed, by its date or name, or by a track you played in it (it opens at that track). Type both to narrow it down: <kbd>rain nov</kbd> finds the mixes in November with Rain in them. Finding a mix by its tracks needs its tracklist check.</li>
+  <li>a <b>tab</b> or one of your <a href="../GUIDE.html#understand-views">saved views</a></li>
+  <li><b>something to do</b>: scan, sync, retrain, analyse a mix, switch the theme. Anything that writes shows its preview first, as its button does. One that can't run now says why.</li>
+</ul>
+<p>On the Tracks tab, the field at the top filters the list instead (see <a href="#tracks-filter">Search and filters</a>).</p>
+
+<h2 id="view">Simple, Full and View</h2>
+<p><b>View</b>, at the top right, sets how the page looks. None of it changes your DJ app:</p>
+<ul>
+  <li><b>Simple</b> shows what you need day to day, and folds the rest away. <b>Full</b> shows everything.</li>
+  <li><b>This page shows:</b> your tracks at their own tempo, or in a <a href="../GUIDE.html#tempo">tempo view</a> you've scanned</li>
+  <li><b>Comfortable</b> or <b>compact</b> rows on the Tracks tab, and <b>cover art</b> shown or hidden. Covers come from your files; a track without one shows its initials on its colour.</li>
+  <li><b>Keys</b>: how keys are named everywhere on the page, the wheel included. <b>Camelot</b> (8A), <b>Open Key</b> (1m, as Traktor names them) or <b>Musical</b> (Am, the wheel drawn as a circle of fifths with C at the top). It's the same wheel and the same rules in each: only the names change. A key you type, in the search field or a Key box, can be in any of the three.</li>
+  <li>light or dark</li>
+  <li><b>Guide</b> opens this guide in a new tab (so does the link at the foot of the page). It comes with the app, so it works offline and matches your version.</li>
+  <li><b>Export snapshot</b> saves every tab as one HTML file to keep or send. It can't change anything.</li>
+</ul>
+
+<h2 id="keys">Keyboard keys</h2>
+<p>Press <kbd>?</kbd> on any tab for the full list. The ones worth knowing:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Where</th><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td rowspan="3"><b>Anywhere</b></td><td><kbd>⌘</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>Find anything</td></tr>
+<tr><td><kbd>/</kbd></td><td>The search at the top</td></tr>
+<tr><td><kbd>G</kbd> then a letter</td><td>Go to a tab: <kbd>O</kbd> Overview, <kbd>T</kbd> Tracks, <kbd>H</kbd> Hype, <kbd>C</kbd> Colours, <kbd>V</kbd> Tempo view, <kbd>M</kbd> Mixes, <kbd>F</kbd> Files (Full only), <kbd>S</kbd> Setup</td></tr>
+<tr><td rowspan="5"><b>A list of tracks</b></td><td><kbd>J</kbd> / <kbd>K</kbd></td><td>Next / previous track. An open panel follows.</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Open the track's panel</td></tr>
+<tr><td><kbd>X</kbd></td><td>Tick the track (Tracks tab)</td></tr>
+<tr><td><kbd>⌘</kbd> + click (Windows, Linux: <kbd>Ctrl</kbd> + click)</td><td>Tick a track without opening it (Tracks and Colours tabs)</td></tr>
+<tr><td><kbd>Shift</kbd> + click</td><td>Tick every track from the last one you clicked</td></tr>
+<tr><td rowspan="6"><b>A track's panel</b></td><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+<tr><td><kbd>1</kbd>–<kbd>8</kbd></td><td>Jump to that hot cue</td></tr>
+<tr><td><kbd>C</kbd></td><td>Add a cue where it plays</td></tr>
+<tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Back / forward a bar (with <kbd>Shift</kbd>: 8 bars)</td></tr>
+<tr><td><kbd>⌘</kbd> + scroll (Windows, Linux: <kbd>Ctrl</kbd> + scroll)</td><td>Zoom the waveform in / out (or pinch; double-click zooms in, with <kbd>Shift</kbd> out)</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Close the panel</td></tr>
+</tbody></table></div>
+<p class="small">Do the single-letter keys get in your way? Turn them off at the foot of the same list.</p>
+
+<h2 id="reading">What the numbers and marks mean</h2>
+<p>The same on every tab.</p>
+<ul>
+  <li><b>Colours:</b> a <b>?</b> after a colour means it's predicted, not set by you. <b>Confidence</b> is how often tracks placed at that spot really had that colour, on tracks the model hadn't seen. Most are 20–30%, because neighbouring colours are close to a coin flip from the sound alone. The ends of the scale are clearly apart. The colours shown beside it (like Yellow–Blue) are that colour and its neighbours; the track's panel also says how sure the model is that the track is somewhere in that range.</li>
+  <li><b>Hype</b> is 1–10 within your own collection: 10 = more hype than 90% of your tracks. Half the euphoric "rave" sound (trance, hard trance, hands-up, hardstyle rather than deep or tech house), half energy (loud, party, aggressive, not relaxed). It can shift a step when you add many tracks.</li>
+  <li><b>BPM and key:</b> Traktor's where it has them (you may have fixed the grid by hand), ours beside them. In the Tracks list, a dimmed key in brackets, like 5A (8B), is the key the analyzer heard, shown only when it disagrees with Traktor's (hover for both). The filter <b>Key unsure: ours and Traktor's don't agree</b> lists the tracks where the two keys are too far apart to mix (neighbouring keys aren't listed), to check by ear. Our key agreed with Traktor's on about 75% of a test collection; neither is ground truth.</li>
+  <li><b>Instruments</b> come from a tagger trained on non-club music: compare tracks, don't read the numbers as absolute amounts.</li>
+</ul>
+
+<footer class="legal">Puppi3's Track Analyzer · <a href="../GUIDE.html">Guide</a> · <a href="index.html">Command reference</a></footer>
+</main>
+</div>
+<script src="ref.js"></script>
+</body>
+</html>

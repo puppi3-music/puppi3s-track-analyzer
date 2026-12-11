@@ -52,9 +52,3 @@ where the download has one.
 Version 1.x ran on Python, with TensorFlow, librosa, NumPy, scikit-learn, joblib, PyAV, mutagen, pyrekordbox,
 Starlette, uvicorn and (optionally) PyTorch installed from PyPI. 2.0 is one Rust program and uses none of them; their
 roles are taken by the code and crates above. 1.x's own `THIRD-PARTY.md` lists them.
-
-## Fonts
-
-The web page loads [Archivo](https://fonts.google.com/specimen/Archivo) and
-[JetBrains Mono](https://www.jetbrains.com/lp/mono/) from Google Fonts, both under the
-[SIL Open Font License 1.1](https://openfontlicense.org).

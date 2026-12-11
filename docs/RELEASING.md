@@ -31,7 +31,7 @@ Edit two files:
 - `CHANGELOG.md`: `## Unreleased` → `## 1.2.0 (YYYY-MM-DD)`. This section becomes the release notes on GitHub, so
   read it through as a user would.
 
-**Once, for 2.1.0:** take "How fast is 2.0" (and its contents link) out of `docs/GUIDE.html`; it's only news for people
+**Once, for 2.1.0:** take "How fast is 2.0" (under "How it works") out of `docs/GUIDE.html` and rerun `ref_index.py`; it's only news for people
 coming from 1.x. Then delete this paragraph.
 
 **Only if this release changes the genre list, the analysis or the models:** add a line to `AFTER` in

@@ -4,15 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Command reference · Puppi3's Track Analyzer</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=JetBrains+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
 </head>
 <body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="../GUIDE.html"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="../GUIDE.html">Guide</a><a href="tabs.html">What's on each tab</a><a href="terminal.html" aria-current="true">Command line</a></nav>
+  <div class="rs" data-ref-search=""></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
 <div class="layout">
 <nav class="toc" aria-label="Command reference">
-  <div class="brand"><i style="background:var(--red)"></i><i style="background:var(--orange)"></i><i style="background:var(--yellow)"></i><i style="background:var(--green)"></i><i style="background:var(--blue)"></i><i style="background:var(--violet)"></i><i style="background:var(--magenta)"></i><a href="index.html">Commands</a></div>
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
   <a href="index.html" aria-current="page">All areas</a>
   <a class="sub" href="#running">Running a command</a>
   <a class="sub" href="#data-folder">The data folder</a>
@@ -27,13 +32,16 @@
   <a href="tempo.html">Tempo view</a>
   <a href="mixes.html">Mixes and clips</a>
   <a href="app.html">The app itself</a>
-  <div class="group">Guide</div>
-  <a href="../GUIDE.html#cli">Tasks from a terminal</a>
+  <div class="group">Command line</div>
+  <a href="terminal.html#cli-tasks">Tasks from a terminal</a>
+  <a href="terminal.html#commands">All commands in a table</a>
+  <a href="terminal.html#results">Reading the output</a>
+  </div>
 </nav>
 
 <main>
 <h1>Command reference</h1>
-<p class="lede">Every command and every option, by area. For step-by-step tasks ("I bought new tracks") start with the <a href="../GUIDE.html#cli-tasks">guide</a>. Come here to look up what a command or option does exactly.</p>
+<p class="lede">Every command and every option, by area. For step-by-step tasks ("I bought new tracks") start with <a href="terminal.html#cli-tasks">Tasks from a terminal</a>. Come here to look up what a command or option does exactly.</p>
 
 <h2 id="running">Running a command</h2>
 <ul>
@@ -82,12 +90,11 @@
   <div class="card"><h3><a href="mixes.html">Mixes and clips</a></h3><p>Recorded mixes, tracklists, chapters, video clips.</p><p><code>analyze --tracklist</code> <code>mixes</code> <code>clips</code> <code>clips describe</code></p></div>
   <div class="card"><h3><a href="app.html">The app itself</a></h3><p>The web page, updating, the list of commands.</p><p><code>web</code> <code>update</code> <code>help</code></p></div>
 </div>
-<p>For everything on one page, see the guide's <a href="../GUIDE.html#commands">All commands</a> and <a href="../GUIDE.html#options">Useful options</a> tables. In a terminal, <code>--help</code> after a command lists its options.</p>
+<p>For everything on one page, see the <a href="terminal.html#commands">All commands</a> and <a href="terminal.html#options">Useful options</a> tables. In a terminal, <code>--help</code> after a command lists its options.</p>
 
 <footer class="legal">Puppi3's Track Analyzer · <a href="../GUIDE.html">Guide</a></footer>
 </main>
 </div>
-<button class="theme" id="theme" type="button" aria-label="Switch light or dark">◐ Theme</button>
 <script src="ref.js"></script>
 </body>
 </html>

@@ -4,15 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Library and analysis · Command reference · Puppi3's Track Analyzer</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=JetBrains+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
 </head>
 <body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="../GUIDE.html"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="../GUIDE.html">Guide</a><a href="tabs.html">What's on each tab</a><a href="terminal.html" aria-current="true">Command line</a></nav>
+  <div class="rs" data-ref-search=""></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
 <div class="layout">
 <nav class="toc" aria-label="Command reference">
-  <div class="brand"><i style="background:var(--red)"></i><i style="background:var(--orange)"></i><i style="background:var(--yellow)"></i><i style="background:var(--green)"></i><i style="background:var(--blue)"></i><i style="background:var(--violet)"></i><i style="background:var(--magenta)"></i><a href="index.html">Commands</a></div>
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
   <a href="index.html">All areas</a>
   <a href="colours.html">Colours</a>
   <a href="library.html" aria-current="page">Library and analysis</a>
@@ -31,8 +36,11 @@
   <a href="tempo.html">Tempo view</a>
   <a href="mixes.html">Mixes and clips</a>
   <a href="app.html">The app itself</a>
-  <div class="group">Guide</div>
-  <a href="../GUIDE.html#cli">Tasks from a terminal</a>
+  <div class="group">Command line</div>
+  <a href="terminal.html#cli-tasks">Tasks from a terminal</a>
+  <a href="terminal.html#commands">All commands in a table</a>
+  <a href="terminal.html#results">Reading the output</a>
+  </div>
 </nav>
 
 <main>
@@ -42,7 +50,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command as <code>dj-track-analyzer &lt;command&gt;</code>, in any folder. <a href="index.html#running">Running a command</a> shows how to set that up once.</li>
   <li>Run <code>setup</code> once first: <code>scan</code> refuses until the style models are there.</li>
   <li>None of these change your DJ app, so they're all fine with it open. Quit it before <code>scan --traktor</code> if you've just added tracks, so its collection is saved.</li>
   <li>The app keeps its results in <a href="index.html#data-folder">the data folder</a>: <code>collection.db</code> (the scan), <code>collection.csv</code> (the spreadsheet) and <code>models/</code>.</li>
@@ -245,7 +253,6 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <footer class="legal">Puppi3's Track Analyzer · <a href="index.html">Command reference</a> · <a href="../GUIDE.html">Guide</a></footer>
 </main>
 </div>
-<button class="theme" id="theme" type="button" aria-label="Switch light or dark">◐ Theme</button>
 <script src="ref.js"></script>
 </body>
 </html>

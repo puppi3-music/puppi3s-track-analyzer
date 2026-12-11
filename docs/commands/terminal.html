@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command line · Puppi3's Track Analyzer Guide</title>
+<link rel="stylesheet" href="ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
+</head>
+<body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="../GUIDE.html"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="../GUIDE.html">Guide</a><a href="tabs.html">What's on each tab</a><a href="terminal.html" aria-current="page">Command line</a></nav>
+  <div class="rs" data-ref-search=""></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
+  <a class="h" href="#cli-start">Before you start</a>
+  <a class="h" href="#cli-tasks">Tasks from a terminal</a>
+  <a class="sub" href="#cli-new-tracks">I bought new tracks</a>
+  <a class="sub" href="#cli-sync">Everything into my DJ app</a>
+  <a class="sub" href="#cli-recoloured">I recoloured some tracks</a>
+  <a class="sub" href="#cli-check-colours">Check my colours</a>
+  <a class="sub" href="#cli-hold">Keep a genre or colour</a>
+  <a class="sub" href="#cli-cues">Cue points like mine</a>
+  <a class="sub" href="#cli-grids">Fix my beat grids</a>
+  <a class="sub" href="#cli-genres">Give my tracks genres</a>
+  <a class="sub" href="#cli-model-switch">Starter model, or my own</a>
+  <a class="sub" href="#cli-hype">Find hype tracks</a>
+  <a class="sub" href="#cli-sets">Plan a set, or make crates</a>
+  <a class="sub" href="#cli-tempo">Hear it at my play tempo</a>
+  <a class="sub" href="#cli-mix">My recorded mixes</a>
+  <a class="sub" href="#cli-understand">Understand my collection</a>
+  <a class="sub" href="#cli-edit">Change one track by hand</a>
+  <a class="sub" href="#cli-one-track">Analyse one track</a>
+  <a class="sub" href="#cli-update">Updating the app</a>
+  <a class="h" href="#commands">All commands</a>
+  <a class="h" href="#options">Useful options</a>
+  <a class="h" href="#results">Reading the terminal output</a>
+  <a class="sub" href="#res-analyze">analyze (one track)</a>
+  <a class="sub" href="#res-csv">collection.csv</a>
+  <a class="sub" href="#res-explain">colors explain</a>
+  <a class="sub" href="#res-train">colors train</a>
+  <a class="sub" href="#res-review">colors review</a>
+  <a class="sub" href="#res-hype">hype</a>
+  <a class="sub" href="#res-tempo">tempo report</a>
+  <a class="sub" href="#res-apply">colors apply / traktor</a>
+  <div class="group">Command reference</div>
+  <a href="index.html">All areas</a>
+  <a href="colours.html">Colours</a>
+  <a href="library.html">Library and analysis</a>
+  <a href="genres.html">Genres and tags</a>
+  <a href="hype-sets.html">Hype, sets and crates</a>
+  <a href="cues-grids-sync.html">Cues, grids and sync</a>
+  <a href="tempo.html">Tempo view</a>
+  <a href="mixes.html">Mixes and clips</a>
+  <a href="app.html">The app itself</a>
+  </div>
+</nav>
+
+<main>
+<h1 id="top">Command line</h1>
+<p class="lede">The same jobs from a terminal: <a href="#cli-tasks">the guide's tasks as commands</a>, a table of <a href="#commands">all commands</a>, the <a href="#options">useful options</a>, and <a href="#results">how to read the output</a>.</p>
+<div class="ref-box"><b>Command reference</b><p>Every command and every option, explained one page per area. Start at the <a href="index.html">overview</a>, or go straight to an area:</p>
+<div class="ref-areas"><a href="colours.html">Colours</a><a href="library.html">Library and analysis</a><a href="genres.html">Genres and tags</a><a href="hype-sets.html">Hype, sets and crates</a><a href="cues-grids-sync.html">Cues, grids and sync</a><a href="tempo.html">Tempo view</a><a href="mixes.html">Mixes and clips</a><a href="app.html">The app itself</a></div></div>
+
+<h2 id="cli-start">Before you start</h2>
+<p>Every button in the page runs a command, shown while it runs, so you can do the same from a terminal (Terminal, or VS Code's). A few things are terminal-only for now:</p><ul><li>planning a set, and taking set or crate playlists out again</li><li>saving a tempo view as a spreadsheet or standalone collection (<code>tempo export</code>, <code>tempo nml</code>)</li><li>cutting clips from a mix's video (describing clips an editor made is on the page)</li><li>working out genres again or re-analysing everything outside an update (after an update, its card has a <b>Run</b> button for them)</li></ul>
+<ul>
+  <li><b>Open a terminal:</b> Terminal (or VS Code's terminal); on Windows, PowerShell or Command Prompt. Commands find your <a href="../GUIDE.html#storage">data folder</a> wherever you run them.</li>
+  <li><b>Every command starts with <code>dj-track-analyzer</code></b>, for example <code>dj-track-analyzer stats</code>. The copy buttons on this page copy the whole command. The <code>.deb</code> puts the program on your PATH. Otherwise it's in the Mac app (<code>Contents/MacOS/</code>), the Windows install's <code>bin\</code>, or the zip's <code>bin/&lt;system&gt;/</code>: put that folder on your PATH once, as <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#running-a-command">README's Running a command</a> shows.</li>
+  <li><b>Try <code>--dry-run</code> first</b> on anything that changes files. It shows what would happen and changes nothing.</li>
+  <li><b>To keep a copy of the output</b>, add <code>2>&amp;1 | tee something.txt</code> to the end of a command; it goes into the current folder. Handy when asking for help. Examples here that save to <code>logs/…</code> need a <code>logs</code> folder there (make one, or leave out <code>logs/</code>).</li>
+</ul>
+
+<div class="cards">
+  <div class="card no"><b>Quit your DJ app first</b><p><code>traktor</code>, <code>sync</code>, <code>cues apply</code>, <code>grids apply</code>, <code>edit</code>, <code>names</code>, <code>set --traktor</code> / <code>--remove</code>, <code>crates --traktor</code> / <code>--remove</code>, <code>colors apply</code>, <code>colors review --apply</code>, <code>hype --traktor</code>, <code>tempo load</code> and <code>tempo native</code>. Traktor rewrites its collection when it closes, which would undo the changes, so the app refuses to run these while it's open; their <code>--dry-run</code> works either way. When Rekordbox is your DJ app, all of this is about Rekordbox instead.</p></div>
+  <div class="card yes"><b>Fine with your DJ app open</b><p><code>scan</code>, <code>analyze</code>, <code>stats</code>, <code>hype</code> (without <code>--traktor</code>), <code>colors train</code>, <code>colors explain</code> and <code>colors review</code> (without <code>--apply</code>), <code>regenre</code>, <code>train</code>, <code>mixes</code>, <code>cues train</code> / <code>scan</code> / <code>show</code>, <code>grids check</code> / <code>show</code>, and <code>tempo scan</code>, <code>report</code>, <code>refresh</code>, <code>export</code>, <code>nml</code> and <code>status</code> only read Traktor's files.</p></div>
+</div>
+
+<h2 id="cli-tasks">Tasks from a terminal</h2>
+<p><a href="../GUIDE.html#tasks">The guide's tasks</a>, as commands. The names are the same there.</p>
+
+<h3 id="cli-new-tracks">I bought new tracks</h3>
+<p class="ref-link">All options: <a href="library.html#scan">Library and analysis</a> and <a href="colours.html#colors-apply">Colours</a> reference</p>
+<ol>
+  <li>Add them to Traktor and let Traktor analyse them.</li>
+  <li>Quit Traktor.</li>
+  <li>Preview the colours. This analyses the new tracks first, about 10–20 seconds each; <code>examples</code> lists what it would set, e.g. <code>Track.mp3: no colour → Orange</code>.
+    <div class="cmd"><pre>dj-track-analyzer colors apply --dry-run</pre></div></li>
+  <li>Set them:
+    <div class="cmd"><pre>dj-track-analyzer colors apply</pre></div></li>
+  <li>Optional, genres too: preview, write the file tags, then update Traktor and its genre Smartlists.
+    <div class="cmd"><pre>dj-track-analyzer tag --multi --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tag --multi</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer traktor</pre></div></li>
+  <li>Optional, hype scores. This updates Comment for all tracks, because new tracks can shift the ranking a little. (If a tempo view is loaded, switch back first with <code>tempo native</code>.)
+    <div class="cmd"><pre>dj-track-analyzer hype --traktor</pre></div></li>
+  <li>Open Traktor and check the new tracks. Change any colour you disagree with; your own colours are never overwritten.</li>
+  <li>Changed your mind? Before opening Traktor again:
+    <div class="cmd"><pre>dj-track-analyzer traktor --undo</pre></div></li>
+</ol>
+
+<h3 id="cli-sync">Everything into my DJ app</h3>
+<p class="ref-link">All options: <a href="cues-grids-sync.html#sync">Cues, grids and sync</a> reference</p>
+<ol>
+  <li><span class="stop">Traktor closed</span> Preview every step; nothing is written:
+    <div class="cmd"><pre>dj-track-analyzer sync --dry-run</pre></div></li>
+  <li>Write it all, or only some steps with <code>--only</code>:
+    <div class="cmd"><pre>dj-track-analyzer sync</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer sync --only tracks,cues</pre></div></li>
+  <li>Changed your mind? Put it all back:
+    <div class="cmd"><pre>dj-track-analyzer sync --undo</pre></div></li>
+</ol>
+<p>From the other DJ app: <code>sync --copy --dry-run</code>, then <code>sync --copy</code>; undo with <code>sync --copy --undo</code>.</p>
+
+<h3 id="cli-recoloured">I recoloured some tracks</h3>
+<p class="ref-link">All options: <a href="colours.html#colors-train">Colours</a> reference</p>
+<ol>
+  <li>Quit Traktor, so the collection is saved.</li>
+  <li>Retrain. About a minute after the first time.
+    <div class="cmd"><pre>dj-track-analyzer colors train 2>&amp;1 | tee logs/colors.txt</pre></div></li>
+  <li>Optional: see whether the colour profile changed.
+    <div class="cmd"><pre>dj-track-analyzer colors explain</pre></div></li>
+</ol>
+
+<h3 id="cli-check-colours">Check my colours</h3>
+<p class="ref-link">All options: <a href="colours.html#colors-review">Colours</a> reference</p>
+<ol>
+  <li>List the tracks whose sound disagrees most with the colour you gave them:
+    <div class="cmd"><pre>dj-track-analyzer colors review</pre></div></li>
+  <li>Listen to the tracks at the top of the list in Traktor, and recolour the ones you agree are off.</li>
+  <li>Or let the app recolour only the clearest cases. A track qualifies when the model puts it at least 2.5 colours away from yours. Tracks it placed at that spot must also really have been that colour or a neighbour at least 75% of the time. Those show <code>meets_apply_threshold: true</code>.
+    <ol>
+      <li>Preview. This lists only the tracks that would be recoloured:
+        <div class="cmd"><pre>dj-track-analyzer colors review --apply --dry-run</pre></div></li>
+      <li>Quit Traktor, then:
+        <div class="cmd"><pre>dj-track-analyzer colors review --apply</pre></div>
+        It asks about each track: <b>y</b> recolours it, <b>n</b> keeps your colour, <b>k</b> keeps it and never asks about that track again, <b>a</b> recolours all the rest, <b>c</b> cancels without changing anything. Add <code>--yes</code> to skip the questions.</li>
+      <li>Stricter: <code>--min-gap 3</code> or <code>--min-confidence 0.85</code>. Undo with <code>traktor --undo</code> before you open Traktor again (afterwards it refuses unless you add <code>--force</code>, which loses what Traktor saved).</li>
+    </ol></li>
+  <li>Then retrain, as in <a href="#cli-recoloured">I recoloured some tracks</a>.</li>
+</ol>
+
+<h3 id="cli-hold">Keep a genre or colour</h3>
+<p class="ref-link">All options: <a href="genres.html#hold">Genres and tags</a> reference</p>
+<p>By part of the file name; <code>hold</code> alone lists them, <code>--release</code> takes one off:</p>
+<div class="cmd"><pre>dj-track-analyzer hold --genre "part of the name"</pre></div>
+
+<h3 id="cli-cues">Cue points like mine</h3>
+<p class="ref-link">All options: <a href="cues-grids-sync.html">Cues, grids and sync</a> reference</p>
+<p>Learning and listening work from a terminal; approving the suggestions needs <a href="../GUIDE.html#cues">the page</a>.</p>
+<ol>
+  <li>Learn from the cue points you set yourself:
+    <div class="cmd"><pre>dj-track-analyzer cues train</pre></div></li>
+  <li>Listen to your other tracks with a beat grid:
+    <div class="cmd"><pre>dj-track-analyzer cues scan</pre></div></li>
+  <li>See the suggestions for one track, next to your own cues:
+    <div class="cmd"><pre>dj-track-analyzer cues show "part of the name"</pre></div></li>
+  <li><span class="stop">Traktor closed</span> Preview, then write what you approved:
+    <div class="cmd"><pre>dj-track-analyzer cues apply --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer cues apply</pre></div></li>
+</ol>
+<p>Undo with <code>traktor --undo</code>. Works the same with Rekordbox.</p>
+
+<h3 id="cli-grids">Fix my beat grids</h3>
+<p class="ref-link">All options: <a href="cues-grids-sync.html#grids-check">Cues, grids and sync</a> reference</p>
+<p>Measuring works from a terminal; approving the fixes needs <a href="../GUIDE.html#grids">the page</a>.</p>
+<ol>
+  <li>Measure every track with a beat grid:
+    <div class="cmd"><pre>dj-track-analyzer grids check</pre></div></li>
+  <li>See one track's reading:
+    <div class="cmd"><pre>dj-track-analyzer grids show "part of the name"</pre></div></li>
+  <li><span class="stop">Traktor closed</span> Preview, then write the fixes you approved:
+    <div class="cmd"><pre>dj-track-analyzer grids apply --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer grids apply</pre></div></li>
+</ol>
+<p>Undo with <code>traktor --undo</code>. Works the same with Rekordbox: grid fixes rewrite its analysis file; tracks with tempo changes are listed, not moved.</p>
+
+<h3 id="cli-genres">Give my tracks genres</h3>
+<p class="ref-link">All options: <a href="genres.html">Genres and tags</a> reference</p>
+<ol>
+  <li>Analyse new or changed tracks:
+    <div class="cmd"><pre>dj-track-analyzer scan --traktor</pre></div></li>
+  <li>Check the <code>genres_multi</code> column in collection.csv. That's what will be written.</li>
+  <li>Preview, then write the file tags. Navidrome picks them up on its next library scan.
+    <div class="cmd"><pre>dj-track-analyzer tag --multi --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tag --multi</pre></div></li>
+  <li><span class="stop">Traktor closed</span> Preview, then set the genres in Traktor and build the <b>Genres (Track Analyzer)</b> Smartlist folder:
+    <div class="cmd"><pre>dj-track-analyzer traktor --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer traktor</pre></div></li>
+  <li>To undo: <code>untag</code> for the files, <code>traktor --undo</code> for Traktor.</li>
+</ol>
+<p>Edited <code>dj_genres.json</code> (or the app's genre list changed in an update)? Work out every track's genres again from the saved analysis, in seconds, then check the CSV and continue from step 3:</p>
+<div class="cmd"><pre>dj-track-analyzer regenre</pre></div>
+<div class="note"><p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and run <code>traktor --undo</code>.</p></div>
+
+<h3 id="cli-model-switch">Starter model, or my own</h3>
+<p class="ref-link">All options: <a href="genres.html#train">Genres and tags</a> and <a href="colours.html#colors-switch">Colours</a> reference</p>
+<p>Which genres are used after <code>train</code>: <code>train --use starter</code> (built-in only), <code>--use both</code> (yours where one fits), or <code>--use mine</code> (yours on every track).</p>
+
+<h3 id="cli-hype">Find hype tracks</h3>
+<p class="ref-link">All options: <a href="hype-sets.html#hype">Hype, sets and crates</a> reference</p>
+<ul>
+  <li><b>Most hype first</b> (add <code>--least</code> for the chill end):
+    <div class="cmd"><pre>dj-track-analyzer hype</pre></div></li>
+  <li><b>For the next track in a set:</b> tracks within 4% of 126 BPM that mix with 8A, most hype first. Add <code>--colour Yellow</code> to stay within one colour.
+    <div class="cmd"><pre>dj-track-analyzer hype --bpm 126 --key 8A</pre></div></li>
+  <li><b>Underrated tracks:</b> very hype (8+) but rated 4★ or less, or played at most once. Worth a listen and maybe a fifth star.
+    <div class="cmd"><pre>dj-track-analyzer hype --gems</pre></div></li>
+  <li><b>In Traktor:</b> <span class="stop">Traktor closed</span> run the command below (<code>--dry-run</code> first to preview), then show the <b>Comment</b> column in Traktor's track list (right-click the column header) and sort by it.
+    <div class="cmd"><pre>dj-track-analyzer hype --traktor</pre></div></li>
+</ul>
+
+<h3 id="cli-sets">Plan a set, or make crates</h3>
+<p class="ref-link">All options: <a href="hype-sets.html#set">Hype, sets and crates</a> reference</p>
+<ul>
+  <li><b>A warm-up set of 20 tracks:</b> the table shows each slot's aim (colour/hype), the track picked for it, its key (✗ where it doesn't mix with the track before) and the set's length if every track played in full. Nothing is written.
+    <div class="cmd"><pre>dj-track-analyzer set</pre></div></li>
+  <li><b>Other shapes:</b> <code>--arc peak</code>, <code>journey</code> (pretty → hard peak → back), <code>closing</code>, or your own colour/hype points, spaced evenly. <code>--tracks</code> sets the length.
+    <div class="cmd"><pre>dj-track-analyzer set --arc Magenta/3,Red/9,Violet/6 --tracks 30</pre></div></li>
+  <li><b>At your play tempo:</b> if you play everything at 145 with key lock, plan with the colours and hype heard at 145 (needs that <a href="../GUIDE.html#tempo">tempo view</a>). Keys stay the tracks' own.
+    <div class="cmd"><pre>dj-track-analyzer set --tempo 145</pre></div></li>
+  <li><b>Mixing by BPM instead:</b> each next track within 3% of the last, the set rising from 124 to 132 BPM.
+    <div class="cmd"><pre>dj-track-analyzer set --arc peak --bpm-step 3 --bpm 124-132</pre></div></li>
+  <li><b>From one crate, with a fixed opener:</b> <code>--playlist</code> takes the tracks of one Traktor playlist; <code>--start</code> / <code>--end</code> pin the first and last track; <code>--exclude</code> leaves tracks out.
+    <div class="cmd"><pre>dj-track-analyzer set --playlist "My crate" --start "part of the name"</pre></div></li>
+  <li><b>The set in Traktor:</b> <span class="stop">Traktor closed</span> writes it as a playlist in <b>Sets (Track Analyzer)</b>, named <code>Set &lt;date&gt; &lt;arc&gt;</code> unless you pass <code>--name</code> (the same name is replaced). <code>--dry-run</code> first to preview; <code>set --remove "&lt;name&gt;"</code> takes it out again.
+    <div class="cmd"><pre>dj-track-analyzer set --traktor --name "Friday warm-up"</pre></div></li>
+  <li><b>The crates:</b> Warm-up (most approachable first), Peak (most hype, hardest first) and Closing (most hype, prettiest first). Change the hype limits with <code>--warmup-max-hype</code>, <code>--peak-min-hype</code>, <code>--closing-min-hype</code>; <code>--limit</code> shows more per crate.
+    <div class="cmd"><pre>dj-track-analyzer crates</pre></div></li>
+  <li><b>The crates in Traktor:</b> <span class="stop">Traktor closed</span> playlists in <b>Crates (Track Analyzer)</b>; run it again after scanning or recolouring to refresh them. With <code>--tempo 145</code> they're named "Warm-up @145" and so on, next to the normal ones. <code>crates --remove</code> takes them out (add <code>--tempo 145</code> for those).
+    <div class="cmd"><pre>dj-track-analyzer crates --traktor</pre></div></li>
+</ul>
+
+<h3 id="cli-tempo">Hear it at my play tempo</h3>
+<p class="ref-link">All options: <a href="tempo.html">Tempo view</a> reference</p>
+<p>If you play a set at one tempo with key lock, this shows what the models hear there. Every track is stretched to that tempo (pitch kept) and analysed again for genre, moods, colour and hype. Your normal results are never touched.</p>
+<p><b>Any tempo works.</b> The default is 145. Add <code>--bpm 140</code> (or any tempo) to <code>scan</code>, <code>report</code>, <code>export</code>, <code>nml</code>, <code>refresh</code> and <code>load</code>; each tempo is its own view in the data folder's <code>at-&lt;bpm&gt;/</code>. Only one can be loaded at a time, and <code>native</code> switches back whichever one is. The steps below use the default.</p>
+<ol>
+  <li>Once: install Rubber Band, the time-stretcher. On a Mac:
+    <div class="cmd"><pre>brew install rubberband</pre></div>On Windows: <code>dj-track-analyzer install rubberband</code>. On Linux: <code>sudo apt install rubberband-cli</code> (version 3.0 or newer).</li>
+  <li>Make sure new tracks are scanned normally first, then analyse at your tempo. About half an hour the first time; resumable, and later runs only do new or changed tracks.
+    <div class="cmd"><pre>dj-track-analyzer scan --traktor</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo scan 2>&amp;1 | tee logs/tempo-scan.txt</pre></div></li>
+  <li>See what changes (see <a href="#res-tempo">reading <code>tempo report</code></a>):
+    <div class="cmd"><pre>dj-track-analyzer tempo report</pre></div></li>
+  <li>Optional, look at it without touching Traktor: a spreadsheet, or a standalone copy of your collection. Both go to the data folder's <code>at-145/</code> (<code>at-&lt;bpm&gt;/</code> for other tempos).
+    <div class="cmd"><pre>dj-track-analyzer tempo export</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo nml</pre></div></li>
+  <li>Optional, switch Traktor to the view. Quit Traktor, preview, then load:
+    <div class="cmd"><pre>dj-track-analyzer tempo load --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo load</pre></div>
+    Traktor then shows, per track: the genres heard at the view tempo; <i>your</i> colour moved by how far the model thinks the track shifts (uncoloured tracks stay uncoloured); the view's hype in Comment. The <b>Genres (Track Analyzer)</b> folder is swapped for <b>Genres @145 (Track Analyzer)</b>, and the clock is set to the view tempo (tracks follow it only with Sync on and the clock as master).</li>
+  <li>Switch back (Traktor closed). Cue points, plays, History and new tracks from while the view was loaded all stay. If you changed a genre, colour or Comment yourself in the meantime, your change is kept and listed under <code>kept</code>. The clock always goes back to your tempo.
+    <div class="cmd"><pre>dj-track-analyzer tempo native</pre></div></li>
+  <li>Optional, Lexicon too. Open Lexicon, turn on Settings → Integrations → <b>Local API</b> once, then add <code>--lexicon</code>. Lexicon's genre, colour, comment ("Hype NN" after your text) and Energy (the view's hype, 1–10) switch to the view. A <b>Genres @145 (Track Analyzer)</b> Smartlist folder appears there too; <code>native</code> takes it out and puts Lexicon's own energy back. If Traktor already has the view, only Lexicon is switched. While it's loaded, don't sync Lexicon → Traktor or import from Traktor; syncing to your USB is fine (sync again after switching back).
+    <div class="cmd"><pre>dj-track-analyzer tempo load --lexicon --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo load --lexicon</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo native --lexicon</pre></div></li>
+  <li>While a view is loaded, <code>hype</code>, <code>stats</code> and <code>export</code> show the view (hype at the view tempo). Add <code>--native</code> to see each track at its own tempo.</li>
+  <li>Changed <code>dj_genres.json</code> or retrained colours? Redo the view's genres, colours and hype from the saved analysis (seconds):
+    <div class="cmd"><pre>dj-track-analyzer tempo refresh</pre></div></li>
+  <li>Not sure which is loaded?
+    <div class="cmd"><pre>dj-track-analyzer tempo status</pre></div></li>
+</ol>
+
+<h3 id="cli-mix">My recorded mixes</h3>
+<p class="ref-link">All options: <a href="mixes.html">Mixes and clips</a> reference</p>
+<p><b>Checking a recorded mix against what you played:</b> add <code>--tracklist</code> to a Traktor recording. It finds that session's history file, and places each track in the recording. Per track it shows the key Traktor has against the key heard, the tempo you played it at and whether key lock was on.</p>
+<p>It names the mix by how it sounds as played, with the speed-up and your mixing (stems, layers, effects) counted. Only the models' habit of calling almost any sped-up track psytrance is held back, as in the tempo view, so scan the tracks first. With <code>tempo scan</code> at about the tempo you played, it also lists what your mixing pushed up or down. </p>
+<p>For a recording Traktor didn't name, add <code>--start 22:00:00</code> (when it began). When there's no history to check against, as with another DJ app's recording, the mix is still analysed, without the per-track check, and the page and summary say why.</p>
+<p><b>Posting it as a video:</b> add <code>--chapters --offset 0:14</code> (how far into the finished video the first track starts: check it in the video itself) for YouTube chapters to paste into the description. Add <code>--highlights</code> for two suggested 40-second clips, in video times (<code>--highlights 5</code> for five, ranked). Then <code>clips &lt;analysis&gt;.json --video final.mp4</code> makes 720p previews of them to watch, ranked by the audio and by how much moves on screen, and <code>--pick 1 4</code> makes the ones you choose at full quality next to the video. When an editor made the clips, <code>clips describe &lt;analysis&gt;.json /path/to/clips</code> describes them for the posts (<code>--at 2=41:20</code> places a clip whose sound isn't found).</p>
+
+<h3 id="cli-understand">Understand my collection</h3>
+<p class="ref-link">All options: <a href="library.html#stats">Library and analysis</a> reference</p>
+<ul>
+  <li>The web page itself: <div class="cmd"><pre>dj-track-analyzer web</pre></div> (<code>--export set.html</code> saves a snapshot instead).</li>
+  <li>What each colour means (see <a href="#res-explain">reading <code>colors explain</code></a>): <div class="cmd"><pre>dj-track-analyzer colors explain</pre></div></li>
+  <li>Tracks per genre, keys, BPM spread, tracks per colour: <div class="cmd"><pre>dj-track-analyzer stats</pre></div></li>
+  <li>The spreadsheet (kept as <code>collection.csv</code> in the <a href="../GUIDE.html#storage">data folder</a>), as a copy on your desktop: <div class="cmd"><pre>dj-track-analyzer export ~/Desktop/collection.csv</pre></div> On Windows: <code>dj-track-analyzer export "$HOME\Desktop\collection.csv"</code> in PowerShell.</li>
+</ul>
+
+<h3 id="cli-edit">Change one track by hand</h3>
+<p class="ref-link">All options: <a href="genres.html#edit">Genres and tags</a> reference</p>
+<p>One track's colour, key, genre, hype or BPM by hand (into Traktor too, unless <code>--no-traktor</code>); <code>edit</code> alone lists the tracks you edited, <code>--clear colour</code> (or <code>--clear genre</code>, <code>--clear hype</code>, <code>--clear bpm</code>) goes back to the analysis:</p>
+<div class="cmd"><pre>dj-track-analyzer edit "part of the name" --colour Red --hype 8 --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer edit "part of the name" --clear hype</pre></div>
+
+<h3 id="cli-one-track">Analyse one track</h3>
+<p class="ref-link">All options: <a href="library.html#analyze">Library and analysis</a> reference</p>
+<div class="cmd"><pre>dj-track-analyzer analyze "/path/to/track.mp3"</pre></div>
+<p>To get the path: in Finder, hold <b>Option</b>, right-click the file and choose <b>Copy "…" as Pathname</b>. On Windows: Shift + right-click the file → <i>Copy as path</i>. On Linux, drag the file into the terminal window. Keep the quotes around it. Files over 12 minutes are treated as DJ mixes: they get a timeline in 2-minute steps and a readable summary after the JSON (<code>--segments 60</code> for 1-minute steps).</p>
+
+<h3 id="cli-update">Updating the app</h3>
+<p class="ref-link">All options: <a href="app.html#update">The app itself</a> reference</p>
+<ol>
+  <li>See what's new, then install it (<code>--dry-run</code> first shows what would change; <code>--undo</code> goes back to the version before). A <code>.deb</code>: <code>update</code> says to install the new <code>.deb</code> with the update card's <code>sudo apt install</code> line instead.
+    <div class="cmd"><pre>dj-track-analyzer update --check</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer update</pre></div></li>
+  <li>Start the analyzer again (open the app, the zip's launcher, or <code>web</code>). On Windows, <code>update</code> only downloaded and checked the new setup: it installs now, in a small window, then the page opens. If the page is open, press <b>Quit the analyzer</b> at the bottom of the Setup tab first.</li>
+  <li>Download any new models:
+    <div class="cmd"><pre>dj-track-analyzer setup</pre></div></li>
+  <li>If the release notes say so, retrain your colours: <code>colors train</code> (about a minute).</li>
+  <li>If the genre list changed, redo the genres from the saved analysis (seconds), then tag and sync as in <a href="#cli-genres">Give my tracks genres</a>:
+    <div class="cmd"><pre>dj-track-analyzer regenre</pre></div></li>
+  <li>If the update notes say so, re-analyse everything (about half an hour per 500 tracks on an M1 Pro):
+    <div class="cmd"><pre>dj-track-analyzer scan --traktor --rescan 2>&amp;1 | tee logs/scan.txt</pre></div></li>
+</ol>
+
+<h2 id="commands">All commands</h2>
+<p>Each is run as <code>dj-track-analyzer &lt;command&gt;</code>. Anything marked in colour changes your files or Traktor. Every option of a command: its page in the <a href="index.html">command reference</a>, or <code>--help</code>.</p>
+<input class="filter" id="cmd-filter" data-table="cmd-table" type="search" placeholder="Filter commands…" aria-label="Filter commands">
+<div class="table-wrap"><table id="cmd-table">
+<thead><tr><th>Command</th><th>What it does</th><th>Changes</th></tr></thead>
+<tbody>
+<tr><td><a href="library.html#setup"><code>setup</code></a></td><td>Downloads or checks the models</td><td>Model files only</td></tr>
+<tr><td><a href="library.html#analyze"><code>analyze &lt;file&gt;</code></a></td><td>Full analysis of one track, or a timeline for a mix over 12 min</td><td>Nothing</td></tr>
+<tr><td><a href="library.html#scan"><code>scan --traktor</code></a></td><td>Analyses every track in your Traktor collection that's new or changed</td><td>App database + CSV</td></tr>
+<tr><td><a href="library.html#scan"><code>scan &lt;folder&gt;</code></a></td><td>The same for a folder (both can be combined)</td><td>App database + CSV</td></tr>
+<tr><td><a href="library.html#stats"><code>stats</code></a></td><td>Summary of the scanned collection</td><td>Nothing</td></tr>
+<tr><td><a href="library.html#export"><code>export [file]</code></a></td><td>Rewrites the CSV (default <code>collection.csv</code> in the data folder)</td><td>CSV</td></tr>
+<tr><td><a href="genres.html#tag"><code>tag</code></a></td><td>Writes the genre (optionally BPM/key) into the audio files' tags</td><td class="changes">Your files<br><small>undo: <code>untag</code></small></td></tr>
+<tr><td><a href="genres.html#untag"><code>untag</code></a></td><td>Puts back the tags files had before <code>tag</code></td><td class="changes">Your files</td></tr>
+<tr><td><a href="genres.html#regenre"><code>regenre</code></a></td><td>Genres of every scanned track again from the saved analysis, after editing dj_genres.json (seconds)</td><td>App database + CSV</td></tr>
+<tr><td><a href="library.html#keys"><code>keys</code></a></td><td>The key model's key for tracks scanned before it came in, and how it compares with Essentia's and Traktor's (<code>--rescan</code>, <code>--workers</code>, <code>--show 20</code>, <code>--json</code>)</td><td>App database</td></tr>
+<tr><td><a href="genres.html#traktor"><code>traktor</code></a></td><td>Genres, colours for uncoloured tracks, and the genre Smartlists into Traktor</td><td class="changes">Traktor<br><small>undo: <code>traktor --undo</code></small></td></tr>
+<tr><td><a href="colours.html#colors-train"><code>colors train</code></a></td><td>Learns your colour scale from your coloured tracks</td><td>App files only</td></tr>
+<tr><td><a href="colours.html#colors-review"><code>colors review</code></a></td><td>Tracks whose sound disagrees most with the colour you gave them</td><td>Nothing; with <code>--apply</code>: <span class="changes">Traktor</span></td></tr>
+<tr><td><a href="colours.html#colors-explain"><code>colors explain</code></a></td><td>What each colour means: sound, playlists, sets, artists</td><td>Nothing</td></tr>
+<tr><td><a href="colours.html#colors-apply"><code>colors apply</code></a></td><td>Analyses new Traktor tracks and colours the uncoloured ones</td><td class="changes">Traktor<br><small>undo: <code>traktor --undo</code></small></td></tr>
+<tr><td><a href="colours.html#colors-guessed"><code>colors guessed</code></a></td><td>Colours the app guessed into Traktor that nobody has checked; <code>--accept TEXT</code> or <code>all</code>: they're right, learn from them</td><td>Nothing; with <code>--accept</code>: app database</td></tr>
+<tr><td><a href="colours.html#colors-switch"><code>colors switch</code></a> / <a href="cues-grids-sync.html#cues-switch"><code>cues switch</code></a></td><td>Which model colours your tracks and suggests cues; <code>--use starter|both|mine|auto</code> picks one, as <a href="../GUIDE.html#model-switch">the Setup tab's buttons</a> do</td><td>Nothing; with <code>--use</code>: app files only</td></tr>
+<tr><td><a href="hype-sets.html#hype"><code>hype</code></a></td><td>Lists tracks by hype (1–10), with filters</td><td>App database</td></tr>
+<tr><td><a href="hype-sets.html#hype"><code>hype --traktor</code></a></td><td>Writes "Hype NN" into Comment, after your own text there</td><td class="changes">Traktor<br><small>undo: <code>hype --traktor --remove</code></small></td></tr>
+<tr><td><a href="hype-sets.html#set"><code>set</code></a></td><td>Plans a set along an arc of colour and hype, with keys that mix</td><td>Nothing; with <code>--traktor</code>: <span class="changes">Traktor</span><br><small>undo: <code>set --remove "&lt;name&gt;"</code></small></td></tr>
+<tr><td><a href="hype-sets.html#crates"><code>crates</code></a></td><td>Warm-up, peak and closing crates from colour and hype</td><td>Nothing; with <code>--traktor</code>: <span class="changes">Traktor</span><br><small>undo: <code>crates --remove</code></small></td></tr>
+<tr><td><a href="tempo.html#tempo-scan"><code>tempo scan</code></a></td><td>Analyses every scanned track stretched to your play tempo (145 unless <code>--bpm</code>), key lock</td><td>Its own data in <code>at-&lt;bpm&gt;/</code></td></tr>
+<tr><td><a href="tempo.html#tempo-report"><code>tempo report</code></a></td><td>What changes at the view tempo: genres, colours, hype</td><td>Nothing</td></tr>
+<tr><td><a href="tempo.html#tempo-export"><code>tempo export</code></a> / <a href="tempo.html#tempo-nml"><code>tempo nml</code></a></td><td>The view as a spreadsheet / as a standalone collection.nml</td><td>Files in <code>at-&lt;bpm&gt;/</code></td></tr>
+<tr><td><a href="tempo.html#tempo-load"><code>tempo load</code></a></td><td>Switches Traktor's genres, colours, Comment, genre Smartlists and clock to the view; <code>--lexicon</code> does Lexicon too; <code>--switch</code> goes straight from the view that's loaded to this one</td><td class="changes">Traktor<br><small>undo: <code>tempo native</code>; after <code>--switch</code>: <code>tempo load --previous</code></small></td></tr>
+<tr><td><a href="tempo.html#tempo-native"><code>tempo native</code></a></td><td>Switches Traktor (and with <code>--lexicon</code>, Lexicon) back to your normal values</td><td class="changes">Traktor</td></tr>
+<tr><td><a href="tempo.html#tempo-refresh"><code>tempo refresh</code></a></td><td>Redoes the view's genres, colours and hype from its saved analysis (seconds)</td><td>Its own data in <code>at-&lt;bpm&gt;/</code></td></tr>
+<tr><td><a href="tempo.html#tempo-status"><code>tempo status</code></a></td><td>Which view is loaded, and which views exist</td><td>Nothing</td></tr>
+<tr><td><a href="library.html#styles"><code>styles</code></a></td><td>Lists the 400 Discogs style names and checks dj_genres.json</td><td>Nothing</td></tr>
+<tr><td><a href="app.html#update"><code>update</code></a></td><td>Installs the newest release, keeping your data folder (<code>--check</code>: only what's new; <code>--dry-run</code>; <code>--undo</code>: back to the version before). See <a href="#cli-update">Updating the app</a></td><td>The app's own files (backed up)</td></tr>
+<tr><td><a href="genres.html#train"><code>train &lt;folder&gt;</code></a></td><td>Optional: teach your own genre names from example folders (the Setup tab's Learn your own genres); <code>--by-tag</code> groups the folder's files by their own genre tags; <code>--traktor-playlist PLAYLIST</code> / <code>--traktor-genre GENRE</code> (repeat) learn from Traktor; <code>--use starter|both|mine</code> = Genres used</td><td>App files only</td></tr>
+<tr><td><a href="app.html#web"><code>web</code></a></td><td>Opens everything in a web page on this computer: collection, hype, colours, tempo view, saved mix analyses. Hold genres and colours, approve cues, save loops, and on the Setup tab run the other commands with buttons (writers preview first)</td><td>Only what you press: holds, cue approvals and samples; the Setup tab's writers change what their command changes</td></tr>
+<tr><td><a href="cues-grids-sync.html#cues-train"><code>cues train</code></a> / <a href="cues-grids-sync.html#cues-scan"><code>cues scan</code></a> / <a href="cues-grids-sync.html#cues-show"><code>cues show</code></a></td><td>Learns where you put cues and loops; listens to your tracks bar by bar; suggestions for one track</td><td>App database and model file</td></tr>
+<tr><td><a href="cues-grids-sync.html#cues-apply"><code>cues apply</code></a></td><td>Writes the cues and corrections you approved in the web page into free hot-cue slots</td><td class="changes">Traktor<br><small>undo: <code>traktor --undo</code></small></td></tr>
+<tr><td><a href="cues-grids-sync.html#grids-check"><code>grids check</code></a> / <a href="cues-grids-sync.html#grids-show"><code>grids show</code></a> / <a href="cues-grids-sync.html#grids-apply"><code>grids apply</code></a></td><td>Checks that Traktor's beat grids sit on the kicks; one track's reading and its stem file; moves the grids you approved in the web page, with their cues</td><td class="changes">apply: Traktor<br><small>undo: <code>traktor --undo</code></small></td></tr>
+<tr><td><a href="genres.html#hold"><code>hold</code></a></td><td>Lists the tracks whose genre or colour the writers leave alone; <code>--genre</code> / <code>--colour "name"</code> adds, with <code>--release</code> removes</td><td>The hold list only</td></tr>
+<tr><td><a href="cues-grids-sync.html#sync"><code>sync</code></a></td><td>Everything into your DJ app in one go: tracks, genres and colours, hype, approved cues and grid fixes, crates, samples (<code>--only</code> picks steps; <code>--copy</code> brings over what the other DJ app has)</td><td class="changes">Your DJ app<br><small>undo: <code>sync --undo</code></small></td></tr>
+<tr><td><a href="genres.html#edit"><code>edit</code></a></td><td>One track's colour, key, genre, hype or BPM by hand (<code>--clear</code> goes back to the analysis)</td><td class="changes">App database and your DJ app (not with <code>--no-traktor</code>)</td></tr>
+<tr><td><a href="mixes.html#mixes"><code>mixes</code></a></td><td>What your analysed recorded mixes add up to: keys, moods, the shape of your sets. <code>--peaks</code> measures their highest peaks; <code>--transcode flac,mp3 --mix NAME</code> makes files to upload</td><td>Nothing; with <code>--transcode</code>: new files</td></tr>
+<tr><td><a href="mixes.html#clips"><code>clips</code></a></td><td>Previews of a mix's clip suggestions from the finished video, or the picked clips at full quality</td><td>New video files only</td></tr>
+<tr><td><a href="mixes.html#clips-describe"><code>clips describe</code></a></td><td>Clips someone else made, found in the mix by their sound and described for the posts (video time, track, LUFS, rise, energy, genre, moods)</td><td>Nothing (<code>--save</code>: the analysis' JSON)</td></tr>
+<tr><td><a href="tempo.html#install"><code>install rubberband</code></a></td><td>Installs Rubber Band for the tempo view where Homebrew isn't used (Windows)</td><td>Installs that tool</td></tr>
+</tbody></table></div>
+
+<h2 id="options">Useful options</h2>
+<input class="filter" id="opt-filter" data-table="opt-table" type="search" placeholder="Filter options…" aria-label="Filter options">
+<div class="table-wrap"><table id="opt-table">
+<thead><tr><th>Option</th><th>Works with</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>--dry-run</code></td><td><code>tag</code>, <code>untag</code>, <code>traktor</code>, <code>colors apply</code>, <code>colors review --apply</code>, <code>hype --traktor</code>, <code>set --traktor</code>, <code>crates --traktor</code>, <code>--remove</code> of both, <code>tempo load</code>, <code>tempo native</code></td><td>Preview only, changes nothing</td></tr>
+<tr><td><code>--nml &lt;path&gt;</code></td><td><code>scan</code>, <code>traktor</code>, <code>colors</code>, <code>hype</code>, <code>set</code>, <code>crates</code>, <code>tempo</code></td><td>Use a different collection.nml (default: the newest Traktor folder)</td></tr>
+<tr><td><code>--rescan</code></td><td><code>scan</code>, <code>tempo scan</code></td><td>Re-analyse everything, even unchanged files (slow)</td></tr>
+<tr><td><code>--all</code></td><td><code>tempo scan</code></td><td>Every tempo view you have, one after the other</td></tr>
+<tr><td><code>--no-grid-check</code></td><td><code>scan</code></td><td>Don't check the beat grids of the tracks just analysed (a scan does once you've run <code>grids check</code>)</td></tr>
+<tr><td><code>--exclude &lt;folder&gt;</code></td><td><code>scan</code></td><td>Leave a folder out (repeat for several)</td></tr>
+<tr><td><code>--include-recordings</code></td><td><code>scan</code></td><td>Also scan your Traktor recordings and samples (skipped by default)</td></tr>
+<tr><td><code>--csv &lt;file&gt;</code></td><td><code>scan</code></td><td>Write the spreadsheet somewhere else</td></tr>
+<tr><td><code>--write-tags genre</code></td><td><code>scan</code></td><td>Tag the files right after scanning (same fields as <code>--fields</code>)</td></tr>
+<tr><td><code>--workers 3</code></td><td><code>scan</code>, <code>colors train</code> / <code>explain</code> / <code>apply</code>, <code>tempo scan</code></td><td>Fewer or more parallel workers (default: half your CPU cores, at most 5)</td></tr>
+<tr><td><code>--pick 1 4</code> / <code>--video</code></td><td><code>clips</code></td><td>Cut the chosen clip suggestions (numbers, or ranges like <code>20:30-21:10</code>) from the finished video at full quality; without <code>--pick</code>, 720p previews of all of them in <code>/tmp/clip-previews/</code> (on Windows, the temp folder's <code>clip-previews</code>)</td></tr>
+<tr><td><code>--at 2=41:20</code> / <code>--recording</code> / <code>--save</code></td><td><code>clips describe</code></td><td>Place a clip whose sound isn't found (clip number = its start in the video; repeat for several), name the recording if it has moved, keep the result in the analysis' JSON for the page</td></tr>
+<tr><td><code>--height 1440</code> / <code>--bitrate 16M</code> / <code>--out</code> / <code>--previews</code></td><td><code>clips</code></td><td>Size and bitrate of the picked clips, and where clips and previews go</td></tr>
+<tr><td><code>--segments 60</code></td><td><code>analyze</code></td><td>Timeline step in seconds</td></tr>
+<tr><td><code>--tracklist [history.nml]</code></td><td><code>analyze</code></td><td>Check a recorded mix against Traktor's history of that session (found automatically if no file given)</td></tr>
+<tr><td><code>--chapters --offset 0:14</code></td><td><code>analyze --tracklist</code></td><td>YouTube chapter lines, for a video where the first track starts 14 seconds in (read it off the finished video)</td></tr>
+<tr><td><code>--highlights</code> / <code>--clip-length 40</code></td><td><code>analyze</code> (mix)</td><td>Suggest 2 (or N) of the best 40-second stretches for short clips, each ranked (#1 best); video times with <code>--offset</code></td></tr>
+<tr><td><code>--no-standalone</code> / <code>--standalone-separate</code> / <code>--standalone-pairs-only</code> / <code>--no-solo-rework</code> / <code>--standalone-style blend|clean</code></td><td><code>analyze --tracklist</code></td><td>Don't look for standalone pieces / split tracks without a stem file with Demucs for them (slow) / measure only the two tracks of each change / don't look for solo reworks (one track alone, played changed in half its bars or more) / how you mix: a track counts as playing up to 12 dB (blend, default) or 6 dB (clean) under its own level</td></tr>
+<tr><td><code>--clip-mood 3</code></td><td><code>analyze --highlights</code></td><td>Also favour clips that sound party / aggressive, worth up to 3 LU of loudness (default 0)</td></tr>
+<tr><td><code>--json-only</code></td><td><code>analyze</code></td><td>For a mix, leave out the readable summary printed after the JSON</td></tr>
+<tr><td><code>--out &lt;file.json&gt;</code></td><td><code>analyze</code></td><td>Save the JSON in this file instead of printing it (replacing it)</td></tr>
+<tr><td><code>--start 22:00:00</code></td><td><code>analyze --tracklist</code></td><td>When the recording began, for recordings not named by Traktor</td></tr>
+<tr><td><code>--multi</code></td><td><code>tag</code></td><td>Two or three genres when a track sits between them: <code>Acid Trance; Hard Trance</code></td></tr>
+<tr><td><code>--multi-ratio 0.7</code> / <code>--max-genres 3</code></td><td><code>tag --multi</code></td><td>How close a runner-up must score (share of the top score) / the most genres per track</td></tr>
+<tr><td><code>--fields genre,bpm,camelot</code></td><td><code>tag</code></td><td>Also write BPM and key. Fields: <code>genre</code>, <code>bpm</code>, <code>key</code> (Am…) or <code>camelot</code> (8A…), not both</td></tr>
+<tr><td><code>--min-score 0.3</code></td><td><code>tag</code></td><td>Skip weak genre guesses (see <code>genre_score</code> in the CSV)</td></tr>
+<tr><td><code>--use-my-genre</code></td><td><code>tag</code></td><td>Write your own trained genres instead, where one fits (Genres used on Both or Mine only does this always)</td></tr>
+<tr><td><code>--undo</code></td><td><code>traktor</code></td><td>Restore Traktor's collection from before the last change. Again to step further back</td></tr>
+<tr><td><code>--undo --force</code></td><td><code>traktor</code></td><td>Restore even though Traktor saved the collection since (loses those changes)</td></tr>
+<tr><td><code>--lexicon</code></td><td><code>tempo load</code>, <code>tempo native</code></td><td>Switch Lexicon too (Lexicon open, Local API on). Your Lexicon edits made meanwhile are kept on <code>native</code></td></tr>
+<tr><td><code>--force</code></td><td><code>tempo load</code></td><td>Load the view even while Traktor is set to write tags to your files (it could write the view's genres into them)</td></tr>
+<tr><td><code>--smartlists-only</code> / <code>--no-smartlists</code></td><td><code>traktor</code></td><td>Only rebuild Smartlists / only update genres</td></tr>
+<tr><td><code>--genres-from-analysis</code></td><td><code>traktor</code></td><td>Genres straight from the analysis, leaving your files' tags alone (the page's "only in Traktor")</td></tr>
+<tr><td><code>--no-colors</code></td><td><code>traktor</code></td><td>Don't set colours</td></tr>
+<tr><td><code>--color-min-confidence 0.3</code></td><td><code>traktor</code></td><td>Only set the more reliable colour guesses</td></tr>
+<tr><td><code>--overwrite-colors</code></td><td><code>traktor</code></td><td>Also replace colours you set yourself. Not recommended</td></tr>
+<tr><td><code>--min-confidence 0.3</code></td><td><code>colors apply</code></td><td>Only set the more reliable colour guesses (most are 0.2–0.3)</td></tr>
+<tr><td><code>--min-gap 2.5</code> / <code>--min-confidence 0.75</code></td><td><code>colors review --apply</code></td><td>Which disagreements get recoloured (these are the defaults)</td></tr>
+<tr><td><code>--yes</code></td><td><code>colors review --apply</code></td><td>Recolour them all without asking about each track</td></tr>
+<tr><td><code>--track PATH</code></td><td><code>colors review --apply</code></td><td>Recolour only this track, whatever the thresholds; repeat for several</td></tr>
+<tr><td><code>--planned</code></td><td><code>colors review --apply</code></td><td>Write what's marked in the web page's Colours tab</td></tr>
+<tr><td><code>--refresh-views</code></td><td><code>colors train</code></td><td>Afterwards refresh every tempo view's colours</td></tr>
+<tr><td><code>--kept</code></td><td><code>colors review</code></td><td>Show the tracks you said to keep always. Add <code>--forget "name"</code> to let review suggest one again, or <code>--keep "name"</code> to add one yourself</td></tr>
+<tr><td><code>--no-deep</code></td><td><code>colors train</code></td><td>Skip the MAEST, mood and instrument features (faster, less accurate)</td></tr>
+<tr><td><code>--least</code> / <code>--gems</code></td><td><code>hype</code></td><td>Chill first / hype tracks with few stars or plays</td></tr>
+<tr><td><code>--colour Red</code>, <code>--bpm 126</code>, <code>--key 8A</code></td><td><code>hype</code></td><td>Filter by colour (yours, else predicted), BPM (±4%, change with <code>--bpm-tolerance</code>) and keys that mix with 8A</td></tr>
+<tr><td><code>--limit 50</code></td><td><code>hype</code>, <code>crates</code></td><td>Show more tracks (default 25; crates 15 each, all are written)</td></tr>
+<tr><td><code>--remove</code></td><td><code>hype --traktor</code></td><td>Take the "Hype NN" part out of Comment again</td></tr>
+<tr><td><code>--clean-comment2</code></td><td><code>hype --traktor</code></td><td>Only take an old "Hype NN" out of Comment 2 (from older versions); your own text there stays</td></tr>
+<tr><td><code>--force</code></td><td><code>hype --traktor</code></td><td>Write even though Traktor is set to write tags into your files (it would copy "Hype NN" into them)</td></tr>
+<tr><td><code>--arc warmup</code></td><td><code>set</code></td><td>The set's shape: <code>warmup</code> (default), <code>peak</code>, <code>journey</code>, <code>closing</code>, <code>mine</code> (the average of your Traktor History sessions; with sets that mix hard and pretty throughout it comes out almost flat), or points like <code>Magenta/3,Red/9</code></td></tr>
+<tr><td><code>--tracks 20</code></td><td><code>set</code></td><td>How many tracks (default 20)</td></tr>
+<tr><td><code>--tempo 145</code></td><td><code>set</code>, <code>crates</code></td><td>Use the colours and hype of that tempo view</td></tr>
+<tr><td><code>--bpm-step 3</code> / <code>--bpm 124-132</code></td><td><code>set</code> (<code>--bpm</code> also <code>crates</code>)</td><td>Each next track within 3% of the last one's BPM / only tracks in that range (with <code>--bpm-step</code> the set's BPM rises across it)</td></tr>
+<tr><td><code>--playlist "name"</code>, <code>--genre</code>, <code>--min-stars 4</code>, <code>--exclude TEXT</code></td><td><code>set</code>, <code>crates</code></td><td>Only tracks in that Traktor playlist / with that genre / with that many stars; leave tracks matching TEXT out</td></tr>
+<tr><td><code>--start TEXT</code> / <code>--end TEXT</code></td><td><code>set</code></td><td>Open / end with the track matching TEXT</td></tr>
+<tr><td><code>--name "Friday"</code></td><td><code>set --traktor</code></td><td>The playlist's name (default <code>Set &lt;date&gt; &lt;arc&gt;</code>); one of that name in the folder is replaced</td></tr>
+<tr><td><code>--warmup-max-hype 5</code> / <code>--peak-min-hype 8</code> / <code>--closing-min-hype 6</code></td><td><code>crates</code></td><td>The hype limits of each crate (these are the defaults)</td></tr>
+<tr><td><code>--bpm 140</code></td><td><code>tempo …</code> (not <code>native</code>, <code>status</code>)</td><td>The tempo of the view (default 145). Each tempo keeps its own folder, e.g. <code>at-140/</code></td></tr>
+<tr><td><code>--out &lt;file&gt;</code></td><td><code>tempo export</code>, <code>tempo nml</code></td><td>Write somewhere else than <code>at-&lt;bpm&gt;/</code></td></tr>
+<tr><td><code>--limit 30</code></td><td><code>tempo report</code></td><td>Tracks per list (default 15)</td></tr>
+<tr><td><code>--no-maest</code></td><td><code>setup</code></td><td>Skip the larger MAEST genre model (smaller download, slightly less accurate genres)</td></tr>
+<tr><td><code>--host 127.0.0.1</code> / <code>--port 8766</code></td><td><code>web</code></td><td>The address and port the page listens on (these are the defaults)</td></tr>
+<tr><td><code>--export set.html</code></td><td><code>web</code></td><td>Save a read-only snapshot of the page as one file instead of opening it</td></tr>
+<tr><td><code>--logs &lt;folder&gt;</code> / <code>--no-open</code></td><td><code>web</code></td><td>Where the Mixes and Files tabs look for saved JSON (default <code>logs/</code>; repeat for several) / don't open the browser</td></tr>
+<tr><td><code>--json</code></td><td><code>colors explain</code>, <code>hype</code>, <code>set</code>, <code>crates</code>, <code>tempo report</code></td><td>Raw numbers instead of tables</td></tr>
+</tbody></table></div>
+
+<h2 id="results">Reading the terminal output</h2>
+<p>What each command's words and numbers mean.</p>
+
+<h3 id="res-analyze"><code>analyze</code> (one track)</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>bpm</code></td><td>Tempo, as a whole number, fitted to the beat of the whole track. <code>bpm_essentia</code> is what Essentia found before that (not there with the Setup tab's <b>BPM measured</b> on Essentia's). <code>bpm_confidence</code> is Essentia's; above 3.5 is very reliable. <code>genre_bpm</code> is Traktor's BPM, shown when genres were judged by it instead</td></tr>
+<tr><td><code>cnn_key</code>, <code>cnn_camelot</code></td><td>Key (e.g. "A minor") and Camelot code (8A) from the key model, the key used for mixing; agreed with Traktor's key on about 75% of tracks in testing. <code>cnn_confidence</code> is how sure it was (0-1)</td></tr>
+<tr><td><code>key</code>, <code>camelot</code></td><td>Essentia's key, kept for the colour model. Often confuses major and minor; agreed with Traktor's on about 58%</td></tr>
+<tr><td><code>loudness</code></td><td><code>integrated_lufs</code> (overall loudness) and <code>loudness_range_lu</code> (how much it varies)</td></tr>
+<tr><td><code>audio_note</code></td><td>Only when a second or more of the file couldn't be read, with how much: a damaged or unfinished download. Everything else is measured on the part that could</td></tr>
+<tr><td><code>energy_curve</code></td><td>Loudness in 16 steps through the track: intro, build, peak, breakdown</td></tr>
+<tr><td><code>dj_genre</code></td><td>Top 3 DJ genres with scores</td></tr>
+<tr><td><code>discogs_styles</code></td><td>The raw model styles behind the genres</td></tr>
+<tr><td><code>genre_basis</code></td><td><code>models: "EffNet + MAEST"</code> means both genre models were used (the normal case). <code>main_section_share</code> is how much of the track counted</td></tr>
+<tr><td><code>mood</code></td><td>aggressive, happy, party, relaxed, sad, each 0–1</td></tr>
+<tr><td><code>instruments</code></td><td>Strongest instruments heard. A rough guide: compare tracks, don't read the numbers literally</td></tr>
+<tr><td><code>vocal_share</code></td><td>Share of the track with a voice (0.3 = vocals in about 30% of it)</td></tr>
+<tr><td><code>approachability</code></td><td>Hard ↔ pretty in one number. Higher = prettier, more accessible. On the test collection it matched the colour scale best of any single measure</td></tr>
+<tr><td><code>color</code></td><td>Predicted colour, with <code>position</code> (1 = Red … 7 = Magenta; 5.4 = Blue leaning Violet) and <code>confidence</code> (how often tracks placed there really had that colour, on tracks the model hadn't seen; mostly 0.2–0.3)</td></tr>
+</tbody></table></div>
+
+<h3 id="res-csv"><code>collection.csv</code></h3>
+<p>One row per track. The useful columns:</p>
+<ul>
+  <li><b>Basics:</b> <code>artist</code>, <code>title</code>, <code>bpm</code>, <code>key</code>, <code>camelot</code> (measured), <code>traktor_bpm</code>, <code>traktor_camelot</code> (Traktor's), <code>lufs</code></li>
+  <li><b>Genre:</b> <code>genres_multi</code> (what <code>tag --multi</code> writes), <code>genre</code> + <code>genre_score</code>, <code>genre_2</code>, <code>genre_3</code>, <code>tag_genre</code> (what the file's tag says now)</li>
+  <li><b>Colour:</b> <code>traktor_color</code> (yours), <code>color</code> (predicted), <code>color_position</code>, <code>color_confidence</code>. Sort by <code>color_position</code> for hard → pretty.</li>
+  <li><b>Sound:</b> <code>mood_*</code>, <code>instruments</code>, <code>approachability</code>, <code>hype</code> (1–10, filled by the <code>hype</code> command)</li>
+  <li><b>Problems:</b> <code>error</code>, if the file couldn't be analysed; <code>audio_note</code>, if a second or more of it couldn't be read (a damaged or unfinished download: BPM, key and the rest come from the part that could)</li>
+</ul>
+
+<h3 id="res-explain"><code>colors explain</code></h3>
+<ul>
+  <li><b>Profile per colour:</b> the average of each measurement per colour.
+    <ul>
+      <li><code>corr</code> is how strongly it moves with your scale: + means more of it toward Magenta, − more toward Red. Around ±0.3 or more is a real pattern; under ±0.1 is basically nothing.</li>
+      <li><code>plays</code> is the median play count and <code>purchased</code> the share whose comment says it was purchased (e.g. "Purchased at Beatport.com"). Those describe how you use the tracks, not how they sound.</li>
+    </ul></li>
+  <li><b>Strongest links:</b> the measurements that match your colours best, strongest first.</li>
+  <li><b>Playlists:</b> your playlists sorted from hardest to prettiest by average colour. <code>*</code> marks a colour that appears in that list at more than twice its usual rate.</li>
+  <li><b>Where in a set:</b> from Traktor's History. For each colour, how often it's played in the first, middle and last third of a session.</li>
+  <li><b>Artists:</b> whether one artist's tracks get similar colours (a lower "differ by" than random means yes), and the average colour of your most frequent artists.</li>
+</ul>
+
+<h3 id="res-train"><code>colors train</code></h3>
+<ul>
+  <li><b><code>baseline_always_guess_middle</code>:</b> how good guessing your middle colour for every track would be (1.59 colours off on the test collection), with the same four numbers as the model. The model should beat it clearly.</li>
+  <li><b><code>average_error_in_colours</code>:</b> how many colour steps off it is on average, tested on tracks it didn't learn from. On the test collection: 1.10, against 1.59 for the baseline.</li>
+  <li><b><code>exact</code>:</b> how often it guesses exactly your colour.</li>
+  <li><b><code>within_one_colour</code>:</b> how often it's right or one step off (70% on the test collection).</li>
+  <li><b><code>average_error_per_colour</code>:</b> the same error, but worked out for each colour separately and then averaged, so a small colour like Violet counts as much as a big one like Red. Training keeps the model with the lowest value here. The plain average would favour a model that plays safe in the middle and never gets the end colours right. 0 would be perfect; your own colouring isn't perfectly consistent either, so don't expect it near 0.</li>
+  <li><b><code>accuracy_per_colour</code>:</b> The two ends are hardest to get exactly (around 10–13% on the test collection), because the model plays it safe toward the middle. Neighbouring colours are close to a coin flip from the sound alone.</li>
+  <li><b><code>biggest_disagreements</code>:</b> tracks worth a second listen (also in <code>colors review</code>).</li>
+</ul>
+
+<h3 id="res-review"><code>colors review</code></h3>
+<ul>
+  <li><code>your_colour</code> vs <code>sounds_like</code>, and <code>gap</code>: how many colours apart they are.</li>
+  <li><code>confidence</code>: how often tracks placed at that spot were that colour or a neighbour.</li>
+  <li><code>meets_apply_threshold</code>: whether <code>--apply</code> would recolour it. <code>apply_threshold.tracks_meeting_it</code> counts them.</li>
+</ul>
+
+<h3 id="res-hype"><code>hype</code></h3>
+<ul>
+  <li><code>hype</code>: 10 = more hype than 90% of your tracks, 1 = the chillest 10%. It's ranked within your own collection, so it can shift a step when you add many tracks.</li>
+  <li><code>stars</code> and <code>plays</code> come from Traktor. A <code>?</code> after the colour means it's predicted, not set by you.</li>
+  <li>What counts as hype: half the euphoric "rave" sound (trance, hard trance, hands-up, hardstyle, rather than deep or tech house), half energy (loud, party, aggressive, not relaxed). Drop size doesn't count: in testing it didn't match star ratings at all. Melodic, progressive trance scores low: pretty but not pushing.</li>
+  <li>With <code>--traktor</code>: <code>comment_updated</code> is how many tracks changed, and <code>kept_your_text</code> how many already had text in Comment (kept in front of the Hype part).</li>
+</ul>
+
+<h3 id="res-tempo"><code>tempo report</code></h3>
+<ul>
+  <li><b>First line:</b> how many tracks, and how much they were sped up or slowed down to reach the view tempo (at 145: +15% median).</li>
+  <li><b>Top genre:</b> genre counts normally and at the view tempo, how many tracks change top genre, and the most common changes (each line: number of tracks, then <code>normal genre → genre at the view tempo</code>).</li>
+  <li><b>Colour:</b> for your coloured tracks, the average shift (− = harder, + = prettier; near 0, as each track is measured next to the rest of your collection), how many land on another colour, and per colour of yours where they end up.</li>
+  <li><b>Turn hardest</b> / <b>Turn prettiest</b>: the biggest colour shifts each way. <b>Most hype at 145</b> and <b>Biggest hype risers</b>: hype at the view tempo, and the tracks that gain most. A list only holds tracks that do move that way, so it can be short or empty. Each line shows <code>BPM</code>, <code>your colour → colour in the view (shift)</code>, <code>hype normal → in the view</code> and the genres.</li>
+</ul>
+
+<h3 id="res-apply"><code>colors apply</code> / <code>traktor</code></h3>
+<ul>
+  <li><code>colours_set</code>: how many tracks got a colour. <code>colours_kept</code>: tracks that already had your colour (untouched).</li>
+  <li><code>no_colour_prediction</code>: uncoloured tracks it couldn't predict, usually files that failed to analyse.</li>
+  <li><code>examples</code>: the first changes, e.g. <code>Track.mp3: no colour → Orange</code>.</li>
+  <li><code>changed: false</code> means nothing needed doing. <code>backup</code> is where the copy of the old collection went.</li>
+</ul>
+
+<footer class="legal">Puppi3's Track Analyzer · <a href="../GUIDE.html">Guide</a> · <a href="index.html">Command reference</a></footer>
+</main>
+</div>
+<script src="ref.js"></script>
+</body>
+</html>

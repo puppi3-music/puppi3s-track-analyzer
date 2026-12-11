@@ -12,10 +12,14 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `analysis.own_or_starter()` loads them in `color_model()` / `cues.model()` (both cached per path + mtime) until
   `data/my_*.joblib` exists. With a starter: `colors review` refuses, `cues.suggest` proposes no corrections or moves
   of the user's cues; `setup_status` reports `starter`. Rebuild after retraining or a scikit-learn bump.
-- README screenshots (`docs/img/{cues,overview,track}-{light,dark}.png`, shown via `<picture>`): `scripts/readme_shots.py
-  [--track TEXT]` (+ `readme_shots.mjs`, headless Chrome) from the real library, with titles/artists/albums/paths
-  swapped for made-up ones in the page's fetch answers and text. Retake after visible page changes; look at every PNG
-  for leftover names before committing.
+- README and guide screenshots (`docs/img/{overview,new-tracks,sync,genres,hype,tempo,mixes,track,cues}-{light,dark}.png`,
+  shown via `<picture>`; they ship in the app): `scripts/readme_shots.py [--track TEXT] [--only hype,mixes] [--out DIR]`
+  (+ `readme_shots.mjs`, headless Chrome; ffmpeg halves the files with a palette) from the real library, with
+  titles/artists/albums/paths swapped for made-up ones in the page's fetch answers and text, and recordings given made-up
+  dates. No job is started: new-tracks takes nine tracks' colours away in the browser, sync shows a made-up preview
+  (`startJob` replaced in the page), genres leaves out the Setup rows between its two. Retake after visible page changes;
+  look at every PNG for leftover names before committing. On `docs/commands/tabs.html` the numbers sit on the pictures in
+  %: check them after a retake.
 - Docker test environment (`Dockerfile`, `compose.yaml`; the user image was dropped in Rust stage 14-6e: the
   launchers run the app): linux/amd64 only (on Apple Silicon it runs emulated, TF included), Debian 13 (ort needs
   glibc 2.38). Stages: `build` (the binary by `scripts/app-build.sh`, as CI), `base` (what it runs beside; Python only

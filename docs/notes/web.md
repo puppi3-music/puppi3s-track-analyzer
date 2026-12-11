@@ -37,7 +37,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   hype in 3 orders filtered client-side as hype.find does, default-rule mix suggestions per track, mix JSONs only). The Tracks filters/sort/scroll survive a refresh in sessionStorage (`ta-tf`, `ta-scroll`), the open track in the address (`#tracks/<path>`, `hashTrack`).
 - `/guide/` (webguide.rs): the docs/GUIDE.html, docs/commands/ and docs/img/ this copy ships (zip: all of docs/; installers:
   package.sh's `app_folder`), by an allowlist, since a checkout's docs/ holds private files too; nothing else of docs/ is
-  served. Web-font lines are dropped when served. A copy without docs/ is sent to the guide online. Links: footer, View, ⌘K.
+  served. A copy without docs/ is sent to the guide online. Links: footer, View, ⌘K.
 - `jobs.py`: the web page's Setup tab. `setup_status()` (models, tools, Traktor counts cached per NML mtime, scanned /
   not-scanned / changed-on-disk-since-scan, models' mtimes, tempo views, last `traktor --undo` backup) and a one-at-a-time
   job runner: `python -m dj_track_analyzer.jobs <cli args>` (= cli.main; a str SystemExit is sent as one ERROR_MARK

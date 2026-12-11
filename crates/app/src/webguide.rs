@@ -26,7 +26,6 @@ pub fn guide(docs: &Path, path: &str) -> Option<Guide> {
 fn file(docs: &Path, rel: &str) -> Guide {
     let Some(ctype) = allowed(rel) else { return Guide::None };
     match std::fs::read(docs.join(rel)) {
-        Ok(b) if rel.ends_with(".html") => Guide::File(ctype, local(b)),
         Ok(b) => Guide::File(ctype, b),
         Err(_) if rel == "GUIDE.html" => Guide::Redirect(ONLINE),
         Err(_) => Guide::None,
@@ -52,12 +51,6 @@ fn allowed(rel: &str) -> Option<&'static str> {
     }
 }
 
-/// Without the web fonts' lines: the analyzer's own pages ask no one for anything (and offline they'd wait for it).
-fn local(html: Vec<u8>) -> Vec<u8> {
-    let web_font = |l: &[u8]| l.starts_with(b"<link ") && (l.windows(20).any(|w| w == b"fonts.googleapis.com") || l.windows(17).any(|w| w == b"fonts.gstatic.com"));
-    html.split_inclusive(|b| *b == b'\n').filter(|l| !web_font(l)).flatten().copied().collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,11 +72,5 @@ mod tests {
         assert!(matches!(guide(none, "/guide/GUIDE.html"), Some(Guide::Redirect(ONLINE))));
         assert!(matches!(guide(none, "/guide/commands/index.html"), Some(Guide::None)));
         assert!(guide(none, "/guidebook").is_none() && guide(none, "/").is_none());
-    }
-
-    #[test]
-    fn web_fonts_are_left_out() {
-        let html = b"<head>\r\n<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\r\n<link href=\"https://fonts.googleapis.com/css2\">\r\n<link href=\"ref.css\">\r\n</head>".to_vec();
-        assert_eq!(local(html), b"<head>\r\n<link href=\"ref.css\">\r\n</head>");
     }
 }
