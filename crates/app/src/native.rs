@@ -5437,7 +5437,8 @@ fn rb_from(path: PathBuf, rows: library::rekordbox::Rows) -> Result<RbSource, Er
     let mut live: Vec<(String, String, usize)> = vec![];
     for (i, t) in rows.tracks.iter().enumerate() {
         let id = rb_text(rb_val(t, "id"))?;
-        let p = library::text::nfc(&rb_text(rb_val(t, "path"))?);
+        // as Traktor and the scan name the file: Rekordbox writes "C:/Music/a.mp3" on Windows, they "C:\Music\a.mp3"
+        let p = rbsync::norm(&rb_text(rb_val(t, "path"))?);
         let ext = library::py::splitext_ext(&p).to_lowercase();
         if !p.is_empty() && Path::new(&p).is_file() && AUDIO_EXTS.contains(&ext.as_str()) {
             match live.iter_mut().find(|x| x.0 == id) {
@@ -5858,7 +5859,7 @@ fn sync_copy(ns: &Namespace, nml: Option<&str>, dry: bool) -> R {
     let src = rb_source(None)?;
     let rb_grids = if has("cues") {
         match &src {
-            Ok(rb) => Ok(library::rekordbox::grids(&rb.path, false, library::text::nfc)
+            Ok(rb) => Ok(library::rekordbox::grids(&rb.path, false, rbsync::norm)
                 .map_err(|e| Error::Py(format!("ValueError: Couldn't read Rekordbox's grids: {e}")))?),
             Err(m) => Err(m.clone()),
         }
