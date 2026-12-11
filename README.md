@@ -353,6 +353,7 @@ dj-track-analyzer web
 Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's Track Analyzer.command` on a Mac, or `Start Puppi3's Track Analyzer.bat` on Windows, does the same).
 
 - **Simple or Full.** Simple shows what you need day to day and folds the rest away; Full shows everything. **View**, at the top right, switches. New libraries start on Simple, one from 1.x on Full.
+- **Keys your way.** **View → Keys** names them as Camelot (8A), Open Key (1m) or Musical (Am), everywhere on the page. You can type a key in any of the three.
 - **Find anything: ⌘K** (Ctrl+K on Windows and Linux): a track, a tab, a saved view, the corrections to decide (`todo`), something to do, or a mix by its date, its name or a track you played in it.
 - **Changes waiting.** What you approve or mark (cues, grid fixes, colours, genres, keys, track names) is counted in a bar at the bottom of every tab. **Review & write…** there previews and writes all but the names together, with one undo; names have a button of their own.
 - **Recent changes**, on the Setup tab: what was written and when, with **Undo…** on the newest.
