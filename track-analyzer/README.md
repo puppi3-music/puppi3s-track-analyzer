@@ -2,7 +2,7 @@
 
 Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgenre, mood, your own Traktor colour scale and a hype score, synced into **Traktor Pro 4** (and optionally Lexicon). An MCP server lets a local LLM search your collection. Fully offline, no length limit, free.
 
-> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-dj-tools/track-analyzer/)** (also in the project as `docs/GUIDE.html`). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference.
+> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-track-analyzer/track-analyzer/)** (also in the project as `docs/GUIDE.html`). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/cues-dark.png">
@@ -53,7 +53,7 @@ Every command runs from the project folder and starts with `uv run dj-track-anal
 
 On Windows, see [Windows](#windows) below: its launcher is a `.bat` you double-click. On Linux, see [Linux](#linux): the same launcher runs from a terminal.
 
-1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-dj-tools/releases/latest) (under **Assets**), unzip it, and open the folder in Finder. Or clone this project and open its `track-analyzer` folder.
+1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), unzip it, and open the folder in Finder. Or clone this project and open its `track-analyzer` folder.
 2. Double-click **`Start Puppi3's Track Analyzer.command`**. If macOS won't open it the first time, go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway** (on macOS 14 or older: right-click it and choose **Open**).
 3. A Terminal window opens and does the install for you. It installs **uv** (the Python manager, from astral.sh) if it's missing, then Python and the analyzer (about 400 MB, a few minutes the first time). Then the web page opens in your browser.
 4. The page starts on its **Setup** tab, a checklist that:
@@ -93,7 +93,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 #    then close and reopen Terminal
 
 # 2. Go to the project folder (wherever you cloned or unpacked it)
-cd ~/puppi3s-dj-tools/track-analyzer
+cd ~/puppi3s-track-analyzer/track-analyzer
 
 # 3. Install everything: Python 3.11, TensorFlow and the rest, about 1 GB
 uv sync
@@ -144,7 +144,7 @@ Install the same way, from a terminal: `./"Start Puppi3's Track Analyzer.command
 
 Everything works on Windows 10 and 11 (x64), Traktor and Lexicon included, with the same results as on a Mac.
 
-1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-dj-tools/releases/latest) (under **Assets**), right-click it, choose **Extract All**, and open the folder. Or clone this project and open its `track-analyzer` folder.
+1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), right-click it, choose **Extract All**, and open the folder. Or clone this project and open its `track-analyzer` folder.
 2. Double-click **`Start Puppi3's Track Analyzer.bat`**. Windows may warn that it's from the internet: choose **More info → Run anyway**.
 3. A Command Prompt window installs **uv**, Python and the analyzer the first time (a few minutes), then the web page opens in your browser. Keep the window open while you use the page; close it to stop.
 4. On the **Setup** tab, **Install with winget** installs ffmpeg, and **Install** under Rubber Band downloads Rubber Band's own Windows build (4.0.0) into the analyzer's `data` folder. Nothing else on your PC changes.
@@ -263,7 +263,7 @@ uv run dj-track-analyzer scan --traktor ~/Music/Incoming   # both
 | `--csv <file>` | Write the spreadsheet somewhere else | `data/collection.csv` |
 
 **Results:**
-- `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-dj-tools/track-analyzer/#results)). Write it again any time with `uv run dj-track-analyzer export [file]`.
+- `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/track-analyzer/#results)). Write it again any time with `uv run dj-track-analyzer export [file]`.
 - A database that the hype, colour and LLM tools read.
 - `uv run dj-track-analyzer stats`: tracks per genre with average BPM, common keys, a BPM histogram, tracks per colour.
 
@@ -996,7 +996,7 @@ In LM Studio open the **Program** tab in the right sidebar, choose **Install →
   "mcpServers": {
     "track-analyzer": {
       "command": "/Users/YOUR_NAME/.local/bin/uv",
-      "args": ["run", "--directory", "/Users/YOUR_NAME/puppi3s-dj-tools/track-analyzer", "dj-track-analyzer"]
+      "args": ["run", "--directory", "/Users/YOUR_NAME/puppi3s-track-analyzer/track-analyzer", "dj-track-analyzer"]
     }
   }
 }
@@ -1194,12 +1194,12 @@ dj-track-analyzer/
 
 ## Good to know
 
-- **Accuracy.** BPM and key are measured from the audio, as whole BPMs and one key per track. The key comes from a small neural network, [MusicalKeyCNN](https://github.com/puppi3-music/MusicalKeyCNN-CKA). It agreed with Traktor's key on 75% of a test collection of about 470 tracks, against 58% for Essentia's key-finder (which mixed up major and minor of the same root on 19%). Neither is ground truth, and Traktor's key wins where it has one. Genres and colours are model predictions: read the scores as confidence.
+- **Accuracy.** BPM and key are measured from the audio, as whole BPMs and one key per track. The key comes from a small neural network, [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN). It agreed with Traktor's key on 75% of a test collection of about 470 tracks, against 58% for Essentia's key-finder (which mixed up major and minor of the same root on 19%). Neither is ground truth, and Traktor's key wins where it has one. Genres and colours are model predictions: read the scores as confidence.
 - **Surround (5.1) files** are mixed down to stereo with FFmpeg's standard downmix.
 - **Licences.** This project and Essentia are AGPL.
   - The models it downloads (EffNet, MAEST and the heads on top of them) are by the Music Technology Group of Universitat Pompeu Fabra, from [Essentia's models](https://essentia.upf.edu/models/), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use only (MTG licenses them for other uses). Personal use is fine.
   - The Rust module in `dsp/` re-implements parts of Essentia (AGPL), FFTW (GPL) and libsamplerate (BSD) so that it gives their results. Each is credited, with its licence, in [`dsp/NOTICE.md`](dsp/NOTICE.md).
-  - The key model (`keycnn.py` and its weights `starter/keynet.npz`) is from [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN), Copyright (c) 2025 Alexander Sommer, MIT License (full text in [`starter/keynet.LICENSE`](src/dj_track_analyzer/starter/keynet.LICENSE)). It's taken via the fork [MusicalKeyCNN-CKA](https://github.com/puppi3-music/MusicalKeyCNN-CKA); its design is KeyNet by Korzeniowski & Widmer (ISMIR 2018).
+  - The key model (`keycnn.py` and its weights `starter/keynet.npz`) is from [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN), Copyright (c) 2025 Alexander Sommer, MIT License (full text in [`starter/keynet.LICENSE`](src/dj_track_analyzer/starter/keynet.LICENSE)). It's taken via the fork [MusicalKeyCNN-CKA](https://github.com/a1ex90/MusicalKeyCNN); its design is KeyNet by Korzeniowski & Widmer (ISMIR 2018).
   - Demucs (the `stems` extra) and its weights are MIT, © Meta Platforms.
 
   Every third-party project, package and licence is listed in [`THIRD-PARTY.md`](THIRD-PARTY.md).

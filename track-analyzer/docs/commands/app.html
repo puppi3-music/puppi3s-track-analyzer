@@ -86,7 +86,7 @@ uv run dj-track-analyzer serve --http --host 0.0.0.0</pre></div>
   <li><b>Open WebUI</b>: run <code>serve --http</code> and leave the window open, then add an <b>MCP (Streamable HTTP)</b> tool with the URL <code>http://127.0.0.1:8765/mcp</code> (in Docker on the same computer: <code>http://host.docker.internal:8765/mcp</code>; on another machine: this computer's LAN address).</li>
   <li><code>--host 0.0.0.0</code> is needed for Open WebUI in Docker or on another machine. The server has no password: only on your home network, and never port-forward it.</li>
   <li>File paths are paths on the computer running the analyzer.</li>
-  <li>Use a model that's good at tool calling. The <a href="https://github.com/puppi3-music/puppi3s-dj-tools/blob/main/track-analyzer/README.md#8-ask-a-local-llm-lm-studio-open-webui">README's section 8</a> has the full setup for both.</li>
+  <li>Use a model that's good at tool calling. The <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/track-analyzer/README.md#8-ask-a-local-llm-lm-studio-open-webui">README's section 8</a> has the full setup for both.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
