@@ -145,7 +145,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   panel follows. A new key: add it to the router and to `KEY_LIST`. `skeleton(kind, say)` draws a `.loading` box
   (tiles, cards, table, rows, card, panel; `SKELS` picks a tab's); the `.doing` line still lands in it. The Setup
   link's dot is `setupDot(part, why)` (not set up, update, labels to learn from). Every dot's reason is on its tab,
-  beside a `WHYDOT` (the update card, Get started, Tracks' `#t-why` = corrections, Setup's bars for labels, `#su-learn`; Not now = `ta-learn-later` in localStorage, per
+  beside a `WHYDOT` (the update card, Get started, Tracks' `#t-why` = everything to decide, `TODO` in query.js, Setup's bars for labels, `#su-learn`; Not now = `ta-learn-later` in localStorage, per
   model the counts dismissed, so any other count shows it again). Tracks' retrain box shows from
   `LEARN_BOX_AT` (20) new labels. Overview tiles: `overviewTiles(d)` from `/api/stats`, then `tileSparks(list)` when
   the tracks list arrives. Overview reads the list again with the numbers (`getTracks(lib, true)`: the old list stays until the new
@@ -212,7 +212,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
 - Palette and wheel (docs/UX.md, 17-10): `headerField()` (from `route()`) shows `#qwrap` + `#qk` on Tracks and `#qopen`
   elsewhere; any `[data-palette]` click, ⌘K / Ctrl+K (a capture listener, also while typing, not over a dialog) and `/`
   off Tracks call `openPalette()` (`js/palette.js`, a `<dialog id="palette">` made on open, removed on close). A new
-  action: one `add()` in `paletteActions()` (`also` = more words that find it, `off` = why it can't run now); a job or
+  action: one `add()` in `paletteActions()` (**To decide** is `paletteTodo()`: the `todo:` filters with their counts) (`also` = more words that find it, `off` = why it can't run now); a job or
   write goes in `DO` (setup.js) or beside its button as a function both call. `runJob` is `startJob` with its error shown.
   `js/fuzzy.js` is pure: `FUZZY.match(query, text)` gives the score and the places to mark. Mixes: `js/mixfind.js` (pure)
   searches `LOGS` (`/api/saved`: each mix's `tracks`, `mix_tracks` in webread.rs); `openMix(id, n)` opens one at track n

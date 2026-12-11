@@ -31,6 +31,7 @@
     <a class="sub" href="#hold">Keep a genre or colour</a>
     <a class="sub" href="#cues">Cue points like mine</a>
     <a class="sub" href="#grids">Fix my beat grids</a>
+    <a class="sub" href="#check-key">Check a key by ear</a>
     <a class="sub" href="#genres">Give my tracks genres</a>
     <a class="sub" href="#my-genres">My own genres</a>
     <a class="sub" href="#model-switch">Starter model, or my own</a>
@@ -64,6 +65,7 @@
 <div><h2>Prepare tracks</h2><ul>
   <li><a href="#cues">Cue points like mine</a></li>
   <li><a href="#grids">Fix my beat grids</a></li>
+  <li><a href="#check-key">Check a key by ear</a></li>
   <li><a href="#genres">Give my tracks genres</a></li>
   <li><a href="#my-genres">My own genres</a></li>
   <li><a href="#model-switch">Starter model, or my own</a></li>
@@ -141,7 +143,7 @@
   <li><b>Write it</b> makes the change. Your DJ app's library is backed up first (Traktor's collection.nml, Rekordbox's master.db).</li>
   <li><b>Undo</b> puts it back, as long as the DJ app hasn't saved its library since (Traktor does when it quits).</li>
 </ol>
-<p>What you approve or mark along the way (cues, grid fixes, colours, track names) waits in a bar at the bottom of the page, <b>7 changes ready for Traktor</b> for example. <b>Review &amp; write…</b> there previews and writes the colours, cues and grid fixes together, with one undo. Track names go into your files, so they have a button of their own.</p>
+<p>What you approve or mark along the way (cues, grid fixes, colours, genres, keys, track names) waits in a bar at the bottom of the page, <b>7 changes ready for Traktor</b> for example. <b>Review &amp; write…</b> there previews and writes them together, with one undo. Track names go into your files, so they have a button of their own.</p>
 <div class="cards">
   <div class="card no"><b>Quit your DJ app before writing</b><p>Traktor or Rekordbox would overwrite or clash with the change, so the page refuses to write while the DJ app you picked on the Setup tab is open. Previews work either way, and the dialog offers <b>Check again</b> once you've quit.</p></div>
   <div class="card yes"><b>Fine with your DJ app open</b><p>These only read its files:</p>
@@ -227,6 +229,7 @@
   <ul>
     <li><b>tracks</b>: moved files are found again by name, analysed tracks the DJ app lacks are added</li>
     <li><b>genres</b> and colours</li>
+    <li><b>keys</b> you chose after <a href="#check-key">checking them by ear</a> (Traktor only)</li>
     <li><b>hype</b></li>
     <li><b>cues</b> you approved. Ones you later deleted in the DJ app are put back; untick <b>cues</b> if you don't want that</li>
     <li><b>grids</b>: grid fixes you approved</li>
@@ -442,6 +445,37 @@
 </div></details>
 <details id="grids-undo"><summary>I changed my mind</summary><div>
   <p><b>Undo</b> right after writing puts it back.</p>
+</div></details>
+</div>
+
+<h3 id="check-key" class="task">Check a key by ear</h3>
+<p>Where your DJ app and the analyzer heard different keys, play a chord in each over the track and pick the one that fits.</p>
+<p class="glance"><span><b>Needs</b> <a href="#first">a first scan</a>, and the track <a href="#cues">listened to for its cues</a></span> <span><b>Undo</b> yes, until Traktor saves again</span></p>
+<ol class="do">
+  <li>On the Tracks tab, filter on <b>Key unsure: ours and Traktor's don't agree</b> and open a track.</li>
+  <li>Under its waveform, at <b>Corrections</b>, press <b>Check by ear</b>. A line says what to listen for between the two keys.</li>
+  <li>Press <b>▶ Traktor</b>, then <b>▶ Ours</b>. Eight bars loop with a soft chord in that key; switch between them while the music plays. The wrong key sounds sour against the track.</li>
+  <li>Press <b>Traktor's is right</b> or <b>Use ours</b>. If neither fits, try others under <b>Another key…</b>, then press <b>Neither: use …</b>.</li>
+  <li>If you changed any keys, quit Traktor and press <b>Review &amp; write…</b> in the bar at the bottom of the page.</li>
+</ol>
+<div class="folds">
+<details id="check-key-hard"><summary>I can't hear a difference</summary><div>
+  <ul>
+    <li><b>Another place:</b> the list after <b>over</b> has parts without a kick, where a chord is easiest to judge, and the fullest groove for its bassline. <b>Loop from the playhead</b> takes any other.</li>
+    <li><b>Root note</b> plays only the key's home note. The track should sound finished when it lands there.</li>
+    <li><b>Chord volume</b> sets how loud the chord is against the track.</li>
+    <li>Some keys share all their notes (8A and 8B, for example) and mix either way, so a wrong pick there does little harm.</li>
+  </ul>
+</div></details>
+<details id="check-key-after"><summary>What happens to my choice</summary><div>
+  <p><b>Traktor's is right</b> writes nothing: the track just leaves the list. Another key waits in the bar at the bottom until you write it; from then on, <b>Mixes well with</b> and your sets go by it too. <b>Take back</b> on the track's <b>Key</b> line undoes either.</p>
+  <p>If the key changes in Traktor later, the track comes back to the list.</p>
+</div></details>
+<details id="check-key-rekordbox"><summary>I use Rekordbox</summary><div>
+  <p>Your choice is used here, for what mixes well and for sets. Rekordbox keeps its own key: nothing is written to it.</p>
+</div></details>
+<details id="check-key-tempo"><summary>At my play tempo</summary><div>
+  <p>Tick <b>at 145 BPM</b> beside the volume to judge it at the tempo you play (after <a href="#tempo">scanning a tempo view</a>); key lock keeps the key the same. With the tempo view itself chosen you can listen, but choose the key in the normal library.</p>
 </div></details>
 </div>
 
@@ -779,6 +813,7 @@
 </div></details>
 <details id="understand-next"><summary>Find what mixes with a track</summary><div>
   <p><b>Mixes well with</b> lists tracks in the same genre within 4% of its BPM, in a key that mixes with it. Untick <b>same genre</b> or change the BPM range to widen it. The wheel counts the tracks in each key within that range: click an outlined key to list just that key, and again for all of them.</p>
+  <p>When it says the key is unsure, <b>Check the key</b> takes you to <a href="#check-key">check it by ear</a>: a wrong key gives the wrong matches.</p>
 </div></details>
 <details id="understand-sheet"><summary>Open it as a spreadsheet</summary><div>
   <p>Open <code>collection.csv</code> in your data folder (its path is at the bottom of the Setup tab) in Numbers, Excel or LibreOffice. Sort by <code>color_position</code> to go from hardest to prettiest.</p>
@@ -847,8 +882,8 @@
 <div class="table-wrap"><table>
 <thead><tr><th>If you…</th><th>Undo in the page</th><th>From a terminal</th><th>Notes</th></tr></thead>
 <tbody>
-<tr><td>Wrote genres, colours, recolourings, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo…</b> on Setup's "Undo the last change to Traktor"</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes and genres you had approved are approved again.</td></tr>
-<tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Setup)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes and genres you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
+<tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo…</b> on Setup's "Undo the last change to Traktor"</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
+<tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Setup)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes, genres and keys you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
 <tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from the data folder's <code>rekordbox-backups/</code>. Loading a tempo view and switching back aren't undone this way: see the tempo view row.</td></tr>
 <tr><td>Wrote hype into Comment</td><td><b>Take it out…</b> (Setup)</td><td><code>hype --traktor --remove</code></td><td>Takes only the Hype part out of Comment; your own text stays.</td></tr>
 <tr><td>Changed one track with <b>✎ Edit</b></td><td><b>Undo</b> under the track, right after saving</td><td><code>edit "&lt;track&gt;" --clear colour</code> (or <code>genre</code>, <code>hype</code>, <code>bpm</code>), or <code>traktor --undo</code></td><td>The DJ app must be closed. A backup is made first; <code>--clear</code> goes back to the analysis, <code>traktor --undo</code> to the backup.</td></tr>

@@ -372,6 +372,19 @@ pub fn genre_mark(_: &Ctx, b: &Body) -> J {
     set_genre_picks(&paths, on)
 }
 
+/// POST /api/key/decide {path, key}: the track panel's key check: the DJ app's key is right (that key), another one, or the
+/// choice taken back (null). Nothing is written: the changes tray writes them (sync step keys).
+pub fn decide_key(_: &Ctx, b: &Body) -> J {
+    let path = pystr(body(b, "path")?);
+    let key = match get(b, "key") {
+        None | Some(Json::Null) => None,
+        Some(Json::Str(k)) => Some(k.clone()),
+        Some(v) => return value_err(format!("key is a key or none, not {}", pyrepr(v))),
+    };
+    let _l = wr::lib_lock();
+    keypicks::decide(&path, key.as_deref())
+}
+
 // ---- cues --------------------------------------------------------------------------------------------------------------
 
 /// POST /api/cues/use: web.set_cue_mode(mode): cues.set_mode.

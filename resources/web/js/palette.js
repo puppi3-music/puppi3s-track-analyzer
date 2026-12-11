@@ -1,6 +1,6 @@
 // ---------- the palette (docs/UX.md A1) ----------
 // ⌘K / Ctrl+K anywhere, or the header's field on any tab but Tracks (there the field is the table's filter): one box
-// that finds actions, saved views, tabs, tracks and mixes. An action calls the function its button calls, so a write still
+// that finds actions, saved views, what there is to decide, tabs, tracks and mixes. An action calls the function its button calls, so a write still
 // opens its preview first. One that can't run now stays listed with the reason. A snapshot has tracks, mixes and tabs only.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 document.querySelectorAll("[data-kk]").forEach(k => { k.textContent = MAC ? "⌘K" : "Ctrl K"; });
@@ -38,12 +38,22 @@ function paletteActions() {
   add("Keyboard keys", keySheet, { also: "shortcuts help" });
   return out;
 }
-const paletteViews = () => SNAP ? [] : (S.libs?.views || []).map(v => ({ label: v.name, note: v.q,
-  run: () => {
-    const h = `#tracks?q=${encodeURIComponent(v.q)}&sort=${encodeURIComponent(v.sort || "track")}`;
-    ownHash = null;  // Tracks may have written this very address before: it still wins over the filters kept
-    if (location.hash === h) route(); else location.hash = h;
-  } }));
+function paletteList(q, sort) {  // the Tracks list with these filters
+  const h = `#tracks?q=${encodeURIComponent(q)}&sort=${encodeURIComponent(sort || "track")}`;
+  ownHash = null;  // Tracks may have written this very address before: it still wins over the filters kept
+  if (location.hash === h) route(); else location.hash = h;
+}
+const paletteViews = () => SNAP ? [] : (S.libs?.views || []).map(v => ({ label: v.name, note: v.q, run: () => paletteList(v.q, v.sort) }));
+// the corrections to decide, all and each kind (TODO in query.js), as the line over the Tracks list. `find`: what's searched,
+// the typed filter first, so "todo" finds them in this order
+const PTODO = [["any", "Everything to decide", "all corrections"], ["key", "Keys to decide", "unsure"], ["cues", "Cue corrections to decide", "points fixes"],
+  ["colour", "Colours to decide", "colors todo:color differs"], ["grid", "Beat grids to decide", "beatgrids off the kicks"]];
+function paletteTodo() {
+  if (SNAP) return [];
+  const list = S.tracks[S.lib], env = list && queryEnv(list), c = list && todoCounts(list, env), n = list && { any: c.any, ...Object.fromEntries(c.kinds) };
+  return PTODO.map(([k, label, also]) => ({ label, find: `todo:${k} ${label} corrections ${also}`, note: `${n ? `${plural(n[k] || 0, "track")} · ` : ""}todo:${k}`, run: () => paletteList(`todo:${k}`),
+    off: !n || n[k] ? "" : !env.edit && (k === "key" || k === "colour") ? "decided in the normal library, not in a tempo view" : "nothing to decide now" }));
+}
 const paletteTabs = () => [...document.querySelectorAll("#nav a:not([hidden])")].map(a => {
   const page = a.getAttribute("href").slice(1), key = Object.keys(GO_KEYS).find(k => GO_KEYS[k] === page);
   return { label: a.firstChild.textContent.trim(), run: () => goTab(page), keys: keysOn && key ? ["G", key.slice(3)] : null };
@@ -84,11 +94,11 @@ function paletteMark(s, at, off = 0) {
 const PTRACKS = 8, PMIXES = 8;  // tracks and mixes listed; the last row lists the tracks all on Tracks
 function paletteFind(q) {
   q = q.trim();
-  const lists = [["Saved views", paletteViews()], ["Tabs", paletteTabs()], ["Actions", paletteActions()]];  // places first: ⌘K then Enter starts no job
-  if (!q) return lists.filter(([, l]) => l.length);
+  const lists = [["Saved views", paletteViews()], ["Tabs", paletteTabs()], ["To decide", paletteTodo()], ["Actions", paletteActions()]];  // places first: ⌘K then Enter starts no job
+  if (!q) return lists.map(([name, l]) => [name, name === "To decide" ? l.filter(i => !i.off) : l]).filter(([, l]) => l.length);
   const groups = lists.map(([name, l]) => [name, l.map(i => {
-    const m = FUZZY.match(q, `${i.label} ${i.also || ""} ${name === "Saved views" ? i.note : ""}`);
-    return m && { ...i, at: m.at, score: m.score };
+    const m = FUZZY.match(q, i.find || `${i.label} ${i.also || ""} ${name === "Saved views" ? i.note : ""}`);
+    return m && { ...i, at: i.find ? FUZZY.match(q, i.label)?.at : m.at, score: m.score };
   }).filter(Boolean).sort((a, b) => !!a.off - !!b.off || b.score - a.score)]);
   const tracks = paletteTracks(q);
   groups.push([tracks.length > PTRACKS ? `Tracks (${PTRACKS} of ${tracks.length})` : "Tracks", tracks.slice(0, PTRACKS)]);

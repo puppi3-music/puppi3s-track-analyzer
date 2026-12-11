@@ -32,6 +32,11 @@ What 2.0 itself brings is in [2.0.0b1's notes](https://github.com/puppi3-music/p
 - **BPM measured** on the Setup tab switches back to the old way.
 
 **New**
+- **Check a key by ear**: where Traktor or Rekordbox and the analyzer heard different keys, a track's panel plays a soft chord
+  in each over eight looped bars. Press **Traktor's is right**, **Use ours** or **Neither: use …**; a key you change goes into
+  Traktor with the next **Review & write…** (`sync --only keys`). Rekordbox keeps its own, and yours is used here.
+- **Corrections** in a track's panel, under the waveform: everything the track needs you to decide (key, beat grid, colour,
+  cues) in one box, shown only when there is something. The line over the Tracks list counts them all and links to each kind, and ⌘K finds them (type `todo`). **Mixes well with** says when the key it goes by is unsure.
 - **A new guide**: it opens on what you want to do ("I bought new tracks", "Fix my beat grids", "Plan a set") and goes
   step by step, with more pictures. **What's on each tab** explains every tab, and the command line has its own page.
   It comes with the app: **Guide** at the foot of the page.
@@ -56,6 +61,7 @@ What 2.0 itself brings is in [2.0.0b1's notes](https://github.com/puppi3-music/p
   picks another port.
 
 **Easier to use**
+- Track panel: with several tempo views, the player in the normal library now offers 145 BPM rather than the slowest view.
 - Track panel: the playing needle moves smoothly, and the view follows it in the beat grid's close look too. A grid you
   marked as right says so, with **Take back**.
 - With the track panel docked, the list keeps its place in a wide window and no longer runs under the panel.

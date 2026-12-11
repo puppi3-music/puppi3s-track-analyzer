@@ -2310,6 +2310,9 @@ mod rbsync;
 #[path = "grids.rs"]
 mod grids;
 
+#[path = "keypicks.rs"]
+mod keypicks;
+
 #[path = "bundle.rs"]
 pub(crate) mod bundle;
 
@@ -4142,7 +4145,7 @@ fn genre_picks_back(backup: &str) -> Result<(), Error> {
     forget_written(GENRES_WRITTEN, backup)
 }
 
-// What a write used up of your approvals (cues, grid fixes, accepted genres), kept for its undo: one file a kind, its
+// What a write used up of your approvals (cues, grid fixes, accepted genres, chosen keys), kept for its undo: one file a kind, its
 // newest write's record {"backup", ...} at the top, the writes before it that can still be undone in "earlier".
 
 /// How many writes' approvals are kept a kind (as many as Rekordbox has backups).
@@ -4388,7 +4391,7 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
 // ---- sync -------------------------------------------------------------------------------------------------------
 
 /// Colours you marked go before genres, which gives a track without a colour its predicted one.
-const SYNC_STEPS: [&str; 9] = ["tracks", "colours", "genres", "genre_picks", "hype", "cues", "grids", "crates", "samples"];
+const SYNC_STEPS: [&str; 10] = ["tracks", "colours", "genres", "genre_picks", "keys", "hype", "cues", "grids", "crates", "samples"];
 const SYNC_LAST: &str = "sync-last.json";
 const GRIDS_WRITTEN: &str = "grids-last-written.json";
 const GENRES_WRITTEN: &str = "genres-last-written.json";
@@ -5057,7 +5060,7 @@ impl Undone {
     }
 }
 
-/// Every undo of a write goes through here: the library, then the approvals (cues, grid fixes, accepted genres) the write
+/// Every undo of a write goes through here: the library, then the approvals (cues, grid fixes, accepted genres, chosen keys) the write
 /// had taken. grids-last-written.json is read before the restore, so a malformed one stops the undo instead of failing
 /// after it (Python read it after).
 fn undo_last(nml: Option<&str>, rekordbox: bool, force: bool, prefix: &str) -> Result<Undone, Error> {
@@ -5065,6 +5068,7 @@ fn undo_last(nml: Option<&str>, rekordbox: bool, force: bool, prefix: &str) -> R
     let backup = if rekordbox { rbsync::undo(None, force)? } else { traktor_undo(nml, force, prefix)? };
     let (grids, cues) = (grids_back(&backup)?, cues_back(&backup)?);
     genre_picks_back(&backup)?;
+    keypicks::back(&backup)?;
     Ok(Undone { backup, grids, cues })
 }
 
@@ -5308,6 +5312,7 @@ fn sync(ns: &Namespace, note: &dyn Fn()) -> R {
                     Json::Object(o) => o,
                     _ => vec![],
                 }),
+                "keys" => keypicks::step(nml, dry),
                 "hype" => db().and_then(|mut c| hype_write(&mut c, nml, dry, false, false, false, true)).map(|j| match j {
                     Json::Object(o) => o,
                     _ => vec![],

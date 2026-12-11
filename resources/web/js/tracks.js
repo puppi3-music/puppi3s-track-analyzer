@@ -4,7 +4,7 @@ const TF = { ...TF0 };
 try { const { _sort, ...tf } = JSON.parse(sessionStorage.getItem("ta-tf") || "{}"); Object.assign(TF, tf); if (!Array.isArray(TF.terms)) TF.terms = []; if (_sort) S.trackSort = _sort; } catch (e) {}  // a refresh keeps the Tracks filters
 // the genre names a list has (a typed genre: with a whole name is that genre), kept per list
 const GENRES = new WeakMap();
-const queryEnv = list => { let g = GENRES.get(list); if (!g) GENRES.set(list, g = [...new Set(list.flatMap(t => [t.genre, t.genre_2, t.my_genre]).filter(Boolean))].sort()); return { genres: g, colours: COLOURS }; };
+const queryEnv = list => { let g = GENRES.get(list); if (!g) GENRES.set(list, g = [...new Set(list.flatMap(t => [t.genre, t.genre_2, t.my_genre]).filter(Boolean))].sort()); return { genres: g, colours: COLOURS, edit: !SNAP && S.lib === "native" }; };
 // A3: the finished filters in the search field (a space after them; every one when `all`) leave it and become chips or
 // set their menu. Not before the list is in (its genres say what genre: means); true when one did
 function takeTerms(all = false) {
@@ -224,7 +224,7 @@ const TCOLS = {
   track: { h: "Track", fixed: 1, sort: SORTS.track, cell: t => `${trackName(t, COMPACT())}${t.names_from_dj ? ` <span class="chip" data-tip="The file has no ${t.names_from_dj.join(" or ")} tag: this is ${DJ()}'s. ${SIMPLE() ? "The changes tray at the bottom of the page" : "The button at the top"} writes it into the file.">${DJ()}'s name</span>` : ""}${t.type === "track" && !t.own_cues ? ` <span class="chip" data-tip="${t.own_cues === 0 ? `No cue points or loops set in ${DJ()}` : `Not in ${DJ()}'s collection (or no beat grid)`}">no cues</span>` : ""}` },
   bpm: { h: "BPM", r: 1, sort: SORTS.bpm, td: t => t.source_bpm ? `data-tip="own tempo ${Math.round(t.source_bpm)} BPM"` : "", cell: t => fmt(t.mix_bpm) },
   key: { h: "Key", sort: SORTS.key, td: t => t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? `data-tip="${DJ()} ${esc(keyName(t.traktor_camelot))}, ours ${esc(keyName(t.camelot))}"` : "",
-    cell: t => `${esc(keyName(t.mix_camelot) || "–")}${t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? ` <span class="dim small">(${esc(keyName(t.camelot))})</span>` : ""}` },
+    cell: t => `${esc(keyName(t.mix_camelot) || "–")}${t.traktor_camelot && t.camelot && t.traktor_camelot !== t.camelot ? ` <span class="dim small">(${esc(keyName(t.camelot))})</span>` : ""}${t.key_set ? ` <span class="chip" data-tip="Goes into ${DJ()} at the next write (the bar at the bottom): ${esc(keyName(t.key_pick))}">to write</span>` : ""}` },
   genre: { h: "Genre", sort: SORTS.genre, td: t => COMPACT() && t.genre_2 ? `data-tip="2nd genre: ${esc(t.genre_2)}"` : "", cell: t => `${esc(t.my_genre || t.genre || "–")}${t.held_genre ? lock("Genre") : ""}${t.genre_set ? ` <span class="chip" data-tip="Goes into ${DJ()} at the next write (the bar at the bottom): ${esc(t.genre_set)}">to write</span>` : ""}${t.genre_2 ? `<div class="dim small">${esc(t.genre_2)}</div>` : ""}${t.error && !t.error.startsWith("tags:") ? `<div class="chip bad" data-tip="${esc(t.error)}">error</div>` : ""}` },
   hype: { h: "Hype", r: 1, hi: 1, sort: SORTS.hype, cell: t => hypeBadge(t.hype) },
   cues: { h: "Cues", r: 1, hi: 1, sort: SORTS.cues, td: t => `data-tip="${t.own_cues ? `${t.own_cues} cue${t.own_cues > 1 ? "s" : ""} set in ${DJ()}` : `no cues set in ${DJ()}`}${t.corrections ? ` · ${t.corrections} proposed correction${t.corrections > 1 ? "s" : ""}` : ""}${t.cues_approved ? ` · approved, not written yet: ${approvedText(t.cues_approved, true)}` : ""}"`,
@@ -413,7 +413,7 @@ async function pageTracks(main, open) {
       <label class="inline"><input type="checkbox" id="f-harm" ${TF.harmonic ? "checked" : ""}> mixes with it</label>
       <select id="f-type" aria-label="What to show"><option value="track">Tracks</option><option value="dj_mix">Mixes</option><option value="">Everything</option></select>
       <select id="f-held" aria-label="Held or not"><option value="">Held or not</option><option value="genre">Genre held</option><option value="colour">Colour held</option><option value="any">Anything held</option><option value="none">Nothing held</option></select>
-      <select id="f-cues" aria-label="Cues and grids"><option value="">All tracks</option><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="suggested">No colour in ${DJ()} yet, one suggested</option><option value="guess">Colour guessed by the app, not checked yet</option><option value="differs">Sounds like another colour than yours</option></optgroup></select>
+      <select id="f-cues" aria-label="Cues and grids"><option value="">All tracks</option><optgroup label="Corrections"><option value="todo">Anything to decide: key, cues, colour or beat grid</option></optgroup><optgroup label="Cues"><option value="some">Has cues in ${DJ()}</option><option value="none">No cues in ${DJ()}</option><option value="fixes">Corrections proposed for its cues</option><option value="approved">Cues approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Beat grid"><option value="grid">Grid off the kicks or drifting</option><option value="grid_ok">Grid fix approved, not written to ${DJ()} yet</option></optgroup><optgroup label="Key"><option value="key">Key unsure: ours and ${DJ()}'s don't agree</option></optgroup><optgroup label="Colour"><option value="suggested">No colour in ${DJ()} yet, one suggested</option><option value="guess">Colour guessed by the app, not checked yet</option><option value="differs">Sounds like another colour than yours</option></optgroup></select>
       </span>${simple ? `<button id="f-more"></button>` : ""}
       <button id="f-cols" aria-haspopup="true" aria-expanded="false" style="margin-left:auto" data-tip="Pick the table's columns (or right-click its head). Comfortable or compact rows: View at the top">Columns</button>
     </div>
@@ -691,10 +691,11 @@ async function pageTracks(main, open) {
     if ($("#q").value !== TF.q) $("#q").value = TF.q;  // Clear filters, or an Overview link, set it
     const card = cardMode();  // a phone: rows as cards, the page scrolls (not the table), the heads a row of sort buttons
     $("#ttable").classList.toggle("compact", COMPACT() && !card); $("#ttable").classList.toggle("tcards", card);
-    const fixes = all.filter(t => t.corrections > 0).length, why = $("#t-why");  // what the tab's dot is about (navCounts)
-    why.hidden = !fixes;
-    why.innerHTML = fixes ? `${WHYDOT}<b>${plural(fixes, "track")} with proposed corrections to your cues.</b> ${SNAP ? "" : "Approve or ignore them in each track's panel to clear the dot."} ${TF.cues === "fixes" ? "" : `<a href="#tracks?q=cues:fixes">Show ${fixes === 1 ? "it" : "them"}</a>`}` : "";
-    $("#tcount").innerHTML = `${rows.length} of ${all.length} files${S.fixesPending ? ` · <span class="counting">counting proposed corrections (about 30 s)…</span>` : ""}`;
+    const why = $("#t-why"), { any, kinds } = todoCounts(all, queryEnv(all));  // what the tab's dot is about (navCounts)
+    const kind = (k, text) => (k === "any" ? TF.cues === "todo" : TF.terms.includes(`todo:${k}`)) ? `<b>${text}</b>` : `<a href="#tracks?q=todo:${k}">${text}</a>`;  // no link, and bold: it's what the list shows
+    why.innerHTML = any ? `${WHYDOT}<b>${kind("any", `${plural(any, "track")} with corrections to decide`)}</b>: ${kinds.map(([k, n]) => kind(k, kinds.length > 1 ? `${n} ${TODO_SAY[k]}` : TODO_SAY[k])).join(" · ")}` : "";
+    why.hidden = !any;
+    $("#tcount").innerHTML = `${rows.length} of ${all.length} files${S.fixesPending ? ` · <span class="counting">counting cue corrections (about 30 s)…</span>` : ""}`;
     const cols = cols_(); filterCount(); syncMenus(); queryRow(); hashSoon();
     const wrap0 = $("#ttable .tablewrap"), scroll = wrap0?.scrollTop || 0, hadFocus = !!document.activeElement?.closest?.("#ttable tbody");
     // a head or Select all reached by key keeps the focus too

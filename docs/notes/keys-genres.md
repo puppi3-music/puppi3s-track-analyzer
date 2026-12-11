@@ -81,3 +81,31 @@ at 124-132 goes Progressive Trance / Melodic H&T (the psy gate). 11 of 474 top g
 - `analyze_window` runs in Rust when the module has it (`track_analyzer_dsp.groove_window`, `crates/features/src/groove.rs`:
   STFT, HPSS, chroma and the numpy steps in f64, every feature within 1e-5; 0.4 s against 1.9 s per window);
   `python=True` is the numpy + librosa reference. `summarize` and `find_breakdowns` (scipy's Butterworth) stay Python.
+
+## The key check (`resources/web/js/keycheck.js`, `corrections.js`; `crates/app/src/keypicks.rs`)
+Where the DJ app's key and ours differ (121 of 509 tracks of the test collection, 84 of them keys that don't mix), the
+CNN's confidence can't settle it (median 0.86 differing, 0.87 agreeing), so the page helps you judge: a chord in either key over a
+looped 8 bars, then **Traktor's is right**, **Use ours** or **Neither: use …**.
+- The chord hangs on the loop it was asked for (`toneOn`): `deckClick`, called whenever the music starts or stops, starts and
+  stops it. Switching keys never restarts the music; the player's key lock keeps the pitch, so it holds in a tempo view.
+  Checked 2026-12-11 in the normal library at 145 and in the 145 view (plays, no choices). "Ours" is the view's own reading there: 15 of 509 differ.
+- Every key's chord sits in the same octaves (root 130-247 Hz, triad 261-494 Hz). Levels: music at 0.45 is -12 to -28 dB
+  RMS, the chord -18 at half volume.
+- Where to listen (`KEYCHECK.spots`) reads `/api/cues`' per-bar `kick` (under 3 dB on average: no kick) and `loudness`.
+- **Corrections** (the panel, under the waveform; `CORRECT.items` is pure): what this track has to decide, a line each: key,
+  beat grid (its row moved in from under the waveform), a colour over the recolour threshold, cue corrections (a link to
+  the list). Only "todo" and "waits" lines make the box; a settled key and a grid that's fine are plain lines under it, so most
+  tracks have no box. `drawCorr` keeps each line as an element and moves one only when its place changed (moving drops the
+  focus). "Mixes well with" says when the key it goes by is unsure (`keyDoubt`, only keys that don't mix).
+- What counts as to decide is `TODO` in query.js, for the box, `#t-why`, the Tracks tab's dot (`todoCounts`) and `todo:` filters alike: keys
+  that don't mix (a neighbour on the wheel is a plain line), colours over the threshold, cue corrections, grids off the kicks (not a
+  drift). In a tempo view only cues and grids count (`queryEnv`'s `edit`). On 2026-12-11: 84, 8, 17 and 3 of 509 tracks.
+- **The choice** is one row in `key_plan` (path, dj: the app's key when you chose, key, at), POST /api/key/decide {path, key |
+  null}. `key` = `dj`: settled, nothing to write. Another key waits (tracks' `key_set`, the tray's `keys`) for the sync step
+  `keys`, which writes MUSICAL_KEY and INFO's KEY (`write::set_keys`, the same `put_key` as the edit by hand), then makes it
+  settled. It stands only while the app's key is `dj`, so a key changed in Traktor brings the track back to "Key unsure"
+  (`CHECKS.key`) at the next scan, or at the write, which leaves that track alone and reads its key again.
+- Undo: keys-last-written.json has the choices by backup (`keep_written`), and `undo_last` makes them wait again.
+- Rekordbox gets no key: the choice is put into `traktor_camelot`, over Rekordbox's own at each scan (`over_rekordbox`),
+  so mixes, sets and the wheel use it. /api/tracks still says Rekordbox's own (`dj`).
+- Tests: sync.rs `key_picks_*`, web-tests/corrections.test.mjs and keycheck.test.mjs.

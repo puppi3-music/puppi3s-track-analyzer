@@ -2,9 +2,9 @@
 const DECK = { audio: new Audio(), path: null, c: null, box: null, loop: null, raf: 0, loaded: false,
   ctx: null, buf: null, bufPath: null, src: null, wa: null };  // Web Audio, for gapless loops
 DECK.audio.preload = "none";
-function deckViewBpm() {  // the tempo view the player can stretch to: the one shown, else the first scanned
+function deckViewBpm() {  // the tempo view the player can stretch to: the one shown, else 145 (as the Tempo view tab picks), else the first scanned
   const views = (S.libs?.libraries || []).filter(l => l.bpm);
-  return (S.lib !== "native" && views.find(l => l.id === S.lib)?.bpm) || views[0]?.bpm || null;
+  return (views.find(l => l.id === S.lib) || views.find(l => l.bpm === 145) || views[0])?.bpm || null;
 }
 const deckBpm = () => (S.deckStretch ?? S.lib !== "native") ? deckViewBpm() : null;  // on by default in a tempo view
 const DECK_RATIOS = new Map(), DECK_PENDING = new Set();  // "path|bpm" -> stretched time / Traktor time, once the server has the stretched file
@@ -55,7 +55,7 @@ function deckClick() {  // started, stopped, switched on or off, or the grid mov
   clearInterval(CLICK.timer);
   for (const n of CLICK.nodes) try { n.stop(); } catch (e) {}
   CLICK.nodes = []; CLICK.upto = 0;
-  if (DECK.music) DECK.music.gain.value = CLICK.on ? 0.45 : 1;  // mastered tracks sit near full scale
+  if (DECK.music) { DECK.music.gain.value = CLICK.on || toneOn() ? 0.45 : 1; toneSync(); }  // mastered tracks sit near full scale; the key check's chord starts and stops with the music
   if (CLICK.on && DECK.src) { clickPlan(); CLICK.timer = setInterval(clickPlan, 200); }
 }
 function clickPlan() {  // the clicks due in the next 1.2 s (a tab in the background wakes once a second)
@@ -317,6 +317,7 @@ function deckUi() {
     const on = !!DECK.src && !!DECK.loop && CLICK.on && CLICK.moved === (b.dataset.click === "moved");
     setText(b, on ? b.dataset.label.replace("▶", "⏸") : b.dataset.label); b.classList.toggle("on", on);
   });
+  toneUi(box);
   box.querySelectorAll(".pads [data-loop]").forEach(b => b.classList.toggle("on", !!DECK.loop && Math.abs(+b.dataset.t - DECK.loop[0]) < 0.01));
   const w = box._wave, ph = box.querySelector("#ph"), pho = box.querySelector("#phov");
   if (!w || !ph) return;

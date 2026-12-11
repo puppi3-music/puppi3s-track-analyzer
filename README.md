@@ -353,8 +353,8 @@ dj-track-analyzer web
 Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's Track Analyzer.command` on a Mac, or `Start Puppi3's Track Analyzer.bat` on Windows, does the same).
 
 - **Simple or Full.** Simple shows what you need day to day and folds the rest away; Full shows everything. **View**, at the top right, switches. New libraries start on Simple, one from 1.x on Full.
-- **Find anything: ⌘K** (Ctrl+K on Windows and Linux): a track, a tab, a saved view, something to do, or a mix by its date, its name or a track you played in it.
-- **Changes waiting.** What you approve or mark (cues, grid fixes, colours, track names) is counted in a bar at the bottom of every tab. **Review & write…** there previews and writes the colours, cues and grid fixes together, with one undo; names have a button of their own.
+- **Find anything: ⌘K** (Ctrl+K on Windows and Linux): a track, a tab, a saved view, the corrections to decide (`todo`), something to do, or a mix by its date, its name or a track you played in it.
+- **Changes waiting.** What you approve or mark (cues, grid fixes, colours, genres, keys, track names) is counted in a bar at the bottom of every tab. **Review & write…** there previews and writes all but the names together, with one undo; names have a button of their own.
 - **Recent changes**, on the Setup tab: what was written and when, with **Undo…** on the newest.
 - **Guide**, at the foot of the page or under **View**: how to do each thing, step by step. It comes with the app and works offline.
 
@@ -362,6 +362,10 @@ The tabs (seven on Simple, eight on Full):
 
 - **Overview**: the `stats` numbers as charts. Click a bar, column or tile to list those tracks.
 - **Tracks**: a searchable, sortable list. The search field also takes filters (`bpm:124-128`, `key:8A~`, `hype:>=7`, `-genre:techno`; `?` lists them), and **☆ Save view** keeps a set of filters under a name. Click a track for its genres, styles, moods, instruments and place on your colour scale, plus what mixes well with it. A dimmed key in brackets, like 5A (8B), is the key the analyzer heard, shown only when it disagrees with Traktor's (hover for both). The filter **Key unsure: ours and Traktor's don't agree** lists the tracks where the two keys are too far apart to mix (neighbouring keys aren't listed), to check by ear.
+
+  **Corrections**, under the waveform, has what a track needs you to decide, a line each: a key that doesn't mix with the one the analyzer heard, its beat grid, a colour that sounds like another, and cues of yours that look off the phrase. A track with nothing to decide has no such box. The line over the list counts these tracks and links to each kind (`todo:any`, `todo:key`, `todo:cues`, `todo:colour`, `todo:grid`); the tab has a dot until all are decided.
+
+  **Check by ear**, on the key's line, plays a soft chord in Traktor's key or ours over eight looped bars, so you can hear which one fits. Then **Traktor's is right** takes the track off the **Key unsure** list, and **Use ours** (or **Neither: use …**) goes into Traktor with your next write. The choices are in the normal library; in a tempo view you can listen only.
 
   Each check in the **All tracks** menu shows how many tracks it would list with the other filters you've set. **⇤ Wide** widens the panel for the waveform and cues. A page refresh keeps your filters, sort, scroll position and the open track.
 - **Hype**: the hype finder.
@@ -498,7 +502,7 @@ Click the waveform to move the playhead (it plays on only if it was already play
 
 Everything in the page runs on Traktor's timeline. Most MP3s start with a header frame and encoder padding (about 51 ms) that other decoders skip and Traktor plays. So the player, the waveform and the cue measurements shift those files to match Traktor's beat grid exactly (checked against Traktor's own captures). The first play of such a track takes a few seconds while a matching copy is prepared.
 
-**at 145 BPM** (shown once you've scanned a tempo view; on by default while you browse one) plays the track as the view hears it. It's stretched with key lock by Rubber Band's R3 engine (it sounds best to the ear; the scan uses R2, which the models hear more truly), from the tempo the view's scan stretched from. It sounds like the scan's whole-track stretch, though the samples differ. Cue pads, loops, the waveform and bar/beat stay on the track's own timeline, so switching mid-play carries on from the same beat. Saved samples stay at the track's own tempo.
+**at 145 BPM** (shown once you've scanned a tempo view; on by default while you browse one; with several views, the one you're browsing, else 145) plays the track as the view hears it. It's stretched with key lock by Rubber Band's R3 engine (it sounds best to the ear; the scan uses R2, which the models hear more truly), from the tempo the view's scan stretched from. It sounds like the scan's whole-track stretch, though the samples differ. Cue pads, loops, the waveform and bar/beat stay on the track's own timeline, so switching mid-play carries on from the same beat. Saved samples stay at the track's own tempo.
 
 One Rubber Band uses one core (≈30 s for a track), so the player stretches 15 s pieces 8 at a time. Each piece starts 4 s early so the stretcher has settled, and the pieces are joined with a 30 ms crossfade. That takes ≈6 s for a 4-minute track; it starts when you open the track, and the last few tracks are kept.
 
@@ -681,6 +685,7 @@ One command (or the Setup tab's **Sync everything into …** button) writes ever
 | `colours` | Colours you accepted or picked on the page, and the recolours you approved on its Colours tab |
 | `genres` | Genres, predicted colours for uncoloured tracks, genre Smartlists / smart playlists |
 | `genre_picks` | Genres you accepted on the Tracks tab (**Accept suggestions → Genres**): the genre the table shows, files' tags left as they are; runs after `genres`, so these win |
+| `keys` | Keys you chose under **Corrections** in a track's panel; runs after `genres`. A track whose key changed in Traktor since you chose is left alone. Rekordbox gets no keys: the ones you chose are used here |
 | `hype` | Hype in the Comment |
 | `cues` | Cues you approved on the page; approved cues you deleted in the DJ app since are put back (only added cues, never moves) |
 | `grids` | Grid fixes you approved |
@@ -694,7 +699,7 @@ dj-track-analyzer sync --only tracks,cues          # just some steps
 dj-track-analyzer sync --undo                      # put back the library from before the whole sync
 ```
 
-A step with nothing to do is listed with its reason and skipped. Set playlists aren't rebuilt (each has its own arc and name: `set --traktor`). `--undo` also brings back the approvals the sync used (cues, grid fixes, accepted genres). It refuses if the DJ app changed the library since; `--undo --force` restores anyway and loses those changes.
+A step with nothing to do is listed with its reason and skipped. Set playlists aren't rebuilt (each has its own arc and name: `set --traktor`). `--undo` also brings back the approvals the sync used (cues, grid fixes, accepted genres, chosen keys). It refuses if the DJ app changed the library since; `--undo --force` restores anyway and loses those changes.
 
 While a tempo view is loaded, a sync writes only that view's crates (see [section 5](#warm-up-peak-and-closing-crates)) and skips the other steps.
 
@@ -1186,7 +1191,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `grids check\|show\|apply [track] [--workers N] [--rescan] [--dry-run]` | Check that Traktor's beat grids sit on the kicks; `apply` moves the grids you approved in the web page, with their cues (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | `check`: app cache; `apply`: **Traktor** (undo: `traktor --undo`) |
 | `hold [--genre TEXT \| --colour TEXT] [--release]` | List, add or remove tracks whose genre / colour the writers leave alone | the hold list (app database) |
 | `edit [TRACK] [--colour C] [--key K] [--genre G] [--hype N] [--bpm N] [--clear FIELD] [--no-traktor] [--dry-run]` | Set a track's values by hand, or list the tracks edited by hand; `--clear colour`, `--clear genre`, `--clear hype` or `--clear bpm` goes back to the analysis (the panel's ✎ Edit does the same) | collection.nml (colour, key, genre, Hype in Comment; backup) + app database |
-| `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, colours, genres, genre_picks, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
+| `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, colours, genres, genre_picks, keys, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
 | `sync --copy [--dry-run] [--only STEPS] [--undo]` | The other DJ app's tracks, genres, colours, hot cues, grids, playlists and samples into the chosen one | **Traktor or Rekordbox** (undo: `sync --copy --undo`) |
 
 ## Settings

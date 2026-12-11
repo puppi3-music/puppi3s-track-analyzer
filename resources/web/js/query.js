@@ -34,6 +34,12 @@ function keyCode(text) {
   const pc = ({ c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()] + (m[2] === "#" ? 1 : m[2] ? -1 : 0) + (minor ? 3 : 0) + 12) % 12;  // a minor key: its relative major
   return `${(pc * 7 % 12 + 7) % 12 + 1}${minor ? "A" : "B"}`;  // C major is 8B, a fifth up one more
 }
+// a preview's key change ("8m Bbm" → "5d E": the key as Traktor's field and as its analysis have it) in the page's notation;
+// as it is when only one of the two changes, or it's no key
+function keyChange(from, to) {
+  const read = s => { const w = String(s || "").trim(); return w ? keyCode(w) || keyCode(w.split(/\s+/).pop()) : ""; }, a = read(from), b = read(to);
+  return a === null || b === null || a === b ? [from, to] : [a && keyName(a), b && keyName(b)];
+}
 // the keys in a server's sentence ("BPM within ±4%, Camelot 8A, 7A, 9A, 8B, genre …"; a sub-mix's "keys clash (9B into
 // 7A)") as the notation shows them
 const keysIn = text => KEYNOTE === "camelot" ? text : String(text || "").replace(/\bCamelot ((?:(?:1[0-2]|[1-9])[AB](?:, (?=\d))?)+)/g,
@@ -61,10 +67,20 @@ const suggestedColour = t => !t.traktor_color && t.dj && !t.colour_set && !t.hel
 const CHECKS = {
   some: t => t.own_cues > 0, none: t => !t.own_cues, fixes: t => t.corrections > 0, approved: t => t.cues_approved,
   grid: t => t.grid_off != null || t.grid_drift, grid_ok: t => t.grid_approved != null,
-  key: t => t.traktor_camelot && t.camelot && !camelotNeighbours(t.traktor_camelot).includes(t.camelot), guess: t => t.colour_guess,
+  key: t => t.traktor_camelot && t.camelot && !t.key_pick && !camelotNeighbours(t.traktor_camelot).includes(t.camelot), guess: t => t.colour_guess,
   suggested: t => !!suggestedColour(t),
   differs: t => t.colour_review?.meets && !t.colour_review.marked && !t.colour_set,  // over the recolour threshold, and not decided yet
+  todo: (t, env) => Object.keys(TODO).some(k => TODO[k](t, env)),
 };
+// What a track has to decide, as its panel's Corrections box: the line over the Tracks list, the tab's dot and `todo:` count
+// these. Keys that mix anyway are no decision. env.edit false (a tempo view, a snapshot): keys and colours aren't decided there
+const TODO = {
+  key: (t, env) => env?.edit !== false && t.type === "track" && !!CHECKS.key(t), cues: t => t.corrections > 0,
+  colour: (t, env) => env?.edit !== false && !!CHECKS.differs(t) && !t.colour_guess, grid: t => t.grid_off != null,
+};
+const TODO_SAY = { key: "key", cues: "cues", colour: "colour", grid: "beat grid" };
+// how many tracks have something to decide, and of each kind: { any, kinds: [[kind, n], …] }, kinds with none left out
+const todoCounts = (list, env) => ({ any: list.filter(t => CHECKS.todo(t, env)).length, kinds: Object.keys(TODO).map(k => [k, list.filter(t => TODO[k](t, env)).length]).filter(([, n]) => n) });
 const QUERY = (() => {
   const low = v => (v ?? "").toString().toLowerCase();
   // text to search, and what's searched for: lower case, accents off (either way a file's name spells them), as the palette
@@ -148,6 +164,8 @@ const QUERY = (() => {
     hype: number(t => t.hype, "hype:10, hype:>=7 or hype:4-6 (1 to 10)"),
     stars: number(t => t.dj?.rating ?? 0, "stars:5, stars:>=4 or stars:0 (none)"),
     cues: { eg: "cues:<3, cues:none, cues:some, cues:fixes or cues:approved", read: (s, env) => ["some", "none", "fixes", "approved"].includes(low(s)) ? check(low(s)) : cueNumber.read(s, env) },
+    todo: { eg: "todo:any (something to decide under Corrections), todo:key, todo:cues, todo:colour or todo:grid", read: (s, env) => low(s) === "any"
+      ? { test: t => CHECKS.todo(t, env), menu: { cues: "todo" } } : Object.hasOwn(TODO, low(s)) ? { test: t => TODO[low(s)](t, env) } : null },
     grid: words({ off: check("grid"), approved: check("grid_ok") }, "grid:off (off the kicks or drifting) or grid:approved"),
     lufs: number(t => t.lufs, "lufs:>-8 or lufs:-9..-7"),
     len: number(t => t.duration_sec, "len:>6 (minutes), len:<5:30 or len:3-5", { read: minutes, exact: inMinute }),
@@ -241,7 +259,7 @@ const QUERY = (() => {
     // what a track is listed under in each menu. genreTop (from the Overview): only its top genre, as that tab counts
     const under = {
       type: t => [t.type], genre: t => F.genreTop ? [t.genre] : genres(t), colour: t => [colourOf(t)],
-      held: t => Object.keys(HELD).filter(h => HELD[h](t)), cues: t => Object.keys(CHECKS).filter(c => CHECKS[c](t)),
+      held: t => Object.keys(HELD).filter(h => HELD[h](t)), cues: t => Object.keys(CHECKS).filter(c => CHECKS[c](t, env)),
     }, menus = Object.keys(under);
     const rows = [], counts = Object.fromEntries(menus.map(m => [m, {}]));
     for (const t of list) {
@@ -264,7 +282,7 @@ const QUERY = (() => {
     if (F.bpmMin !== "" || F.bpmMax !== "") put(F.bpmMax === "" ? `bpm:>=${F.bpmMin}` : F.bpmMin === "" ? `bpm:<=${F.bpmMax}` : `bpm:${F.bpmMin}-${F.bpmMax}`, "bpmMin", "bpmMax");
     if (F.key.trim()) put(`key:${quote(keyCode(F.key) ? keyName(keyCode(F.key)) : F.key.trim().toUpperCase())}${F.harmonic ? "~" : ""}`, "key", "harmonic");
     if (F.held) put(`held:${F.held}`, "held");
-    if (F.cues) put({ grid: "grid:off", grid_ok: "grid:approved", key: "key:unsure", guess: "colour:guessed", suggested: "colour:suggested", differs: "colour:differs" }[F.cues] || `cues:${F.cues}`, "cues");
+    if (F.cues) put({ todo: "todo:any", grid: "grid:off", grid_ok: "grid:approved", key: "key:unsure", guess: "colour:guessed", suggested: "colour:suggested", differs: "colour:differs" }[F.cues] || `cues:${F.cues}`, "cues");
     return out;
   }
   // every filter in use as a chip: { raw, next: F without it, bad: the hint when its value isn't one }

@@ -382,6 +382,20 @@ td.cb, th.cb { width: 28px; padding-right: 0; }
 .gridpart .say { flex: 1 1 240px; min-width: 0; }
 .gridpart button.mini { margin-left: 0; }
 .gridrow.nowave .needwave { display: none; }
+.corrbox { margin: 10px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: 8px; }  /* what this track has to decide (corrections.js) */
+.corrbox[hidden] { display: none; }
+.corrbox h4 { margin: 0; } .corrbox h4 span { font-weight: 400; margin-left: 4px; }
+.corrbox .gridrow { margin: 8px 0 0; } .corrbox .gridrow + .gridrow { padding-top: 8px; border-top: 1px solid var(--line); }
+.keydoubt { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--surface-2); border-radius: 4px; }
+.corr [data-corr="key"] .say, .keydoubt .say { flex-basis: 150px; }
+.corr #kr-msg:empty { display: none; }
+.keybody { display: flex; flex-direction: column; gap: 8px; }
+.keypicks { padding-top: 8px; border-top: 1px dashed var(--line); }
+#kr-body .vol { display: inline-flex; align-items: center; gap: 6px; }
+#kr-body .vol input { width: 90px; accent-color: var(--accent); }
+.tonebtn.on { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+.tonebtn.on .dim { color: inherit; }
+.tone-i { display: inline-block; width: 1.1em; }
 .playhead { position: absolute; left: 0; top: 22px; height: 110px; width: 2px; margin-left: -1px; will-change: transform; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.8);
   pointer-events: none; display: none; }
 .playhead.ov { top: 170px; height: 32px; box-shadow: none; }

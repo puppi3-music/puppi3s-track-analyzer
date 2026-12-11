@@ -55,7 +55,7 @@ async function loadGrid(t, g) {
   q("#gr-unignore")?.addEventListener("click", async () => { try { await after(await postJSON("/api/grid/ignore", { path: t.path, on: false }), "Taken back"); } catch (e) { msg(e.message); } });
   q("#gr-write")?.addEventListener("click", () => writeGrids(async () => { S.tracks = {}; trayDraw(); await reopen(t.path, true); reloadList(); }));
   if (!q("#gr-shift")) CLICK.moved = false;  // no fix any more: the click is on the grid as it is
-  moved(); deckClick(); gridLookUi(box); deckUi();
+  drawCorr(box); moved(); deckClick(); gridLookUi(box); deckUi();
 }
 // the close look: the panel's waveform at two beats, with bright grid lines (and the moved ones, dashed); off puts the view back
 function gridLook(box, on, ms) {
@@ -83,11 +83,16 @@ function gridHear(box, moved) {
   if (same) { deckClick(); deckUi(); } else deckSeek(a, true, [a, a + 16 * beat]);
 }
 // the panel's cue box: deck, waveform, the beat grid's row under it, the approve list
+function corrPlace(box) {  // under the waveform; after everything else without one
+  drawCorr(box);
+  const slot = box.querySelector("#gridslot"); box._gridRow?.classList.toggle("nowave", !slot);
+  if (!box._corr) return;
+  if (slot) slot.replaceWith(box._corr); else box.append(box._corr);
+}
 function drawCues(c, box, t) {
   box._c = c;
   box.innerHTML = renderCues(c); drawWave(c, box);
-  const row = box._gridRow;
-  if (row) { const slot = box.querySelector("#gridslot"); row.classList.toggle("nowave", !slot); if (slot) slot.replaceWith(row); else box.append(row); }
+  corrPlace(box);
   if (SNAP) return;
   bindApprove(c, box, t); deckAttach(c, box); gridLookUi(box);
 }
@@ -209,7 +214,7 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
       <dt>BPM</dt><dd>${ed(t, "bpm", fmt(t.mix_bpm))}${t.traktor_bpm != null ? ` <span class="dim small">${bpmAgree(t) ? `${DJ()} and ours agree` : `${DJ()} ${fmt(Math.round(t.traktor_bpm))} · ours ${fmt(t.bpm != null ? Math.round(t.bpm) : null)}`}</span>` : ""}${t.source_bpm ? ` <span class="dim small">· own tempo ${Math.round(t.source_bpm)}</span>` : ""}</dd>
       <dt>Key</dt><dd>${ed(t, "key", esc(keyName(t.mix_camelot) || "–"))} <span class="dim small">${t.traktor_camelot && t.traktor_camelot === t.camelot && t.camelot === t.mix_camelot
         ? `${KEYNOTE === "musical" ? "" : `${esc(t.key || "–")} · `}${DJ()} and ours agree` : `${t.traktor_camelot ? `${DJ()} ${esc(keyName(t.traktor_camelot))} · ` : ""}ours ${esc(keyName(t.camelot) || "–")}${KEYNOTE === "musical" ? "" : ` (${esc(t.key || "–")})`}`}</span></dd>
-      <dt>Colour</dt><dd>${ed(t, "colour", colour(colourOf(t), !t.traktor_color) + guessOk(t) + (t.held_colour ? lock("Colour") : ""))}${colourNotes(t)}${t.kept ? ` <span class="chip">kept always</span>` : ""}${colourReview(t)}</dd>
+      <dt>Colour</dt><dd>${ed(t, "colour", colour(colourOf(t), !t.traktor_color) + guessOk(t) + (t.held_colour ? lock("Colour") : ""))}${colourNotes(t)}${t.kept ? ` <span class="chip">kept always</span>` : ""}${colourToDecide(t) ? "" : colourReview(t)}</dd>
       <dt>Genre</dt><dd>${ed(t, "genre", esc(t.my_genre || t.genre || "–") + (t.held_genre ? lock("Genre") : ""), all)}</dd>
       <dt>Hype</dt><dd>${ed(t, "hype", hypeBadge(t.hype))} <span class="dim small">${t.hype != null ? "of 10, " : ""}compared with your collection</span></dd>
       <dt>Loudness</dt><dd>${t.lufs != null ? `${fmt(t.lufs, 1)} ${term("lufs")}${t.loudness_range != null ? ` · range ${fmt(t.loudness_range, 1)} ${term("lu")}` : ""}` : "–"}</dd>
@@ -218,7 +223,7 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
       ${t.audio_note ? `<dt>File</dt><dd class="small">${esc(t.audio_note)}</dd>` : ""}
       ${t.error ? `<dt>Note</dt><dd class="small">${esc(t.error)}</dd>` : ""}
     </dl>${t.type === "track" ? miniWheel(t.mix_camelot) : ""}</div>${editBar(t)}
-    ${t.type === "track" ? fold("mixes", "Mixes well with", `<div class="filters small"><label class="inline"><input type="checkbox" id="sg-same" ${S.mixSame === false ? "" : "checked"} ${SNAP ? "disabled" : ""}> same genre</label>
+    ${t.type === "track" ? fold("mixes", "Mixes well with", `${keyDoubt(t)}<div class="filters small"><label class="inline"><input type="checkbox" id="sg-same" ${S.mixSame === false ? "" : "checked"} ${SNAP ? "disabled" : ""}> same genre</label>
       <label class="inline">BPM ± <input type="number" id="sg-tol" value="${S.mixTol ?? 4}" min="0" max="50" style="width:56px" ${SNAP ? "disabled" : ""}>%</label></div><div class="mixwrap"><div class="mixbox"><div id="mixwheel" hidden></div><div id="sugg">${skeleton("rows")}</div></div></div>`) : ""}
     ${t.type === "track" ? `<div class="section"><h3>Cues and phrases</h3><div id="cuebox">${skeleton("panel")}</div></div>` : ""}
     ${genreScores.length || t.styles || yourG || t.tag_genre ? fold("genre", "Genre and style", `
@@ -275,14 +280,8 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
       if (S.page === "colours") S.reloadColours?.().catch(() => {});
     } catch (e) { b.disabled = false; b.parentElement.querySelector(".err")?.remove(); b.parentElement.insertAdjacentHTML("beforeend", ` <span class="small err" style="color:var(--bad)">${esc(e.message)}</span>`); }
   });
-  body.querySelectorAll("[data-cmark]").forEach(b => b.onclick = async () => {
-    const action = b.dataset.cmark || null;
-    try {
-      await postJSON("/api/colours/mark", { paths: [t.path], action });
-      colourMarked([t.path], action);
-      await reopen(t.path); redrawList();
-    } catch (e) { b.parentElement.querySelector(".err")?.remove(); b.parentElement.insertAdjacentHTML("beforeend", ` <span class="small err" style="color:var(--bad)">${esc(e.message)}</span>`); }
-  });
+  bindColourMarks(body, t);
+  $("#sg-key")?.addEventListener("click", () => keyRowShow($("#cuebox")));
   body.querySelectorAll("[data-hold]").forEach(b => b.onclick = async () => {
     const k = b.dataset.hold;
     try {
@@ -296,7 +295,8 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
   d.classList.add("open"); d.setAttribute("aria-hidden", "false"); if (!keepScroll) d.scrollTop = 0;
   dockSync(); panelSteps();
   if (t.type !== "track") return;
-  const b = $("#cuebox"), prep = () => { if (!SNAP) { deckPrefetch(); loadParts(b._c, b, path); } };
+  const b = $("#cuebox"); b._keyT = t; if (kept && b._corr) drawCorr(b);  // a key or a colour decided, or set by hand
+  const prep = () => { if (!SNAP) { deckPrefetch(); loadParts(b._c, b, path); } };
   if (!kept || b._stale) {
     b._for = cuesFor; b._stale = false;
     if (!SNAP) {
@@ -308,7 +308,7 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
     }
     const ask = b._ask = (b._ask || 0) + 1, here = () => b.isConnected && b._ask === ask && openWant === path;
     api("cues", { path }).then(c => { if (here()) { b.className = ""; redrawCues(c, b, t); prep(); } })
-      .catch(e => { if (here()) { b._failed = true; b.className = ""; b.innerHTML = `<div class="dim small">${esc(e.message)}</div>`; if (b._gridRow) { b._gridRow.classList.add("nowave"); b.append(b._gridRow); } } });
+      .catch(e => { if (here()) { b._failed = true; b.className = ""; b.innerHTML = `<div class="dim small">${esc(e.message)}</div>`; corrPlace(b); } });
   } else if (b._c) prep();  // another track's opening may have stopped them
   let sgSeq = 0, mixKey = null, mixCounts = "";  // mixKey: the one key the list is narrowed to
   const own = wheelKey(t.mix_camelot), wheel = $("#mixwheel");

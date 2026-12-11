@@ -80,7 +80,7 @@
   <span class="pad" style="left:50.6%;top:48.7%" aria-hidden="true">8</span>
 </div></figure>
 <ol class="pinlist">
-  <li><b>Tabs.</b> The number on Tracks is how many you have. A dot says why it's there when you point at it: corrections to your cues on Tracks, something to do on Setup.</li>
+  <li><b>Tabs.</b> The number on Tracks is how many you have. A dot says why it's there when you point at it: corrections to decide on Tracks, something to do on Setup.</li>
   <li><b>Search or do…</b> Jump to a track, a mix, a tab or a button by typing its name: <a href="#find">Finding anything</a>.</li>
   <li><b>View.</b> Simple or Full, how keys are named, and the tempo you're looking at: <a href="#view">Simple, Full and View</a>.</li>
   <li><b>Numbers.</b> Your tracks, genres, the BPM most of them are at, and the last one analysed. Click one to see what it counts; the last one goes to Setup, to scan new music.</li>
@@ -202,7 +202,17 @@
   <li><b>The waveform.</b> Your cues on top, the suggested ones below: <a href="../GUIDE.html#cues-read">how to read it</a>.</li>
   <li><b>Beat grid.</b> Whether the grid lines are on the kicks. <b>Check it closely</b> zooms in on them: <a href="../GUIDE.html#grids">Fix my beat grids</a>.</li>
 </ol>
-<p class="lookup">In the guide: <a href="../GUIDE.html#cues">Cue points like mine</a> · <a href="../GUIDE.html#cues-tune">Correct, move, add or delete a cue</a> · <a href="../GUIDE.html#cues-sample">Save a loop as a sample</a></p>
+<h4 id="panel-corrections">Corrections</h4>
+<p>The box under the waveform with what this track needs you to decide. It only shows when there is something, and counts what's <b>to decide</b> and what's <b>ready to write</b>.</p>
+<ul>
+  <li><b>Key:</b> your DJ app and the analyzer heard keys that don't mix. Keys that mix anyway, like 8A and 9A, are a line below the box. <b>Check by ear</b> plays both: <a href="../GUIDE.html#check-key">Check a key by ear</a>.</li>
+  <li><b>Beat grid:</b> the grid is off the kicks. When it fits, its line is below the box.</li>
+  <li><b>Colour:</b> the track sounds like another colour than it has: <a href="../GUIDE.html#check-colours">Check my colours</a>.</li>
+  <li><b>Cues:</b> some of your cues look off the phrase. <b>Show them</b> goes to the list.</li>
+</ul>
+<p>The line over the Tracks list counts the tracks with something to decide, and of each kind. Click a number to list those tracks, or type <code>todo:any</code>, <code>todo:key</code>, <code>todo:cues</code>, <code>todo:colour</code> or <code>todo:grid</code> in the search field. ⌘K (Ctrl+K on Windows and Linux) finds them too. The dot on the Tracks tab goes when nothing is left to decide.</p>
+<p>In a tempo view you can listen to the keys, but choose them in the normal library.</p>
+<p class="lookup">In the guide: <a href="../GUIDE.html#cues">Cue points like mine</a> · <a href="../GUIDE.html#check-key">Check a key by ear</a> · <a href="../GUIDE.html#cues-tune">Correct, move, add or delete a cue</a> · <a href="../GUIDE.html#cues-sample">Save a loop as a sample</a></p>
 
 <h2 id="tab-hype">Hype</h2>
 <p>Your tracks by hype, 1 to 10 within your own collection (<a href="#reading">how it's worked out</a>). On Simple, the list starts with the first 25; <b>All … tracks</b> under it opens the rest.</p>
@@ -400,7 +410,7 @@
 <ul>
   <li><b>Colours:</b> a <b>?</b> after a colour means it's predicted, not set by you. <b>Confidence</b> is how often tracks placed at that spot really had that colour, on tracks the model hadn't seen. Most are 20–30%, because neighbouring colours are close to a coin flip from the sound alone. The ends of the scale are clearly apart. The colours shown beside it (like Yellow–Blue) are that colour and its neighbours; the track's panel also says how sure the model is that the track is somewhere in that range.</li>
   <li><b>Hype</b> is 1–10 within your own collection: 10 = more hype than 90% of your tracks. Half the euphoric "rave" sound (trance, hard trance, hands-up, hardstyle rather than deep or tech house), half energy (loud, party, aggressive, not relaxed). It can shift a step when you add many tracks.</li>
-  <li><b>BPM and key:</b> Traktor's where it has them (you may have fixed the grid by hand), ours beside them. In the Tracks list, a dimmed key in brackets, like 5A (8B), is the key the analyzer heard, shown only when it disagrees with Traktor's (hover for both). The filter <b>Key unsure: ours and Traktor's don't agree</b> lists the tracks where the two keys are too far apart to mix (neighbouring keys aren't listed), to check by ear. Our key agreed with Traktor's on about 75% of a test collection; neither is ground truth.</li>
+  <li><b>BPM and key:</b> Traktor's where it has them (you may have fixed the grid by hand), ours beside them. In the Tracks list, a dimmed key in brackets, like 5A (8B), is the key the analyzer heard, shown only when it disagrees with Traktor's (hover for both). The filter <b>Key unsure: ours and Traktor's don't agree</b> lists the tracks where the two keys are too far apart to mix (neighbouring keys aren't listed), to <a href="../GUIDE.html#check-key">check by ear</a>. Our key agreed with Traktor's on about 75% of a test collection; neither is ground truth.</li>
   <li><b>Instruments</b> come from a tagger trained on non-club music: compare tracks, don't read the numbers as absolute amounts.</li>
 </ul>
 

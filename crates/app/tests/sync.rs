@@ -958,6 +958,124 @@ fn genre_picks_traktor() {
     genre_picks(&lib, &|f| attr(info_of(&entries(&nml), f), "GENRE").unwrap_or("").to_string());
 }
 
+/// A track's row in /api/tracks: the DJ app's key, the key it mixes in, the choice ("" without one), whether it waits.
+fn key_row(lib: &Lib, f: &Path) -> (String, String, String, bool) {
+    let tracks = lib.web().get("/api/tracks");
+    let row = list(at(&tracks, "tracks")).iter().find(|t| str_of(at(t, "path")) == f.to_str().unwrap()).unwrap().clone();
+    let s = |k: &str| get(&row, k).map_or(String::new(), |v| match v { Json::Str(s) => s.clone(), _ => String::new() });
+    (s("traktor_camelot"), s("mix_camelot"), s("key_pick"), get(&row, "key_set").is_some_and(Json::truthy))
+}
+
+fn decide_key(lib: &Lib, f: &Path, key: Option<&str>) -> (u16, Json) {
+    lib.web().post("/api/key/decide", &body(vec![("path", Json::Str(f.to_str().unwrap().into())), ("key", key.map_or(Json::Null, |k| Json::Str(k.into())))]))
+}
+
+fn keyed(dj: &str, mix: &str, pick: &str, waits: bool) -> (String, String, String, bool) {
+    (dj.into(), mix.into(), pick.into(), waits)
+}
+
+/// The key check's choices (/api/key/decide), written together by the sync step `keys`: the DJ app's own key settles the
+/// track with nothing to write; another waits, is previewed, written into MUSICAL_KEY and INFO's KEY with one backup, and
+/// waits again after the undo. A key changed in Traktor since is left alone, and the choice no longer stands.
+#[test]
+fn key_picks_traktor() {
+    let lib = library();
+    let vals = |nml: &Path| -> Vec<Option<String>> {
+        let text = std::fs::read_to_string(nml).unwrap();
+        text.split("<ENTRY ").skip(1).filter(|e| e.contains("<LOCATION")).map(|e| e.split("<MUSICAL_KEY VALUE=\"").nth(1)
+            .map(|v| v.split('"').next().unwrap().to_string())).collect()
+    };
+    let put = |from: &str, to: &str| {  // every track's key in the collection: 14 = D minor (7A)
+        let t = std::fs::read_to_string(&lib.nml).unwrap();
+        std::fs::write(&lib.nml, t.replace(from, to)).unwrap();
+    };
+    put("</INFO>", "</INFO>\n<MUSICAL_KEY VALUE=\"14\"></MUSICAL_KEY>");
+    lib.scan();
+    if skip_if_running() {
+        return;
+    }
+    let (a, b) = (&lib.files[0], &lib.files[1]);
+    let all = vals(&lib.nml);
+    assert!(all.len() >= 2 && all.iter().all(|v| v.as_deref() == Some("14")), "{all:?}");
+    assert_eq!(key_row(&lib, a), keyed("7A", "7A", "", false));
+    let nothing = |out: &Json| skipped(out, "keys").contains("nothing to write");
+    assert!(nothing(&sync(&lib, &["--only", "keys"])));
+    // Traktor's is right: settled, nothing to write
+    assert_eq!(decide_key(&lib, a, Some("7A")).0, 200);
+    assert_eq!(key_row(&lib, a), keyed("7A", "7A", "7A", false));
+    assert!(nothing(&sync(&lib, &["--only", "keys"])));
+    // another one, and taken back; a key that isn't one
+    assert_eq!(decide_key(&lib, a, Some("10B")).0, 200);
+    assert_eq!(key_row(&lib, a), keyed("7A", "7A", "10B", true));
+    assert_eq!(decide_key(&lib, a, None).0, 200);
+    assert_eq!(key_row(&lib, a), keyed("7A", "7A", "", false));
+    assert_ne!(decide_key(&lib, a, Some("13C")).0, 200);
+    // a preview keeps the choices, the write takes both in one go
+    for (f, k) in [(a, "10B"), (b, "8A")] {
+        assert_eq!(decide_key(&lib, f, Some(k)).0, 200);
+    }
+    let before = std::fs::read(&lib.nml).unwrap();
+    let prev = sync(&lib, &["--only", "keys", "--dry-run"]);
+    assert_eq!(int(at(step(&prev, "keys"), "keys_changed")), 2, "{}", store::pyjson::dumps(&prev));
+    assert_eq!(std::fs::read(&lib.nml).unwrap(), before);
+    assert_eq!(key_row(&lib, a), keyed("7A", "7A", "10B", true));
+    assert_eq!(written(&sync(&lib, &["--only", "keys"])), ["keys"]);
+    let e = entries(&lib.nml);
+    assert_eq!((attr(info_of(&e, a), "KEY"), attr(info_of(&e, b), "KEY")), (Some("3d"), Some("1m")));
+    let now = vals(&lib.nml);
+    assert_eq!(now.iter().filter(|v| v.as_deref() == Some("2")).count(), 1, "{now:?}"); // D major
+    assert_eq!(now.iter().filter(|v| v.as_deref() == Some("21")).count(), 1, "{now:?}"); // A minor
+    assert_eq!(now.iter().filter(|v| v.as_deref() == Some("14")).count(), all.len() - 2, "{now:?}");
+    assert_eq!(key_row(&lib, a), keyed("10B", "10B", "10B", false));
+    assert!(nothing(&sync(&lib, &["--only", "keys"])));
+    lib.scan(); // settled over a rescan too
+    assert_eq!(key_row(&lib, b), keyed("8A", "8A", "8A", false));
+    // the sync undone: Traktor's keys are back, and the choices wait again
+    assert_eq!(undone(&lib.cli(&["sync", "--undo"]).json()), ["keys"]);
+    assert_eq!(std::fs::read(&lib.nml).unwrap(), before);
+    assert_eq!((key_row(&lib, a), key_row(&lib, b)), (keyed("7A", "7A", "10B", true), keyed("7A", "7A", "8A", true)));
+    // changed in Traktor since (9 = A major, 11B): left alone, and to check again
+    put("VALUE=\"14\"", "VALUE=\"9\"");
+    let out = sync(&lib, &["--only", "keys"]);
+    assert!(written(&out).is_empty() && str_of(at(step(&out, "keys"), "note")).starts_with("2 tracks left alone"), "{}", store::pyjson::dumps(&out));
+    assert_eq!(key_row(&lib, a), keyed("11B", "11B", "", false));
+}
+
+/// With Rekordbox a chosen key is the analyzer's own: nothing to write, Rekordbox's still shown as its own, and a rescan
+/// keeps the choice until Rekordbox's key changes.
+#[test]
+fn key_picks_rekordbox() {
+    let lib = library();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    let c = rb_open(&db);
+    for (id, name) in [("1", "7A"), ("2", "9A")] {
+        rb_insert(&c, "djmdKey", &[("ID", rusqlite::types::Value::Text(id.into())), ("ScaleName", rusqlite::types::Value::Text(name.into()))]);
+    }
+    c.execute_batch("UPDATE djmdContent SET KeyID = '1'").unwrap();
+    drop(c);
+    lib.choose_rekordbox(&db);
+    let f = &lib.files[0];
+    let rescan = || { lib.cli(&["scan", lib.music.to_str().unwrap(), "--workers", "1"]); };
+    rescan();
+    assert_eq!(key_row(&lib, f), keyed("7A", "7A", "", false));
+    let before = std::fs::read(&db).unwrap();
+    assert_eq!(decide_key(&lib, f, Some("10B")).0, 200);
+    assert_eq!(key_row(&lib, f), keyed("7A", "10B", "10B", false));
+    rescan();
+    assert_eq!(key_row(&lib, f), keyed("7A", "10B", "10B", false));
+    assert!(skipped(&sync(&lib, &["--only", "keys"]), "keys").contains("nothing to write"));
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    assert_eq!(decide_key(&lib, f, None).0, 200);
+    assert_eq!(key_row(&lib, f), keyed("7A", "7A", "", false));
+    assert_eq!(decide_key(&lib, f, Some("10B")).0, 200);
+    rb_open(&db).execute_batch("UPDATE djmdContent SET KeyID = '2'").unwrap();
+    rescan();
+    assert_eq!(key_row(&lib, f), keyed("9A", "9A", "", false));
+}
+
 #[test]
 fn genre_picks_rekordbox() {
     let lib = library();
