@@ -88,6 +88,9 @@ const SAYS_UNDONE: [&str; 4] = ["untag", "names_undo", "tempo_native", "tempo_sw
 /// Undoes that put the DJ app's backup back: the backup says so. update: the update card has its own way back.
 const NOT_NOTED: [&str; 5] = ["traktor_undo", "sync_undo", "copy_undo", "update", "update_undo"];
 
+/// Undoes that put the newest backup back, whoever made it.
+const PLAIN: [&str; 3] = ["traktor_undo", "cues", "grids"];
+
 /// Never fails the write it notes.
 pub(super) fn note(w: &Write) {
     if NOT_NOTED.contains(&w.action) || !changed(w.result) {
@@ -199,6 +202,12 @@ fn backups(app: &str) -> Vec<Backup> {
             return None;
         }
         let (base, restored) = name.strip_suffix(".restored").map_or((name.as_str(), false), |b| (b, true));
+        // a tempo view's own in Rekordbox, which has no name of its own as Traktor's has
+        let kinds = if rb && library::rbwrite::view_of(&e.path()).as_deref() == Some(library::rbwrite::VIEW_ITSELF) {
+            &[("", "Rekordbox's tempo view switched", false)]
+        } else {
+            kinds
+        };
         kinds.iter().find_map(|&(prefix, label, plain)| {
             let t = base.strip_prefix(prefix)?.get(..15)?;
             is_stamp(t).then(|| Backup { stamp: t.into(), restored, plain, label })
@@ -254,7 +263,17 @@ pub fn undo_preview(_: &Ctx, q: &Query) -> J {
     Ok(Json::Object(out))
 }
 
-/// GET /api/history: {changes: [{at, label, size, undone, undo?, edit?}]}; `undo` only on the one that can be undone.
+/// The backup an undo of this row has to find as the newest, for its undo to send: another write made after the list was
+/// drawn is refused then, not undone in its place. None when the newest isn't this row's.
+fn its_backup(e: &Json, rb: bool) -> Option<String> {
+    let b = super::webwrite::offered_undo(rb).ok().flatten()?;
+    let name = library::write::path_name(&b);
+    let stamp = name.strip_prefix(if rb { "" } else { tk::BACKUP_PREFIX })?.get(..15)?.to_string();
+    spans(e).first().is_some_and(|(a, z)| *a <= stamp && stamp <= *z).then_some(b)
+}
+
+/// GET /api/history: {changes: [{at, label, size, undone, undo?, backup?, edit?}]}; `undo` only on the one that can be
+/// undone, with its `backup` where the undo puts the newest one back.
 pub fn history(_: &Ctx, _: &Query) -> J {
     let app = tk::app()?.to_string();
     let (noted, baks) = {
@@ -262,11 +281,19 @@ pub fn history(_: &Ctx, _: &Query) -> J {
         (load(), backups(&app))
     };
     let all = rows(noted, &baks, &app);
-    let undo = all.iter().position(|e| !on(e, "undone")).filter(|&i| undoable(&all[i], &baks, &app));
+    let mut undo = all.iter().position(|e| !on(e, "undone")).filter(|&i| undoable(&all[i], &baks, &app));
+    let mut backup = None;
+    if let Some(i) = undo.filter(|&i| PLAIN.contains(&text(&all[i], "undo"))) {
+        backup = its_backup(&all[i], app == "rekordbox");
+        undo = backup.is_some().then_some(i);
+    }
     Ok(obj(vec![("changes", Json::List(all.iter().enumerate().take(SHOWN).map(|(i, e)| {
         let mut o = vec![("at", s(text(e, "at"))), ("label", s(text(e, "label"))), ("size", s(text(e, "size"))), ("undone", Json::Bool(on(e, "undone")))];
         if undo == Some(i) {
             o.push(("undo", s(text(e, "undo"))));
+            if let Some(b) = &backup {
+                o.push(("backup", s(b)));
+            }
             if text(e, "undo") == "edit" {
                 o.push(("edit", field(e, "edit").cloned().unwrap_or(Json::Null)));
             }
@@ -277,7 +304,7 @@ pub fn history(_: &Ctx, _: &Query) -> J {
 
 fn undoable(e: &Json, backups: &[Backup], app: &str) -> bool {
     let home = host::home();
-    let record = |f: &str| library::jobs::sync_undoable(&home.join(f).display().to_string(), app).unwrap_or(false);
+    let record = |f: &str| super::sync_undoable(&home.join(f), app);
     match text(e, "undo") {
         "" => false,
         "untag" => true,

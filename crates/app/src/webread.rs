@@ -40,13 +40,23 @@ fn is_view(lib: &str) -> bool {
     !lib.is_empty() && lib != "native"
 }
 
-/// web.library(lib)'s database: the normal one, or the view's (made ready as tempo.view_db makes it).
+/// Whether there is a tempo view at `bpm`. Asked before `view_db`, which makes the folder of one that isn't there.
+fn view_there(bpm: f64) -> bool {
+    bpm.is_finite() && bpm > 0.0 && view_home(bpm).join("collection.db").exists()
+}
+
+fn no_tempo_view<T>(bpm: f64) -> Result<T, Error> {
+    tk::exit(format!("No {} BPM tempo view yet: scan it on the Setup tab (Tempo view step).", tt::fmt_g(bpm)))
+}
+
+/// web.library(lib)'s database: the normal one, or the view's (made ready as tempo.view_db makes it). A view that isn't
+/// there is refused: any ?lib= made an empty data/at-<n>, listed as a library from then on (docs/notes/bugs.md).
 fn lib_con(lib: &str) -> Result<Con, Error> {
-    if is_view(lib) {
-        view_db(py_float(lib.strip_prefix("at-").unwrap_or(lib))?)
-    } else {
-        db()
+    if !is_view(lib) {
+        return db();
     }
+    let bpm = py_float(lib.strip_prefix("at-").unwrap_or(lib))?;
+    if view_there(bpm) { view_db(bpm) } else { no_tempo_view(bpm) }
 }
 
 /// json.loads(path.read_text()) where the file exists, else None.
@@ -129,10 +139,10 @@ fn at_dirs() -> Result<Vec<(String, PathBuf)>, Error> {
 pub fn libraries(_: &Ctx, _: &Query) -> J {
     let mut libs = vec![obj(vec![("id", s("native")), ("label", s("Normal (each track at its own tempo)")), ("bpm", Json::Null)])];
     for (name, d) in at_dirs()? {
-        if !d.join("collection.db").exists() {
-            continue;
-        }
         let Ok(bpm) = py_float(&name[3..]) else { continue };
+        if !view_there(bpm) || view_home(bpm) != d {
+            continue; // "at-145.0" isn't the folder the 145 view is read from
+        }
         libs.push(obj(vec![("id", s(name.clone())), ("label", s(format!("{} BPM tempo view", tt::fmt_g(bpm)))),
                            ("bpm", Json::Float(bpm))]));
     }
@@ -432,8 +442,8 @@ pub fn colour_kept(_: &Ctx, _: &Query) -> J {
 pub fn tempo_report(_: &Ctx, q: &Query) -> J {
     let bpm = q.num("bpm", Some(145.0))?.unwrap_or(145.0);
     let limit = py_int(q.num("limit", Some(25.0))?.unwrap_or(25.0))?;
-    if !view_home(bpm).join("collection.db").exists() {
-        return tk::exit(format!("No {} BPM tempo view yet: scan it on the Setup tab (Tempo view step).", tt::fmt_g(bpm)));
+    if !view_there(bpm) {
+        return no_tempo_view(bpm);
     }
     let _l = lib_lock();
     let mut con = view_db(bpm)?;
@@ -975,12 +985,13 @@ pub fn genres_preview(_: &Ctx, q: &Query) -> J {
 
 // ---- still to come in 14-4a --------------------------------------------------------------------------------------
 
-const TRACK_COLS: [&str; 46] = ["path", "artist", "title", "filename", "album", "folder", "type", "duration_sec", "bpm",
+const TRACK_COLS: [&str; 47] = ["path", "artist", "title", "filename", "album", "folder", "type", "duration_sec", "bpm",
     "traktor_bpm", "key", "camelot", "cnn_key", "cnn_camelot", "traktor_camelot", "lufs", "loudness_range", "genre",
     "genre_score", "genre_2", "genre_2_score", "genre_3", "genre_3_score", "my_genre", "my_genre_confidence",
     "trained_genre", "trained_genre_confidence", "nearest_genre", "nearest_genre_confidence", "tag_genre", "styles",
     "traktor_color", "color", "color_position", "color_confidence", "mood_aggressive", "mood_happy", "mood_party",
-    "mood_relaxed", "mood_sad", "instruments", "approachability", "hype", "error", "scanned_at", "source_bpm"];
+    "mood_relaxed", "mood_sad", "instruments", "approachability", "hype", "audio_note", "error", "scanned_at",
+    "source_bpm"];
 
 type Row = Vec<(String, Json)>;
 
@@ -2339,8 +2350,8 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     st.push(("actions".into(), Json::Object(actions)));
     st.push(("undo".into(), Json::Object(UNDO.iter().map(|(a, b)| (a.to_string(), s(*b))).collect())));
     let app = tk::app()?;
-    st.push(("sync_undo".into(), Json::Bool(library::jobs::sync_undoable(&home.join("sync-last.json").display().to_string(), &app)?)));
-    st.push(("copy_undo".into(), Json::Bool(library::jobs::sync_undoable(&home.join("copy-last.json").display().to_string(), &app)?)));
+    st.push(("sync_undo".into(), Json::Bool(super::sync_undoable(&home.join(super::SYNC_LAST), &app))));
+    st.push(("copy_undo".into(), Json::Bool(super::sync_undoable(&home.join(super::COPY_LAST), &app))));
     st.push(("models".into(), obj(vec![("ready", Json::Bool(models_present() && super::tflib::found())), ("maest", Json::Bool(maest_present())),
                                        ("folder", s(models_dir().display().to_string()))])));
     let tools = ["ffmpeg", "rubberband"];
@@ -2505,24 +2516,26 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     say("finishing up");
     tk_row.push(("can_browse".into(), Json::Bool(can_browse(container))));
     let tk_coll = jkey(&Json::Object(tk_row.clone()), "collection").cloned().unwrap_or(Json::Null);
-    let backup = match &tk_coll {
-        _ if app == "rekordbox" => opt_s(rbsync::latest_backup()?),
-        Json::Str(c) => {
-            let folder = Path::new(c).parent().map(|p| p.display().to_string()).unwrap_or_default();
-            opt_s(library::jobs::latest_backup(&folder, tk::BACKUP_PREFIX, &[".restored", library::write::WRITTEN_SUFFIX])?)
-        }
-        _ => Json::Null,
+    // the one an undo puts back: its name to show, its path for the undo to send (`check_next_undo`)
+    let undo_backup = match &tk_coll {
+        _ if app == "rekordbox" => super::webwrite::offered_undo(true)?,
+        Json::Str(_) => super::webwrite::offered_undo(false)?,
+        _ => None,
     };
+    let backup = opt_s(undo_backup.as_deref().map(|b| library::write::path_name(b).to_string()));
     tk::put(&mut st, "traktor", Json::Object(tk_row));
     st.push(("colours".into(), Json::Object(colours)));
     st.push(("cues".into(), Json::Object(cues_st)));
     st.push(("genres".into(), genres));
+    st.push(("bpm".into(), super::bpmfit::status()?));
     st.push(("grids".into(), grids_st));
     st.push(("tags".into(), obj(vec![("tagged_files", Json::Int(counts.tagged))])));
     // the next-step strip (docs/UX.md B1): a write to the DJ app before this version left a backup or a sync's record
-    let wrote = backup != Json::Null || st.iter().any(|(k, v)| (k == "sync_undo" || k == "copy_undo") && v.truthy());
+    let record = |f: &str| library::jobs::sync_record_of(&home.join(f).display().to_string(), &app);
+    let wrote = super::webwrite::next_undo(app == "rekordbox").is_ok_and(|b| b.is_some()) || record(super::SYNC_LAST)? || record(super::COPY_LAST)?;
     st.push(("next_step".into(), super::webjobs::next_step(wrote)?));
     st.push(("traktor_backup".into(), backup));
+    st.push(("undo_backup".into(), opt_s(undo_backup)));
     let views = library::jobs::tempo_views(&home.display().to_string())?;
     let lx = read_state(&home.join(LEXICON_STATE))?;
     st.push(("tempo".into(), obj(vec![("views", Json::List(views.into_iter().map(Json::Float).collect())),

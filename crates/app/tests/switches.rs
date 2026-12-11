@@ -77,3 +77,22 @@ fn page_switches_colours_as_a_job_and_cues_at_once() {
     let (st, _) = web.post("/api/cues/use", &body(vec![("mode", Json::Str("mine".into()))]));
     assert!(st >= 400); // nothing of yours to use yet
 }
+
+/// Recolouring (the switch, training) takes the predicted colour off a track whose sound isn't in the cache, but not off
+/// one whose file can't be reached now (an unplugged drive).
+#[test]
+fn recolouring_keeps_the_colours_of_files_not_there() {
+    let lib = library();
+    lib.scan();
+    let [gone, here, _] = &lib.files[..3] else { panic!() };
+    let colour = |f: &std::path::Path| -> (Option<String>, Option<f64>, Option<f64>) {
+        lib.db().query_row("SELECT color, color_position, color_confidence FROM tracks WHERE path=?1", [f.to_str().unwrap()],
+                           |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+    };
+    let was = colour(gone);
+    assert!(was.0.is_some() && was.1.is_some() && was.2.is_some() && colour(here).0.is_some());
+    std::fs::rename(gone, gone.with_extension("away")).unwrap();
+    lib.cli(&["colors", "switch", "--use", "starter"]);
+    assert_eq!(colour(gone), was);
+    assert_eq!(colour(here), (None, None, None)); // the stand-in analysis leaves nothing in the cache
+}

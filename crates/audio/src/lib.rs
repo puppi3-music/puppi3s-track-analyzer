@@ -31,8 +31,24 @@ pub struct Decoded {
     pub sample_rate: u32,
     /// The file's channel count, at most 2.
     pub channels: usize,
-    /// Packets skipped as damaged (invalid data).
-    pub skipped: usize,
+    /// Seconds in the packets skipped as damaged (invalid data).
+    pub skipped: f64,
+    /// Seconds the file's own header says it holds; None when it doesn't say (FFmpeg guesses then, from the bit rate).
+    pub stated: Option<f64>,
+}
+
+impl Decoded {
+    /// Seconds decoded.
+    pub fn seconds(&self) -> f64 {
+        self.stereo.len() as f64 / 2.0 / self.sample_rate as f64
+    }
+
+    /// Seconds of the file that couldn't be read: what's short of the length its header says, else the skipped packets.
+    /// The packets alone say little: a hole or a file cut short leaves none or one, and a healthy file can skip a few
+    /// and lose nothing.
+    pub fn lost(&self) -> f64 {
+        self.stated.map_or(self.skipped, |s| (s - self.seconds()).max(0.0))
+    }
 }
 
 /// Why a file couldn't be read: `NotFound` when the file isn't there (FileNotFoundError on the Python side).
@@ -272,6 +288,9 @@ pub fn decode(path: &Path) -> Result<Decoded> {
     let st = ictx.streams().find(|s| s.parameters().medium() == ff::media::Type::Audio)
         .ok_or(other("no audio stream"))?;
     let (idx, tb) = (st.index(), st.time_base());
+    let from_header = unsafe { (*ictx.as_ptr()).duration_estimation_method }
+        == ffi::AVDurationEstimationMethod::AVFMT_DURATION_FROM_STREAM;
+    let stated = (from_header && st.duration() > 0).then(|| st.duration() as f64 * f64::from(tb));
     let par = unsafe { (*st.as_ptr()).codecpar };
     let (id, nch) = unsafe { ((*par).codec_id, (*par).ch_layout.nb_channels as usize) };
     let name = ff::codec::decoder::find(id.into()).ok_or(other("no decoder"))?.name().to_string();
@@ -302,15 +321,18 @@ pub fn decode(path: &Path) -> Result<Decoded> {
     let mut out: Vec<f32> = Vec::new();
     let mut conv: Option<Resampler> = None;
     let mut packets: i64 = 0;
-    let mut skipped = 0;
+    let mut skipped = 0.0;
     let mut eof = false;
     while !eof {
         let mut pkt = ff::Packet::empty();
+        let mut secs = 0.0;
         let got = match pkt.read(&mut ictx) {
             Ok(()) if pkt.stream() != idx => continue,
             Ok(()) => {
                 let d = pkt.duration();
-                packets += if d == ffi::AV_NOPTS_VALUE { 0 } else { d };
+                let d = if d == ffi::AV_NOPTS_VALUE { 0 } else { d };
+                packets += d;
+                secs = d as f64 * f64::from(tb);
                 decode_packet(&mut dec, Some(&pkt))?
             }
             Err(ff::Error::Eof) => {
@@ -320,7 +342,7 @@ pub fn decode(path: &Path) -> Result<Decoded> {
             Err(e) => return Err(Error::Other(format!("av_read_frame: {e}"))),
         };
         let Got::Frames(frames) = got else {
-            skipped += 1; // except av.error.InvalidDataError: continue
+            skipped += secs; // except av.error.InvalidDataError: continue
             continue;
         };
         for f in frames {
@@ -343,7 +365,7 @@ pub fn decode(path: &Path) -> Result<Decoded> {
         out.truncate(2 * pos);
     }
     out.shrink_to_fit();
-    Ok(Decoded { stereo: out, sample_rate: sr, channels: nch.min(2), skipped })
+    Ok(Decoded { stereo: out, sample_rate: sr, channels: nch.min(2), skipped, stated })
 }
 
 /// What `decode` would decode, without decoding it: the first audio stream's format and its packets (their times and
@@ -467,9 +489,51 @@ mod tests {
         let p = tmp("s16.wav");
         wav(&p, &v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(), 48000, 2, 16, 1);
         let d = decode(&p).unwrap();
-        assert_eq!((d.sample_rate, d.channels, d.skipped), (48000, 2, 0));
+        assert_eq!((d.sample_rate, d.channels, d.skipped, d.lost()), (48000, 2, 0.0, 0.0));
         let want: Vec<f32> = v.iter().map(|&x| x as f32 * (1.0f32 / 32768.0)).collect();
         assert_eq!(d.stereo, want);
+    }
+
+    /// What's short of the header's length is lost, whatever was skipped; without one, the skipped packets are.
+    #[test]
+    fn lost_seconds() {
+        let d = |skipped, stated| Decoded { stereo: vec![0.0; 2 * 8000 * 10], sample_rate: 8000, channels: 2, skipped, stated }.lost();
+        assert_eq!((d(0.0, Some(12.5)), d(0.5, Some(10.0)), d(0.0, Some(9.9))), (2.5, 0.0, 0.0));
+        assert_eq!((d(1.5, None), d(0.0, None)), (1.5, 0.0));
+    }
+
+    /// A FLAC file cut short: its header still says how long it was (encoded by hand: constant subframes, mono, 8 kHz).
+    #[test]
+    fn a_file_cut_short_says_so() {
+        let crc = |bits: u32, poly: u32, b: &[u8]| b.iter().fold(0u32, |mut c, &x| {
+            c ^= (x as u32) << (bits - 8);
+            for _ in 0..8 {
+                c = if c >> (bits - 1) & 1 == 1 { (c << 1) ^ poly } else { c << 1 } & ((1 << bits) - 1);
+            }
+            c
+        });
+        let (block, frames, sr) = (4096u16, 40u64, 8000u64);
+        let mut f = b"fLaC\x80\0\0\x22".to_vec(); // STREAMINFO, the last block, 34 bytes
+        f.extend([block.to_be_bytes(), block.to_be_bytes()].concat());
+        f.extend([0; 6]);
+        f.extend((sr << 44 | 15 << 36 | frames * block as u64).to_be_bytes()); // rate, 1 channel, 16 bits, samples
+        f.extend([0; 16]);
+        let head = f.len();
+        for i in 0..frames as u8 {
+            let mut x = vec![0xFF, 0xF8, 0xC4, 0x08, i]; // 4096 samples at 8 kHz, mono, 16 bits
+            x.push(crc(8, 0x07, &x) as u8);
+            x.extend([0, 0x10, i]); // a constant subframe and its sample
+            let c = crc(16, 0x8005, &x) as u16;
+            x.extend(c.to_be_bytes());
+            f.extend(x);
+        }
+        let p = tmp("cut.flac");
+        std::fs::write(&p, &f).unwrap();
+        let d = decode(&p).unwrap();
+        assert_eq!((d.seconds(), d.stated, d.lost()), (20.48, Some(20.48), 0.0));
+        std::fs::write(&p, &f[..head + (f.len() - head) / 2]).unwrap();
+        let d = decode(&p).unwrap();
+        assert!(d.stated == Some(20.48) && (d.lost() - 10.24).abs() < 0.6, "{} of {:?}", d.seconds(), d.stated);
     }
 
     #[test]

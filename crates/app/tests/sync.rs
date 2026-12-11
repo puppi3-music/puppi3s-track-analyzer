@@ -135,6 +135,227 @@ fn undo_refuses_after_the_app_changed_it() {
     assert!(r.code != 0 && r.both().contains("changed since"), "{}", r.both());
 }
 
+/// Another write into the DJ app after the sync (or copy) `args`: its undo refuses before it restores anything, forced or
+/// not (it put the newest backup back first, the other write's, and then said "Undo stopped"), and the Setup tab
+/// doesn't offer it. That write undone, both are back.
+fn undo_refuses_after_another_write(lib: &Lib, path: &Path, args: &[&str], field: &str) {
+    let offered = || at(&lib.web().get("/api/setup"), field).truthy();
+    let undo: Vec<&str> = if args.contains(&"--copy") { vec!["sync", "--copy", "--undo"] } else { vec!["sync", "--undo"] };
+    let before = std::fs::read(path).unwrap();
+    let out = sync(lib, args);
+    assert!(!written(&out).is_empty() && offered(), "{}", store::pyjson::dumps(&out));
+    lib.cli(&["edit", lib.files[1].to_str().unwrap(), "--colour", "Violet"]);
+    let edited = std::fs::read(path).unwrap();
+    assert!(!offered());
+    for force in [false, true] {
+        let r = lib.run(&[&undo[..], if force { &["--force"] } else { &[] }].concat());
+        assert!(r.code != 0 && r.both().contains("written again since"), "{}", r.both());
+        assert!(std::fs::read(path).unwrap() == edited, "the refused undo changed {}", path.display());
+    }
+    lib.cli(&["traktor", "--undo"]); // the edit's
+    assert!(offered());
+    assert_eq!(undone(&lib.cli(&undo).json()).len(), written(&out).len());
+    assert!(std::fs::read(path).unwrap() == before && !offered());
+}
+
+#[test]
+fn undo_refuses_after_another_write_traktor() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    undo_refuses_after_another_write(&lib, &lib.nml, &["--only", "genres,crates"], "sync_undo");
+    traktor_values(&lib, "House", 2);
+    other_db(&lib, &lib.master_db(&[(0, 7)], None, &[]));
+    undo_refuses_after_another_write(&lib, &lib.nml, &["--copy", "--only", "colours"], "copy_undo");
+}
+
+#[test]
+fn undo_refuses_after_another_write_rekordbox() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    undo_refuses_after_another_write(&lib, &db, &["--only", "genres,crates"], "sync_undo");
+    undo_refuses_after_another_write(&lib, &db, &["--copy", "--only", "playlists"], "copy_undo");
+}
+
+/// One step of a sync undone by itself (the plain undo), then the rest with `sync --undo`: it looked for changes in the DJ
+/// app only when no step had been undone yet, so it went over what was saved since. `saved`: the app saves a change.
+fn undo_checks_after_one_step_was_undone(lib: &Lib, path: &Path, saved: &dyn Fn()) {
+    let before = std::fs::read(path).unwrap();
+    let sync_both = || {
+        let (code, j) = lib.web().post("/api/colours/mark", &body(vec![("action", Json::Str("Blue".into())),
+            ("paths", Json::List(vec![Json::Str(lib.files[0].to_str().unwrap().into())]))]));
+        assert_eq!(code, 200, "{}", store::pyjson::dumps(&j));
+        assert_eq!(written(&sync(lib, &["--only", "colours,genres"])), ["colours", "genres"]);
+        lib.cli(&["traktor", "--undo"]); // the genres'
+    };
+    sync_both();
+    assert_eq!(undone(&lib.cli(&["sync", "--undo"]).json()), ["colours"]); // nothing saved since: no need to force
+    assert!(std::fs::read(path).unwrap() == before);
+
+    sync_both();
+    saved();
+    let now = std::fs::read(path).unwrap();
+    let r = lib.run(&["sync", "--undo"]);
+    assert!(r.code != 0 && r.both().contains("changed since"), "{}", r.both());
+    assert!(std::fs::read(path).unwrap() == now, "the refused undo changed {}", path.display());
+    assert_eq!(undone(&lib.cli(&["sync", "--undo", "--force"]).json()), ["colours"]);
+    assert!(std::fs::read(path).unwrap() == before);
+}
+
+#[test]
+fn undo_checks_after_one_step_was_undone_traktor() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    undo_checks_after_one_step_was_undone(&lib, &lib.nml, &|| {
+        let t = std::fs::read_to_string(&lib.nml).unwrap();
+        std::fs::write(&lib.nml, t + "\n").unwrap();
+    });
+}
+
+#[test]
+fn undo_checks_after_one_step_was_undone_rekordbox() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    undo_checks_after_one_step_was_undone(&lib, &db, &|| {
+        rb_open(&db).execute("UPDATE djmdContent SET Commnt = 'typed in Rekordbox' WHERE ID = '2'", []).unwrap();
+    });
+}
+
+/// The cues (new, moved, deleted) and the grid fix approved on one track: an undo of the write, by the sync's or the plain
+/// one, approves them again as they were. Moves and deletions were gone for good, new cues came back unasked with
+/// the next sync, and the plain undo lost the grid fix.
+fn undo_brings_back_approvals(lib: &Lib, path: &Path, track: &str) {
+    let web = lib.web();
+    let before = std::fs::read(path).unwrap();
+    let p = || ("path", Json::Str(track.into()));
+    let post = |url: &str, b: Vec<(&str, Json)>| {
+        let (code, j) = web.post(url, &body(b));
+        assert_eq!(code, 200, "{url}: {}", store::pyjson::dumps(&j));
+    };
+    let plan = |t: &str| post("/api/cues/approve", vec![p(), ("plan", store::pyjson::loads(t).unwrap())]);
+    let approved = || ["/api/cues", "/api/grid"].map(|u| get(&web.get(&format!("{u}?path={}", qs(track))), "approved").cloned().unwrap_or(Json::Null));
+    plan(r#"{"add": [{"ms": 8500, "name": "Break", "type": "cue"}], "move": [{"from_ms": 2500, "to_ms": 4500, "hotcue": 0}],
+             "remove": [{"ms": 6500, "hotcue": 1, "type": "cue"}]}"#);
+    post("/api/grid/approve", vec![p(), ("shift_ms", Json::Float(20.0))]);
+    let mine = approved();
+    assert!(mine.iter().all(Json::truthy), "{mine:?}");
+
+    // a sync with both, undone; then with a change in the DJ app since, forced (the grids' undo refused that too)
+    for force in [false, true] {
+        let out = sync(lib, &["--only", "cues,grids"]);
+        assert_eq!(written(&out), ["cues", "grids"], "{}", store::pyjson::dumps(&out));
+        let c = step(&out, "cues");
+        assert_eq!((n(c, "cues_added"), n(c, "cues_moved"), n(c, "cues_deleted")), (1, 1, 1), "{}", store::pyjson::dumps(c));
+        assert_eq!(approved(), [Json::Null, Json::Null]);
+        if force {
+            if path.extension().is_some_and(|e| e == "nml") {
+                let t = std::fs::read_to_string(path).unwrap();
+                std::fs::write(path, t + "\n").unwrap();
+            } else {
+                rb_open(path).execute("UPDATE djmdContent SET Commnt = 'typed in Rekordbox' WHERE ID = '2'", []).unwrap();
+            }
+            assert_ne!(lib.run(&["sync", "--undo"]).code, 0);
+            assert_eq!(approved(), [Json::Null, Json::Null]);
+            lib.cli(&["sync", "--undo", "--force"]);
+        } else {
+            lib.cli(&["sync", "--undo"]);
+        }
+        assert!(std::fs::read(path).unwrap() == before);
+        assert_eq!(approved(), mine);
+    }
+    // the plain undo, one write at a time
+    lib.cli(&["cues", "apply"]);
+    lib.cli(&["grids", "apply"]);
+    assert_eq!(approved(), [Json::Null, Json::Null]);
+    lib.cli(&["traktor", "--undo"]);
+    assert_eq!(approved(), [Json::Null, mine[1].clone()]);
+    let j = job(&web, "traktor_undo", Json::Object(vec![]), false);
+    assert!(!at(&j, "error").truthy(), "{}", store::pyjson::dumps(&j));
+    assert_eq!(approved(), mine);
+    // the cues cleared now stay out: the undone write isn't one to put back
+    plan("{}");
+    let out = sync(lib, &["--only", "cues"]);
+    assert!(skipped(&out, "cues").contains("in place"), "{}", store::pyjson::dumps(&out));
+    assert!(std::fs::read(path).unwrap() == before);
+}
+
+#[test]
+fn undo_brings_back_approvals_traktor() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    traktor_cues(&lib, &(cue_v2("AutoGrid", 4, 500.0, -1) + &cue_v2("Drop", 0, 2500.0, 0) + &cue_v2("Wrong", 0, 6500.0, 1)));
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    let f = lib.files.iter().find(|f| t[..t.find("</ENTRY>").unwrap()].contains(&format!("FILE=\"{}\"", esc(f.file_name().unwrap().to_str().unwrap())))).unwrap();
+    undo_brings_back_approvals(&lib, &lib.nml, f.to_str().unwrap());
+}
+
+#[test]
+fn undo_brings_back_approvals_rekordbox() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], Some(12000), &[cue("1", 2500, -1, 1, "Drop"), cue("1", 6500, -1, 2, "Wrong")]);
+    grid_all(&db, 0.5);
+    lib.choose_rekordbox(&db);
+    undo_brings_back_approvals(&lib, &db, lib.files[0].to_str().unwrap());
+}
+
+/// A crates write has a backup name of its own: after one the sync isn't offered either, and a sync with a crates step
+/// refuses before it puts the later one's back. So does one whose own backup was deleted.
+#[test]
+fn undo_refuses_after_a_later_crates_write() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let offered = || at(&lib.web().get("/api/setup"), "sync_undo").truthy();
+    let crates_again = || {
+        // a name changed by hand in the folder the crates go into: there's something to write again
+        let t = std::fs::read_to_string(&lib.nml).unwrap();
+        assert!(t.contains("NAME=\"Peak"), "no Peak crate");
+        std::fs::write(&lib.nml, t.replace("NAME=\"Peak", "NAME=\"Was Peak")).unwrap();
+        lib.cli(&["crates", "--traktor"]);
+    };
+    sync(&lib, &["--only", "genres,crates"]);
+    assert!(offered());
+    crates_again();
+    assert!(!offered());
+    let now = std::fs::read(&lib.nml).unwrap();
+    let r = lib.run(&["sync", "--undo", "--force"]);
+    assert!(r.code != 0 && r.both().contains("can't be undone any more"), "{}", r.both());
+    assert!(std::fs::read(&lib.nml).unwrap() == now);
+
+    let lib = scanned();
+    let out = sync(&lib, &["--only", "genres,crates"]);
+    let now = std::fs::read(&lib.nml).unwrap();
+    std::fs::remove_file(str_of(at(step(&out, "genres"), "backup"))).unwrap();
+    let r = lib.run(&["sync", "--undo"]);
+    assert!(r.code != 0 && r.both().contains("isn't there any more"), "{}", r.both());
+    assert!(std::fs::read(&lib.nml).unwrap() == now);
+
+    // a sync without a crates step: the later crates write's backup has the other name
+    let lib = scanned();
+    sync(&lib, &["--only", "genres"]);
+    let offered = || at(&lib.web().get("/api/setup"), "sync_undo").truthy();
+    assert!(offered());
+    lib.cli(&["crates", "--traktor"]);
+    assert!(!offered());
+}
+
 /// One track's file moved to a new folder, one new analysed file the DJ app doesn't list.
 fn move_and_add(lib: &Lib) -> (PathBuf, PathBuf) {
     let dest = lib.music.join("Moved").join(lib.files[0].file_name().unwrap());
@@ -549,9 +770,42 @@ fn copy_removes_playlists_gone_from_rekordbox() {
     let t = std::fs::read_to_string(&lib.nml).unwrap();
     assert!(!t.contains("NAME=\"Warmers\"") && t.contains("NAME=\"Openers\""));
     assert_eq!(t.matches("NAME=\"A &gt; B\"").count() + t.matches("NAME=\"A > B\"").count(), 1, "a twin");
+    as_traktor_saves(&lib);
     let again = sync(&lib, &["--copy", "--dry-run", "--only", "playlists"]);
     let p = step(&again, "playlists"); // nothing left to do
     assert!(!at(p, "changed").truthy() && list(at(p, "removed")).is_empty(), "{}", store::pyjson::dumps(p));
+}
+
+/// Only the copies' own two folders are left out: a playlist or folder of yours called "From …" was skipped without a word,
+/// both ways.
+#[test]
+fn copy_takes_playlists_of_yours_called_from() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    let c = rb_open(&db);
+    for (id, name, folder, parent) in [("501", "From the attic", 0, "root"), ("502", "From Ana", 1, "root"), ("503", "Warmers", 0, "502"),
+                                       ("504", "From Traktor (Track Analyzer)", 1, "root"), ("505", "Chill", 0, "504")] {
+        rb_insert(&c, "djmdPlaylist", &[("ID", text(id)), ("Seq", Value::Integer(id.parse::<i64>().unwrap() - 500)), ("Name", text(name)),
+                                        ("Attribute", Value::Integer(folder)), ("ParentID", text(parent))]);
+        if folder == 0 {
+            rb_insert(&c, "djmdSongPlaylist", &[("ID", text(&format!("sp{id}"))), ("PlaylistID", text(id)), ("ContentID", text("1")),
+                                                ("TrackNo", Value::Integer(1))]);
+        }
+    }
+    drop(c);
+    other_db(&lib, &db);
+    let copied = || store::pyjson::dumps(at(step(&sync(&lib, &["--copy", "--only", "playlists"]), "playlists"), "playlists"));
+    assert_eq!(copied(), "{\"From the attic\": 1, \"From Ana / Warmers\": 1}");
+    // and back: Traktor's own list, not the folder the copy just made
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    assert!(t.contains("NAME=\"From Rekordbox (Track Analyzer)\""));
+    std::fs::write(&lib.nml, t.replace("NAME=\"Chill\"", "NAME=\"From Chill\"")).unwrap();
+    lib.choose_rekordbox(&db);
+    assert!(copied().starts_with("{\"From Chill\": "), "{}", copied());
+    assert!(!copied().contains("attic"), "{}", copied());
 }
 
 /// --nml: the slots free in that collection count, not in the one chosen on the Setup tab (a copy with --nml once
@@ -665,7 +919,7 @@ fn genre_picks(lib: &Lib, genre_in_app: &dyn Fn(&Path) -> String) {
     let want: String = c.query_row("SELECT genre FROM tracks WHERE path=?", [picked.to_str().unwrap()], |r| r.get(0)).unwrap();
     drop(c);
     assert!(!want.is_empty());
-    let (tag_before, other_before) = (tag(picked, "genre"), genre_in_app(other));
+    let (tag_before, other_before, picked_before) = (tag(picked, "genre"), genre_in_app(other), genre_in_app(picked));
     {
         let web = lib.web();
         let (code, j) = web.post("/api/genres/mark", &body(vec![("paths", Json::List(vec![Json::Str(picked.to_str().unwrap().into())])),
@@ -683,6 +937,14 @@ fn genre_picks(lib: &Lib, genre_in_app: &dyn Fn(&Path) -> String) {
     assert_eq!(genre_in_app(other), other_before);
     assert_eq!(tag(picked, "genre"), tag_before);
     assert!(skipped(&sync(lib, &["--only", "genre_picks"]), "genre_picks").contains("nothing accepted"));
+    // the sync undone: the genre is as it was, and accepted again, to write once more
+    assert_eq!(undone(&lib.cli(&["sync", "--undo"]).json()), ["genre_picks"]);
+    assert_eq!(genre_in_app(picked), picked_before);
+    let tracks = lib.web().get("/api/tracks");
+    let set: Vec<&str> = list(at(&tracks, "tracks")).iter().filter(|t| get(t, "genre_set").is_some_and(Json::truthy)).map(|t| str_of(at(t, "path"))).collect();
+    assert_eq!(set, [picked.to_str().unwrap()]);
+    assert_eq!(written(&sync(lib, &["--only", "genre_picks"])), ["genre_picks"]);
+    assert!(genre_in_app(picked).starts_with(&want));
 }
 
 #[test]
@@ -795,4 +1057,201 @@ fn samples_rekordbox_with_one_name() {
     let sizes: Vec<u64> = ["A - Loop 1.wav", "A - Loop 1 (2).wav"].iter().map(|f| std::fs::metadata(dir.join(f)).unwrap().len()).collect();
     assert_ne!(sizes[0], sizes[1]);
     assert!(skipped(&sync(&lib, &["--dry-run", "--only", "samples"]), "samples").contains("already in"));
+}
+
+/// A second sync with nothing new writes nothing: no new bytes, no backup, and one undo still takes the first back.
+/// Traktor's genre Smartlists went to the front of the tree each time, Rekordbox's crates were all made again.
+fn sync_twice(lib: &Lib, path: &Path) {
+    let before = std::fs::read(path).unwrap();
+    let first = sync(lib, &[]);
+    assert_eq!(written(&first), ["genres", "crates"], "{}", store::pyjson::dumps(&first));
+    let once = std::fs::read(path).unwrap();
+    for more in [&["--dry-run"][..], &[]] {
+        let again = sync(lib, more);
+        assert!(!at(&again, "changed").truthy() && get(&again, "undo").is_none(), "{}", store::pyjson::dumps(&again));
+        assert!(written(&again).is_empty() && get(step(&again, "crates"), "list_changes").is_none());
+        assert!(str_of(at(step(&again, "genres"), "smartlist_folder")).contains("already up to date"));
+        assert!(std::fs::read(path).unwrap() == once);
+    }
+    assert_eq!(undone(&lib.cli(&["sync", "--undo"]).json()), ["crates", "genres"]);
+    assert!(std::fs::read(path).unwrap() == before);
+}
+
+#[test]
+fn a_second_sync_writes_nothing_traktor() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    sync_twice(&lib, &lib.nml);
+    // the same once Traktor has saved the collection: it spells the folders its own way
+    sync(&lib, &[]);
+    as_traktor_saves(&lib);
+    let saved = std::fs::read(&lib.nml).unwrap();
+    let again = sync(&lib, &[]);
+    assert!(!at(&again, "changed").truthy(), "{}", store::pyjson::dumps(&again));
+    assert!(std::fs::read(&lib.nml).unwrap() == saved);
+}
+
+/// The collection's playlist tree as Traktor 4 saves it: indented, empty elements closed in their tag, ">" raw.
+fn as_traktor_saves(lib: &Lib) {
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    let (head, tree) = t.split_at(t.find("<PLAYLISTS>").unwrap());
+    let tree = tree.replace("></SEARCH_EXPRESSION>", "/>").replace("></PRIMARYKEY>", "/>").replace("&gt;", ">")
+        .replace("<NODE ", "\n    <NODE ").replace("<ENTRY>", "\n      <ENTRY>").replace("<PRIMARYKEY ", "\n        <PRIMARYKEY ");
+    std::fs::write(&lib.nml, format!("{head}{tree}")).unwrap();
+}
+
+#[test]
+fn a_second_sync_writes_nothing_rekordbox() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    sync_twice(&lib, &db);
+}
+
+/// The genres folder's lists follow the files' tags: one for a genre no file has any more goes, and the preview names
+/// it. A file that can't be reached keeps its genre's list, and so do the tracks whose genre isn't being written when
+/// one is accepted (that left only the accepted genre's list).
+fn smartlists_follow_the_tags(lib: &Lib, path: &Path, lists: &dyn Fn() -> Vec<String>) {
+    let f = &lib.files;
+    for (f, g) in f.iter().zip(["House", "Techno", "Trance"]) {
+        set_tag(f, "genre", g);
+    }
+    let gone = |j: &Json, s: &str| -> Vec<String> {
+        get(step(j, s), "smartlists_removed").map_or(vec![], |l| list(l).iter().map(|x| str_of(x).to_string()).collect())
+    };
+    assert!(gone(&sync(lib, &["--only", "genres"]), "genres").is_empty());
+    assert_eq!(lists(), ["House", "Techno", "Trance"]);
+
+    set_tag(&f[2], "genre", "House");
+    let before = std::fs::read(path).unwrap();
+    let prev = sync(lib, &["--only", "genres", "--dry-run"]);
+    assert_eq!(gone(&prev, "genres"), ["Trance"], "{}", store::pyjson::dumps(&prev));
+    let text = lib.cli(&["sync", "--only", "genres", "--dry-run"]).out;
+    assert!(text.contains("Smartlists to take out (their genre isn't in your files' tags any more): Trance"), "{text}");
+    let page = lib.job_json(&["sync", "--only", "genres", "--dry-run", "--json"]); // the page's preview
+    let rows = list(at(step(&page, "genres"), "list_changes"));
+    assert_eq!(rows.iter().map(|l| ["name", "kind", "do"].map(|k| str_of(at(l, k)))).collect::<Vec<_>>(),
+               [["Genres (Track Analyzer) / Trance", "smartlist", "removed"]]);
+    assert!(std::fs::read(path).unwrap() == before);
+
+    // the second track's drive is unplugged: its tag can't be read, so its genre's list stays
+    let away = f[1].with_extension("away");
+    std::fs::rename(&f[1], &away).unwrap();
+    for only in [&["traktor", "--smartlists-only", "--no-colors", "--dry-run"][..], &["sync", "--only", "genres", "--json"]] {
+        let j = lib.cli(only).json();
+        let j = get(&j, "steps").map_or(&j, |s| at(s, "genres"));
+        let j = get(j, "rekordbox").unwrap_or(j);
+        assert_eq!(list(at(j, "smartlists_removed")).iter().map(str_of).collect::<Vec<_>>(), ["Trance"], "{only:?}");
+    }
+    std::fs::rename(&away, &f[1]).unwrap();
+    assert_eq!(lists(), ["House", "Techno"]);
+
+    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    c.execute("UPDATE tracks SET genre = 'Hard Trance', genre_2 = NULL, genre_3 = NULL, my_genre = NULL", []).unwrap();
+    drop(c);
+    let picked = Json::List(vec![Json::Str(f[2].to_str().unwrap().into())]);
+    assert_eq!(lib.web().post("/api/genres/mark", &body(vec![("paths", picked), ("on", Json::Bool(true))])).0, 200);
+    let out = sync(lib, &["--only", "genre_picks"]);
+    assert!(gone(&out, "genre_picks").is_empty(), "{}", store::pyjson::dumps(&out));
+    assert_eq!(lists(), ["Hard Trance", "House", "Techno"]);
+    lib.cli(&["sync", "--undo"]);
+    assert_eq!(lists(), ["House", "Techno"]);
+}
+
+#[test]
+fn smartlists_follow_the_tags_traktor() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let nml = lib.nml.clone();
+    smartlists_follow_the_tags(&lib, &nml, &|| {
+        let t = std::fs::read_to_string(&nml).unwrap();
+        regex::Regex::new(r#"TYPE="SMARTLIST" NAME="([^"]*)""#).unwrap().captures_iter(&t).map(|c| c[1].to_string()).collect()
+    });
+}
+
+#[test]
+fn smartlists_follow_the_tags_rekordbox() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    smartlists_follow_the_tags(&lib, &db, &|| {
+        rb_query(&db, "SELECT p.Name FROM djmdPlaylist p JOIN djmdPlaylist f ON f.ID = p.ParentID \
+                       WHERE f.Name = 'Genres (Track Analyzer)' ORDER BY p.Seq").into_iter().map(|r| r[0].clone()).collect()
+    });
+}
+
+/// The copy's playlists in Rekordbox: only the ones that differ are made again, each in its place; a new one goes
+/// where Traktor has it, and Traktor's order is followed when it changes.
+#[test]
+fn copy_leaves_playlists_already_the_same() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let nml = std::fs::read_to_string(&lib.nml).unwrap();
+    let s = nml.find("<NODE TYPE=\"PLAYLIST\" NAME=\"Chill\">").unwrap();
+    let e = s + nml[s..].find("</NODE>\n").unwrap() + "</NODE>\n".len();
+    let key = |i: usize| {
+        let k = nml[s..e].match_indices("<ENTRY>").nth(i).unwrap().0 + s;
+        nml[k..k + nml[k..].find("</ENTRY>\n").unwrap() + "</ENTRY>\n".len()].to_string()
+    };
+    let tracks = [key(0), key(1)];
+    let set = |lists: &[(&str, &[usize])]| {
+        let nodes: String = lists.iter().map(|(n, t)| {
+            let entries: String = t.iter().map(|i| tracks[*i].as_str()).collect();
+            format!("<NODE TYPE=\"PLAYLIST\" NAME=\"{n}\"><PLAYLIST ENTRIES=\"{}\" TYPE=\"LIST\" UUID=\"u{n}\">{entries}</PLAYLIST>\n</NODE>\n", t.len())
+        }).collect();
+        let t = format!("{}{nodes}{}", &nml[..s], &nml[e..]);
+        std::fs::write(&lib.nml, t.replacen("<SUBNODES COUNT=\"1\">", &format!("<SUBNODES COUNT=\"{}\">", lists.len()), 1)).unwrap();
+    };
+    // (name, ID) in the folder's order
+    let there = || -> Vec<(String, String)> {
+        rb_query(&db, "SELECT Name, ID FROM djmdPlaylist WHERE ParentID <> 'root' ORDER BY CAST(Seq AS INTEGER)")
+            .into_iter().map(|r| (r[0].clone(), r[1].clone())).collect()
+    };
+    let names = || there().into_iter().map(|p| p.0).collect::<Vec<_>>();
+    let id = |n: &str| there().into_iter().find(|p| p.0 == n).unwrap().1;
+    let copy = || {
+        let out = sync(&lib, &["--copy", "--only", "playlists"]);
+        let p = step(&out, "playlists").clone();
+        (at(&p, "changed").truthy(), list(at(&p, "replaced")).iter().map(|v| str_of(v).to_string()).collect::<Vec<_>>())
+    };
+
+    set(&[("A", &[0, 1]), ("B", &[0, 1]), ("C", &[1])]);
+    assert_eq!(copy(), (true, vec![]));
+    assert_eq!(names(), ["A", "B", "C"]);
+    let once = std::fs::read(&db).unwrap();
+    assert_eq!(copy(), (false, vec![]));
+    assert!(std::fs::read(&db).unwrap() == once);
+
+    let (a, c) = (id("A"), id("C"));
+    set(&[("A", &[0, 1]), ("B", &[1, 0]), ("C", &[1])]); // the same tracks in another order
+    assert_eq!(copy(), (true, vec!["B".to_string()]));
+    assert_eq!(names(), ["A", "B", "C"]);
+    assert_eq!((id("A"), id("C")), (a, c));
+    let b = id("B");
+    let in_b = rb_query(&db, &format!("SELECT ContentID FROM djmdSongPlaylist WHERE PlaylistID = '{b}' ORDER BY TrackNo"));
+    let in_a = rb_query(&db, &format!("SELECT ContentID FROM djmdSongPlaylist WHERE PlaylistID = '{}' ORDER BY TrackNo", id("A")));
+    assert!(in_b.len() == 2 && in_b.iter().rev().eq(in_a.iter()));
+
+    set(&[("N", &[0]), ("A", &[0, 1]), ("M", &[1]), ("B", &[1, 0]), ("C", &[1])]); // two new ones
+    assert_eq!(copy(), (true, vec![]));
+    assert_eq!(names(), ["N", "A", "M", "B", "C"]);
+
+    set(&[("C", &[1]), ("A", &[0, 1]), ("B", &[1, 0])]); // moved in Traktor, two gone
+    assert!(copy().0);
+    assert_eq!(names(), ["C", "A", "B"]);
+    assert!(!copy().0);
 }

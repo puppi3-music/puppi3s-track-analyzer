@@ -103,8 +103,8 @@ pub fn listed(folder: &str, playlists: &[(String, i64)]) -> Vec<String> {
     playlists.iter().map(|(n, k)| format!("{folder} / {n}: {k} tracks")).collect()
 }
 
-/// One step for sync.text: (name, why it was skipped, changed).
-pub type Step = (String, Option<String>, bool);
+/// One step for sync.text: (name, why it was skipped, changed, the Smartlists it takes out).
+pub type Step = (String, Option<String>, bool, Vec<String>);
 
 /// sync.text's steps from the run's {step: result}: "skipped" as a reason (a string) skips the step; the cues and
 /// grids steps list the tracks they left alone under "skipped", which is no reason (the text read "cues: skipped
@@ -117,7 +117,11 @@ pub fn steps_of(out: &[(String, store::pyjson::Json)]) -> Vec<Step> {
     };
     out.iter().map(|(s, r)| {
         let skipped = match field(r, "skipped") { Some(Json::Str(m)) => Some(m), _ => None };
-        (s.clone(), skipped, field(r, "changed").is_some_and(|v| v.truthy()))
+        let gone = match field(r, "smartlists_removed") {
+            Some(Json::List(l)) => l.into_iter().filter_map(|x| if let Json::Str(s) = x { Some(s) } else { None }).collect(),
+            _ => vec![],
+        };
+        (s.clone(), skipped, field(r, "changed").is_some_and(|v| v.truthy()), gone)
     }).collect()
 }
 
@@ -127,11 +131,14 @@ pub fn text(app: &str, from: Option<&str>, dry_run: bool, steps: &[Step], undo: 
         Some(f) => format!("Copy from {f} to {app}"),
         None => format!("Sync to {app}"),
     }, if dry_run { " (preview, nothing written)" } else { "" })];
-    for (s, skipped, changed) in steps {
+    for (s, skipped, changed, gone) in steps {
         lines.push(format!("  {s}: {}", match skipped {
             Some(why) => format!("skipped ({why})"),
             None => (if *changed { "changes" } else { "nothing to change" }).to_string(),
         }));
+        if !gone.is_empty() {
+            lines.push(format!("    Smartlists {} (their genre isn't in your files' tags any more): {}", if dry_run { "to take out" } else { "taken out" }, gone.join(", ")));
+        }
     }
     if let Some(u) = undo {
         lines.push(format!("Undo all of it: {u}"));
@@ -153,10 +160,12 @@ mod tests {
             ("grids".to_string(), o(vec![("changed", Json::Bool(false)),
                                          ("skipped", Json::List(vec![Json::Str("a.mp3: grid changed".into())]))])),
             ("hype".to_string(), o(vec![("skipped", Json::Str("Nothing to do".into()))])),
+            ("genres".to_string(), o(vec![("changed", Json::Bool(true)), ("smartlists_removed", Json::List(vec![Json::Str("Dub".into()), Json::Str("Trance".into())]))])),
         ];
         let t = text("Traktor", None, false, &steps_of(&out), None);
         assert_eq!(t.lines().skip(1).collect::<Vec<_>>(),
-                   ["  cues: changes", "  grids: nothing to change", "  hype: skipped (Nothing to do)"]);
+                   ["  cues: changes", "  grids: nothing to change", "  hype: skipped (Nothing to do)", "  genres: changes",
+                    "    Smartlists taken out (their genre isn't in your files' tags any more): Dub, Trance"]);
     }
 
     #[test]

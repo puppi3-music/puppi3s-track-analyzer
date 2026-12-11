@@ -1027,6 +1027,12 @@ impl Session {
         }).collect()
     }
 
+    /// A playlist's tracks (ContentID), in its order.
+    pub fn playlist_tracks(&self, id: &str) -> WRes<Vec<String>> {
+        self.ids_where("SELECT CAST(coalesce(ContentID, '') AS TEXT) FROM djmdSongPlaylist \
+                        WHERE PlaylistID = ?1 AND coalesce(rb_local_deleted, 0) = 0 ORDER BY TrackNo, rowid", &[&id])
+    }
+
     fn playlist(&self, id: &str) -> WRes<Playlist> {
         self.playlists()?.into_iter().find(|p| p.id == id).ok_or_else(|| val_err(format!("no playlist {id}")))
     }
@@ -1276,6 +1282,11 @@ impl Val {
 pub const SIDE_FILES: [&str; 3] = ["master.db-wal", "master.db-shm", "masterPlaylists6.xml"];
 const SOURCE: &str = "source";
 const WRITTEN: &str = "written-sha1";
+/// A backup's mark about tempo views: VIEW_ITSELF, or the view that was loaded when it was made. None: no view was.
+const VIEW: &str = "tempo-view";
+/// The backup of a view's own load or switch back. Never one to undo to: `tempo native` is the way back, and the record
+/// of the loaded view (tempo-loaded.json) would no longer say what is in master.db.
+pub const VIEW_ITSELF: &str = "the view itself";
 
 fn exit(m: String) -> WErr {
     WErr::Py(format!("SystemExit: {m}"))
@@ -1312,8 +1323,33 @@ pub fn backup_order(b: &Path) -> (String, u64, String) {
     (name.clone(), 0, name)
 }
 
-/// _backups: this master.db's backups, oldest first (undone ones left out).
+/// A new backup marked with the tempo view it belongs to (`VIEW`).
+pub fn mark_view(saved: &Path, view: &str) -> WRes<()> {
+    std::fs::write(saved.join(VIEW), view).map_err(io)
+}
+
+/// The tempo view a backup was made over (`mark_view`), None without one.
+pub fn view_of(saved: &Path) -> Option<String> {
+    std::fs::read_to_string(saved.join(VIEW)).ok().map(|t| t.trim().to_string())
+}
+
+/// This master.db's backups an undo may put back, oldest first: undone ones and a tempo view's own left out.
 pub fn backups(path: &Path, dir: &Path) -> WRes<Vec<PathBuf>> {
+    Ok(all_backups(path, dir)?.into_iter().filter(|b| view_of(b).as_deref() != Some(VIEW_ITSELF)).collect())
+}
+
+/// Whether a tempo view was loaded or switched back after the write that made `backup`.
+pub fn view_since(path: &Path, dir: &Path, backup: &Path) -> WRes<bool> {
+    Ok(all_backups(path, dir)?.iter().any(|b| backup_order(b) > backup_order(backup) && view_of(b).as_deref() == Some(VIEW_ITSELF)))
+}
+
+/// Whether master.db is still as the write that made this backup left it.
+pub fn unchanged_since(path: &Path, backup: &Path) -> WRes<bool> {
+    Ok(std::fs::read_to_string(backup.join(WRITTEN)).is_ok_and(|m| state_sha1(path).is_ok_and(|h| m.trim() == h)))
+}
+
+/// _backups: this master.db's backups, oldest first (undone ones left out).
+fn all_backups(path: &Path, dir: &Path) -> WRes<Vec<PathBuf>> {
     if !dir.is_dir() {
         return Ok(vec![]);
     }

@@ -17,7 +17,7 @@ For every MP3, WAV, FLAC, AIFF or M4A:
 
 | | |
 |---|---|
-| **BPM** | A whole number, folded into 85–220 (a 170 BPM track heard as 85 is reported as 170). |
+| **BPM** | A whole number, fitted to the beat of the whole track and folded into 85–220 (a 170 BPM track heard as 85 is reported as 170). |
 | **Key** | Key name plus **Camelot** code (8A, 11B, …), the wheel DJs use for harmonic mixing. |
 | **Loudness** | Integrated **LUFS** (overall loudness), loudness range, and an energy curve through the track. |
 | **DJ subgenre** | 45 DJ genres (Acid Trance, Hard Trance, Progressive Trance, Techno, Melodic House & Techno, Psytrance, …), top 3 with scores. No training needed. |
@@ -322,6 +322,8 @@ dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 **Skipped automatically:** Traktor's bundled samples, your Traktor recordings and sample/loop folders (read from Traktor's settings, so custom locations count), hidden folders and macOS `._` files.
 
 - **Resumable.** Ctrl-C any time and run the same command again. Later runs only analyse new or changed files and drop deleted ones. Tag edits (by this app or another tagger) don't count as changes.
+- **Catches up.** Without analysing tracks again, a scan also works out the genres of tracks whose BPM changed in your DJ app (a genre you set by hand stays), and adds the fitted BPM and the key model's key to tracks scanned before those existed.
+- **Damaged files.** A file that can only partly be read is analysed from the part that can. The scan's output, the track's panel and the spreadsheet's `audio_note` say how much is missing.
 - **Parallel.** About half your CPU cores, at most 5 workers. Each holds the models in memory (1.5–2.5 GB with MAEST), so 32 GB is plenty.
 - **Time.** About 20 seconds per track per worker; on an M1 Pro, 470 tracks took 33 minutes with 5 workers.
 
@@ -425,7 +427,7 @@ The writers are there too, each with **Preview…** first (the command's `--dry-
 | Recolour or keep the listed tracks you pick | Mark rows **Approve** / **Keep** in the Colours tab (or tick several), then **Write…** (`colors review --apply --planned`; one by one: `--track PATH`) | `traktor --undo` |
 | Load into Traktor (tempo view) | `tempo load` (`--lexicon` when ticked; also on the Tempo view tab) | `tempo native` |
 | Switch Traktor to another tempo view | `tempo load --bpm 165 --switch` (Tempo view tab, or the header line's button) | `tempo load --previous` |
-| Undo the last change to Traktor | `traktor --undo` (refuses if Traktor saved since; no `--force` from the page) | |
+| Undo the last change to Traktor | `traktor --undo` (refuses if Traktor saved since; **Undo anyway** is `--force`) | |
 
 With Rekordbox chosen, the buttons say Rekordbox instead of Traktor. The writers refuse while your DJ app is open, exactly as in a terminal; the preview says so and offers **Check again**. The Hype tab has the Comment button as well.
 
@@ -631,7 +633,7 @@ What it changes, and nothing else (cue points, beatgrids, play counts and your p
 - **Colour** of tracks that have none yet, once you've trained a colour model (section 4). Colours you set are never changed.
 - A playlist folder **Genres (Track Analyzer)** with one **Smartlist** (a saved search that updates itself) per genre, e.g. *Hard Trance* = Genre contains "Hard Trance". Only for this app's genre names and your trained ones; a shop tag like "melodic techno, indie dance" doesn't get a Smartlist. Names inside other names are handled: *Trance* excludes Acid/Hard/Tech/Progressive Trance and Psytrance, *Techno* excludes Acid/Hard/Dub/Industrial Techno and Melodic House & Techno, *Hardcore* excludes Happy Hardcore.
 
-Each run recreates that folder, so keep customised copies of a Smartlist outside it.
+Each run makes that folder match your genres, so keep customised copies of a Smartlist outside it. A Smartlist whose genre isn't in any file's tag any more is taken out; the preview lists those first. A track whose file can't be reached (a drive that isn't plugged in) keeps its genre's Smartlist, and accepting genres on the Tracks tab leaves the other Smartlists in.
 
 | Option | What it does | Default |
 |---|---|---|
@@ -664,7 +666,7 @@ On the web page's **Setup** tab, step 2, pick **DJ app: Rekordbox** and its `mas
 A `--nml` path is Traktor's and is ignored with Rekordbox.
 
 - **Quit Rekordbox before writing**; previews work while it's open.
-- Before every write, `master.db` (and, for grid fixes, the tracks' analysis files) is copied to the data folder's `rekordbox-backups/`. `traktor --undo` puts back the last one, and refuses if Rekordbox changed the library since (`--force` restores anyway and loses those changes).
+- Before every write, `master.db` (and, for grid fixes, the tracks' analysis files) is copied to the data folder's `rekordbox-backups/`. `traktor --undo` puts back the last one, and refuses if Rekordbox changed the library since (`--force` restores anyway and loses those changes). It skips the backups made by loading a tempo view or switching back: `tempo native` undoes a load.
 - Rekordbox has 8 fixed colours (Pink … Purple) rather than Traktor's 7; the colour scale is mapped onto them.
 - **Grid fixes** (`grids apply`) rewrite the beat grid in the track's analysis file as one steady tempo, and move its cues with it. Tracks Rekordbox hasn't analysed are listed and left alone; tracks with tempo changes in their grid are listed, not moved. Re-analysing a track in Rekordbox replaces the grid.
 - Works on Mac and Windows. Tested with Rekordbox 7.
@@ -681,7 +683,7 @@ One command (or the Setup tab's **Sync everything into …** button) writes ever
 | `genre_picks` | Genres you accepted on the Tracks tab (**Accept suggestions → Genres**): the genre the table shows, files' tags left as they are; runs after `genres`, so these win |
 | `hype` | Hype in the Comment |
 | `cues` | Cues you approved on the page; approved cues you deleted in the DJ app since are put back (only added cues, never moves) |
-| `grids` | Grid fixes you approved (Traktor only in the sync for now; use `grids apply` for Rekordbox) |
+| `grids` | Grid fixes you approved |
 | `crates` | Warm-up, peak and closing crates as playlists |
 | `samples` | Loops saved as samples on the page (Rekordbox: copied into its Sampler folder) |
 
@@ -692,7 +694,9 @@ dj-track-analyzer sync --only tracks,cues          # just some steps
 dj-track-analyzer sync --undo                      # put back the library from before the whole sync
 ```
 
-A step with nothing to do is listed with its reason and skipped. Set playlists aren't rebuilt (each has its own arc and name: `set --traktor`). `--undo` refuses if the DJ app changed the library since; `--undo --force` restores anyway and loses those changes.
+A step with nothing to do is listed with its reason and skipped. Set playlists aren't rebuilt (each has its own arc and name: `set --traktor`). `--undo` also brings back the approvals the sync used (cues, grid fixes, accepted genres). It refuses if the DJ app changed the library since; `--undo --force` restores anyway and loses those changes.
+
+While a tempo view is loaded, a sync writes only that view's crates (see [section 5](#warm-up-peak-and-closing-crates)) and skips the other steps.
 
 **Copy the other app's library** (`--copy`, or the page's **Copy … into …** button): when you have both Traktor and Rekordbox, this brings what the *other* app has into the chosen one:
 
@@ -721,7 +725,7 @@ Your files and Traktor only change when you then run `tag --multi` and `traktor`
 
 ### Keys of tracks scanned earlier
 
-Tracks scanned before the key model came in have only Essentia's key. `keys` adds the model's key without a full rescan (about a second per track per core) and compares the keys:
+Tracks scanned before the key model came in have only Essentia's key. The next `scan` adds the model's key without analysing them again (about a second per track per core); `keys` does only that, and compares the keys:
 
 ```bash
 dj-track-analyzer keys                 # key for tracks without one, then the comparison
@@ -937,7 +941,7 @@ dj-track-analyzer crates --traktor --dry-run             # preview, then without
 dj-track-analyzer crates --remove                        # take them out again (the undo; add --tempo 145 for those)
 ```
 
-With `--traktor` each crate becomes a playlist in a **Crates (Track Analyzer)** folder. Re-running replaces them, so run it again after scanning or recolouring. With `--tempo 145` the playlists are named "Warm-up @145" and so on, next to the normal ones. A track can be in more than one crate when the hype ranges overlap (with the defaults they don't). `--bpm`, `--genre`, `--playlist`, `--min-stars` and `--exclude` narrow the pool as for `set`.
+With `--traktor` each crate becomes a playlist in a **Crates (Track Analyzer)** folder. Re-running replaces them, so run it again after scanning or recolouring. With `--tempo 145` the playlists are named "Warm-up @145" and so on, next to the normal ones. **Sync everything** writes the crates that go with what's loaded: with the 145 BPM view loaded the @145 ones, and after you switch to another view or back to normal, the next sync takes them out again. A track can be in more than one crate when the hype ranges overlap (with the defaults they don't). `--bpm`, `--genre`, `--playlist`, `--min-stars` and `--exclude` narrow the pool as for `set`.
 
 Approachability is a model's guess at how easy a track is to get into; it runs with prettier colours and lower hype.
 
@@ -994,10 +998,11 @@ While loaded, Traktor shows per track:
 While the view is loaded, `hype`, `stats` and `export` use the view's data (hype at the view tempo); add `--native` for each track at its own tempo.
 
 Safety while the view is loaded:
-- `traktor`, `traktor --undo`, `sync` (also `--copy`), `hype --traktor`, `colors apply`, `colors review --apply`, `cues apply`, `grids apply` and `edit` refuse to run, so they can't mix your values into the view. `colors train` and `colors explain` refuse too: they read your colours from Traktor, and the view's shifted colours would skew them.
+- `traktor`, `traktor --undo`, `sync --copy`, `hype --traktor`, `colors apply`, `colors review --apply`, `cues apply`, `grids apply` and `edit` refuse to run, so they can't mix your values into the view. `colors train` and `colors explain` refuse too: they read your colours from Traktor, and the view's shifted colours would skew them.
+- Sets and crates can still be written: they're playlists, not your tracks' values. `sync` writes only the view's crates and skips its other steps.
 - `load` refuses while Traktor writes tags to your files (Preferences → File Management; `FileAccess.TagsSerialization` in Traktor Settings.tsi), because Traktor could write the view's genres into them and `native` only restores the collection. `--force` loads anyway.
 - When a file changed since Traktor last read it, Traktor re-reads its tags on deck load and the file's genre and colour replace the view's. `load` sets each changed entry's modified stamp to the file's own time to prevent that; `native` puts the old stamp back. (Not yet confirmed in real Traktor.)
-- Backups are named `collection.nml.before-tempo-view-…` and `Traktor Settings.tsi.before-tempo-view-…`; `traktor --undo` ignores them.
+- Backups are named `collection.nml.before-tempo-view-…` and `Traktor Settings.tsi.before-tempo-view-…`; `traktor --undo` never puts them back.
 
 | Option | Works with | What it does | Default |
 |---|---|---|---|
@@ -1169,7 +1174,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `keys` | The key model's key for tracks scanned before it, compared with Essentia's and Traktor's (see [Keys of tracks scanned earlier](#keys-of-tracks-scanned-earlier)) | app database |
 | `styles` | List the 400 Discogs styles, check `dj_genres.json` | nothing |
 | `update [--check] [--dry-run] [--undo]` | Install the newest release (a clone: `git pull`), keeping the data folder; `--undo` goes back to the version before (also the Setup tab's update card) | **the app's own files** (backed up in the data folder's `app-backups/`) |
-| `colors train\|review\|explain\|apply` | Your colour scale (section 4) | `apply`, `review --apply`: **Traktor** |
+| `colors train\|review\|explain\|apply\|guessed\|switch` | Your colour scale (section 4) | `apply`, `review --apply`: **Traktor** |
 | `hype` | Tracks by hype, with filters (section 5) | app database; `--traktor`: **Traktor** |
 | `crates [--tempo 145] [--traktor] [--remove]` | Warm-up, peak and closing crates from colour and hype (section 5) | nothing; `--traktor`: **Traktor** (undo: `crates --remove`) |
 | `set [--arc …] [--tracks 20] [--tempo 145] …` | Plan a set along an arc of colour and hype, with keys that mix (section 5) | nothing; `--traktor`: **Traktor** (undo: `set --remove NAME`) |
@@ -1233,7 +1238,7 @@ puppi3s-track-analyzer/
 
 ## Good to know
 
-- **Accuracy.** BPM and key are measured from the audio, as whole BPMs and one key per track. The key comes from a small neural network, [MusicalKeyCNN](https://github.com/puppi3-music/MusicalKeyCNN-CKA). It agreed with Traktor's key on 75% of a test collection of about 470 tracks, against 58% for Essentia's key-finder (which mixed up major and minor of the same root on 19%). Neither is ground truth, and Traktor's key wins where it has one. Genres and colours are model predictions: read the scores as confidence.
+- **Accuracy.** BPM and key are measured from the audio, as whole BPMs and one key per track. The BPM is Essentia's, then moved by up to 2.6 to the tempo that fits the beat of the whole track best: on a test collection of 509 tracks, 506 got the BPM Traktor has, against 449 with Essentia's alone. A track where no tempo stands out keeps Essentia's, and a mix's segments always have it. The Setup tab's **BPM measured** (at **Your music, scanned**) switches to Essentia's at once; after switching back, scan again. Traktor's BPM wins where it has one. The key comes from a small neural network, [MusicalKeyCNN](https://github.com/puppi3-music/MusicalKeyCNN-CKA). It agreed with Traktor's key on 75% of a test collection of about 470 tracks, against 58% for Essentia's key-finder (which mixed up major and minor of the same root on 19%). Neither is ground truth, and Traktor's key wins where it has one. Genres and colours are model predictions: read the scores as confidence.
 - **Surround (5.1) files** are mixed down to stereo with FFmpeg's standard downmix.
 - **Licences.** This project and Essentia are AGPL.
   - The models it downloads (EffNet, MAEST and the heads on top of them) are by the Music Technology Group of Universitat Pompeu Fabra, from [Essentia's models](https://essentia.upf.edu/models/) (Setup downloads an unchanged copy from [this repo's `models-essentia-1` release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-essentia-1) first), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use only (MTG licenses them for other uses). Personal use is fine.

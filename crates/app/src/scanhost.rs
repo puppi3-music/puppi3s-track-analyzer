@@ -5,7 +5,7 @@
 //! `scan` share it. A child of native.rs.
 
 use super::*;
-use library::scanloop::{self, Next, ScanHooks};
+use library::scanloop::{self, Next, ScanHooks, Sounds};
 use std::collections::HashSet;
 
 /// library.all_collection_tracks' answer: (apps, files on disk, listed but missing).
@@ -74,13 +74,42 @@ fn not_here<T>(what: &str) -> Result<T, Error> {
                                     report it)", at.file(), at.line())))
 }
 
-impl ScanHooks for Hooks {
+impl Sounds for Hooks {
     fn log(&mut self, m: &str) -> Result<(), Error> {
         host::log(m);
         Ok(())
     }
+
+    fn prints(&mut self, paths: &[String]) -> Result<Vec<Option<String>>, Error> {
+        prints(paths)
+    }
+}
+
+impl ScanHooks for Hooks {
     fn analysed(&mut self, path: &str) {
         self.analysed.push(path.to_string());
+    }
+
+    fn bpm_changed(&mut self, paths: &[String]) -> Result<(), Error> {
+        regenre_at_new_bpm(unsafe { &mut *self.con }, paths)
+    }
+
+    fn unfitted_bpms(&mut self, workers: Option<i64>) -> Result<(), Error> {
+        super::bpmfit::catch_up(unsafe { &mut *self.con }, workers)
+    }
+
+    /// keys.backfill, but for the tracks this run analysed (they have what key they could get)
+    fn missing_keys(&mut self, workers: Option<i64>) -> Result<(), Error> {
+        if !crate::media::HAS_DECODER || crate::workers::stopped() {
+            return Ok(());
+        }
+        let con = unsafe { &mut *self.con };
+        let done: HashSet<&String> = self.analysed.iter().collect();
+        let todo: Vec<String> = keyless(con, false)?.into_iter().filter(|p| !done.contains(p) && Path::new(p).exists()).collect();
+        if !todo.is_empty() {
+            fill_keys(con, &todo, 0, workers)?;
+        }
+        Ok(())
     }
 
     fn progress(&mut self, done: usize, total: usize, left: f64) {
@@ -127,25 +156,8 @@ impl ScanHooks for Hooks {
         Ok(n as i64)
     }
 
-    fn prints(&mut self, paths: &[String]) -> Result<Vec<Option<String>>, Error> {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let (next, out) = (AtomicUsize::new(0), std::sync::Mutex::new(vec![None; paths.len()]));
-        std::thread::scope(|s| {
-            for _ in 0..paths.len().min(4) {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, Ordering::SeqCst);
-                    if i >= paths.len() || crate::workers::stopped() {
-                        return;
-                    }
-                    let p = audio_print(&paths[i]);
-                    out.lock().unwrap()[i] = p;
-                });
-            }
-        });
-        if crate::workers::stopped() {
-            return interrupted();
-        }
-        Ok(out.into_inner().unwrap())
+    fn forget(&mut self, paths: &[String]) -> Result<(), Error> {
+        super::colors::Cache::normal().forget(paths)
     }
 
     fn start(&mut self, jobs: &[(String, Value)], workers: usize) -> Result<(), Error> {
@@ -240,6 +252,28 @@ impl ScanHooks for Hooks {
     fn apply_manual_py(&mut self) -> Result<(), Error> {
         not_here("apply_manual")
     }
+}
+
+/// The files' audio fingerprints, four at a time.
+pub(super) fn prints(paths: &[String]) -> Result<Vec<Option<String>>, Error> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (next, out) = (AtomicUsize::new(0), std::sync::Mutex::new(vec![None; paths.len()]));
+    std::thread::scope(|s| {
+        for _ in 0..paths.len().min(4) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                if i >= paths.len() || crate::workers::stopped() {
+                    return;
+                }
+                let p = audio_print(&paths[i]);
+                out.lock().unwrap()[i] = p;
+            });
+        }
+    });
+    if crate::workers::stopped() {
+        return interrupted();
+    }
+    Ok(out.into_inner().unwrap())
 }
 
 /// A file's audio fingerprint: SHA-1 of its sound (`audio::audio_bytes`). "1:" is this way of making one.

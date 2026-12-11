@@ -222,6 +222,11 @@ fn lists(text: &str) -> Vec<List> {
     out
 }
 
+/// A list_changes row without its track counts (a Smartlist has none).
+pub fn list_row(name: &str, kind: &str, what: &str) -> Json {
+    obj(vec![("name", s(name)), ("kind", s(kind)), ("do", s(what)), ("was", Json::Null), ("tracks", Json::Null)])
+}
+
 pub fn list(name: &str, kind: &str, was: Option<usize>, tracks: Option<usize>) -> Json {
     let n = |x: Option<usize>| x.filter(|_| kind == "playlist").map_or(Json::Null, |x| Json::Int(x as i64));
     let what = if was.is_none() { "new" } else if tracks.is_none() { "removed" } else { "changed" };

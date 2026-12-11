@@ -92,6 +92,28 @@ fn puts_and_reads() {
     assert!(store::deep_get(&mut m, gone.to_str().unwrap(), VER, &mut none).unwrap().is_none());
 }
 
+/// A file replaced by other audio of the same length: reading its genres before the scan (`regenre`) moves the old rows to
+/// its new key. The scan's own emb row then says it's other audio, so MAEST's old scores aren't there for it; the same
+/// embedding again (--rescan, a new date) keeps them.
+#[test]
+fn another_embedding_drops_the_maest_scores_moved_with_it() {
+    let d = dir("replaced");
+    let f = &files(&d.0)[0];
+    for (emb, styles, kept) in [([1.0; 4], [0.5; 2], true), ([2.0; 4], [0.5; 2], false), ([1.0; 4], [0.6; 2], false)] {
+        let mut m = Mem::new("");
+        store::ensure_schema(&mut m, VER).unwrap();
+        let mut len = || -> Result<Option<f64>, store::BoxError> { Ok(Some(200.0)) };
+        set_mtime(Path::new(f), 1_700_000_000);
+        store::emb_put(&mut m, f, VER, 200.0, &f32s(&[1.0; 4]), &f32s(&[0.5; 2])).unwrap();
+        store::deep_put(&mut m, f, VER, Some(&f32s(&[7.0; 3])), &Json::Object(vec![]), None, None, Some(&f32s(&[0.25; 2]))).unwrap();
+        set_mtime(Path::new(f), 1_700_000_100);
+        assert!(store::emb_get(&mut m, f, VER, &mut len).unwrap().is_some()); // regenre's read: the rows are moved
+        assert!(store::maest_get(&mut m, f, VER, &mut len).unwrap().is_some());
+        store::emb_put(&mut m, f, VER, 200.0, &f32s(&emb), &f32s(&styles)).unwrap(); // the scan's
+        assert_eq!(store::maest_get(&mut m, f, VER, &mut len).unwrap().is_some(), kept);
+    }
+}
+
 #[test]
 fn migration_from_an_old_file() {
     let d = dir("migration");

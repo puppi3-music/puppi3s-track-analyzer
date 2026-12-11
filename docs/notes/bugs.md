@@ -22,7 +22,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   (2026-10-25: 383 native rows → 469 tracks + 10 recordings, 14 at-145, all 469 tracks still hit).
 - `refine_bpm` (line fit through the beat grid) was REMOVED: off-grid beats in breakdowns were counted as beats and
   pushed tempos up to 5 BPM high. Vs Traktor on 80 tracks: raw 96% within 1 BPM, with the fit 50%. A robust
-  re-anchored fit was no better.
+  re-anchored fit was no better. Today's fit (2026-12-10, `dsp::bpmfit`) never uses the beats, only the onsets over the whole track:
+  don't feed it the ticks.
 - Colour confidence used to be 1 − 2·|pos − round(pos)|, which gave the model's hedges (pos ≈ 4.0) confidence 1.0.
 - Smartlist exclusions match the other genre's full name ("Techno" excludes "Melodic House & Techno").
 - `scan --write-tags`: Traktor's BPM/key must be attached to the row before tags are written.
@@ -667,3 +668,140 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   but Traktor writes ">" raw, so one Traktor had saved again got a twin on the next write: children are matched by
   the parsed tag now (`node_name`, `search_tag`: a plain `find('>')` stops inside the quoted name). Test: sync.rs
   `copy_removes_playlists_gone_from_rekordbox`.
+- **A changed BPM left the genres of the old one (fixed 2026-12-10, Rust only)**: the genre rules go by
+  COALESCE(traktor_bpm, bpm), but a scan (`store_traktor_info`) and `edit --bpm` / `--clear bpm` changed only
+  `traktor_bpm`: a track moved from 126 to 130 in Traktor stayed Melodic House & Techno until `regenre`. Both compare that
+  BPM before and after, and work out genre, genre_2, genre_3 and their scores again from the cache for the tracks where it
+  changed (`regenre_at_new_bpm`, `regenre`'s maths: `cached_genres`), then put the hand genres back (`apply_manual`). A
+  track whose file or cached scores aren't there keeps its genres and the scan says so: the new BPM is saved by then, so
+  no later scan sees a change, only `regenre` does. Anything else that writes `traktor_bpm` or `bpm` must do this too.
+  On a copy of the test collection: 12 tracks changed, then `regenre` changed none. Test: collection_write.rs
+  `a_new_bpm_works_the_genres_out_again`.
+- **Recolouring with a drive unplugged cleared its tracks' colours (fixed 2026-12-10, Rust only)**: `refresh_predictions`
+  (the colour switch, training, `colors apply`, the views) set color, color_position and color_confidence to NULL for
+  a file that doesn't exist, as for one with no cache row. A file that can't be reached keeps them now; one that's there with
+  no cache row, or that the model can't place, is still cleared. Test: switches.rs
+  `recolouring_keeps_the_colours_of_files_not_there`.
+- **Tracks scanned before the CNN key never got one from a scan (fixed 2026-12-10, Rust only)**: only `keys` filled in
+  cnn_key, so 7 tracks of the test collection still showed Essentia's key. A scan does it at the end (`missing_keys`), not
+  for those it just analysed, and says nothing when none is missing. Test: collection_write.rs
+  `a_scan_fills_in_missing_keys`.
+- **`regenre` and learning your genres with a drive unplugged cleared its tracks' genres of yours (fixed 2026-12-10, Rust
+  only)**: `refresh_my_genres` set trained_genre, nearest_genre and their confidences to NULL on every row, then filled in
+  only the tracks found in the cache, and my_genre follows those two. Both callers had it (`regenre`'s `Memo::refresh`,
+  genretrain.rs `refresh_one`, which the tempo views use too). A file that can't be reached keeps them now, as its colour does
+  (`refresh_predictions`); one that's there without a cached sound is still cleared. What's kept is the older model's
+  until the drive is back and `regenre` or a training runs again, so it can be a genre you've since taken out. Test: mygenres.rs
+  `your_genres_stay_for_files_not_there`.
+- **A partly unreadable file was analysed without a word (fixed 2026-12-10, Rust only)**: `audio::decode` counted the packets
+  it skipped as damaged and nothing read the count. It isn't the measure either: a 35 s hole in an MP3 skips 1 packet, in a
+  FLAC none, a file cut short none, and 3 of 515 healthy files skip 1 to 16 and lose nothing. `Decoded::lost` is what's
+  short of the length the file's header states (FFmpeg's duration from the stream, not its guess from the bit rate), else the
+  skipped packets' seconds. From 1 s lost the track gets `audio_note` (a column of its own: `error` with anything but
+  "tags:" means not analysed, and is tried again each scan). The healthy files were all within 0.05 s. An MP3 cut short that
+  has no Xing header can't be told. Tracks scanned before get the note when they're analysed again. Tests: audio
+  `lost_seconds`, `a_file_cut_short_says_so`, pipeline.rs `a_note_for_a_second_lost_or_more`, collection_write.rs
+  `a_partly_unreadable_file_gets_a_note`.
+- **Undoing a sync could undo someone else's write (fixed 2026-12-10, Rust only)**: `sync_undo` put back the newest backup, then
+  compared its name with the sync's record and stopped ("Undo stopped"): the later write was gone by then. It checks every
+  step's backup first (`only_the_syncs`, also with --force): the newest ones not put back yet must be the sync's own, step for
+  step, per backup name on Traktor (crates have setplan's). Setup and Recent changes offer the undo by the same rule
+  (`sync_undoable` in native.rs; `library::jobs::sync_record_of` only says whose record it is), also not after a later write
+  under another name (a set, a tempo view), unless the collection is still as the sync left it. A later crates or set write
+  has no undo of its own, so it ends the undo of a sync with crates. `/api/grid/undo` takes the write's `backup` as
+  `/api/cues/undo` does. Tests: sync.rs `undo_refuses_after_*`, rekordbox_grids.rs `page_grid_undo_refuses_after_another_write`.
+- **Undoing a sync lost the accepted genres (fixed 2026-12-10, Rust only)**: `genre_picks_step` deletes the marks once written. They
+  go to genres-last-written.json with the write's backup, and `sync_undo` marks them again. Test: sync.rs `genre_picks_*`.
+- **A sync with nothing new rewrote the library and made a backup (fixed 2026-12-10, Rust only)**: Rekordbox keeps 10
+  backups, so repeated syncs pushed out the one worth undoing to. Rekordbox: `rbsync::write_playlists` (crates, sets, `sync
+  --copy`) deleted and made every playlist again and always said changed. One that holds the same tracks in the same order is
+  left alone now; one that changed keeps its place in the folder (made again last, it would have moved to the end), a new one
+  goes after the one before it in the list, and the copy makes them all again when Traktor has them in another order.
+  Traktor: `install_smartlists` took the genres folder out and put it in first, before the crates the same sync had put there:
+  it's replaced in its place now. Text compared equal only until Traktor saved the collection (it indents the tree, closes
+  empty elements in their tag and writes ">" raw), so the Smartlists, crates, sets and the copy's playlists are compared parsed
+  (`traktor::same_node`): don't compare our playlist nodes with the collection as text. Tests: sync.rs
+  `a_second_sync_writes_nothing_traktor` (also as Traktor saves it) and `_rekordbox`, `copy_leaves_playlists_already_the_same`,
+  traktor.rs `smartlists_keep_their_place`.
+- **Sets and crates with a tempo view loaded (2026-12-10, Rust only)**: Traktor took them, Rekordbox refused them with every
+  other write (pass 2 above). They're wanted: playlists for playing the view. `rbsync::VIEW_WRITES` lets them in (they hold
+  tracks, not the view's values, and `tempo native` puts back fields, not a backup). A sync with the view loaded wrote the normal
+  crates in Traktor and nothing in Rekordbox; both write the view's own now ("Warm-up @145", `view_tempo`) and skip the other
+  steps with the reason. The crates go with the view: a sync takes out every other view's (`view_crate`; `Prune::ViewCrates`),
+  so after `tempo native` it leaves only the normal ones, which stay as they are next to the view's while it's loaded; loading or
+  switching a view leaves the crates to the next sync (both the user's choice). Sets have names of their own and stay. Traktor's `sync --undo` refused
+  while a view was loaded, also for crates written over it: not when their backup holds the view (`traktor_undo`). A copy, and a Rekordbox sync without the crates step, still refuse up front. Tests: rekordbox_sets.rs
+  `tempo_view_swap_and_back`, collection_write.rs `switch_between_tempo_views_and_back`.
+- **Genre Smartlists went without a word, also ones still wanted (fixed 2026-12-10, Rust only)**: the genres step makes the folder
+  from the genres it has just seen, so a list goes when no file's tag has its genre (wanted, the user's choice), but only Traktor's
+  page preview said so. `smartlists_removed` names them now (the terminal's JSON and the sync's text, both apps), and Rekordbox's
+  preview has the folder's `list_changes` (`smart_folder`). Two ways it took out lists still in use: `genre_picks` has genres for
+  the accepted tracks only, so accepting one genre left just that Smartlist; and a file that can't be reached counted as
+  having no genre. Both keep the genre the DJ app has for the track (`write::keeps_genre`). A file that's there without a genre
+  tag doesn't hold a list. Tests: sync.rs `smartlists_follow_the_tags_*`, plans.rs `text_tells_*`.
+- **The page's audit (fixed 2026-12-10, Rust only; tests: page_bad_input.rs, web-tests/jobs.test.mjs)**: any `?lib=` on /api/stats,
+  /api/tracks, /api/hype and /api/suggest made an empty `data/at-<n>` (`lib_con` → `view_db`), a library in the View menu from then on.
+  `view_there` is asked first (also for nan, inf, 0 and below), and /api/libraries lists only folders a view is read from: ask it before any new
+  `view_db` call with a number from outside. A view deleted while the page shows it: `api()` reads the libraries again on a 409,
+  and `loadLibs` goes back to Own BPM. Query numbers: `Query::num` refuses NaN and infinity with a 400 (limit, n and since gave an
+  OverflowError 500; the suggestions' tolerance a panic, `fmt_g` of a NaN).
+- **A server started again while a job ran (fixed 2026-12-10)**: /api/jobs then says `{"job": null}`, and the page kept the job running for
+  good: the bar stuck, buttons disabled, `startJob` never resolved. `jobPoll` ends a job the server doesn't know as "Interrupted"
+  (`jobLost`). Job ids started at 1 again, so an open tab took the new server's job 1 for the old one (no `jobEnded`, the old log kept):
+  an id is now at least the time in ms (`webjobs.rs` launch), so ids only go up, also across restarts, and `jobPoll` relies on it.
+  Tests: web-tests/jobs.test.mjs, page_jobs.rs `job_ids_go_up_across_restarts`.
+- **Recent changes' Undo could undo a later write (fixed 2026-12-10)**: it sent `{}` to `/api/cues/undo` and `/api/grid/undo`, and its
+  `traktor_undo` job named no backup either, so a card drawn before another write put that one back. /api/history gives the row's
+  `backup` (no Undo when the newest backup isn't the row's), the card sends it, and `check_next_undo` runs for the job as well, also
+  with force. Test: page_history.rs `an_undo_from_an_old_list_leaves_a_later_write_alone`.
+- **Errors named the terminal on the page (fixed 2026-12-10)**: about 40 places showed `e.message` without `forPage()` ("Run again with
+  --force" in the cue and grid write dialogs). `api()` and `postJSON()` word their errors when they throw them, so `e.message` is ready to
+  show; a job's `j.error` isn't, that still needs `forPage()`. Test: web-tests/jobs.test.mjs.
+- **A write's own Undo and Setup's could undo a later write (fixed 2026-12-10)**: the Undo in a write's dialog and Setup's "Undo the last
+  change" (`#wr-undo`) started `traktor_undo` without a backup, so a write made since (the terminal, another tab) went instead. The dialog
+  also named the backup from before its own write (Setup's answer, read when it opened). It names and sends the write's own now (`backupOf`:
+  a colour write's is inside `result.traktor`), and Setup's the one it names: /api/setup's `undo_backup`, from `next_undo` like the check,
+  since `traktor_backup` is only its file name, which the check never matches. Setup took the last name in plain order, so with ten
+  backups in one second not the one undo takes. A write that made no backup offers no undo. Tests: page_history.rs
+  `a_write_and_setup_name_the_backup_the_undo_takes`, web-tests/jobs.test.mjs.
+- **A replaced file kept the old one's MAEST scores (fixed 2026-12-10, 1.x too)**: other audio of the same length, and anything that reads the
+  cache before the scan (`regenre`, the colours) has `recover_key` move the old `emb` and `deep` rows to the new file's key. The scan then
+  wrote its own `emb` and took the old `deep` row for a hit: genres from the old track's scores, `--rescan` too. Two guards, both needed:
+  a scan that finds another fingerprint drops the file's rows (`ScanHooks::forget`, `store::forget`), and `store::emb_put` drops the
+  `deep` row under its key when the embedding there is another one (`--rescan` and tracks without a fingerprint). The same audio gives the same
+  bytes, so a new date, new tags or `--rescan` still don't run MAEST again. A track scanned wrong before this fix can't be told from a
+  right one, and `--rescan` keeps it. Checked with the real models: scores bit for bit a fresh library's. Tests: store_tests.rs
+  `another_embedding_drops_the_maest_scores_moved_with_it`, collection_write.rs `a_replaced_files_cached_analysis_is_dropped`.
+- **A tempo view kept a replaced file as "the same audio" (fixed 2026-12-10, 1.x too)**: for a new date or size, `tempscan::plan` asked only
+  for the same BPM and a cached analysis, which `Cache::whole` finds by length. It compares the fingerprint now (`scanloop::same_sounds`,
+  core.md "Audio fingerprints") and asks the cache last, since asking moves the rows. Tests: tempscan.rs
+  `a_replaced_file_is_not_the_same_audio`, collection_write.rs `a_tempo_view_sees_a_replaced_file`.
+- **Our BPM was 1 or 2 off on one track in nine (fixed 2026-12-10, Rust only)**: Essentia's beat tracker gave 449 of 509 tracks the BPM
+  Traktor has, also where the beat is steady throughout. It's fitted to the whole track now (pipeline.md "Our BPM is fitted"), on by
+  default. Keep: no CACHE_VERSION change (the cached scores don't depend on the BPM); tracks scanned before are fitted once by the next
+  scan (`bpmfit::catch_up`), and their genres worked out again only where the DJ app has no BPM, also after a stop or an error, since a
+  later scan sees no change; `bpm` and `bpm_essentia` are written in one UPDATE that checks the BPM is still the one read. Predicted
+  colours aren't worked out again for a changed BPM (shifts of 0.001 with a trained model, 0.011 with the starter's, in steps of the scale),
+  and a model needn't be trained again: trained on the old and on the new BPMs the best one's error is the same (1.16 per colour).
+  A tempo view stretches from COALESCE(traktor_bpm, bpm), so its next scan redoes the tracks whose own BPM moved and that the DJ app has none for.
+  Tests: dsp bpmfit.rs, collection_write.rs `a_scan_fits_the_bpm_of_tracks_scanned_before`.
+- **Undo after a tempo view in Rekordbox put the view back (fixed 2026-12-10, Rust only)**: a view's load and switch back make
+  ordinary backups in rekordbox-backups/ (Traktor's have a name of their own), and `rbsync::undo` didn't look at views: after `tempo
+  native` it restored the view's values with tempo-loaded.json gone, and while a view was loaded it took it out but left the record. A
+  backup says now what it has to do with a view (its `tempo-view` file, `rw::mark_view`): the view's own are never put back
+  (`rw::backups` leaves them out), one made over a view (sets, crates) only while that view is still loaded, any other only with none
+  loaded (`undo_allowed`, also with --force). Traktor's `traktor_undo` refuses a crates backup that holds a view switched back since.
+  Setup and Recent changes ask `offered_undo`, `sync_undoable` also `view_came_after`. Backups from before this have no mark: a switch
+  back's still goes as an ordinary one. Test: rekordbox_sets.rs `undo_keeps_out_of_tempo_views`.
+- **`sync --undo` went over changes saved since (fixed 2026-12-10, Rust only)**: with one step already undone by itself it forced the
+  first restore too. Only the steps after the first are forced (they start from the backup just put back). `--force` didn't reach the grids
+  step, which then refused: it does now. Test: sync.rs `undo_checks_after_one_step_was_undone_*`.
+- **Undoing a write lost its approvals (fixed 2026-12-10, Rust only)**: only the page's own cue Undo brought cues back, and only
+  `undo_write` the grid fixes: after `sync --undo` approved cue moves and deletions were gone (new cues went in again from cue_written,
+  also once cleared), after `traktor --undo` both. Every undo goes through `undo_last` now: the library, then the approvals kept for that
+  backup in {cues,grids,genres}-last-written.json. Each write keeps its own there (`keep_written`: "earlier" holds up to 9 before it), cues
+  with the cue_written rows from before, which go back too. Anything that writes approvals into a DJ app must keep them this way. Tests: sync.rs
+  `undo_brings_back_approvals_*`, rekordbox_cues.rs `undoing_two_cue_writes_brings_back_both_approvals`.
+- **The copy skipped playlists called "From …" (fixed 2026-12-10, 1.x too)**: it left out every top-level playlist or folder whose name
+  starts with "From ", both ways. Only the copies' own two folders are (`COPY_FOLDERS`, `copied_from_the_other`). Test: sync.rs
+  `copy_takes_playlists_of_yours_called_from`.

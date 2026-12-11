@@ -745,24 +745,11 @@ pub fn tempo_views(home: &str) -> Result<Vec<f64>> {
     Ok(out)
 }
 
-/// The newest Traktor backup's name next to collection.nml (`setup_status`'s traktor_backup), or None.
-pub fn latest_backup(folder: &str, prefix: &str, skip: &[&str]) -> Result<Option<String>> {
-    // the newest one's name goes into the page's JSON, which Python can't encode when it isn't UTF-8
-    let last = glob_prefix(folder, prefix).into_iter().filter(|n| match n {
-        Ok(n) => !skip.iter().any(|s| n.ends_with(s)),
-        Err(p) => !skip.iter().any(|s| p.as_encoded_bytes().ends_with(s.as_bytes())),
-    }).next_back();
-    match last {
-        Some(Ok(n)) => Ok(Some(n)),
-        Some(Err(p)) => pp::not_utf8(&p),
-        None => Ok(None),
-    }
-}
-
-/// `jobs._sync_undoable`: the sync record's "app" is the chosen app. A file that can't be read or isn't JSON is
+/// `jobs._sync_undoable`: the sync record's "app" is the chosen app (whether its undo would still work:
+/// `sync_undoable` in crates/app). A file that can't be read or isn't JSON is
 /// no; so is JSON that isn't an object (that raised AttributeError before 13-5). Read as UTF-8 everywhere: Python
 /// reads it in the locale's encoding, the ANSI code page on Windows (docs/notes/bugs.md; sync.py writes it ASCII).
-pub fn sync_undoable(file: &str, app: &str) -> Result<bool> {
+pub fn sync_record_of(file: &str, app: &str) -> Result<bool> {
     let Ok(bytes) = std::fs::read(file) else { return Ok(false) };
     let Ok(text) = String::from_utf8(bytes) else { return Ok(false) };
     Ok(match pyjson::loads(&text) {
@@ -808,8 +795,8 @@ mod tests {
         // "Á" is C3 81 in UTF-8: the ANSI code page (cp1252) has no 0x81, so Python on Windows said "nothing to undo"
         let f = std::env::temp_dir().join(format!("sync-last-{}.json", std::process::id()));
         std::fs::write(&f, "{\"app\": \"traktor\", \"steps\": [], \"note\": \"\u{c1}\"}").unwrap();
-        assert!(sync_undoable(f.to_str().unwrap(), "traktor").unwrap());
-        assert!(!sync_undoable(f.to_str().unwrap(), "rekordbox").unwrap());
+        assert!(sync_record_of(f.to_str().unwrap(), "traktor").unwrap());
+        assert!(!sync_record_of(f.to_str().unwrap(), "rekordbox").unwrap());
         std::fs::remove_file(f).unwrap();
     }
 
@@ -863,11 +850,11 @@ mod tests {
         let f = h.join("sync-last.json");
         for content in ["[]", "null", "\"traktor\"", "3"] {
             std::fs::write(&f, content).unwrap();
-            assert!(!sync_undoable(f.to_str().unwrap(), "traktor").unwrap(), "{content}");
+            assert!(!sync_record_of(f.to_str().unwrap(), "traktor").unwrap(), "{content}");
         }
         std::fs::write(&f, r#"{"app": "traktor"}"#).unwrap();
-        assert!(sync_undoable(f.to_str().unwrap(), "traktor").unwrap());
-        assert!(!sync_undoable(h.join("copy-last.json").to_str().unwrap(), "traktor").unwrap());
+        assert!(sync_record_of(f.to_str().unwrap(), "traktor").unwrap());
+        assert!(!sync_record_of(h.join("copy-last.json").to_str().unwrap(), "traktor").unwrap());
         std::fs::remove_dir_all(&h).unwrap();
     }
 

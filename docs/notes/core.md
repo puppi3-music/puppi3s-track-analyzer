@@ -22,6 +22,10 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   no DJ app and under no scanned folder, file still there: the apps are the source of truth. Skipped while an app
   that's here can't be read (scanhost.rs `dj_tracks`' unread list) and by `colors apply`'s folderless scan
   (colorapply.rs: folder-only tracks would go).
+- **What a scan redoes for tracks already scanned** (scanloop.rs hooks `bpm_changed`, `unfitted_bpms`, `missing_keys`): the genres of those
+  whose COALESCE(traktor_bpm, bpm) changed, from the cached scores (native.rs `regenre_at_new_bpm`, also after
+  `edit --bpm` / `--clear bpm`), the fitted BPM of tracks without one (`unfitted_bpms` → app/bpmfit.rs `catch_up`: decoded and
+  fitted on worker processes, no models; pipeline.md "Our BPM is fitted"), and the CNN key of those without one (`fill_keys`, shared with `keys`).
 - **Audio fingerprints** (scanloop.rs `keep_same_sound`): collection.db's `audio_print` (path, scanned_at, print) is SHA-1 of the
   first audio stream's format and packets, not decoded (`audio::audio_bytes`): no tags, cover or date. A scanned file with
   another size or date and the same print isn't analysed: its row gets the new size, date and tags, its cache rows the new
@@ -29,6 +33,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   a file without one and with only a new date counts as the same sound by its size (not WAV or AIFF: size is only length).
   Checked on copies of 490 MP3s and one each of FLAC, WAV, AIFF, M4A, OGG, Opus, retagged and redated: 8 s, 3 analysed for
   nothing (an ID3v1 tag's change can reach the last packet), every changed sound caught.
+  Another print drops the file's cached analysis. A tempo view's collection.db has its own `audio_print` (`same_sounds`); for a view from
+  before that (2026-12-10), the normal library's print counts when it's older than the view's row, then the size as above.
 - `traktor.py`: `traktor` command. `find_collection()`: `--nml`, else the Setup tab's choice (`data/settings.json` via
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on
@@ -44,7 +50,7 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   {confirm: "traktor_closed"}, the page's `postJSON` asks and resends with traktor_closed; jobs check before starting). Sets INFO GENRE (from the files' tags; `--genres-from-analysis` / the page's "only in Traktor": `multi_genre` of the DB row, a hand genre as typed, files untouched), INFO COLOR (only where
   missing unless `--overwrite-colors`), and a "Genres (Track Analyzer)" Smartlist folder, only for
   `known_genres()` = dj_genres.json names + trained genres (shop tags like "melodic techno, indie dance" would
-  otherwise become ~100 Smartlists). `track_info()` reads Traktor's TEMPO BPM and MUSICAL_KEY (0-11 = C..B major,
+  otherwise become ~100 Smartlists). A list whose genre no file's tag has any more goes (`smartlists_removed`, and in the preview). `track_info()` reads Traktor's TEMPO BPM and MUSICAL_KEY (0-11 = C..B major,
   12-23 = C..B minor; INFO KEY is Open Key display text). Also `collection_tracks()` for `scan --traktor` and
   `recording_dirs()` (skips recordings + samples; `mac_path()` converts the .tsi's colon-style paths like
   `"Macintosh HD:Users:Shared:Traktor:Samples:"`; Windows Traktor's plain `C:\…` paths pass through).

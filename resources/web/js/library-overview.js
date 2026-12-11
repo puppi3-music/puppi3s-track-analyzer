@@ -2,7 +2,13 @@
 const VIEWAPP = () => S.libs?.loaded_app || DJ();  // the DJ app holding the loaded tempo view (maybe not the chosen one)
 async function loadLibs() {
   S.libs = await api("libraries");  // the View menu's "This page shows" picks one (core.js setLib)
-  if (!S.libs.libraries.some(l => l.id === S.lib)) S.lib = "native";
+  if (!S.libs.libraries.some(l => l.id === S.lib)) {  // a tempo view deleted since
+    const bpm = S.lib.replace("at-", "");
+    if (!SNAP && ["overview", "tracks", "hype"].includes(S.page)) {  // on screen: draw the page again
+      setLib("native");
+      toast(`The ${esc(bpm)} BPM tempo view isn't there any more: this page shows each track at its own BPM again.`);
+    } else { S.lib = "native"; try { localStorage.setItem("ta-lib", "native"); } catch (e) {} }
+  }
   libNote();
   LEX_DUE = true;  // lexNote, once refreshSetupNote has read what isn't scanned
   modeSwitch();

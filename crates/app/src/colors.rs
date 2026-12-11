@@ -173,10 +173,8 @@ impl Cache {
     /// tempo._forget_cached(paths): their emb and deep rows dropped, committed.
     pub(super) fn forget(&mut self, paths: &[String]) -> Result<(), Error> {
         let c = self.con()?;
-        for t in ["emb", "deep"] {
-            for p in paths {
-                c.execute(&format!("DELETE FROM {t} WHERE path=?"), &[Value::Text(p.clone())]).map_err(sql)?;
-            }
+        for p in paths {
+            store::forget(c, p).map_err(un)?;
         }
         c.commit().map_err(sql)?;
         self.con = None;
@@ -730,9 +728,12 @@ pub(super) fn refresh_predictions(con: &mut Con, bs: &Bundles, cache: &mut Cache
             }
             cols.iter().position(|n| *n == c).map_or(Value::Null, |i| r[i].clone())
         };
+        // a file that can't be reached (an unplugged drive) keeps its prediction: its cached sound can't be looked up now
+        if !Path::new(p).exists() {
+            continue;
+        }
         let mut info = Info::from_row(&get)?;
-        let hit = if Path::new(p).exists() { cached(cache, p, &mut info)? } else { None };
-        let Some(hit) = hit else {
+        let Some(hit) = cached(cache, p, &mut info)? else {
             con.execute("UPDATE tracks SET color=NULL, color_position=NULL, color_confidence=NULL WHERE path=?", &[Value::Text(p.clone())]).map_err(sql)?;
             continue;
         };

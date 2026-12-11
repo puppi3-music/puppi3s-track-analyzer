@@ -112,8 +112,31 @@ fn apply_adds_moves_and_undoes() {
     assert_eq!(cue_rows(&db), [(4500, 0, "Loop".into()), (4500, 1, "Drop".into()), (8500, 2, "Break".into())]);
     let r = lib.run(&["cues", "apply", "--dry-run"]); // written: nothing approved is left
     assert!(r.code != 0 && r.both().contains("Nothing approved"), "{}", r.both());
-    lib.cli(&["traktor", "--undo"]);
+    let u = lib.cli(&["traktor", "--undo"]).json();
     assert!(std::fs::read(&db).unwrap() == before, "master.db isn't as it was");
+    assert_eq!(int(at(&u, "approvals_restored")), 1, "{}", store::pyjson::dumps(&u));
+    assert_eq!(lib.cli(&["cues", "apply", "--dry-run"]).json(), dry); // approved again
+}
+
+/// Two writes undone one after the other: each gives its own approvals back.
+#[test]
+fn undoing_two_cue_writes_brings_back_both_approvals() {
+    let lib = library();
+    let db = rb(&lib);
+    let web = lib.web();
+    let before = std::fs::read(&db).unwrap();
+    let paths: Vec<String> = lib.files[..2].iter().map(|f| f.to_str().unwrap().to_string()).collect();
+    for p in &paths {
+        approve(&web, p, r#"{"add": [{"ms": 8500, "name": "Break", "type": "cue"}]}"#);
+        lib.cli(&["cues", "apply"]);
+    }
+    let approved = || -> Vec<bool> { paths.iter().map(|p| get(&track(&web, p), "approved").is_some_and(Json::truthy)).collect() };
+    assert_eq!(approved(), [false, false]);
+    lib.cli(&["traktor", "--undo"]);
+    assert_eq!(approved(), [false, true]);
+    lib.cli(&["traktor", "--undo"]);
+    assert_eq!(approved(), [true, true]);
+    assert!(std::fs::read(&db).unwrap() == before);
 }
 
 #[test]
@@ -148,7 +171,7 @@ fn written_cues_come_back_after_deleted() {
     approve(&web, &p, r#"{"add": [{"ms": 8500, "name": "Break", "type": "cue"}]}"#);
     drop(web);
     lib.cli(&["cues", "apply"]);
-    lib.cli(&["traktor", "--undo"]); // stands in for deleting the cue in Rekordbox
+    assert_eq!(rb_open(&db).execute("DELETE FROM djmdCue WHERE Comment = 'Break'", []).unwrap(), 1); // in Rekordbox
     let r = lib.run(&["cues", "apply", "--dry-run"]);
     assert!(r.code != 0 && r.both().contains("Nothing approved"), "{}", r.both());
     let r = sync_cues(&lib, &[]); // what a sync does: the written cue put back

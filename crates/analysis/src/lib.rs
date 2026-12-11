@@ -321,6 +321,12 @@ pub fn round_bpm(bpm: Option<f64>) -> Option<i64> {
     bpm.filter(|b| *b != 0.0).map(|b| (b + 0.5).floor() as i64)
 }
 
+/// The whole BPM a track gets from Essentia's `found` and what the fit to the whole track gave (dsp::bpmfit; None: nothing
+/// stood out, Essentia's stays). Rounded before it's folded: 84.98 is 85, not 169.96.
+pub fn fitted_bpm(found: i64, fit: Option<f64>, lo: f64, hi: f64) -> i64 {
+    fit.and_then(|f| round_bpm(Some(f))).and_then(|f| round_bpm(Some(fold_bpm(f as f64, lo, hi)))).unwrap_or(found)
+}
+
 /// `camelot`: "8A" for A minor, "8B" for C major; None for a key name it doesn't know.
 pub fn camelot(key: &str, scale: &str) -> Option<String> {
     let pc = match key {

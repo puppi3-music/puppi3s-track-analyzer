@@ -72,7 +72,7 @@ pass cost 60k tokens as the context grew 55k → 95k).
 3. **Button, tab, filter and step names**: `python3 .claude/skills/update-docs/scripts/guide_labels.py` lists bold
    names not found in the page (`${…}` counts as a wildcard). Prose labels are noise; names the page builds from
    a variable alone (`Scan ${APPLIB}`) need a manual grep.
-4. **The Setup tab's steps**: every `step(…, n, "Title"` in `web/js/setup.js` appears in the guide's Setup list.
+4. **The Setup tab's steps**: every `step(…, n, "Title"` in `resources/web/js/setup.js` appears in the guide's Setup list.
 5. **Numbers and defaults**: the guide's minimums, thresholds, defaults and counts against the code (`MIN_`, `default=`).
 6. **Each platform**: grep `brew`, `⌘`, `Finder`, `~/`, `Terminal`, `.command`, paths. Every Mac-only step is marked
    "on a Mac" and has a Windows and a Linux form. Linux has no Traktor or Rekordbox.
@@ -81,7 +81,7 @@ pass cost 60k tokens as the context grew 55k → 95k).
 8. **Same fix everywhere**: when a pass fixes one row or line, grep for the same pattern elsewhere before moving on.
 9. **Safety claims** (step 2): every write in the guide says to quit the DJ app, what gets backed up, and how to
    undo it; the guide's undo table has a row for every writer in native.rs `SYNC_STEPS`/`COPY_STEPS` and webwrite.rs's write endpoints.
-10. **Page ↔ terminal**: the guide's "terminal only" list matches reality (no button for it in `web/js`), and its
+10. **Page ↔ terminal**: the guide's "terminal only" list matches reality (no button for it in `resources/web/js`), and its
     "fine with your DJ app open" lists match what `traktor_running()` callers refuse.
 11. **README ↔ GUIDE agree**: the same number, default, requirement or step says the same in both (grep the number).
 12. **Stale versions and dates**: example versions (`puppi3s-track-analyzer-<version>`) match `pyproject.toml`;
@@ -109,7 +109,7 @@ dropping a section), ask the user first; they prefer to decide.
 
 - **Task first.** Lead with what the reader wants to do, then the command, then what they'll see, then
   how to undo. Explanations of *why* come after, briefly.
-- **Every command is copy-pasteable** from the project folder: `uv run dj-track-analyzer …`, real flags, no placeholders
+- **Every command is copy-pasteable**: `dj-track-analyzer …` (the program, on the PATH), real flags, no placeholders
   except obvious ones (`<track>`). Show `--dry-run` first for anything that writes.
 - **Plain language**, short sentences, the user's words (banger, hype, Smartlist, Comment, "at 145").
   Define a term the first time (Camelot, LUFS, Smartlist, tempo view). No marketing tone.

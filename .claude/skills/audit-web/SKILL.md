@@ -27,10 +27,18 @@ hard-coded hex colours outside the theme tokens, global listeners), `overflow` (
 `overflow` and `shots` drive Chrome over the DevTools protocol (`scripts/overflow.mjs`, node 22+) with real
 phone emulation: Chrome's own `--window-size` stops at ~500 px, so a CLI screenshot at 390 is a wider page cropped. Compare with the baselines; a change is a finding.
 
-Look at the screenshots yourself (Read the PNGs). Chrome follows macOS dark mode unless forced, so check the
+Look at the screenshots yourself (Read the PNGs). Known artefacts of the whole-page capture, not bugs: the sticky footer drawn
+across the middle, greyed filters in light (the theme fading over), a track panel caught narrow while it slides in, the right margin 15 px short
+(the scrollbar). Check a suspect one in a 1400 × 900 viewport without `captureBeyondViewport`. Chrome follows macOS dark mode unless forced, so check the
 "light" shots are really light.
 
 Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rechecked 2026-11-01, unchanged):
+- 2026-12-10 (509 tracks, views 135/145/165): tracks 30-40 ms / 775-805 KB per library (more columns), setup ~130 ms, colours/explain ~90 ms,
+  /api/cues 60-100 ms, wave 0.4-0.9 s, no sideways scroll at 390-1400 px, `/export` 37 s / 23 MB (with other checks running).
+  Fixed the same day (docs/notes/bugs.md, "The page's audit" and the three after it; don't reintroduce): an unknown `?lib=` made
+  `data/at-<n>` (a server built before that still does: never probe one on the real data); nan/inf in a query number gave a 500; a job
+  stayed "running" after a restart, and job ids started again at 1; Recent changes' Undo named no backup; errors with terminal wording.
+  Writes, undo and odd POST bodies: only on audit-sync's `Lab` (a sandboxed copy; `/api/cues/write` needs `dry_run: false`). The older numbers:
 - endpoints warm: tracks 20-35 ms / ~540 KB per library (60 ms when `gridfix.results` re-classified every grid each call), hype ~20-40 ms, colours/explain ~250 ms (reads the NML +
   History every call), setup ~85 ms (~850 cold: the new-labels count), everything else < 25 ms. Cold hype 450 ms (module load).
 - tracks: /api/cues 30-70 ms warm; `_saved_db` 3 ms (the sample-folder walk runs once per server run, was

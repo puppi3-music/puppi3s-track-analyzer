@@ -662,11 +662,26 @@ pub fn settings_tsi(recordings: &Path, samples: &Path) -> String {
 /// A few seconds of a 16-bit stereo tone at 44.1 kHz as FLAC: uncompressed (VERBATIM) subframes, which every FLAC
 /// reader takes; no MD5 (all zero: "not computed"). Enough for the decoder, the tags and Traktor's paths.
 pub fn write_flac(path: &Path, freq: f64, seconds: f64) {
-    const RATE: u32 = 44100;
-    const BLOCK: usize = 4096;
-    let n = (RATE as f64 * seconds) as usize;
-    let tone: Vec<i16> = (0..n)
+    let tone: Vec<i16> = (0..(RATE as f64 * seconds) as usize)
         .map(|i| ((2.0 * std::f64::consts::PI * freq * i as f64 / RATE as f64).sin() * 12000.0) as i16).collect();
+    write_flac_of(path, &tone);
+}
+
+/// As `write_flac`, with a short burst of the tone on every beat at `bpm`.
+pub fn write_beat(path: &Path, bpm: f64, seconds: f64) {
+    let beat = RATE as f64 * 60.0 / bpm;
+    let x: Vec<i16> = (0..(RATE as f64 * seconds) as usize).map(|i| {
+        let t = i as f64 % beat;
+        ((t * 0.06).sin() * (-t / 1500.0).exp() * 20000.0) as i16
+    }).collect();
+    write_flac_of(path, &x);
+}
+
+const RATE: u32 = 44100;
+
+fn write_flac_of(path: &Path, tone: &[i16]) {
+    const BLOCK: usize = 4096;
+    let n = tone.len();
     let mut out = b"fLaC".to_vec();
     out.push(0x80); // the last metadata block, STREAMINFO
     out.extend_from_slice(&[0, 0, 34]);
@@ -683,8 +698,8 @@ pub fn write_flac(path: &Path, freq: f64, seconds: f64) {
     si.put(0, 64);
     out.extend_from_slice(&si.bytes);
     for (k, chunk) in tone.chunks(BLOCK).enumerate() {
-        assert!(k < 128, "frame numbers past 127 need longer UTF-8 codes");
-        let mut f = vec![0xFF, 0xF8, 0x79, 0x18, k as u8]; // sync; block size from the header end, 44.1 kHz; L/R, 16 bit
+        let mut f = vec![0xFF, 0xF8, 0x79, 0x18]; // sync; block size from the header end, 44.1 kHz; L/R, 16 bit
+        f.extend_from_slice(char::from_u32(k as u32).filter(|_| k < 0xD800).unwrap().to_string().as_bytes()); // coded as UTF-8
         f.extend_from_slice(&((chunk.len() - 1) as u16).to_be_bytes());
         f.push(crc8(&f));
         for _channel in 0..2 {
@@ -816,6 +831,13 @@ pub fn cache_put(data: &Path, path: &Path, emb: &[f32]) {
     let b = |x: &[f32]| x.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
     store::emb_put(&mut c, path.to_str().unwrap(), CACHE_VERSION, 180.0, &b(emb), &b(&[0.0; 4])).unwrap();
     store::Sql::commit(&mut c).unwrap();
+}
+
+/// The rows cache.db has for a file: (emb, deep).
+pub fn cache_rows(data: &Path, path: &Path) -> (i64, i64) {
+    let c = rusqlite::Connection::open(data.join("cache.db")).unwrap();
+    let n = |t: &str| c.query_row(&format!("SELECT COUNT(*) FROM {t} WHERE path=?1"), [path.to_str().unwrap()], |r| r.get(0)).unwrap();
+    (n("emb"), n("deep"))
 }
 
 /// Normal random numbers from a seed (a 64-bit LCG, Box-Muller): the same made-up "sounds" every run.

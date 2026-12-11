@@ -101,6 +101,7 @@ pub fn stopped() -> bool {
 fn job(kind: &str, j: &Json) -> Json {
     match (kind, j) {
         ("keys", Json::Str(path)) => media::keys_one(path),
+        ("bpm", Json::List(v)) => media::bpm_one(v),
         ("grids", Json::List(_)) => crate::native::grids_job(j),
         ("cues", Json::List(_)) => crate::native::cues_job(j),
         #[cfg(feature = "tf")]

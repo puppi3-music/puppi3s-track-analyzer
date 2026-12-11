@@ -20,6 +20,9 @@ input alone), `cache` (tracks missing cached MAEST etc.), `timing` (seconds per 
 to run only some. Compare with the baselines below; a change is a finding.
 
 Baselines (2026-10-22, 471 tracks; all checks re-run 2026-10-25 after the windows-port merge, unchanged):
+Re-run 2026-12-10 on the Rust binary (509 tracks): rules, heads and calibration unchanged (top score 0.558 vs 0.417), cache: nothing
+missing, timing: 8.7 s for one track in all (`analyze`, 10.1 s wall); the script has no `bpm` check since 2.0. Genres worked out again
+from the cache = the stored ones on 509/509, colours recalculated on a copy = the stored ones on 508/508.
 - rules: all valid; MAEST-only: Neo Trance, Hard Beat, Doomcore, J-Core, UK Funky, Footwork.
 - calibration: MAEST runs ~1.3x EffNet (top score 0.55 vs 0.42); MAEST-only styles are scaled by the per-track ratio (fixed 2026-10-22).
 - bpm: BPM input → 145 moves the colour by −0.15 on average (sd 0.19, −1.48 … +0.22) with the model trained 2026-10-22 14:39 (the older model: −0.30, sd 0.10). This is the model's sensitivity; since 2026-10-22 the view feeds it the native BPM, so this number should no longer show up in view shifts.

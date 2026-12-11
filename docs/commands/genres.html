@@ -133,6 +133,7 @@ dj-track-analyzer names --undo</pre></div>
 <div class="cmd"><pre>dj-track-analyzer regenre</pre></div>
 <ul>
   <li>Run it after editing <code>dj_genres.json</code> in the data folder, or after an update changed the built-in genre list. <a href="library.html#styles">styles</a> checks your edits first.</li>
+  <li>A changed BPM doesn't need it: <code>scan</code> and <code>edit --bpm</code> work those tracks' genres out again themselves.</li>
   <li>It gives the same genres a new scan would. Genres you set with <code>edit</code> are kept.</li>
   <li>Files and your DJ app only change when you run <code>tag</code> and <code>traktor</code> afterwards.</li>
 </ul>
@@ -184,7 +185,7 @@ dj-track-analyzer traktor</pre></div>
 <ul>
   <li>The genres come from the files' tags, as <code>tag</code> wrote them. With <code>--genres-from-analysis</code> they come straight from the analysis instead and the files are left alone.</li>
   <li>Colours you set yourself stay, unless <code>--overwrite-colors</code>. <a href="#hold">Held</a> genres and colours stay as they are.</li>
-  <li>Smartlists are made only for the app's genres (and your trained ones), not for every tag a shop put in.</li>
+  <li>Smartlists are made only for the app's genres (and your trained ones), not for every tag a shop put in. One whose genre isn't in any file's tag any more is taken out; <code>--dry-run</code> and the page's preview list those. A drive that isn't plugged in takes none out.</li>
   <li>Edits only the parts it changes, never the whole file. Tested with Traktor Pro 4.5.</li>
   <li><code>--undo</code> refuses if the collection changed since this app wrote it, so Traktor's own later changes aren't lost. <code>--force</code> restores anyway.</li>
 </ul>

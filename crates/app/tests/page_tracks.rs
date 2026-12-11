@@ -22,11 +22,15 @@ fn view_missing_counts_what_a_view_scan_would_add() {
     c.execute("UPDATE tracks SET bpm = NULL, traktor_bpm = NULL WHERE path = ?1", [no_bpm.to_str().unwrap()]).unwrap();
     c.execute("UPDATE tracks SET bpm = NULL, traktor_bpm = 140 WHERE path = ?1", [traktor_bpm_only.to_str().unwrap()]).unwrap();
     drop(c);
+    let view_db = lib.data.join("at-145").join("collection.db"); // the view, with no track yet
+    std::fs::create_dir(view_db.parent().unwrap()).unwrap();
+    std::fs::copy(lib.data.join("collection.db"), &view_db).unwrap();
+    rusqlite::Connection::open(&view_db).unwrap().execute("DELETE FROM tracks", []).unwrap();
 
     let web = lib.web();
     let missing = || get(&web.get("/api/tracks?lib=at-145"), "view_missing").map(int);
-    assert_eq!(missing(), Some(3)); // the view is empty (made by this first read): all but no_bpm and gone
-    let view = rusqlite::Connection::open(lib.data.join("at-145").join("collection.db")).unwrap();
+    assert_eq!(missing(), Some(3)); // the view is empty: all but no_bpm and gone
+    let view = rusqlite::Connection::open(&view_db).unwrap();
     view.execute("INSERT INTO tracks (path, type, bpm) VALUES (?1, 'track', 145)", [in_view.to_str().unwrap()]).unwrap();
     assert_eq!(missing(), Some(2)); // new and traktor_bpm_only
     for p in [&new, traktor_bpm_only] {

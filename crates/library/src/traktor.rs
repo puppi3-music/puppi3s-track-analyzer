@@ -500,10 +500,32 @@ pub fn insert_root_node(t: &str, node: &str) -> Result<String> {
     Ok(format!("{}{block}{}", &t[..idx], &t[idx..]))
 }
 
-/// `install_smartlists(text, genres, folder)`.
+/// Whether two nodes of the playlist tree say the same: parsed, not as text. Traktor saves them its own way
+/// (indented, `<PRIMARYKEY …/>`, ">" raw), so what we wrote never reads the same again once Traktor has saved it.
+pub fn same_node(a: &str, b: &str) -> bool {
+    fn same(a: &crate::xml::Doc, x: usize, b: &crate::xml::Doc, y: usize) -> bool {
+        let (p, q) = (&a.els[x], &b.els[y]);
+        p.name == q.name && p.attrs.len() == q.attrs.len() && p.attrs.iter().all(|(k, v)| q.get(k) == Some(v.as_str()))
+            && p.children.len() == q.children.len() && p.children.iter().zip(&q.children).all(|(&c, &d)| same(a, c, b, d))
+    }
+    a == b || match (crate::xml::parse(a.as_bytes()), crate::xml::parse(b.as_bytes())) {
+        (Ok(p), Ok(q)) => same(&p, p.root, &q, q.root),
+        _ => false,
+    }
+}
+
+/// `install_smartlists(text, genres, folder)`: (text, whether the folder was there). One that's there is replaced
+/// where it is, and left alone when it already says the same: Python put it first again, so a sync with nothing to
+/// write rewrote the collection.
 pub fn install_smartlists(t: &str, genres: &[String], rules: &[String], folder: &str) -> Result<(String, bool)> {
-    let (t, old) = remove_root_folder(t, folder)?;
-    Ok((insert_root_node(&t, &smartlist_folder(genres, rules, folder))?, old.is_some()))
+    let node = smartlist_folder(genres, rules, folder);
+    if let Some(i) = t.find(&folder_head(folder))
+        && same_node(&t[i..node_span(t, i)?], &node)
+    {
+        return Ok((t.to_string(), true));
+    }
+    let (t, old) = swap_root_folder(t, folder, &node)?;
+    Ok(if old.is_some() { (t, true) } else { (insert_root_node(&t, &node)?, false) })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1034,6 +1056,24 @@ mod tests {
         assert_eq!(folder_version("Traktor 4.5.0 copy"), Some(vec![4, 5, 0]));
         assert_eq!(set_entry_stamp("<ENTRY MODIFIED_DATE=\"1\" MODIFIED_TIME=\"2\" A=\"b\"></ENTRY>", None).unwrap(),
                    "<ENTRY A=\"b\"></ENTRY>");
+    }
+
+    /// The Smartlists' folder is replaced where it is, the same text when nothing changed: a sync put it first again
+    /// each time, so one with nothing to write rewrote the collection.
+    #[test]
+    fn smartlists_keep_their_place() {
+        let g = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let t = "<NML><PLAYLISTS><NODE TYPE=\"FOLDER\" NAME=\"$ROOT\"><SUBNODES COUNT=\"0\"></SUBNODES>\n</NODE>\n</PLAYLISTS>\n</NML>";
+        let (one, was) = install_smartlists(t, &g(&["House"]), &g(&[]), "Genres").unwrap();
+        assert!(!was);
+        let two = insert_root_node(&one, "<NODE TYPE=\"FOLDER\" NAME=\"Crates\"><SUBNODES COUNT=\"0\"></SUBNODES>\n</NODE>\n").unwrap();
+        assert_eq!(install_smartlists(&two, &g(&["House"]), &g(&[]), "Genres").unwrap(), (two.clone(), true));
+        let saved = two.replace("></SEARCH_EXPRESSION>", "/>").replace("<NODE ", "\n  <NODE "); // as Traktor writes it
+        assert_ne!(saved, two);
+        assert_eq!(install_smartlists(&saved, &g(&["House"]), &g(&[]), "Genres").unwrap(), (saved.clone(), true));
+        let (more, was) = install_smartlists(&two, &g(&["House", "Techno"]), &g(&[]), "Genres").unwrap();
+        assert!(was && more.contains("SUBNODES COUNT=\"2\"") && more.contains("NAME=\"Techno\""));
+        assert!(more.find("NAME=\"Crates\"").unwrap() < more.find("NAME=\"Genres\"").unwrap());
     }
 
     #[test]

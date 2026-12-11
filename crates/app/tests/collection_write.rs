@@ -143,6 +143,84 @@ fn a_track_without_a_fingerprint_gets_one() {
     analysed(&all, 3);
 }
 
+/// Rows as an analysis leaves them in a cache.db (`data`: the data folder or a tempo view's) for a file of this length;
+/// `scores`: how many styles the model files name (EffNet's, MAEST's).
+fn cache_whole(data: &std::path::Path, path: &std::path::Path, ver: &str, seconds: f64, scores: (usize, usize)) {
+    let mut c = Sqlite::open(&data.join("cache.db"));
+    store::ensure_schema(&mut c, ver).unwrap();
+    let p = path.to_str().unwrap();
+    store::emb_put(&mut c, p, ver, seconds, &[0; 16], &vec![0; 4 * scores.0]).unwrap();
+    store::deep_put(&mut c, p, ver, Some(&[0; 4]), &Json::Object(vec![]), None, None, Some(&vec![0; 4 * scores.1])).unwrap();
+    store::Sql::commit(&mut c).unwrap();
+}
+
+/// A file replaced by other audio of the same length has nothing left in the cache to take for its own, whichever key it
+/// was moved to before the scan (`regenre` finds it by its length); one with a new date or new tags keeps all of it.
+#[test]
+fn a_replaced_files_cached_analysis_is_dropped() {
+    let lib = library();
+    let [a, b, c] = &lib.files[..3] else { panic!() };
+    lib.scan();
+    lib.files.iter().for_each(|f| cache_whole(&lib.data, f, CACHE_VERSION, 3.0, (4, 4)));
+    date(a, 1);
+    set_tag(b, "title", "Another title");
+    date(b, 2);
+    write_flac(c, 550.0, 3.0);
+    date(c, 3);
+    let key = store::cache_key(c.to_str().unwrap(), CACHE_VERSION).unwrap();
+    rusqlite::Connection::open(lib.data.join("cache.db")).unwrap()
+        .execute_batch(&format!("UPDATE emb SET k='{key}' WHERE path='{0}'; UPDATE deep SET k='{key}' WHERE path='{0}'", c.to_str().unwrap()))
+        .unwrap(); // as regenre leaves it
+    let out = lib.scan();
+    assert!(out.out.contains("\"analyzed\": 1"), "{}\n{}", out.out, out.err);
+    assert_eq!([a, b, c].map(|f| cache_rows(&lib.data, f)), [(1, 1), (1, 1), (0, 0)]);
+}
+
+/// A tempo view's scan keeps a file with a new date or new tags, and analyses one replaced by other audio of the same
+/// length and BPM again; also when the view is from before it saved fingerprints.
+#[test]
+fn a_tempo_view_sees_a_replaced_file() {
+    for old_view in [false, true] {
+        let lib = library();
+        let [a, b, c] = &lib.files[..3] else { panic!() };
+        lib.files.iter().for_each(|f| date(f, 0));
+        lib.scan();
+        two_genres(&lib);
+        std::fs::write(lib.data.join("models").join("discogs-maest-30s-pw-519l-2.json"), r#"{"classes": ["Electronic---House", "Electronic---Techno"]}"#).unwrap();
+        let view = lib.data.join("at-145");
+        let scan = || lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]);
+        scan();
+        let vdb = rusqlite::Connection::open(view.join("collection.db")).unwrap();
+        let src = |f: &std::path::Path| vdb.query_row("SELECT source_bpm FROM tracks WHERE path=?1", [f.to_str().unwrap()],
+                                                      |r| r.get::<_, f64>(0)).unwrap();
+        let version = format!("{CACHE_VERSION}|tempo-145|r2c6cf-rms"); // colors.rs view_version
+        lib.files.iter().for_each(|f| cache_whole(&view, f, &version, 3.0 * src(f) / 145.0, (2, 2)));
+        let out = scan();
+        assert!(!out.out.contains("this_run"), "{}\n{}", out.out, out.err);
+        if old_view {
+            // the normal scan's fingerprints, from before the view, are what there is to go by
+            vdb.execute_batch("DROP TABLE audio_print").unwrap();
+            rusqlite::Connection::open(lib.data.join("collection.db")).unwrap()
+                .execute_batch("UPDATE tracks SET scanned_at = '2025-01-01 00:00'; UPDATE audio_print SET scanned_at = '2025-01-01 00:00'").unwrap();
+        }
+        date(a, 1);
+        set_tag(b, "title", "A title long enough to give the file another size, whatever padding its tags have left over".repeat(100).as_str());
+        date(b, 2);
+        write_flac(c, 550.0, if old_view { 3.1 } else { 3.0 }); // no fingerprint: the same size counts as the same sound
+        date(c, 3);
+        lib.scan();
+        let out = scan();
+        assert!(out.out.contains("\"analysed\": 1"), "{old_view}: {}\n{}", out.out, out.err);
+        assert!(out.err.contains("2 files changed on disk"), "{}", out.err);
+        assert_eq!(out.err.contains("another sound now"), !old_view, "{}", out.err);
+        if !old_view {
+            assert_eq!([a, b, c].map(|f| cache_rows(&view, f)), [(1, 1), (1, 1), (0, 0)]);
+        }
+        cache_whole(&view, c, &version, 3.0 * src(c) / 145.0, (2, 2));
+        assert!(!scan().out.contains("this_run")); // nothing left to do
+    }
+}
+
 fn wait_for(seconds: u64, mut cond: impl FnMut() -> bool) -> bool {
     let t = std::time::Instant::now();
     while t.elapsed() < std::time::Duration::from_secs(seconds) {
@@ -357,7 +435,7 @@ fn switch_between_tempo_views_and_back() {
         let c = rusqlite::Connection::open(lib.data.join(format!("at-{b}")).join("collection.db")).unwrap();
         c.execute("UPDATE tracks SET genre = NULL, genre_2 = NULL, genre_3 = NULL, hype = NULL, color_position = 2.0, \
                    native_color_position = 2.0", []).unwrap();
-        assert_eq!(c.execute("UPDATE tracks SET genre = ?1 WHERE path = ?2", [genre, first]).unwrap(), 1);
+        assert_eq!(c.execute("UPDATE tracks SET genre = ?1, hype = 9 WHERE path = ?2", [genre, first]).unwrap(), 1);
     }
     let read = || std::fs::read_to_string(&lib.nml).unwrap();
     let genre = || attr(info_of(&lib.entries(), &lib.files[0]), "GENRE").map(str::to_string);
@@ -366,6 +444,20 @@ fn switch_between_tempo_views_and_back() {
     lib.cli(&["tempo", "load", "--bpm", "145"]);
     let at145 = read();
     assert_eq!(genre().as_deref(), Some("Techno"));
+
+    let st145 = state();
+    // while the view is in the collection only playlists go in: a set, and the sync's crates, which are the view's own
+    lib.cli(&["set", "--tempo", "145", "--tracks", "1", "--traktor", "--name", "At 145"]);
+    assert!(read().contains("NAME=\"At 145\""));
+    lib.cli(&["set", "--remove", "At 145"]);
+    let out = lib.cli(&["sync", "--json"]).json();
+    let show = store::pyjson::dumps(&out);
+    assert!(str_of(at(at(at(&out, "steps"), "genres"), "skipped")).contains("145 BPM view is loaded"), "{show}");
+    assert!(at(at(at(&out, "steps"), "crates"), "changed").truthy(), "{show}");
+    assert!(read().contains("NAME=\"Warm-up @145\"") && !read().contains("NAME=\"Warm-up\""));
+    lib.cli(&["sync", "--undo"]);
+    assert_eq!(read(), at145, "the crates undone, the view still in");
+    assert_eq!(state(), st145);
 
     let r = lib.run(&["tempo", "load", "--bpm", "165"]);
     assert!(r.code != 0 && r.both().contains("Switch Traktor back to normal… on the Tempo view tab")
@@ -392,6 +484,31 @@ fn switch_between_tempo_views_and_back() {
 
     lib.cli(&["tempo", "native"]);
     assert_eq!(read(), original);
+
+    // a sync's crates are the loaded view's, next to the normal ones, which stay as they are: after switching, the next
+    // sync takes the other view's out, and after switching back all of them. Loading or switching writes none itself
+    let crates = || {
+        let t = read();
+        ["Peak", "Peak @145", "Peak @165"].into_iter().filter(|n| t.contains(&format!("NAME=\"{n}\""))).collect::<Vec<_>>()
+    };
+    rusqlite::Connection::open(lib.data.join("collection.db")).unwrap().execute("UPDATE tracks SET hype = 9", []).unwrap();
+    let normal = || {
+        let t = read();
+        let i = t.find("<NODE TYPE=\"PLAYLIST\" NAME=\"Peak\">").unwrap();
+        t[i..i + t[i..].find("</NODE>").unwrap()].to_string()
+    };
+    lib.cli(&["sync", "--only", "crates"]);
+    let (mut now, peak) = (crates(), normal());
+    assert_eq!(now, ["Peak"]);
+    for (args, want) in [(&["tempo", "load", "--bpm", "145"][..], &["Peak", "Peak @145"][..]),
+                         (&["tempo", "load", "--bpm", "165", "--switch"], &["Peak", "Peak @165"]), (&["tempo", "native"], &["Peak"])] {
+        lib.cli(args);
+        assert_eq!(crates(), now, "{args:?} leaves the crates to the next sync");
+        lib.cli(&["sync", "--only", "crates"]);
+        now = crates();
+        assert_eq!(now, want);
+        assert_eq!(normal(), peak);
+    }
 }
 
 /// The tempo view loaded, then collection.nml moved (another computer, another folder): switching back finds it
@@ -485,4 +602,181 @@ fn unplugged_drive_keeps_its_tracks() {
     let left = scanned(&lib);
     assert!(left.contains(&unplugged)); // its drive isn't there: unplugged, kept
     assert!(!left.contains(&deleted)); // its drive is there, the file isn't: gone
+}
+
+/// Style scores in the analysis cache for a file (two styles as strong as each other), so only the BPM decides between
+/// the two genres of `two_genres`.
+fn cache_scores(lib: &Lib, path: &std::path::Path) {
+    let mut c = Sqlite::open(&lib.data.join("cache.db"));
+    store::ensure_schema(&mut c, CACHE_VERSION).unwrap();
+    let b = |x: &[f32]| x.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    store::emb_put(&mut c, path.to_str().unwrap(), CACHE_VERSION, 3.0, &b(&[0.1; 4]), &b(&[0.6, 0.6])).unwrap();
+    store::Sql::commit(&mut c).unwrap();
+}
+
+/// Two genre rules that differ in their BPM range only, and the model files the scores' names come from.
+fn two_genres(lib: &Lib) {
+    std::fs::write(lib.data.join("dj_genres.json"), r#"{"genres": {"Slow": {"needs": [["House"]], "bpm": [118, 128]},
+                                                                  "Fast": {"needs": [["Techno"]], "bpm": [130, 140]}}}"#).unwrap();
+    let models = lib.data.join("models");
+    std::fs::create_dir_all(&models).unwrap();
+    for (name, _) in &library::model_files::tables()[0] {
+        std::fs::write(models.join(name), r#"{"classes": ["Electronic---House", "Electronic---Techno"]}"#).unwrap();
+    }
+}
+
+/// (genre, genre_2, my_genre, COALESCE(traktor_bpm, bpm)) of a track.
+fn genre_of(lib: &Lib, f: &std::path::Path) -> (String, Option<String>, Option<String>, f64) {
+    lib.db().query_row("SELECT genre, genre_2, my_genre, COALESCE(traktor_bpm, bpm) FROM tracks WHERE path=?1", [f.to_str().unwrap()],
+                       |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap()
+}
+
+/// The genre rules go by BPM: a BPM changed in Traktor (the next scan) or by hand (`edit --bpm`, and `--clear bpm`)
+/// gives the track its genres at the new one, from the cached scores. A genre set by hand stays, and a track with no
+/// cached scores keeps its genres with a line saying so.
+#[test]
+fn a_new_bpm_works_the_genres_out_again() {
+    let lib = library();
+    let [a, hand, uncached] = &lib.files[..3] else { panic!() };
+    lib.scan();
+    two_genres(&lib);
+    cache_scores(&lib, a);
+    cache_scores(&lib, hand);
+    set_manual_genre(&lib, hand, "Mine");
+    let before = genre_of(&lib, uncached);
+    let same = lib.scan(); // no BPM changed: nothing worked out again
+    assert!(!same.err.contains("New BPM"), "{}", same.err);
+    assert_eq!(genre_of(&lib, a).0, "Deep House");
+
+    let nml = std::fs::read_to_string(&lib.nml).unwrap();
+    std::fs::write(&lib.nml, nml.replace("BPM=\"124.000000\"", "BPM=\"134.000000\"")).unwrap();
+    let out = lib.scan();
+    assert!(out.err.contains("New BPM for 2 tracks: genres worked out again, 1 with another") && out.err.contains("New BPM for 1 track whose"), "{}", out.err);
+    assert_eq!(genre_of(&lib, a), ("Fast".into(), Some("Slow".into()), None, 134.0));
+    assert_eq!(genre_of(&lib, hand), ("Mine".into(), Some("Slow".into()), Some("Mine".into()), 134.0));
+    assert_eq!(genre_of(&lib, uncached), (before.0, before.1, before.2, 134.0));
+    assert!(!lib.scan().err.contains("New BPM"));
+    let csv = std::fs::read_to_string(lib.data.join("collection.csv")).unwrap();
+    assert!(csv.contains("Fast"), "{csv}");
+
+    let p = a.to_str().unwrap();
+    lib.cli(&["edit", p, "--bpm", "124"]);
+    assert_eq!(genre_of(&lib, a), ("Slow".into(), Some("Fast".into()), None, 124.0));
+    assert!(!lib.scan().err.contains("New BPM")); // the hand BPM stays over Traktor's
+    lib.cli(&["edit", p, "--clear", "bpm"]);
+    assert_eq!(genre_of(&lib, a), ("Fast".into(), Some("Slow".into()), None, 134.0));
+    // the hand genre taken off: the genre at the BPM the track has now, not the one it was set over
+    lib.cli(&["edit", hand.to_str().unwrap(), "--clear", "genre"]);
+    assert_eq!(genre_of(&lib, hand).0, "Fast");
+}
+
+/// Our BPM is the one that fits the whole track: tracks scanned before that get it on the next scan, once, without being
+/// analysed again, and the genres that go with it where the DJ app has no BPM. The Setup switch puts Essentia's back
+/// at once, and then no scan fits any; switched on again, the next scan does.
+#[test]
+fn a_scan_fits_the_bpm_of_tracks_scanned_before() {
+    let lib = library();
+    let [in_traktor, ours, short] = &lib.files[..3] else { panic!() };
+    write_beat(in_traktor, 126.0, 60.0);
+    write_beat(ours, 126.0, 60.0); // `short`: three seconds of a tone, no beat to find
+    let nml = std::fs::read_to_string(&lib.nml).unwrap();
+    let name = ours.file_stem().unwrap().to_str().unwrap();
+    let at_entry = nml.find(&format!("TITLE=\"{name}\"")).unwrap();
+    let tempo = at_entry + nml[at_entry..].find("<TEMPO").unwrap();
+    let end = tempo + nml[tempo..].find("</TEMPO>").unwrap() + "</TEMPO>".len();
+    std::fs::write(&lib.nml, format!("{}{}", &nml[..tempo], &nml[end..])).unwrap();
+    // (bpm, bpm_essentia, genre) of the three
+    let rows = || [in_traktor, ours, short].map(|f| lib.db().query_row("SELECT bpm, bpm_essentia, genre FROM tracks WHERE path=?1",
+        [f.to_str().unwrap()], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, Option<f64>>(1)?, r.get::<_, String>(2)?))).unwrap());
+    let bpms = |r: &[(f64, Option<f64>, String); 3]| [(r[0].0, r[0].1), (r[1].0, r[1].1), (r[2].0, r[2].1)];
+    let (before, fitted) = ([(124.0, None); 3], [(126.0, Some(124.0)), (126.0, Some(124.0)), (124.0, Some(124.0))]);
+
+    // as a version before the fit left them
+    std::fs::create_dir_all(&lib.data).unwrap();
+    let settings = lib.data.join("settings.json");
+    store::settings::save(&settings, "bpm_mode", Some(Json::Str("essentia".into()))).unwrap();
+    lib.scan();
+    assert_eq!(bpms(&rows()), before);
+    store::settings::save(&settings, "bpm_mode", None).unwrap();
+    two_genres(&lib);
+    std::fs::write(lib.data.join("dj_genres.json"), r#"{"genres": {"Slow": {"needs": [["House"]], "bpm": [118, 124]},
+                                                                  "Fast": {"needs": [["Techno"]], "bpm": [126, 140]}}}"#).unwrap();
+    cache_scores(&lib, in_traktor);
+    cache_scores(&lib, ours);
+    let web = lib.web();
+    let status = || at(&web.get("/api/setup"), "bpm").clone();
+    let n = |j: &Json, k: &str| matches!(at(j, k), Json::Int(i) if *i == 3);
+    assert!(str_of(at(&status(), "mode")) == "fitted" && n(&status(), "waiting"));
+
+    let out = lib.scan();
+    assert!(out.err.contains("3 tracks to fit the BPM to") && out.err.contains("BPM fitted to 3 of 3 tracks: 2 changed")
+            && out.err.contains("New BPM for 1 track: genres worked out again") && !out.out.contains("this_run"), "{}\n{}", out.err, out.out);
+    let got = rows();
+    assert_eq!(bpms(&got), fitted);
+    assert_eq!(got[1].2, "Fast");
+    assert_ne!(got[0].2, "Fast"); // Traktor's BPM is the one its genres go by, and it didn't change
+    assert!(n(&status(), "fitted"));
+    assert!(!lib.scan().err.contains("the BPM to"));
+
+    let switch = |mode: &str| web.post("/api/bpm/use", &body(vec![("mode", Json::Str(mode.into()))]));
+    assert!(switch("traktor").0 >= 400);
+    let (st, r) = switch("essentia");
+    assert!(st == 200 && str_of(at(&r, "mode")) == "essentia" && n(&r, "waiting"), "{}", store::pyjson::dumps(&r));
+    assert_eq!(bpms(&rows()), before);
+    assert_eq!(rows()[1].2, "Slow");
+    assert!(!lib.scan().err.contains("the BPM to"));
+    assert_eq!(bpms(&rows()), before);
+
+    assert_eq!(switch("fitted").0, 200);
+    lib.scan();
+    assert_eq!(bpms(&rows()), fitted);
+    assert_eq!(rows()[1].2, "Fast");
+}
+
+/// Tracks scanned before there was a CNN key get it on the next scan, without being analysed again; one whose file
+/// isn't there waits, and a scan with none missing says nothing.
+#[test]
+fn a_scan_fills_in_missing_keys() {
+    let lib = library();
+    lib.scan(); // the stand-in analysis gives no CNN key, as an old version didn't
+    let keys = || -> Vec<(Option<String>, Option<String>, Option<f64>)> {
+        let con = lib.db();
+        let mut st = con.prepare("SELECT cnn_key, cnn_camelot, cnn_confidence FROM tracks ORDER BY path").unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+    };
+    assert!(keys().len() == 3 && keys().iter().all(|k| k.1.is_none()));
+    let out = lib.scan();
+    assert!(out.err.contains("3 tracks need the CNN key") && !out.out.contains("this_run"), "{}\n{}", out.err, out.out);
+    let got = keys();
+    assert!(got.iter().all(|k| k.0.is_some() && k.1.is_some() && k.2.is_some()), "{got:?}");
+    assert!(!lib.scan().err.contains("CNN key"));
+    assert_eq!(keys(), got);
+}
+
+/// A file only partly readable (a damaged or unfinished download) is analysed as any other, with a note on the track: the
+/// scan's output, the spreadsheet and the page say so, it isn't an error, and a good copy analysed later clears it.
+#[test]
+fn a_partly_unreadable_file_gets_a_note() {
+    let lib = library();
+    let f = &lib.files[0];
+    let name = f.file_name().unwrap().to_str().unwrap();
+    let note = "0:35 of 5:45 couldn't be read: the file may be damaged or cut short";
+    let table = |extra: &str| std::fs::write(lib.tmp.0.join("stand-in.json"), format!("{{{}: [\"House\", \"Red\"{extra}]}}",
+        store::pyjson::dumps(&store::pyjson::Json::Str(name.into())))).unwrap();
+    let on_page = || -> Vec<(String, String)> {
+        list(at(&lib.web().get("/api/tracks"), "tracks")).iter()
+            .filter_map(|t| get(t, "audio_note").map(|n| (str_of(at(t, "path")).to_string(), str_of(n).to_string()))).collect()
+    };
+    table(&format!(", \"note: {note}\""));
+    let out = lib.scan();
+    assert!(out.err.contains(note) && out.out.contains("\"errors\": 0"), "{}\n{}", out.err, out.out);
+    assert_eq!(on_page(), [(f.to_str().unwrap().to_string(), note.to_string())]);
+    let con = lib.db();
+    assert_eq!(con.query_row("SELECT COUNT(*) FROM tracks WHERE error IS NULL AND genre IS NOT NULL", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+    assert!(std::fs::read_to_string(lib.data.join("collection.csv")).unwrap().contains(note));
+    assert!(!lib.scan().out.contains("this_run")); // not tried again, as a failed track is
+
+    table("");
+    lib.cli(&["scan", lib.music.to_str().unwrap(), "--rescan", "--nml", lib.nml.to_str().unwrap()]);
+    assert!(on_page().is_empty());
 }

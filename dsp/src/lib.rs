@@ -8,6 +8,7 @@
 //! A plain Rust library (until stage 15-9 also the Python module `track_analyzer_dsp`, through crates/py).
 
 pub mod bpm;
+pub mod bpmfit;
 mod bpm_tables;
 pub mod fft4096;
 mod fft512;

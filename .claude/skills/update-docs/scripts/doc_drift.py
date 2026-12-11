@@ -10,7 +10,7 @@ from cli_spec import ROOT, spec
 
 DOCS = ["README.md", "docs/GUIDE.html", "docs/IDEAS.md"]
 NOT_OURS = {"--directory", "--version", "--project", "--python", "--extra", "--inexact",  # uv / tool flags the docs may show
-            "--rm"}  # docker compose run --rm
+            "--rm", "--help"}  # docker compose run --rm; argparse's own
 
 
 def main() -> None:
@@ -33,13 +33,19 @@ def main() -> None:
         for cmd, opts in cli.items():
             if not re.search(rf"\b{re.escape(cmd)}\b", text):
                 miss.append(cmd)
+            if cmd == "help":
+                continue  # its choices are the commands themselves, checked above
+            # README hands some commands' options to their reference page ("options in [the reference](docs/commands/…)")
+            row = re.search(rf"^\| `{re.escape(cmd)}\b.*options in \[the reference\]\((docs/commands/[\w-]+\.html)\)", text, re.M)
+            ref = (ROOT / row[1]).read_text(encoding="utf-8") if d == "README.md" and row else ""
             for strings, choices, *_ in opts:
                 for s in strings:
-                    if s.startswith("--") and s not in text:
+                    if s.startswith("--") and s not in text and s not in ref:
                         miss.append(f"{cmd} {s}")
                 for c in choices or []:
                     forms = [cmd] + [s for s in strings if s.startswith("--")]  # `tempo load` or `--use mine`
-                    if not any(re.search(rf"{re.escape(f)} {re.escape(str(c))}\b", text) for f in forms):
+                    # alone or in a list: `--use mine`, `--use starter|both|mine`
+                    if not any(re.search(rf"{re.escape(f)} (?:[\w-]+\\?\|)*{re.escape(str(c))}\b", text) for f in forms):
                         miss.append(f"{cmd} {c}")
         print(f"\n{d}: {len(miss)}")
         for m in miss:

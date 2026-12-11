@@ -12,7 +12,8 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 |---|---|---|
 | BPM, key/Camelot, loudness, genre, mood and instruments for one track | `analyze <file>` | ✅ |
 | Analyse a whole Traktor collection or folder (resumable, cached) | `scan --traktor` / `scan <folder>` | ✅ |
-| Spreadsheet of everything | `data/collection.csv` | ✅ |
+| BPM fitted to the beat of the whole track (506 of 509 test tracks as in Traktor; 449 with Essentia's alone) | `scan`, or **BPM measured** on the Setup tab to switch it | ✅ |
+| Spreadsheet of everything | `collection.csv` in the data folder | ✅ |
 | Write genres (also several, "A; B") into file tags, e.g. for Navidrome | `tag --multi` | ✅ |
 | Genres again after editing `dj_genres.json` (seconds, no re-analysis) | `regenre` | ✅ |
 | Genres into Traktor + a genre Smartlist folder | `traktor` | ✅ |

@@ -32,8 +32,8 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   body + Origin check against CSRF, `from_this_page`), and jobs (below). Host header must be 127.0.0.1/localhost
   (TrustedHostMiddleware, `allowed_hosts`; any with --host 0.0.0.0, except in a container: + TRACK_ANALYZER_HOSTS): against DNS rebinding, which passes the Origin check.
   Every failure answers JSON {error} (`failed()`: SystemExit 409, bad input 400, else 500 + logged); the page's
-  `readJSON` copes with a non-JSON answer. `tempo_report` refuses a BPM without a view (`tempo.report` would create
-  an empty data/at-<bpm>). The `/audit-web` skill checks all of this live, plus phone width and light/dark. `--export` / /export = snapshot: page + `window.SNAPSHOT` (every tab's data,
+  `readJSON` copes with a non-JSON answer. A view that isn't there is a 409 everywhere (`view_there`, webread.rs: `view_db` would create
+  an empty data/at-<bpm>), and the page then goes back to Own BPM (`loadLibs`). The `/audit-web` skill checks all of this live, plus phone width and light/dark. `--export` / /export = snapshot: page + `window.SNAPSHOT` (every tab's data,
   hype in 3 orders filtered client-side as hype.find does, default-rule mix suggestions per track, mix JSONs only). The Tracks filters/sort/scroll survive a refresh in sessionStorage (`ta-tf`, `ta-scroll`), the open track in the address (`#tracks/<path>`, `hashTrack`).
 - `/guide/` (webguide.rs): the docs/GUIDE.html, docs/commands/ and docs/img/ this copy ships (zip: all of docs/; installers:
   package.sh's `app_folder`), by an allowlist, since a checkout's docs/ holds private files too; nothing else of docs/ is
@@ -258,7 +258,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   `genre_pick`, paths only; only tracks `analysed_genres` has a genre for); /api/tracks gives those rows `genre_set`
   (the genre to write: hand genre, else my_genre, else multi_genre, as `traktor --genres-from-analysis`), the Genre
   cell a "to write" chip, the tray a `genres` kind → sync step `genre_picks` (`genre_picks_step`, both apps: genres
-  only, Smartlists rebuilt, no colours, files' tags untouched; marks cleared after a real write, not by the sync's undo).
+  only, Smartlists rebuilt, no colours, files' tags untouched; marks cleared after a real write, marked again by the sync's undo from genres-last-written.json).
   It runs after `genres`, which takes the files' tags: a later full sync with Genres ticked puts a file's own tag back.
 - The docked panel, jobs' time left and Recent changes (docs/UX.md, 17-13). Dock (tracks.js): `docked()` = the Dock button's
   choice (`ta-dock`, `ta-dock-w` in localStorage) and 1440 px; `dockSync()` sets `body.docked` while the panel is open there, and
@@ -267,7 +267,8 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   left)` before its `[n/total  ~eta left]` line (a new counter must too): in a job a marked line, `done` / `total` / `eta_s` in
   the job's JSON. `toast(html, buttons, patient)`: patient waits for someone to use the page; `endToast(j)` is one, for a job
   that ended well with no dialog open (a failure keeps the job bar). `/api/history` (`webhistory.rs`): `history.json` has the page's
-  writes (a new write endpoint calls `webhistory::note`), a backup in none of their spans is a row of its own, `.restored` = undone.
+  writes (a new write endpoint calls `webhistory::note`), a backup in none of their spans is a row of its own, `.restored` = undone;
+  the row with an Undo has the `backup` that undo must find as the newest, and the card sends it.
   `js/history.js` is pure (`HISTORY.left/when/see`).
 - Cover art (docs/UX.md, 17-14): `GET /api/art?path=` (`webart.rs`): a 160 px JPEG made from the file's own picture
   (`tags::cover`), never its bytes; 404 for a path not in collection.db, 204 for no picture (no console error). Kept in the data
@@ -282,7 +283,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   redraws the tab and the open panel. Pure parts tested in web-tests/query.test.mjs.
   `rowEdge(colour)`: a row's colour edge, drawn only while its Colour column shows (the name beside it).
 - The audit's fixes (docs/UX.md, 17-15): a message the command line also prints reaches the page through `forPage()` (core.js;
-  `errBox` calls it): a new one that names a command needs a line there, or a state of its own. `/api/cues` gives `need`
+  `api()`, `postJSON()` and `errBox` call it; a job's `j.error` needs it where it's shown): a new one that names a command needs a line there, or a state of its own. `/api/cues` gives `need`
   ("listen" or "model") beside `note` when the cue model has nothing to say; `renderCues` words it. `S.redrawHype` redraws Hype's
   rows (the phone width crossed): never `route()` for that, it fetches again. `S.reloadHype` reads them again and draws in
   place. After a change to tracks call `reloadList()` (or `redrawList()`: the same tracks), which picks Tracks' or Hype's;
@@ -302,3 +303,5 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   use `CARD_COLS` with `cardHeads()` (sort buttons, through `wireColHead`) and `cardEdge(colour)`; every cell carries
   `data-c`, and `.tcards` lays the row out. Card mode: the page scrolls, so Tracks' IntersectionObserver uses the
   viewport. A change of width redraws Tracks or Hype. `closeDrawer()` returns the focus to the row.
+  The track panel's head is one line there (title and artist cut with …, Edit as ✎); `headCut()` (gridcheck.js) shows
+  `.drawer-name`, the two written out under it, only when one is cut. It's `aria-hidden`: the head's `h2` has the full text.

@@ -656,16 +656,23 @@ fn node_name(node: &str, kind: &str) -> Option<String> {
     (traktor::get(&a, "TYPE") == Some(kind)).then(|| traktor::get(&a, "NAME").unwrap_or("").to_string())
 }
 
-/// The root folder `folder` with only the children named in `keep`: (text, the names of the ones taken out, in
+/// The names of what's in the root folder `folder`, in order.
+pub fn folder_names(text: &str, folder: &str) -> Result<Vec<String>> {
+    let Some(i) = text.find(&format!("<NODE TYPE=\"FOLDER\" NAME=\"{}\">", traktor::esc(folder))) else { return Ok(vec![]) };
+    Ok(folder_children(&text[i..traktor::node_span(text, i)?])?.iter()
+        .filter_map(|k| ["SMARTLIST", "PLAYLIST", "FOLDER"].iter().find_map(|t| node_name(k, t))).collect())
+}
+
+/// The root folder `folder` with only the children whose name `keep` says yes to: (text, the names of the ones taken out, in
 /// order). The folder goes when nothing is left; a collection without it is returned as is. The copy from
 /// Rekordbox prunes its folder so a playlist gone from Rekordbox doesn't stay in Traktor for good.
-pub fn prune_folder(text: &str, folder: &str, keep: &[String]) -> Result<(String, Vec<String>)> {
+pub fn prune_folder(text: &str, folder: &str, keep: impl Fn(&str) -> bool) -> Result<(String, Vec<String>)> {
     let head = format!("<NODE TYPE=\"FOLDER\" NAME=\"{}\">", traktor::esc(folder));
     let Some(i) = text.find(&head) else { return Ok((text.to_string(), vec![])) };
     let (mut kept, mut gone) = (vec![], vec![]);
     for k in folder_children(&text[i..traktor::node_span(text, i)?])? {
         let name = node_name(&k, "PLAYLIST").or_else(|| node_name(&k, "FOLDER")).unwrap_or_default();
-        if keep.contains(&name) { kept.push(k) } else { gone.push(name) }
+        if keep(&name) { kept.push(k) } else { gone.push(name) }
     }
     if gone.is_empty() {
         return Ok((text.to_string(), gone));
@@ -674,7 +681,8 @@ pub fn prune_folder(text: &str, folder: &str, keep: &[String]) -> Result<(String
     Ok((if kept.is_empty() { traktor::remove_root_folder(text, folder)?.0 } else { traktor::swap_root_folder(text, folder, &node_text)?.0 }, gone))
 }
 
-/// `_with_playlist(text, name, node, folder, first)`: (text, whether a playlist of that name was there).
+/// `_with_playlist(text, name, node, folder, first)`: (text, whether a playlist of that name was there). One that
+/// already says the same (`same_node`: Traktor saves it spelled its own way) leaves the text as it is.
 pub fn with_playlist(text: &str, name: &str, node: Option<&str>, folder: &str, first: bool) -> Result<(String, bool)> {
     let head = format!("<NODE TYPE=\"FOLDER\" NAME=\"{}\">", traktor::esc(folder));
     let i = text.find(&head);
@@ -683,6 +691,11 @@ pub fn with_playlist(text: &str, name: &str, node: Option<&str>, folder: &str, f
         None => vec![],
     };
     let at = kids.iter().position(|k| node_name(k, "PLAYLIST").as_deref() == Some(name));
+    if let (Some(a), Some(n)) = (at, node)
+        && traktor::same_node(&kids[a], n)
+    {
+        return Ok((text.to_string(), true));
+    }
     if let Some(a) = at {
         kids.splice(a..a + 1, node.map(String::from));
     } else if let Some(n) = node {

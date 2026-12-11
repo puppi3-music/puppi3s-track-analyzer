@@ -243,14 +243,16 @@ dj-track-analyzer sync --undo</pre></div>
       <li><code>tracks</code>: tracks whose file moved are found again by file name; analysed tracks the DJ app lacks are added. Two candidates for one track: left alone and listed.</li>
       <li><code>colours</code>: the colours you accepted or picked on the page, and the recolours you approved on its Colours tab.</li>
       <li><code>genres</code>: genres, predicted colours for uncoloured tracks, and genre Smartlists (smart playlists in Rekordbox).</li>
+      <li><code>genre_picks</code>: the genres you accepted on the Tracks tab. It runs after <code>genres</code>, so these win; your files' tags stay as they are.</li>
       <li><code>hype</code>: hype in the Comment field, as <a href="hype-sets.html#hype">hype --traktor</a> does.</li>
       <li><code>cues</code>: the cues you approved. Approved cues you since deleted in the DJ app are put back (added cues only, never moves).</li>
-      <li><code>grids</code>: the grid fixes you approved. Traktor only for now; with Rekordbox use <a href="#grids-apply">grids apply</a>.</li>
+      <li><code>grids</code>: the grid fixes you approved, as <a href="#grids-apply">grids apply</a> does.</li>
       <li><code>crates</code>: the warm-up, peak and closing crates, as <a href="hype-sets.html#crates">crates --traktor</a> does.</li>
       <li><code>samples</code>: loops saved as samples on the page (Rekordbox: copied into its sampler folder).</li>
     </ul></li>
   <li>A step with nothing to do is listed with its reason and skipped. Set playlists aren't rebuilt: each has its own arc and name (<a href="hype-sets.html#set">set --traktor</a>).</li>
-  <li><code>--undo</code> puts back the library from before the whole sync, every step at once. It refuses if the DJ app changed the library since; <code>--force</code> restores anyway and loses those changes.</li>
+  <li>While a <a href="tempo.html#tempo-load">tempo view</a> is loaded, only <code>crates</code> is written, with that view's crates; the other steps are skipped, and <code>--copy</code> refuses.</li>
+  <li><code>--undo</code> puts back the library from before the whole sync, every step at once, and your approvals with it (cues, grid fixes, accepted genres). It refuses if the DJ app changed the library since; <code>--force</code> restores anyway and loses those changes.</li>
   <li><code>--copy</code> steps: <code>tracks</code> it lacks; <code>genres</code> and <code>colours</code> (the other app's win where it has one; an empty one never erases yours); <code>cues</code> (hot cues and loops into free slots, nothing of yours moves); <code>grids</code> (Traktor's into Rekordbox only); <code>playlists</code> (in a <b>From … (Track Analyzer)</b> folder; a playlist gone from the other app goes from that folder too); <code>samples</code>. Recordings are never copied. A copy has its own undo, separate from the sync's.</li>
 </ul>
 <h3>Options</h3>

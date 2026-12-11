@@ -138,7 +138,7 @@ async function writeGrids(onDone) {
       <div class="note">Your approved cues on these tracks moved with them. Backup: <span class="mono">${esc(r.backup || "")}</span><br>${DJ() === "Rekordbox" ? "Undo works until Rekordbox changes master.db again." : "Undo works until Traktor saves the collection again (it does when it quits)."}</div>`, `<button data-undo>Undo</button>`);
     dlg.querySelector("[data-undo]").onclick = async ev => {
       const btn = ev.currentTarget; btn.disabled = true;
-      try { const u = await postJSON("/api/grid/undo", {}); show(`<div><b>Undone.</b> ${DJ() === "Rekordbox" ? "master.db and the grid files are" : "collection.nml is"} back to how it was${u.approvals_restored ? `, and your ${u.approvals_restored} grid fix${u.approvals_restored > 1 ? "es are" : " is"} approved again` : ""}.</div>`, ""); onDone?.(); }
+      try { const u = await postJSON("/api/grid/undo", { backup: r.backup || "" }); show(`<div><b>Undone.</b> ${DJ() === "Rekordbox" ? "master.db and the grid files are" : "collection.nml is"} back to how it was${u.approvals_restored ? `, and your ${u.approvals_restored} grid fix${u.approvals_restored > 1 ? "es are" : " is"} approved again` : ""}.</div>`, ""); onDone?.(); }
       catch (err) { btn.disabled = false; fail(err); }
     };
     onDone?.();
@@ -174,6 +174,12 @@ function colourReview(t) {
     <button type="button" class="mini" data-cmark="approve" data-tip="Mark: recolour it ${esc(r.sounds_like)} when you press Write on the Colours tab">Approve ${esc(r.sounds_like)}</button>
     <button type="button" class="mini" data-cmark="keep" data-tip="Mark: keep your ${esc(r.your_colour)} always when you press Write on the Colours tab">Keep ${esc(r.your_colour)}</button></div>`;
 }
+// A phone's panel head is one line (style.css): a title or artist it cuts is written out under it, and scrolls away
+function headCut() {
+  const name = $("#drawer .drawer-name"); if (!name) return;
+  name.hidden = !PHONE.matches || ![...document.querySelectorAll("#drawer .drawer-head :is(h2, .muted)")].some(e => e.scrollWidth > e.clientWidth);
+}
+const headWatch = new ResizeObserver(headCut);  // the phone turned, or its width crossed
 let openSeq = 0;  // each openTrack call; a slower earlier call or its cue reply doesn't land over a newer one
 let openWant = null;  // the track the panel shows or is opening (null: closed)
 const panelPath = () => panelOpen() ? $("#drawer").dataset.path : null;
@@ -196,8 +202,9 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
   const yourG = t.trained_genre || t.nearest_genre;  // your genre where one fits, else the closest of yours ("Mine only" uses it)
   body.innerHTML = `
     <div class="drawer-head"><button id="dr-back" class="backbtn" aria-label="Back to the list">←</button>${artTile(t, "lg")}<div><h2>${esc(t.title || t.filename)}</h2><div class="muted">${esc(t.artist || "")}</div></div>
-      <div class="acts"><span class="seg"><button id="dr-prev" aria-label="Previous track" data-tip="The track before it in the list (K)">‹</button><button id="dr-next" aria-label="Next track" data-tip="The next track in the list (J)">›</button></span><button data-keys aria-label="Keyboard keys" data-tip="The keyboard keys (?): Space plays, 1–8 jump to the cues, J / K the next or previous track">?</button>${canEdit(t) ? `<button id="dr-edit" class="${editing(t) ? "on" : ""}" aria-pressed="${editing(t)}" data-tip="${editing(t) ? "Stop editing without saving" : "Change this track's BPM, key, colour, genre or hype by hand"}">✎ Edit</button>` : ""}<button class="wide-btn" id="dr-wide" aria-pressed="${drawerWide()}" data-tip="${drawerWide() ? "Narrow the panel again" : "Widen the panel: more room for the waveform and cues"}">${drawerWide() ? "⇥ Narrow" : "⇤ Wide"}</button>
+      <div class="acts"><span class="seg"><button id="dr-prev" aria-label="Previous track" data-tip="The track before it in the list (K)">‹</button><button id="dr-next" aria-label="Next track" data-tip="The next track in the list (J)">›</button></span><button data-keys aria-label="Keyboard keys" data-tip="The keyboard keys (?): Space plays, 1–8 jump to the cues, J / K the next or previous track">?</button>${canEdit(t) ? `<button id="dr-edit" class="${editing(t) ? "on" : ""}" aria-pressed="${editing(t)}" aria-label="Edit" data-tip="${editing(t) ? "Stop editing without saving" : "Change this track's BPM, key, colour, genre or hype by hand"}">✎<span class="word"> Edit</span></button>` : ""}<button class="wide-btn" id="dr-wide" aria-pressed="${drawerWide()}" data-tip="${drawerWide() ? "Narrow the panel again" : "Widen the panel: more room for the waveform and cues"}">${drawerWide() ? "⇥ Narrow" : "⇤ Wide"}</button>
       <button class="dock-btn" id="dr-dock"></button><button id="dr-close" aria-label="Close" data-tip="Close (Esc)">✕</button></div></div>
+    <div class="drawer-name" aria-hidden="true" hidden><b>${esc(t.title || t.filename)}</b><div class="muted">${esc(t.artist || "")}</div></div>
     <div class="factsbox"><dl class="facts">
       <dt>BPM</dt><dd>${ed(t, "bpm", fmt(t.mix_bpm))}${t.traktor_bpm != null ? ` <span class="dim small">${bpmAgree(t) ? `${DJ()} and ours agree` : `${DJ()} ${fmt(Math.round(t.traktor_bpm))} · ours ${fmt(t.bpm != null ? Math.round(t.bpm) : null)}`}</span>` : ""}${t.source_bpm ? ` <span class="dim small">· own tempo ${Math.round(t.source_bpm)}</span>` : ""}</dd>
       <dt>Key</dt><dd>${ed(t, "key", esc(keyName(t.mix_camelot) || "–"))} <span class="dim small">${t.traktor_camelot && t.traktor_camelot === t.camelot && t.camelot === t.mix_camelot
@@ -208,6 +215,7 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
       <dt>Loudness</dt><dd>${t.lufs != null ? `${fmt(t.lufs, 1)} ${term("lufs")}${t.loudness_range != null ? ` · range ${fmt(t.loudness_range, 1)} ${term("lu")}` : ""}` : "–"}</dd>
       <dt>Length</dt><dd>${mmss(t.duration_sec)}</dd>
       ${t.scanned_at ? `<dt>Analysed</dt><dd>${esc(HISTORY.scanned(t.scanned_at) || t.scanned_at)}${!SNAP && S.lib === "native" ? ` <button class="mini" id="dr-again" data-tip="Listen to this track again: BPM, key, genre, mood, colour, hype and loudness. What you set by hand stays, and nothing is written to ${DJ()} or the file">Reanalyse</button>` : ""}</dd>` : ""}
+      ${t.audio_note ? `<dt>File</dt><dd class="small">${esc(t.audio_note)}</dd>` : ""}
       ${t.error ? `<dt>Note</dt><dd class="small">${esc(t.error)}</dd>` : ""}
     </dl>${t.type === "track" ? miniWheel(t.mix_camelot) : ""}</div>${editBar(t)}
     ${t.type === "track" ? fold("mixes", "Mixes well with", `<div class="filters small"><label class="inline"><input type="checkbox" id="sg-same" ${S.mixSame === false ? "" : "checked"} ${SNAP ? "disabled" : ""}> same genre</label>
@@ -234,6 +242,7 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
     ${fold("file", "File", `<dl class="facts" style="margin:0">${t.album ? `<dt>Album</dt><dd>${esc(t.album)}</dd>` : ""}<dt>Path</dt><dd class="mono" style="word-break:break-all">${esc(t.path)}</dd></dl>`,
       hint(t.path.split(/[\\/]/).pop()))}`;
   if (kept) $("#cuebox")?.replaceWith(kept);
+  headCut(); headWatch.disconnect(); headWatch.observe(body.querySelector(".drawer-head h2"));
   $("#dr-close").onclick = $("#dr-back").onclick = closeDrawer;  // ← is a phone's close (the panel fills the screen there)
   $("#dr-wide").onclick = () => {
     const wide = !drawerWide();
@@ -676,7 +685,7 @@ async function postJSON(url, body) {
       confirm(`${d.why || `The analyzer can't see whether ${DJ()} is open.`}\n\nIs ${DJ()} closed?`)) {
     return postJSON(url, { ...body, traktor_closed: true });
   }
-  if (!r.ok) throw new Error(d.error || r.statusText);
+  if (!r.ok) throw new Error(forPage(d.error || r.statusText));  // as api(): most places show e.message as it is
   return d;
 }
 // Write every approval into Traktor's collection.nml (= `cues apply`): a preview first, then the write, then Undo.

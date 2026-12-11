@@ -106,9 +106,15 @@ pub enum Next {
     Done(bool),
 }
 
-/// The Python parts of a scan.
-pub trait ScanHooks {
+/// What reading the files' sounds needs (`ScanHooks`, and a tempo view's scan).
+pub trait Sounds {
     fn log(&mut self, m: &str) -> Result<()>;
+    /// Each file's audio fingerprint (its sound alone: not its tags, cover or date), None where it can't be read.
+    fn prints(&mut self, paths: &[String]) -> Result<Vec<Option<String>>>;
+}
+
+/// The Python parts of a scan.
+pub trait ScanHooks: Sounds {
     /// How far the scan is, as numbers: tracks done, how many in all, the seconds left (docs/UX.md B7).
     fn progress(&mut self, _done: usize, _total: usize, _left: f64) {}
     /// library.dj_app_tracks: (apps, files on disk as str, listed but missing, the apps that are here but couldn't be
@@ -121,8 +127,8 @@ pub trait ScanHooks {
     /// store_traktor_info (Python's), for a dict that didn't cross whole.
     fn store_py(&mut self) -> Result<()>;
     fn prune(&mut self) -> Result<i64>;
-    /// Each file's audio fingerprint (its sound alone: not its tags, cover or date), None where it can't be read.
-    fn prints(&mut self, paths: &[String]) -> Result<Vec<Option<String>>>;
+    /// Drops the cached analysis of files whose sound changed: nothing may recover it for the new sound (store::recover_key).
+    fn forget(&mut self, paths: &[String]) -> Result<()>;
     /// The pool (or `map` for one worker) over `jobs`.
     fn start(&mut self, jobs: &[(String, Value)], workers: usize) -> Result<()>;
     /// The next result; `done` is its number (for Python's loop body when it doesn't cross).
@@ -147,6 +153,24 @@ pub trait ScanHooks {
     fn apply_manual_py(&mut self) -> Result<()>;
     /// A track this run analysed and saved without an error (the scan's beat-grid check takes these).
     fn analysed(&mut self, _path: &str) {}
+    /// The tracks whose BPM (your DJ app's, else ours) isn't what it was: their genres again at the new one, from the
+    /// cached scores.
+    fn bpm_changed(&mut self, paths: &[String]) -> Result<()>;
+    /// The BPM fitted to the whole track for those scanned before that (or while the Setup switch was on Essentia's).
+    fn unfitted_bpms(&mut self, workers: Option<i64>) -> Result<()>;
+    /// The CNN key of tracks scanned before without one (before there was one, or it failed then).
+    fn missing_keys(&mut self, workers: Option<i64>) -> Result<()>;
+}
+
+/// Each track's BPM as its genres use it: your DJ app's (or set by hand), else ours.
+fn genre_bpms(sql: &mut dyn Sql) -> Result<Vec<(String, Value)>> {
+    Ok(q(sql, "SELECT path, COALESCE(traktor_bpm, bpm) FROM tracks", &[])?.into_iter().filter_map(|mut r| {
+        let b = r.pop()?;
+        match r.pop()? {
+            Value::Text(p) => Some((p, b)),
+            _ => None,
+        }
+    }).collect())
 }
 
 fn apply_manual(sql: &mut dyn Sql, h: &mut dyn ScanHooks, native_db: &str) -> Result<()> {
@@ -199,14 +223,14 @@ fn summary(sql: &mut dyn Sql, h: &mut dyn ScanHooks, o: &ScanOpts<'_>) -> Result
 /// The audio fingerprints: which sound a track's row was made from, so a file with only a new date or new tags isn't
 /// analysed again. One counts while its `scanned_at` is the row's: a row analysed since, by anything (an older version
 /// too), makes it void.
-fn ensure_prints(sql: &mut dyn Sql) -> Result<()> {
+pub fn ensure_prints(sql: &mut dyn Sql) -> Result<()> {
     x(sql, "CREATE TABLE IF NOT EXISTS audio_print (path TEXT PRIMARY KEY, scanned_at TEXT, print TEXT)", &[])?;
     x(sql, "DELETE FROM audio_print WHERE path NOT IN (SELECT path FROM tracks)", &[])?;
     commit(sql)
 }
 
 /// The files' fingerprints with the (size, date) they were read at; None for one that can't be read or changed meanwhile.
-fn prints_now(h: &mut dyn ScanHooks, files: &[String]) -> Result<Vec<Option<(String, i64, i64)>>> {
+fn prints_now<H: Sounds + ?Sized>(h: &mut H, files: &[String]) -> Result<Vec<Option<(String, i64, i64)>>> {
     let before: Vec<_> = files.iter().map(|f| c::stat(f).ok()).collect();
     let got = h.prints(files)?;
     Ok(files.iter().zip(before).zip(got).map(|((f, b), p)| {
@@ -216,7 +240,7 @@ fn prints_now(h: &mut dyn ScanHooks, files: &[String]) -> Result<Vec<Option<(Str
 }
 
 /// Saves the fingerprint of each file that is still as its row has it (size and date).
-fn save_prints(sql: &mut dyn Sql, h: &mut dyn ScanHooks, files: &[String]) -> Result<()> {
+pub fn save_prints<H: Sounds + ?Sized>(sql: &mut dyn Sql, h: &mut H, files: &[String]) -> Result<()> {
     for (f, got) in files.iter().zip(prints_now(h, files)?) {
         let Some((print, size, mtime)) = got else { continue };
         x(sql, "INSERT OR REPLACE INTO audio_print SELECT path, scanned_at, ? FROM tracks WHERE path=? AND size=? AND mtime=?",
@@ -226,8 +250,8 @@ fn save_prints(sql: &mut dyn Sql, h: &mut dyn ScanHooks, files: &[String]) -> Re
 }
 
 /// Runs `each` over the files some at a time, saying how far it is every few seconds.
-fn in_parts(h: &mut dyn ScanHooks, files: &[String], what: &str,
-            each: &mut dyn FnMut(&mut dyn ScanHooks, &[String]) -> Result<()>) -> Result<()> {
+fn in_parts<H: Sounds + ?Sized>(h: &mut H, files: &[String], what: &str,
+                                each: &mut dyn FnMut(&mut H, &[String]) -> Result<()>) -> Result<()> {
     let (mut done, mut said) = (0, now());
     for part in files.chunks(32) {
         each(h, part)?;
@@ -240,21 +264,80 @@ fn in_parts(h: &mut dyn ScanHooks, files: &[String], what: &str,
     Ok(())
 }
 
+/// The saved fingerprints, path → (scanned_at, print).
+fn saved_prints(sql: &mut dyn Sql) -> Result<HashMap<String, (Value, String)>> {
+    Ok(q(sql, "SELECT path, scanned_at, print FROM audio_print", &[])?.into_iter().filter_map(|r| match &r[..] {
+        [Value::Text(p), at, Value::Text(print)] => Some((p.clone(), (at.clone(), print.clone()))),
+        _ => None,
+    }).collect())
+}
+
+/// The fingerprints that count: those of their row as it is now.
+pub fn valid_prints(sql: &mut dyn Sql) -> Result<HashMap<String, (Value, String)>> {
+    ensure_prints(sql)?;
+    let at: HashMap<String, Value> = q(sql, "SELECT path, scanned_at FROM tracks", &[])?.into_iter()
+        .filter_map(|r| match &r[..] { [Value::Text(p), at] => Some((p.clone(), at.clone())), _ => None }).collect();
+    Ok(saved_prints(sql)?.into_iter().filter(|(p, (a, _))| at.get(p) == Some(a)).collect())
+}
+
+/// Without a fingerprint, the same size counts as the same sound, but for uncompressed audio, whose size is only its length.
+fn same_by_size(path: &str, was: &Value, size: i64) -> bool {
+    py_eq(was, &Value::Int(size)) && ![".wav", ".wave", ".aif", ".aiff", ".aifc"].iter().any(|e| path.to_lowercase().ends_with(e))
+}
+
+/// Whether the files of a tempo view's database that have a new date or size (`changed`) still have the sound their row was
+/// made from; one that isn't in the answer can't be told (no fingerprint and another size, or not readable). First, the
+/// rows whose file is as they say and that have no fingerprint get one. A row kept gets its fingerprint too.
+/// `normal`: the normal library's fingerprints (`valid_prints`). One from before the view's row, still the file's now, was
+/// the file's sound when the row was made, so a view from before it had its own isn't made again for new tags.
+pub fn same_sounds<H: Sounds + ?Sized>(sql: &mut dyn Sql, h: &mut H, unchanged: &[String], changed: &[String],
+                                       normal: &HashMap<String, (Value, String)>) -> Result<HashMap<String, bool>> {
+    let saved = valid_prints(sql)?;
+    let mut rows: HashMap<String, (Value, Value)> = HashMap::new();
+    for r in q(sql, "SELECT path, size, scanned_at FROM tracks", &[])? {
+        if let [Value::Text(p), size, at] = &r[..] {
+            rows.insert(p.clone(), (size.clone(), at.clone()));
+        }
+    }
+    let without: Vec<String> = unchanged.iter().filter(|f| !saved.contains_key(*f)).cloned().collect();
+    if !without.is_empty() {
+        h.log(&format!("Saving audio fingerprints for {}, so a replaced file is told from one with new tags", files_n(without.len())))?;
+        in_parts(h, &without, "fingerprints", &mut |h, part| save_prints(sql, h, part))?;
+    }
+    let mut out = HashMap::new();
+    if changed.is_empty() {
+        return Ok(out);
+    }
+    h.log(&format!("Checking {} with a new date or size for a change in sound", files_n(changed.len())))?;
+    in_parts(h, changed, "checked", &mut |h, part| {
+        for (f, got) in part.iter().zip(prints_now(h, part)?) {
+            let (Some((print, size, _)), Some((was, at))) = (got, rows.get(f)) else { continue };
+            let same = match saved.get(f) {
+                Some((_, p)) => *p == print,
+                None if same_by_size(f, was, size) => true,
+                None if normal.get(f).is_some_and(|(then, p)| *p == print && matches!((then, at), (Value::Text(a), Value::Text(b)) if a < b)) => true,
+                None => continue,
+            };
+            if same {
+                x(sql, "INSERT OR REPLACE INTO audio_print VALUES (?, ?, ?)", &[t(f), at.clone(), t(&print)])?;
+            }
+            out.insert(f.clone(), same);
+        }
+        commit(sql)
+    })?;
+    Ok(out)
+}
+
 /// Takes the files whose sound is what their row was made from out of `todo`: only their date or tags changed. Their rows
 /// get the new size, date and tags (--write-tags writes its own into them, as after an analysis), and the cached
-/// analysis follows. First, every track that hasn't a fingerprint yet gets one; where the date is already new, the same
+/// analysis follows; that of a file with another sound is dropped. First, every track that hasn't a fingerprint yet gets one; where the date is already new, the same
 /// size stands in for it. `known`: path → (size, date, scanned_at).
 #[allow(clippy::type_complexity)]
 fn keep_same_sound(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &ScanOpts<'_>, files: &[String],
                    known: &HashMap<String, (Value, Value, Value)>, todo: &mut Vec<String>,
                    genre_held: &mut Option<HashSet<String>>) -> Result<()> {
     ensure_prints(sql)?;
-    let mut saved: HashMap<String, (Value, String)> = HashMap::new();
-    for r in q(sql, "SELECT path, scanned_at, print FROM audio_print", &[])? {
-        if let [Value::Text(p), at, Value::Text(print)] = &r[..] {
-            saved.insert(p.clone(), (at.clone(), print.clone()));
-        }
-    }
+    let saved = saved_prints(sql)?;
     let print_of = |f: &String| saved.get(f).filter(|(at, _)| known.get(f).is_some_and(|k| k.2 == *at)).map(|(_, p)| p);
     let left: HashSet<&String> = todo.iter().collect();
     let without: Vec<String> = files.iter().filter(|f| known.contains_key(*f) && !left.contains(f) && print_of(f).is_none())
@@ -263,21 +346,22 @@ fn keep_same_sound(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o
         h.log(&format!("Saving audio fingerprints for {}, so a new date or new tags won't mean analysing again", files_n(without.len())))?;
         in_parts(h, &without, "fingerprints", &mut |h, part| save_prints(sql, h, part))?;
     }
-    // without a fingerprint, the same size counts as the same sound, but for uncompressed audio, whose size is only its length
-    let sized = |f: &String, size: i64| known.get(f).is_some_and(|k| py_eq(&k.0, &Value::Int(size)))
-        && ![".wav", ".wave", ".aif", ".aiff", ".aifc"].iter().any(|e| f.to_lowercase().ends_with(e));
+    let sized = |f: &String, size: i64| known.get(f).is_some_and(|k| same_by_size(f, &k.0, size));
     let check: Vec<String> = todo.iter().filter(|f| print_of(f).is_some() || c::stat(f).is_ok_and(|s| sized(f, s.0)))
         .cloned().collect();
     if check.is_empty() {
         return Ok(());
     }
     h.log(&format!("Checking {} with a new date or size for a change in sound", files_n(check.len())))?;
-    let mut same: HashSet<String> = HashSet::new();
+    let (mut same, mut other): (HashSet<String>, Vec<String>) = (HashSet::new(), vec![]);
     in_parts(h, &check, "checked", &mut |h, part| {
         for (f, got) in part.iter().zip(prints_now(h, part)?) {
             let Some((print, size, mtime)) = got else { continue };
             let Some((Value::Int(old_size), Value::Int(old_mtime), at)) = known.get(f) else { continue };
             if !print_of(f).map_or_else(|| sized(f, size), |was| *was == print) {
+                if print_of(f).is_some() {
+                    other.push(f.clone());
+                }
                 continue;
             }
             let cols = c::names();
@@ -300,6 +384,9 @@ fn keep_same_sound(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o
         Ok(())
     })?;
     todo.retain(|f| !same.contains(f));
+    if !other.is_empty() {
+        h.forget(&other)?;
+    }
     if !same.is_empty() {
         apply_manual(sql, h, o.native_db)?;
         h.log(&format!("{} the same sound with a new date or new tags: not analysed again",
@@ -475,14 +562,25 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     if !whole {
         h.store_py()?;
     } else if !info.is_empty() {
+        let was: HashMap<String, Value> = genre_bpms(sql)?.into_iter().collect();
         c::store_traktor_info(sql, &info)?;
         apply_manual(sql, h, o.native_db)?;
+        // the tracks to analyse get their genres at the new BPM anyway; not with --rescan, where a stopped scan
+        // leaves nothing that says a track's genres are from the old one
+        let left: HashSet<&String> = if o.rescan { HashSet::new() } else { todo.iter().collect() };
+        let changed: Vec<String> = genre_bpms(sql)?.into_iter()
+            .filter(|(p, b)| was.get(p).is_some_and(|w| !py_eq(w, b)) && !left.contains(p)).map(|e| e.0).collect();
+        if !changed.is_empty() {
+            h.bpm_changed(&changed)?;
+        }
     }
     let pruned = h.prune()?;
     if pruned != 0 {
         h.log(&format!("Dropped {pruned} cache entries nothing can use any more (old versions, gone files, replaced keys)"))?;
     }
     if todo.is_empty() {
+        h.unfitted_bpms(o.workers)?;
+        h.missing_keys(o.workers)?;
         score_hype(sql, h, false)?;
         h.export_csv()?;
         return summary(sql, h, o);
@@ -555,6 +653,10 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             h.progress(done as usize, todo.len(), eta);
             h.log(&format!("[{done}/{}  ~{} left] {} {}", todo.len(), fmt_time(eta).map_err(|e| Error::Py(format!("OverflowError: {e}")))?,
                            pad(&chars(&name, 44), 44, false), chars(&info, 80)))?;
+            let note = row.get("audio_note");
+            if truthy(&note) {
+                h.log(&format!("    {}", pystr(&note)))?;
+            }
         }
     })();
     match res {
@@ -568,6 +670,8 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             return Err(e);
         }
     }
+    h.unfitted_bpms(o.workers)?;
+    h.missing_keys(o.workers)?;
     score_hype(sql, h, done > 0)?;
     apply_manual(sql, h, o.native_db)?;
     h.export_csv()?;
@@ -692,6 +796,14 @@ pub trait GenreHooks {
     fn export_csv(&mut self) -> Result<()>;
 }
 
+/// A track's genres and their scores into its row (not committed).
+pub fn put_genres(sql: &mut dyn Sql, path: &str, g: &[(Value, Value)]) -> Result<()> {
+    let at = |i: usize| g.get(i).cloned().unwrap_or((Value::Null, Value::Null));
+    let ((g1, s1), (g2, s2), (g3, s3)) = (at(0), at(1), at(2));
+    x(sql, "UPDATE tracks SET genre=?, genre_score=?, genre_2=?, genre_3=?, genre_2_score=?, genre_3_score=? WHERE path=?",
+      &[g1, s1, g2, g3, s2, s3, t(path)])
+}
+
 /// regenre(), after db().
 pub fn regenre(sql: &mut dyn Sql, h: &mut dyn GenreHooks, bpm_sql: &str) -> Result<Json> {
     let rows = q(sql, &format!("SELECT path, genre, {bpm_sql} AS b FROM tracks WHERE type='track' \
@@ -703,8 +815,7 @@ pub fn regenre(sql: &mut dyn Sql, h: &mut dyn GenreHooks, bpm_sql: &str) -> Resu
             missing += 1;
             continue;
         };
-        let at = |i: usize, k: usize| g.get(i).map_or(Value::Null, |e| if k == 0 { e.0.clone() } else { e.1.clone() });
-        let new = at(0, 0);
+        let new = g.first().map_or(Value::Null, |e| e.0.clone());
         if !py_eq(&new, &r[1]) {
             let k = format!("{} → {}", pystr(&r[1]), pystr(&new));
             match changed.iter_mut().find(|e| e.0 == k) {
@@ -712,8 +823,7 @@ pub fn regenre(sql: &mut dyn Sql, h: &mut dyn GenreHooks, bpm_sql: &str) -> Resu
                 None => changed.push((k, 1)),
             }
         }
-        x(sql, "UPDATE tracks SET genre=?, genre_score=?, genre_2=?, genre_3=?, genre_2_score=?, genre_3_score=? WHERE path=?",
-          &[new, at(0, 1), at(1, 0), at(2, 0), at(1, 1), at(2, 1), r[0].clone()])?;
+        put_genres(sql, p, &g)?;
     }
     commit(sql)?;
     h.refresh()?;
@@ -731,11 +841,18 @@ pub fn regenre(sql: &mut dyn Sql, h: &mut dyn GenreHooks, bpm_sql: &str) -> Resu
 pub type Fit = (Value, Value, Value, Value, String);
 
 /// refresh_my_genres' writes: `fits` the predictions when `predict` (None: no model or nothing cached), then the
-/// switch's my_genre, committed (the hand values and the count are the caller's).
+/// switch's my_genre, committed (the hand values and the count are the caller's). A track without one now loses the
+/// prediction it had, but not one whose file can't be reached (an unplugged drive): its cached sound can't be looked up now.
 pub fn refresh_my_genres(sql: &mut dyn Sql, predict: bool, fits: Option<&[Fit]>, mode: &str) -> Result<()> {
     if predict {
-        x(sql, "UPDATE tracks SET trained_genre=NULL, trained_genre_confidence=NULL, nearest_genre=NULL, \
-                nearest_genre_confidence=NULL", &[])?;
+        let had = q(sql, "SELECT path FROM tracks WHERE COALESCE(trained_genre, trained_genre_confidence, nearest_genre, \
+                          nearest_genre_confidence) IS NOT NULL", &[])?;
+        for r in &had {
+            if matches!(&r[0], Value::Text(p) if std::path::Path::new(p).exists()) {
+                x(sql, "UPDATE tracks SET trained_genre=NULL, trained_genre_confidence=NULL, nearest_genre=NULL, \
+                        nearest_genre_confidence=NULL WHERE path=?", &[r[0].clone()])?;
+            }
+        }
         for (g, gc, n, nc, p) in fits.unwrap_or(&[]) {
             x(sql, "UPDATE tracks SET trained_genre=?, trained_genre_confidence=?, nearest_genre=?, \
                     nearest_genre_confidence=? WHERE path=?", &[g.clone(), gc.clone(), n.clone(), nc.clone(), t(p)])?;

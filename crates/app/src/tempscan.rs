@@ -22,6 +22,20 @@ struct Known {
     source_bpm: Option<f64>,
 }
 
+/// The files' fingerprints for a view's scan.
+struct Files;
+
+impl library::scanloop::Sounds for Files {
+    fn log(&mut self, m: &str) -> Result<(), Error> {
+        host::log(m);
+        Ok(())
+    }
+
+    fn prints(&mut self, paths: &[String]) -> Result<Vec<Option<String>>, Error> {
+        scanhost::prints(paths)
+    }
+}
+
 /// What a view's scan does with one track.
 #[derive(Debug, PartialEq)]
 enum Plan {
@@ -31,6 +45,8 @@ enum Plan {
     Touch,
     /// new, or changed on disk
     New,
+    /// its file was replaced by one with another sound: its saved analysis is of the old one
+    Replaced,
     /// its BPM changed: its saved analysis is of the wrong stretch
     Retempo,
     /// the row is there, its analysis isn't saved in this version's cache (VIEW_STRETCH or CACHE_VERSION changed, or
@@ -40,15 +56,21 @@ enum Plan {
 }
 
 /// What to do with a track stretched from `src` BPM, its file's size and date `now`, its row `k` in the view;
-/// `cached`: the view's cache has its whole analysis, in the version used now (`Cache::whole`).
-fn plan(k: Option<&Known>, now: (f64, f64), src: f64, rescan: bool, cached: impl FnOnce() -> Result<bool, Error>) -> Result<Plan, Error> {
+/// `sound`: whether a file with a new size or date still sounds as its row says (None: can't be told; the length and
+/// BPM alone took a replaced file for the old one, docs/notes/bugs.md); `cached`: the view's cache has its whole analysis,
+/// in the version used now (`Cache::whole`, which finds one of the same length under an older key: asked last).
+fn plan(k: Option<&Known>, now: (f64, f64), src: f64, rescan: bool, sound: Option<bool>, cached: impl FnOnce() -> Result<bool, Error>)
+        -> Result<Plan, Error> {
     let Some(k) = k.filter(|_| !rescan) else { return Ok(Plan::New) };
     let stat_changed = (k.size, k.mtime) != (Some(now.0), Some(now.1));
     let same_bpm = k.source_bpm.is_some_and(|s| s != 0.0 && (s - src).abs() <= 0.05);
+    if stat_changed && sound == Some(false) {
+        return Ok(Plan::Replaced);
+    }
     Ok(match (stat_changed, same_bpm) {
         (true, false) => Plan::New,
         (false, false) => Plan::Retempo,
-        (true, true) => if cached()? { Plan::Touch } else { Plan::New },
+        (true, true) => if sound == Some(true) && cached()? { Plan::Touch } else { Plan::New },
         (false, true) => if cached()? { Plan::Keep } else { Plan::Stale },
     })
 }
@@ -184,10 +206,24 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
         host::log(&format!("Removed {} tracks that are no longer in your normal scan", gone.len()));
     }
     let mut cache = colors::Cache::view(bpm, colors::view_stretch(&mut con, bpm)?);
-    let (mut todo, mut retempo, mut recovered, mut stale) = (vec![], vec![], 0, 0);
+    let sounds = if rescan {
+        library::scanloop::ensure_prints(&mut con)?;
+        HashMap::new()
+    } else {
+        let (mut same, mut changed) = (vec![], vec![]);
+        for (p, _) in &src {
+            if let (Some(k), Ok((size, mtime))) = (known.get(p), library::collection::stat(p)) {
+                let l = if (k.size, k.mtime) == (Some(size as f64), Some(mtime as f64)) { &mut same } else { &mut changed };
+                l.push(p.clone());
+            }
+        }
+        let normal = library::scanloop::valid_prints(&mut Con::open(&db_path()).map_err(sql)?)?;
+        library::scanloop::same_sounds(&mut con, &mut Files, &same, &changed, &normal)?
+    };
+    let (mut todo, mut retempo, mut replaced, mut recovered, mut stale) = (vec![], vec![], vec![], 0, 0);
     for (p, b) in &src {
         let Ok((size_i, mtime_i)) = library::collection::stat(p) else { continue };
-        let what = plan(known.get(p), (size_i as f64, mtime_i as f64), *b as f64, rescan, || cache.whole(p))?;
+        let what = plan(known.get(p), (size_i as f64, mtime_i as f64), *b as f64, rescan, sounds.get(p).copied(), || cache.whole(p))?;
         match what {
             Plan::Keep => continue,
             Plan::Touch => {
@@ -197,6 +233,7 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
                 continue;
             }
             Plan::New => {}
+            Plan::Replaced => replaced.push(p.clone()),
             Plan::Retempo => retempo.push(p.clone()),
             Plan::Stale => stale += 1,
         }
@@ -213,13 +250,18 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
     if rescan {
         retempo = todo.clone();
     }
-    if !retempo.is_empty() {
-        cache.forget(&retempo)?;
+    for l in [&retempo, &replaced] {
+        if !l.is_empty() {
+            cache.forget(l)?;
+        }
     }
     drop(cache);
     let mut why = vec![];
     if !retempo.is_empty() && !rescan {
         why.push(format!("{} because their BPM changed", retempo.len()));
+    }
+    if !replaced.is_empty() {
+        why.push(format!("{} because their file has another sound now", replaced.len()));
     }
     if stale > 0 {
         why.push(format!("{stale} because their saved analysis is missing or from an older version"));
@@ -286,6 +328,10 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
             let err = row.get("error");
             if truthy_v(&err) {
                 errors += 1;
+            } else if let Err(e) = library::scanloop::save_prints(&mut con, &mut Files, std::slice::from_ref(&path))
+                && !crate::workers::stopped() // stopped meanwhile: the next scan saves it
+            {
+                return Err(e);
             }
             let rate = done as f64 / t0.elapsed().as_secs_f64().max(1e-6);
             let eta = if rate != 0.0 { (n as f64 - done as f64) / rate } else { 0.0 };
@@ -383,7 +429,7 @@ mod tests {
     #[test]
     fn a_row_without_its_analysis_is_done_again() {
         let k = |source_bpm| Known { size: Some(9.0), mtime: Some(5.0), source_bpm };
-        let p = |k: Option<&Known>, now, rescan, cached| plan(k, now, 128.0, rescan, || Ok(cached)).unwrap();
+        let p = |k: Option<&Known>, now, rescan, cached| plan(k, now, 128.0, rescan, Some(true), || Ok(cached)).unwrap();
         let (row, same) = (k(Some(128.0)), (9.0, 5.0));
         assert_eq!(p(Some(&row), same, false, true), Plan::Keep);
         assert_eq!(p(Some(&row), same, false, false), Plan::Stale);
@@ -395,6 +441,18 @@ mod tests {
         }
         assert_eq!(p(Some(&row), same, true, true), Plan::New); // --rescan
         assert_eq!(p(None, same, false, true), Plan::New);
+    }
+
+    /// The same length and BPM aren't the same audio: a replaced file's saved analysis isn't asked for (asking moves it to
+    /// the new file's key), and one that can't be told is done again.
+    #[test]
+    fn a_replaced_file_is_not_the_same_audio() {
+        let k = Known { size: Some(9.0), mtime: Some(5.0), source_bpm: Some(128.0) };
+        let p = |now, src, sound| plan(Some(&k), now, src, false, sound, || panic!("asked the cache")).unwrap();
+        for now in [(9.0, 6.0), (10.0, 5.0)] {
+            assert_eq!((p(now, 128.0, Some(false)), p(now, 126.0, Some(false))), (Plan::Replaced, Plan::Replaced));
+            assert_eq!(p(now, 128.0, None), Plan::New);
+        }
     }
 
     #[test]

@@ -220,3 +220,17 @@ fn commands_run_below_normal_priority() {
     let web = lib.web();
     assert_eq!(class(web.pid()), 0x20); // NORMAL_PRIORITY_CLASS
 }
+
+/// A tab left open over a restart knows a new job by its id: they go up from one server to the next.
+#[test]
+fn job_ids_go_up_across_restarts() {
+    let lib = library();
+    let id = |web: &Web| int(at(&job(web, "scan", Json::Object(vec![("folders".into(), Json::List(vec![Json::Str(lib.music.display().to_string())]))]), false), "id"));
+    let web = lib.web();
+    let (a, b) = (id(&web), id(&web));
+    drop(web);
+    let web = lib.web();
+    assert_eq!(store::pyjson::dumps(&jobs(&web)), r#"{"job": null}"#);
+    let c = id(&web);
+    assert!(a < b && b < c, "{a} {b} {c}");
+}

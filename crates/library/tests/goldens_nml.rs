@@ -119,7 +119,13 @@ fn call(name: &str, args: &[Json], text_of: &str, rules: &[String], folder: &str
         "insert_root_node" => answer(tk::insert_root_node(&arg(0), &arg(1)), |v| s(&v)),
         "install_smartlists" => {
             let f = if args.len() > 2 { arg(2) } else { folder.into() };
-            answer(tk::install_smartlists(&arg(0), &texts(&args[1]), rules, &f), |(t, b)| Json::List(vec![s(&t), Json::Bool(b)]))
+            // Python put a folder that was there first again; it's replaced in its place now (docs/notes/bugs.md), so for
+            // those its answer is made from the same parts (traktor.rs tests the place)
+            let genres = texts(&args[1]);
+            answer(tk::install_smartlists(&arg(0), &genres, rules, &f).and_then(|(t, b)| match b {
+                false => Ok((t, b)),
+                true => Ok((tk::insert_root_node(&tk::remove_root_folder(&arg(0), &f)?.0, &tk::smartlist_folder(&genres, rules, &f))?, b)),
+            }), |(t, b)| Json::List(vec![s(&t), Json::Bool(b)]))
         }
         "query_term" => s(&tk::query_term(&arg(0))),
         "smartlist_query" => s(&tk::smartlist_query(&arg(0), &texts(&args[1]))),

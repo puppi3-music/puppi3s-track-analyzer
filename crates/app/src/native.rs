@@ -1193,6 +1193,10 @@ fn edit_writes(path: &str, ch: &[(String, Json)], clear: &[String]) -> Result<()
         con.execute("UPDATE tracks SET traktor_camelot=? WHERE path=?", &[Value::Text(s(k)?), p()]).map_err(sql)?;
     }
     con.commit().map_err(sql)?;
+    let genre_bpm = |con: &mut Con| -> Result<Option<Value>, Error> {
+        Ok(con.query("SELECT COALESCE(traktor_bpm, bpm) FROM tracks WHERE path=?", &[p()]).map_err(sql)?.pop().and_then(|mut r| r.pop()))
+    };
+    let bpm_was = genre_bpm(&mut con)?;
     let mut hc = hold_db()?;
     // collection.set_hold: the hold, then its "hold" feedback rows
     let hold = |con: &mut Con, hc: &mut Con, kind: &str, v: Value, on: bool| -> Result<(), Error> {
@@ -1259,6 +1263,12 @@ fn edit_writes(path: &str, ch: &[(String, Json)], clear: &[String]) -> Result<()
             }
             con.commit().map_err(sql)?;
         }
+    }
+    // the genre rules go by BPM
+    if let (Some(a), Some(b)) = (bpm_was, genre_bpm(&mut con)?)
+        && !colledit::py_eq(&a, &b)
+    {
+        regenre_at_new_bpm(&mut con, &[path.to_string()])?;
     }
     Ok(())
 }
@@ -1394,7 +1404,7 @@ fn models_present() -> bool {
 
 /// The stand-in analysis for crates/app/tests (conftest.py's `fake_analysis`): only in a build with the test-only
 /// `stand-in` feature, and only while DJTA_STAND_IN names a JSON file {file name: ["genre; runner-up", "colour"]}
-/// (a third element, a float: the seconds that track takes).
+/// (a third element: a float, the seconds that track takes; "die"; or "note: ...", its audio_note).
 /// The models then count as there and each track scanned gets that genre and colour (a name not listed: House, Red)
 /// instead of running them. A release build (`--features tf`) has none of this.
 fn stand_in_on() -> bool {
@@ -1410,6 +1420,8 @@ pub(crate) fn stand_in(path: &str) -> Option<Json> {
     let table = pyjson::loads(&std::fs::read_to_string(file).ok()?).ok()?;
     let name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (mut genre, mut colour) = ("House".to_string(), "Red".to_string());
+    let mut note = Json::Null;
+    let found = if bpmfit::on().unwrap_or(true) { Json::Float(124.0) } else { Json::Null };
     if let Json::Object(o) = &table
         && let Some((_, Json::List(l))) = o.iter().find(|(k, _)| *k == name)
         && let [Json::Str(g), Json::Str(c), rest @ ..] = l.as_slice()
@@ -1418,6 +1430,12 @@ pub(crate) fn stand_in(path: &str) -> Option<Json> {
         // a third element: the seconds this track takes (a scan still running when the test stops it)
         if let [Json::Float(t)] = rest {
             std::thread::sleep(std::time::Duration::from_secs_f64(*t));
+        }
+        // "note: ...": the note of a file only partly readable
+        if let [Json::Str(n)] = rest
+            && let Some(n) = n.strip_prefix("note: ")
+        {
+            note = Json::Str(n.into());
         }
         // "die": the worker process analysing it ends at once (a worker the system killed), the binary itself not
         if let [Json::Str(d)] = rest
@@ -1431,7 +1449,7 @@ pub(crate) fn stand_in(path: &str) -> Option<Json> {
     let o = |v: Vec<(&str, Json)>| Json::Object(v.into_iter().map(|(k, x)| (k.to_string(), x)).collect());
     let genres = genre.split("; ").enumerate()
         .map(|(i, g)| o(vec![("genre", s(g)), ("score", Json::Float(0.8 - 0.05 * i as f64))])).collect();
-    Some(o(vec![("type", s("track")), ("duration", s("0:03")), ("bpm", Json::Float(124.0)),
+    Some(o(vec![("type", s("track")), ("duration", s("0:03")), ("audio_note", note), ("bpm", Json::Float(124.0)), ("bpm_essentia", found),
                 ("bpm_confidence", Json::Float(3.0)),
                 ("loudness", o(vec![("integrated_lufs", Json::Float(-9.0)), ("loudness_range_lu", Json::Float(4.0))])),
                 ("dj_genre", Json::List(genres)),
@@ -1551,17 +1569,22 @@ fn keys(ns: &Namespace, note: &dyn Fn()) -> R {
 
 /// keys.backfill: the CNN key for scanned tracks without one (all of them with rescan).
 fn keys_backfill(con: &mut Con, rescan: bool, workers: Option<i64>) -> Result<Json, Error> {
+    let rows = keyless(con, rescan)?;
+    let todo: Vec<String> = rows.iter().filter(|p| Path::new(p).exists()).cloned().collect();
+    fill_keys(con, &todo, rows.len() - todo.len(), workers)
+}
+
+/// The scanned tracks without a CNN key (all of them with `rescan`), on disk or not.
+fn keyless(con: &mut Con, rescan: bool) -> Result<Vec<String>, Error> {
     let q = format!("SELECT path FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%'){} ORDER BY path",
                     if rescan { "" } else { " AND cnn_camelot IS NULL" });
-    let rows = con.query(&q, &[]).map_err(sql)?;
-    let mut todo: Vec<Json> = vec![];
-    for r in &rows {
-        let Some(Value::Text(p)) = r.first() else { return bad_value() };
-        if Path::new(p).exists() {
-            todo.push(Json::Str(p.clone()));
-        }
-    }
-    let missing = rows.len() - todo.len();
+    con.query(&q, &[]).map_err(sql)?.into_iter()
+        .map(|mut r| match r.pop() { Some(Value::Text(p)) => Ok(p), _ => bad_value() }).collect()
+}
+
+/// The CNN key of these tracks into their rows, on worker processes; `missing` more aren't on disk.
+fn fill_keys(con: &mut Con, todo: &[String], missing: usize, workers: Option<i64>) -> Result<Json, Error> {
+    let todo: Vec<Json> = todo.iter().map(|p| Json::Str(p.clone())).collect();
     host::log(&format!("{} tracks need the CNN key{}", todo.len(),
                        if missing > 0 { format!(" ({missing} more aren't on disk)") } else { String::new() }));
     let int = |n: usize| Json::Int(n as i64);
@@ -1605,18 +1628,23 @@ fn keys_backfill(con: &mut Con, rescan: bool, workers: Option<i64>) -> Result<Js
                          ("minutes".into(), Json::Float(analysis::np::py_round(t0.elapsed().as_secs_f64() / 60.0, 1)))]))
 }
 
-fn regenre(note: &dyn Fn()) -> R {
-    let mut con = db()?;
-    let bpm_sql = "COALESCE(traktor_bpm, bpm)";
-    let rows = con.query(&format!("SELECT path, {bpm_sql} FROM tracks WHERE type='track' \
-                                   AND (error IS NULL OR error LIKE 'tags:%')"), &[]).map_err(sql)?;
+/// What `cached_genres` found.
+struct CachedGenres {
+    /// each path's genres and scores, best first; None: the file is gone or has no cached scores
+    genres: std::collections::HashMap<String, Option<Vec<(Value, Value)>>>,
+    /// the paths found, and their embeddings one after the other
+    paths: Vec<String>,
+    x: Vec<f64>,
+}
+
+/// The genres of these tracks (path, BPM) from the analysis cache's scores, by today's genre rules.
+fn cached_genres(rows: &[Vec<Value>]) -> Result<CachedGenres, Error> {
     let rules = dj_rules()?;
-    let model = my_genre_model()?;
     let mut cache: Option<Con> = None;
     let (mut effnet, mut maest): (Option<Vec<String>>, Option<Vec<String>>) = (None, None);
     let mut genres = std::collections::HashMap::new();
     let (mut paths, mut x): (Vec<String>, Vec<f64>) = (vec![], vec![]);
-    for r in &rows {
+    for r in rows {
         let Value::Text(p) = &r[0] else { return bad_value() };
         if genres.contains_key(p) {
             continue; // the same row twice: Python reads the cache again and gets the same
@@ -1677,6 +1705,60 @@ fn regenre(note: &dyn Fn()) -> R {
         paths.push(p.clone());
         x.extend(f32s(&emb)?);
     }
+    Ok(CachedGenres { genres, paths, x })
+}
+
+/// The genres of tracks whose BPM changed, again at the new one, as `regenre` works them out; a genre set by hand
+/// stays. What can't be worked out (no cached scores, the file not there, the models gone) keeps its genres with a line
+/// saying so: the BPM is saved either way.
+fn regenre_at_new_bpm(con: &mut Con, paths: &[String]) -> Result<(), Error> {
+    let mut rows = vec![];
+    for p in paths {
+        rows.extend(con.query("SELECT path, COALESCE(traktor_bpm, bpm), genre FROM tracks WHERE path=? AND type='track' \
+                               AND (error IS NULL OR error LIKE 'tags:%')", &[Value::Text(p.clone())]).map_err(sql)?);
+    }
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let tracks = |n: usize| format!("{n} track{}", if n == 1 { "" } else { "s" });
+    let found = match cached_genres(&rows) {
+        Ok(g) => g.genres,
+        Err(e) => {
+            host::log(&format!("New BPM for {}, but the genres couldn't be worked out again ({}): run `dj-track-analyzer \
+                                regenre` once that's fixed", tracks(rows.len()), system_exit(&e).unwrap_or_else(|| format!("{e:?}"))));
+            return Ok(());
+        }
+    };
+    let mut done = 0;
+    for r in &rows {
+        let Value::Text(p) = &r[0] else { return bad_value() };
+        let Some(Some(g)) = found.get(p) else { continue };
+        library::scanloop::put_genres(con, p, g)?;
+        done += 1;
+    }
+    con.commit().map_err(sql)?;
+    colledit::apply_manual(con, &db_path().to_string_lossy())?;
+    let mut changed = 0;
+    for r in &rows {
+        let now = con.query("SELECT genre FROM tracks WHERE path=?", &[r[0].clone()]).map_err(sql)?;
+        changed += now.first().is_some_and(|n| n[0] != r[2]) as usize;
+    }
+    if done > 0 {
+        host::log(&format!("New BPM for {}: genres worked out again, {changed} with another top genre", tracks(done)));
+    }
+    if done < rows.len() {
+        host::log(&format!("New BPM for {} whose file or saved scores aren't there: genres left as they were", tracks(rows.len() - done)));
+    }
+    Ok(())
+}
+
+fn regenre(note: &dyn Fn()) -> R {
+    let mut con = db()?;
+    let bpm_sql = "COALESCE(traktor_bpm, bpm)";
+    let rows = con.query(&format!("SELECT path, {bpm_sql} FROM tracks WHERE type='track' \
+                                   AND (error IS NULL OR error LIKE 'tags:%')"), &[]).map_err(sql)?;
+    let model = my_genre_model()?;
+    let CachedGenres { genres, paths, x } = cached_genres(&rows)?;
     // refresh_my_genres' predictions: the same rows, the same cache hits (paths in the query's order)
     let mut fits = None;
     let mode = my_genres_mode(model.as_ref().is_some_and(|m| m.2))?;
@@ -2274,6 +2356,8 @@ pub(crate) mod zipread;
 #[path = "tflib.rs"]
 pub(crate) mod tflib;
 
+#[path = "bpmfit.rs"]
+mod bpmfit;
 #[path = "scanhost.rs"]
 pub(crate) mod scanhost;
 
@@ -2892,7 +2976,7 @@ fn set_json(d: &sp::Built) -> Vec<(String, Json)> {
 fn set_to_traktor(d: &sp::Built, name: &str, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
         let paths: Vec<String> = d.rows.iter().map(|r| r.path.clone()).collect();
-        let mut out = rbsync::write_playlists(&[(name.to_string(), Some(paths))], sp::FOLDER, None, dry, true, "the set playlist", false)?;
+        let mut out = rbsync::write_playlists(&[(name.to_string(), Some(paths))], sp::FOLDER, None, dry, true, "the set playlist", Default::default())?;
         let missing: std::collections::HashSet<String> = match jget(&Json::Object(out.clone()), "missing") {
             Some(Json::List(l)) => l.iter().filter_map(|v| jstr(Some(v))).collect(),
             _ => Default::default(),
@@ -2933,7 +3017,7 @@ fn set_to_traktor(d: &sp::Built, name: &str, nml: Option<&str>, dry: bool) -> Re
 /// remove(name, nml, dry_run) for Traktor.
 fn set_remove(name: &str, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
-        let out = rbsync::write_playlists(&[(name.to_string(), None)], sp::FOLDER, None, dry, true, "removing the playlist", false)?;
+        let out = rbsync::write_playlists(&[(name.to_string(), None)], sp::FOLDER, None, dry, true, "removing the playlist", Default::default())?;
         if matches!(jget(&Json::Object(out.clone()), "removed"), Some(Json::List(l)) if l.is_empty()) {
             return tk::exit(format!("No playlist '{name}' in Rekordbox's '{}' folder", sp::FOLDER));
         }
@@ -3005,6 +3089,12 @@ const CRATE_FOLDER: &str = "Crates (Track Analyzer)";
 
 fn crate_name(name: &str, tempo: Option<f64>) -> String {
     match tempo { Some(b) => format!("{name} @{}", library::tempo::fmt_g(b)), None => name.to_string() }
+}
+
+/// Whether a playlist in the crates' folder is a tempo view's ("Peak @145"). They go with the view: a sync takes out
+/// those of any view but the one loaded.
+fn view_crate(name: &str) -> bool {
+    CRATES.iter().any(|(c, _, _)| name.strip_prefix(c).and_then(|r| r.strip_prefix(" @")).is_some_and(|b| b.parse::<f64>().is_ok()))
 }
 
 struct Crate {
@@ -3098,15 +3188,20 @@ fn crates_text(lib: &str, pool: usize, in_any: i64, cs: &[Crate], limit: i64) ->
     out.join("\n")
 }
 
+/// The BPM of a loaded tempo view's record.
+fn view_tempo(st: Option<&Json>) -> Option<f64> {
+    match jget(st?, "bpm")? { Json::Float(f) => Some(*f), Json::Int(i) => Some(*i as f64), _ => None }
+}
+
 fn crates_undo(tempo: Option<f64>) -> String {
     format!("dj-track-analyzer crates --remove{}", tempo.map_or(String::new(), |b| format!(" --tempo {}", library::tempo::fmt_g(b))))
 }
 
-/// crates_to_traktor(d, nml, dry_run) for Traktor.
-fn crates_to_traktor(cs: &[Crate], tempo: Option<f64>, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
+/// crates_to_traktor(d, nml, dry_run) for Traktor. `sync`: other views' crates go (`view_crate`).
+fn crates_to_traktor(cs: &[Crate], tempo: Option<f64>, nml: Option<&str>, dry: bool, sync: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
         let lists = cs.iter().map(|c| (c.name.clone(), Some(c.tracks.iter().map(|t| t.path.clone()).collect()))).collect();
-        let mut out = rbsync::write_playlists(&rbsync::dedup(lists), CRATE_FOLDER, None, dry, false, "the crate playlists", false)?;
+        let mut out = rbsync::write_playlists(&rbsync::dedup(lists), CRATE_FOLDER, None, dry, false, "the crate playlists", Default::default())?;
         let n = jget(&Json::Object(out.clone()), "not_in_rekordbox").cloned().unwrap_or(Json::Int(0));
         tk::put(&mut out, "not_in_traktor", n);
         tk::put(&mut out, "undo", Json::Str(crates_undo(tempo)));
@@ -3129,6 +3224,9 @@ fn crates_to_traktor(cs: &[Crate], tempo: Option<f64>, nml: Option<&str>, dry: b
         new = sp::with_playlist(&new, &c.name, Some(&sp::playlist_node(&c.name, &got, CRATE_FOLDER)), CRATE_FOLDER, false)?.0;
         written.push((c.name.clone(), Json::Int(got.len() as i64)));
     }
+    if sync {
+        new = sp::prune_folder(&new, CRATE_FOLDER, |n| !view_crate(n) || cs.iter().any(|c| c.name == n))?.0;
+    }
     let mut stats = vec![
         ("folder".to_string(), Json::Str(CRATE_FOLDER.into())), ("playlists".into(), Json::Object(written)),
         ("not_in_traktor".into(), Json::Int(missing)),
@@ -3142,7 +3240,7 @@ fn crates_to_traktor(cs: &[Crate], tempo: Option<f64>, nml: Option<&str>, dry: b
 fn crates_remove(tempo: Option<f64>, nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     if tk::app()? == "rekordbox" {
         let lists = rbsync::dedup(CRATES.iter().map(|(n, _, _)| (crate_name(n, tempo), None)).collect());
-        let out = rbsync::write_playlists(&lists, CRATE_FOLDER, None, dry, true, "removing the crates", false)?;
+        let out = rbsync::write_playlists(&lists, CRATE_FOLDER, None, dry, true, "removing the crates", Default::default())?;
         if matches!(jget(&Json::Object(out.clone()), "removed"), Some(Json::List(l)) if l.is_empty()) {
             return tk::exit(format!("No crate playlists for this library in Rekordbox's '{CRATE_FOLDER}' folder"));
         }
@@ -3183,7 +3281,7 @@ fn crates(ns: &Namespace, note: &dyn Fn()) -> R {
     let mut out = crates_json(&lib, pool, &cs);
     let traktor = truthy(ns, "traktor");
     if traktor {
-        out.push(("traktor".into(), crates_to_traktor(&cs, tempo, nml.as_deref(), dry)?));
+        out.push(("traktor".into(), crates_to_traktor(&cs, tempo, nml.as_deref(), dry, false)?));
     }
     let json = truthy(ns, "json");
     if json {
@@ -3888,6 +3986,15 @@ fn tempo(ns: &Namespace) -> R {
         return Ok(Done::Code(ExitCode::SUCCESS));
     }
     let bpm = match opt_f(ns, "bpm")? { Some(b) if b.is_finite() => b, _ => return internal() };
+    // load --previous goes back to the view before the last switch, not to --bpm: the line names that one
+    let bpm = if action == "load" && truthy(ns, "previous") {
+        tk::tempo_state().ok().flatten().and_then(|st| match jget(&st, "previous") {
+            Some(Json::List(l)) => l.last().and_then(jnum),
+            _ => None,
+        }).unwrap_or(bpm)
+    } else {
+        bpm
+    };
     let said = std::cell::Cell::new(false);
     let line = format!("Library: tempo view, every track stretched to {} BPM ({})", tt::fmt_g(bpm), view_home(bpm).display());
     let say = || if !said.replace(true) {
@@ -3927,25 +4034,15 @@ fn tempo(ns: &Namespace) -> R {
 fn traktor(ns: &Namespace, note: &dyn Fn()) -> R {
     let rb = tk::app()? == "rekordbox";
     let nml = opt_str(ns, "nml")?;
-    if truthy(ns, "undo") && rb {
-        note();
-        let b = rbsync::undo(None, truthy(ns, "force"))?;
-        print_json(&Json::Object(vec![
-            ("restored_from".into(), Json::Str(b)),
-            ("collection".into(), Json::Str(rbsync::find(None)?.display().to_string())),
-        ]));
-        return Ok(Done::Code(ExitCode::SUCCESS));
-    }
     if truthy(ns, "undo") {
         note();
-        let path = tk::find_collection(nml.as_deref())?;
-        tk::refuse_if_tempo_view(&path)?;
-        tk::check_closed(false, "these changes")?;
-        let b = library::write::undo(&path, truthy(ns, "force"), tk::BACKUP_PREFIX)?;
-        print_json(&Json::Object(vec![
-            ("restored_from".into(), Json::Str(b.display().to_string())),
-            ("collection".into(), Json::Str(path.display().to_string())),
-        ]));
+        let u = undo_last(nml.as_deref(), rb, truthy(ns, "force"), tk::BACKUP_PREFIX)?;
+        let path = if rb { rbsync::find(None)? } else { tk::find_collection(nml.as_deref())? };
+        let mut o = vec![("restored_from".to_string(), Json::Str(u.backup.clone())), ("collection".into(), Json::Str(path.display().to_string()))];
+        if u.approvals() > 0 {
+            o.push(("approvals_restored".into(), Json::Int(u.approvals() as i64)));
+        }
+        print_json(&Json::Object(o));
         return Ok(Done::Code(ExitCode::SUCCESS));
     }
     let dry = truthy(ns, "dry_run");
@@ -4013,7 +4110,8 @@ pub(super) fn set_genre_picks(paths: &[String], on: bool) -> Result<Json, Error>
 }
 
 /// The sync step `genre_picks` (either DJ app: `write` takes {path: genre}): the marked tracks' genres from the
-/// analysis, the files' tags left alone; the marks go once written.
+/// analysis, the files' tags left alone; the marks go once written, kept with the write's backup for the sync's undo
+/// (`genre_picks_back`).
 fn genre_picks_step(dry: bool, write: impl FnOnce(HashMap<String, String>) -> Result<Vec<(String, Json)>, Error>)
                     -> Result<Vec<(String, Json)>, Error> {
     let picks = genre_picks()?;
@@ -4024,9 +4122,73 @@ fn genre_picks_step(dry: bool, write: impl FnOnce(HashMap<String, String>) -> Re
     }
     let out = write(these)?;
     if !dry {
+        if let Some((_, b @ Json::Str(_))) = out.iter().find(|(k, _)| k == "backup") {
+            let was = Json::Object(vec![("backup".into(), b.clone()), ("paths".into(), Json::List(picks.iter().cloned().map(Json::Str).collect()))]);
+            keep_written(GENRES_WRITTEN, was)?;
+        }
         set_genre_picks(&picks, false)?;
     }
     Ok(out)
+}
+
+/// The genres marked before the write that made this backup, marked again: it was undone. A genres-last-written.json
+/// that isn't there, is another write's or can't be read brings nothing back.
+fn genre_picks_back(backup: &str) -> Result<(), Error> {
+    let Some(was) = written_of(GENRES_WRITTEN, backup) else { return Ok(()) };
+    if let Some(Json::List(l)) = jget(&was, "paths") {
+        let paths: Vec<String> = l.iter().filter_map(|p| match p { Json::Str(p) => Some(p.clone()), _ => None }).collect();
+        set_genre_picks(&paths, true)?;
+    }
+    forget_written(GENRES_WRITTEN, backup)
+}
+
+// What a write used up of your approvals (cues, grid fixes, accepted genres), kept for its undo: one file a kind, its
+// newest write's record {"backup", ...} at the top, the writes before it that can still be undone in "earlier".
+
+/// How many writes' approvals are kept a kind (as many as Rekordbox has backups).
+const KEEP_WRITTEN: usize = 10;
+
+/// A file's records, newest first; a file that isn't there or can't be read has none.
+fn written_records(file: &str) -> Vec<Json> {
+    let Some(Json::Object(mut top)) = std::fs::read_to_string(host::home().join(file)).ok().and_then(|t| pyjson::loads(&t).ok()) else { return vec![] };
+    let earlier = match top.iter().position(|(k, _)| k == "earlier") {
+        Some(i) => match top.remove(i).1 { Json::List(l) => l, _ => vec![] },
+        None => vec![],
+    };
+    std::iter::once(Json::Object(top)).chain(earlier).collect()
+}
+
+fn record_backup(r: &Json) -> Option<&str> {
+    match r { Json::Object(_) => match jget(r, "backup") { Some(Json::Str(b)) => Some(b), _ => None }, _ => None }
+}
+
+fn save_records(file: &str, mut records: Vec<Json>) -> Result<(), Error> {
+    let f = host::home().join(file);
+    if records.is_empty() {
+        let _ = std::fs::remove_file(f);
+        return Ok(());
+    }
+    let mut top = records.remove(0);
+    if let Json::Object(o) = &mut top
+        && !records.is_empty()
+    {
+        o.push(("earlier".into(), Json::List(records)));
+    }
+    Ok(std::fs::write(f, pyjson::dumps(&top))?)
+}
+
+/// A write's record added; the ones whose backup is gone or put back are dropped.
+fn keep_written(file: &str, record: Json) -> Result<(), Error> {
+    let old = written_records(file).into_iter().filter(|r| record_backup(r).is_some_and(|b| Path::new(b).exists()));
+    save_records(file, std::iter::once(record).chain(old).take(KEEP_WRITTEN).collect())
+}
+
+fn written_of(file: &str, backup: &str) -> Option<Json> {
+    written_records(file).into_iter().find(|r| record_backup(r) == Some(backup))
+}
+
+fn forget_written(file: &str, backup: &str) -> Result<(), Error> {
+    save_records(file, written_records(file).into_iter().filter(|r| record_backup(r) != Some(backup)).collect())
 }
 
 /// sync's genres with genres_from_analysis: {path: the hand genre, else my_genre, else multi_genre} of the tracks
@@ -4157,8 +4319,11 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
         text.clone()
     };
     if !update_genres && make_smartlists {
+        let there = library::write::genres_in(&text, &scanned)?;
         for p in &scanned {
             let g = if from_analysis { analysed.get(p).cloned() } else if Path::new(p).exists() { library::write::file_genre(p) } else { None };
+            let g = g.filter(|g| !g.is_empty())
+                .or_else(|| there.get(p).filter(|_| library::write::keeps_genre(from_analysis, p)).cloned());
             if let Some(g) = g {
                 for x in g.split(';') {
                     let x = library::py::strip(x);
@@ -4192,12 +4357,17 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
             stats.push(("genre_tags_without_smartlist".into(), Json::Int(other.len() as i64)));
         }
         if !lists.is_empty() {
+            let gone: Vec<String> = sp::folder_names(&new_text, GENRE_FOLDER)?.into_iter().filter(|n| !lists.contains(n)).collect();
             let (t, replaced) = library::traktor::install_smartlists(&new_text, &lists, &rules, GENRE_FOLDER)?;
+            let how = if t == new_text { "already up to date" } else if replaced { "replaced" } else { "added" };
             new_text = t;
             let mut shown = lists.clone();
             shown.sort_by_cached_key(|s| py_lower(s));
             stats.push(("smartlists".into(), Json::List(shown.into_iter().map(Json::Str).collect())));
-            stats.push(("smartlist_folder".into(), Json::Str(format!("{} ({})", GENRE_FOLDER, if replaced { "replaced" } else { "added" }))));
+            stats.push(("smartlist_folder".into(), Json::Str(format!("{GENRE_FOLDER} ({how})"))));
+            if !gone.is_empty() {
+                stats.push(("smartlists_removed".into(), Json::List(gone.into_iter().map(Json::Str).collect())));
+            }
         } else {
             stats.push(("smartlists".into(), Json::List(vec![])));
             stats.push(("note".into(), Json::Str("No genre tags found in the scanned files yet. Run `dj-track-analyzer tag` first.".into())));
@@ -4221,8 +4391,12 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
 const SYNC_STEPS: [&str; 9] = ["tracks", "colours", "genres", "genre_picks", "hype", "cues", "grids", "crates", "samples"];
 const SYNC_LAST: &str = "sync-last.json";
 const GRIDS_WRITTEN: &str = "grids-last-written.json";
+const GENRES_WRITTEN: &str = "genres-last-written.json";
 const COPY_STEPS: [&str; 7] = ["tracks", "genres", "colours", "cues", "grids", "playlists", "samples"];
 const COPY_LAST: &str = "copy-last.json";
+const CUES_WRITTEN: &str = "cues-last-written.json";
+/// The top-level folders a copy makes: into Rekordbox, into Traktor.
+const COPY_FOLDERS: [&str; 2] = ["From Traktor (Track Analyzer)", "From Rekordbox (Track Analyzer)"];
 const TRAKTOR_UNDO: &str = "dj-track-analyzer traktor --undo";
 
 fn system_exit(e: &Error) -> Option<String> {
@@ -4573,17 +4747,68 @@ fn sync_cues(nml: Option<&str>, dry: bool, todo: Vec<(String, library::cues::Tod
     tk::put(&mut stats, "changed", Json::Bool(changed));
     if !dry && changed {
         let mut con = db()?;
-        cue_tables(&mut con)?;
-        for p in &done {
-            exec(&mut con, "INSERT OR REPLACE INTO cue_written SELECT * FROM cue_plan WHERE path=?", &[Value::Text(p.clone())])?;
-            exec(&mut con, "DELETE FROM cue_plan WHERE path=?", &[Value::Text(p.clone())])?;
-        }
-        con.commit().map_err(sql)?;
+        cues_after_write(&mut con, &done, stats.iter().find(|(k, _)| k == "backup").map(|(_, v)| v))?;
         colledit::log_feedback(&mut con, "cue_unticked", &unticked)?;
         con.commit().map_err(sql)?;
         stats.push(("undo".into(), Json::Str(TRAKTOR_UNDO.into())));
     }
     Ok(stats)
+}
+
+/// cues._mark_written: the written approvals (`done`: their tracks) moved from cue_plan into cue_written, and kept as they
+/// were with the write's backup, for its undo (`cues_back`).
+fn cues_after_write(con: &mut Con, done: &[String], backup: Option<&Json>) -> Result<(), Error> {
+    cue_tables(con)?;
+    let (mut plans, mut before) = (vec![], vec![]);
+    for p in done {
+        let key = [Value::Text(p.clone())];
+        for r in con.query("SELECT * FROM cue_plan WHERE path=?", &key).map_err(sql)? {
+            let Value::Text(t) = &r[2] else { return bad_value() };
+            plans.push((p.clone(), Json::Object(vec![("grid".into(), value_json(&r[1])), ("plan".into(), crate::fail::loads(t)?), ("at".into(), value_json(&r[3]))])));
+        }
+        for r in con.query("SELECT * FROM cue_written WHERE path=?", &key).map_err(sql)? {
+            before.push(Json::List(r.iter().map(value_json).collect()));
+        }
+    }
+    if let Some(b @ Json::Str(_)) = backup
+        && !plans.is_empty()
+    {
+        keep_written(CUES_WRITTEN, Json::Object(vec![("backup".into(), b.clone()), ("plans".into(), Json::Object(plans)), ("written".into(), Json::List(before))]))?;
+    }
+    for p in done {
+        exec(con, "INSERT OR REPLACE INTO cue_written SELECT * FROM cue_plan WHERE path=?", &[Value::Text(p.clone())])?;
+        exec(con, "DELETE FROM cue_plan WHERE path=?", &[Value::Text(p.clone())])?;
+    }
+    con.commit().map_err(sql)
+}
+
+/// The cue approvals of the write that made this backup, approved again: it was undone. How many tracks' (None: none were
+/// kept for it). cue_written goes back too, or the next sync would put the undone cues in again as "restored", also
+/// after you cleared the approval.
+fn cues_back(backup: &str) -> Result<Option<usize>, Error> {
+    let Some(saved) = written_of(CUES_WRITTEN, backup) else { return Ok(None) };
+    let Some(Json::Object(plans)) = jget(&saved, "plans") else { return bad_value() };
+    let mut con = db()?;
+    cue_tables(&mut con)?;
+    let cell = |v: Option<&Json>| v.and_then(json_value).map_or_else(bad_value, Ok);
+    for (p, v) in plans {
+        let Some(plan) = jget(v, "plan") else { return bad_value() };
+        exec(&mut con, "INSERT OR REPLACE INTO cue_plan VALUES (?,?,?,?)",
+             &[Value::Text(p.clone()), cell(jget(v, "grid"))?, Value::Text(pyjson::dumps(plan)), cell(jget(v, "at"))?])?;
+    }
+    if let Some(Json::List(rows)) = jget(&saved, "written") {
+        for (p, _) in plans {
+            exec(&mut con, "DELETE FROM cue_written WHERE path=?", &[Value::Text(p.clone())])?;
+        }
+        for r in rows {
+            let Json::List(c) = r else { return bad_value() };
+            let vals = c.iter().map(|x| cell(Some(x))).collect::<Result<Vec<_>, Error>>()?;
+            exec(&mut con, "INSERT INTO cue_written VALUES (?,?,?,?)", &vals)?;
+        }
+    }
+    con.commit().map_err(sql)?;
+    forget_written(CUES_WRITTEN, backup)?;
+    Ok(Some(plans.len()))
 }
 
 /// cues._grid_key(bpm, grid_ms).
@@ -4690,7 +4915,7 @@ fn grids_after_write(con: &mut Con, todo: &[GridRow], done: &[(String, Json, f64
     }).collect();
     let before = Json::Object(vec![("backup".into(), backup), ("plans".into(), Json::Object(plans)),
                                    ("cue_plan".into(), rows(con, "cue_plan")?), ("cue_ignore".into(), rows(con, "cue_ignore")?)]);
-    std::fs::write(host::home().join(GRIDS_WRITTEN), pyjson::dumps(&before))?;
+    keep_written(GRIDS_WRITTEN, before)?;
     for (p, shift, bpm, g) in done {
         let sh = match shift { Json::Int(i) => *i as f64, Json::Float(f) => *f, _ => return bad_value() };
         shift_cue_rows(con, p, sh, *bpm, *g)?;
@@ -4791,30 +5016,69 @@ fn sync_samples(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, Err
     }
 }
 
-/// traktor.undo(nml, force) with this backup prefix: the backup restored.
+/// Why a backup made over a tempo view that has been switched back since isn't put back.
+const OVER_A_VIEW: &str = "Not undone: the newest backup was made while a tempo view was loaded, and that view has been switched back \
+    since. It would put the view's genres, colours and hype in again. Nothing was changed.";
+
+/// traktor.undo(nml, force) with this backup prefix: the backup restored. Not while a tempo view is loaded, but for crates
+/// a sync wrote over it: their backup holds the view too.
 fn traktor_undo(nml: Option<&str>, force: bool, prefix: &str) -> Result<String, Error> {
     let path = tk::find_collection(nml)?;
-    tk::refuse_if_tempo_view(&path)?;
+    let over_view = match (tk::tempo_view_in(&path)?, library::write::latest_backup(&path, prefix)) {
+        (Some(st), Some(b)) if prefix == sp::BACKUP_PREFIX => {
+            library::traktor::read_text(&b)?.contains(&format!("NAME=\"{}\"", library::traktor::esc(&tk::view_folder(&st)?)))
+        }
+        (None, Some(b)) if prefix == sp::BACKUP_PREFIX && holds_a_view(&library::traktor::read_text(&b)?) => return tk::exit(OVER_A_VIEW),
+        _ => false,
+    };
+    if !over_view {
+        tk::refuse_if_tempo_view(&path)?;
+    }
     tk::check_closed(false, "these changes")?;
     Ok(library::write::undo(&path, force, prefix)?.display().to_string())
 }
 
-/// grids-last-written.json as gridfix.undo_write reads it: None where it's missing or not JSON; a shape Python would
-/// raise on is a hand-off (checked before the undo restores anything).
-fn grids_written() -> Result<Option<Json>, Error> {
-    let Ok(t) = std::fs::read_to_string(host::home().join(GRIDS_WRITTEN)) else { return Ok(None) };
-    let Ok(v) = pyjson::loads(&t) else { return Ok(None) };
-    let ok = matches!(v, Json::Object(_)) && (match jget(&v, "plans") {
+/// Whether a collection's text has a tempo view's genre folder (`tk::view_folder`, any BPM).
+fn holds_a_view(text: &str) -> bool {
+    text.split("NAME=\"Genres @").skip(1).any(|r| r.split('"').next().is_some_and(|n| n.ends_with(" (Track Analyzer)")))
+}
+
+/// The newest backup of this kind put back (its path), and how many tracks' approvals its write had used that are
+/// approved again.
+struct Undone {
+    backup: String,
+    grids: Option<usize>,
+    cues: Option<usize>,
+}
+
+impl Undone {
+    fn approvals(&self) -> usize {
+        self.grids.unwrap_or(0) + self.cues.unwrap_or(0)
+    }
+}
+
+/// Every undo of a write goes through here: the library, then the approvals (cues, grid fixes, accepted genres) the write
+/// had taken. grids-last-written.json is read before the restore, so a malformed one stops the undo instead of failing
+/// after it (Python read it after).
+fn undo_last(nml: Option<&str>, rekordbox: bool, force: bool, prefix: &str) -> Result<Undone, Error> {
+    grids_written()?;
+    let backup = if rekordbox { rbsync::undo(None, force)? } else { traktor_undo(nml, force, prefix)? };
+    let (grids, cues) = (grids_back(&backup)?, cues_back(&backup)?);
+    genre_picks_back(&backup)?;
+    Ok(Undone { backup, grids, cues })
+}
+
+/// grids-last-written.json as gridfix.undo_write reads it: one that's missing or not JSON is fine, a shape it can't put back
+/// isn't (checked before the undo restores anything).
+fn grids_written() -> Result<(), Error> {
+    let ok = written_records(GRIDS_WRITTEN).iter().all(|v| matches!(v, Json::Object(_)) && (match jget(v, "plans") {
         Some(Json::Object(ps)) => ps.iter().all(|(_, p)| ["bpm", "grid_ms", "shift_ms", "at"].iter().all(|k| jget(p, k).is_some_and(|x| json_value(x).is_some()))),
         _ => false,
-    }) && ["cue_plan", "cue_ignore"].iter().all(|k| match jget(&v, k) {
+    }) && ["cue_plan", "cue_ignore"].iter().all(|k| match jget(v, k) {
         Some(Json::List(rows)) => rows.iter().all(|r| matches!(r, Json::List(c) if c.iter().all(|x| json_value(x).is_some()))),
         _ => false,
-    });
-    if !ok {
-        return bad_value();
-    }
-    Ok(Some(v))
+    }));
+    if ok { Ok(()) } else { bad_value() }
 }
 
 fn json_value(v: &Json) -> Option<Value> {
@@ -4828,21 +5092,10 @@ fn json_value(v: &Json) -> Option<Value> {
     })
 }
 
-/// gridfix.undo_write(nml) on Traktor: the backup restored.
-fn undo_write(nml: Option<&str>, rekordbox: bool) -> Result<String, Error> {
-    Ok(undo_write_n(nml, rekordbox)?.0)
-}
-
-/// gridfix.undo_write(nml): the backup restored and how many grid approvals came back (None: none were saved for it).
-/// grids-last-written.json is read before the restore, so a malformed one stops the undo instead of failing after it
-/// (Python read it after).
-fn undo_write_n(nml: Option<&str>, rekordbox: bool) -> Result<(String, Option<usize>), Error> {
-    let saved = grids_written()?;
-    let rf = if rekordbox { rbsync::undo(None, false)? } else { traktor_undo(nml, false, tk::BACKUP_PREFIX)? };
-    let Some(saved) = saved else { return Ok((rf, None)) };
-    if jget(&saved, "backup") != Some(&Json::Str(rf.clone())) {
-        return Ok((rf, None));
-    }
+/// gridfix.undo_write's approvals: the grid fixes (and the cue approvals they moved) from before the write that made this
+/// backup. How many (None: none were kept for it).
+fn grids_back(backup: &str) -> Result<Option<usize>, Error> {
+    let Some(saved) = written_of(GRIDS_WRITTEN, backup) else { return Ok(None) };
     let Some(Json::Object(plans)) = jget(&saved, "plans") else { return bad_value() };
     let mut con = db()?;
     grid_tables(&mut con)?;
@@ -4866,12 +5119,97 @@ fn undo_write_n(nml: Option<&str>, rekordbox: bool) -> Result<(String, Option<us
         }
     }
     con.commit().map_err(sql)?;
-    let _ = std::fs::remove_file(host::home().join(GRIDS_WRITTEN));
-    Ok((rf, Some(plans.len())))
+    forget_written(GRIDS_WRITTEN, backup)?;
+    Ok(Some(plans.len()))
 }
 
-/// sync.undo. On Traktor the crates step's backup is setplan's (collection.nml.before-set-…); on Rekordbox every
-/// step's is master.db's.
+/// The steps in a sync's record: (step, its backup), in the order they were written. None: not a list of those.
+fn sync_steps(last: &Json) -> Option<Vec<(String, String)>> {
+    let Json::Object(_) = last else { return None };
+    let Some(Json::List(steps)) = jget(last, "steps") else { return None };
+    steps.iter().map(|w| match w {
+        Json::Object(_) => match (jget(w, "step"), jget(w, "backup")) {
+            (Some(Json::Str(s)), Some(Json::Str(b))) => Some((s.clone(), b.clone())),
+            _ => None,
+        },
+        _ => None,
+    }).collect()
+}
+
+/// The steps not put back yet, oldest first.
+fn not_restored(all: &[(String, String)]) -> Vec<(String, String)> {
+    all.iter().filter(|(_, b)| !Path::new(&format!("{b}.restored")).exists()).cloned().collect()
+}
+
+/// On Traktor the crates step's backup is setplan's (collection.nml.before-set-…); on Rekordbox every step's is
+/// master.db's.
+fn sync_backup_prefix(step: &str) -> &'static str {
+    if step == "crates" { sp::BACKUP_PREFIX } else { tk::BACKUP_PREFIX }
+}
+
+/// An undo puts back the newest backup, whoever's it is: they have to be the sync's own (`todo`: `not_restored`), each
+/// step's in turn. Err: what to say when they aren't; nothing is restored then.
+fn only_the_syncs(nml: Option<&str>, rb: bool, todo: &[(String, String)]) -> Result<Result<(), String>, Error> {
+    let kinds: Vec<(Vec<&String>, Vec<String>)> = if rb {
+        vec![(todo.iter().map(|(_, b)| b).collect(), rbsync::to_undo()?)]
+    } else {
+        let path = tk::find_collection(nml)?;
+        [tk::BACKUP_PREFIX, sp::BACKUP_PREFIX].iter().map(|p| {
+            (todo.iter().filter(|(s, _)| sync_backup_prefix(s) == *p).map(|(_, b)| b).collect(),
+             library::write::backups(&path, p).iter().map(|b| b.display().to_string()).collect())
+        }).collect()
+    };
+    let file = if rb { "master.db" } else { "collection.nml" };
+    for (ours, there) in kinds {
+        if there.len() >= ours.len() && there[there.len() - ours.len()..].iter().eq(ours.iter().copied()) {
+            continue;
+        }
+        if let Some(gone) = ours.iter().find(|b| !Path::new(b).exists()) {
+            return Ok(Err(format!("Not undone: the sync's backup {} isn't there any more. Nothing was changed.", library::write::path_name(gone))));
+        }
+        let next = there.last().map_or("none", |b| library::write::path_name(b));
+        return Ok(Err(format!("Not undone: {file} was written again since the sync (the backup undo would put back now is {next}). \
+                               Nothing was changed. {}", if !rb && next.starts_with(sp::BACKUP_PREFIX) {
+            "That was a crates or set write, which has no undo of its own, so this sync can't be undone any more."
+        } else {
+            "Undo the latest change first, from Recent changes on the Setup tab."
+        })));
+    }
+    Ok(Ok(()))
+}
+
+/// Whether the page offers to undo the last sync or copy (`file`: its record): it went into the chosen app, some of it
+/// is still to put back, and nothing was written since. Anything that can't be read: no.
+fn sync_undoable(file: &Path, app: &str) -> bool {
+    let still = || -> Result<bool, Error> {
+        if !library::jobs::sync_record_of(&file.display().to_string(), app)? {
+            return Ok(false);
+        }
+        let Ok(last) = pyjson::loads(&std::fs::read_to_string(file)?) else { return Ok(false) };
+        let todo = not_restored(&sync_steps(&last).unwrap_or_default());
+        let Some((step, newest)) = todo.last() else { return Ok(false) };
+        let rb = app == "rekordbox";
+        if only_the_syncs(None, rb, &todo)?.is_err() {
+            return Ok(false);
+        }
+        if rb {
+            // a tempo view loaded now, or loaded or switched back since
+            return Ok(rbsync::offers_undo(Path::new(newest))? && !rbsync::view_came_after(Path::new(newest))?);
+        }
+        // a later write of another kind (a set, a tempo view) has a backup of its own name; in the same second as the
+        // sync's last one it counts as later, and the collection says whether it was
+        let path = tk::find_collection(None)?;
+        let stamp = |b: &str, p: &str| library::write::path_name(b).get(p.len()..p.len() + 15).map(str::to_string);
+        let at = stamp(newest, sync_backup_prefix(step));
+        let later = [tk::BACKUP_PREFIX, sp::BACKUP_PREFIX, TEMPO_BACKUP_PREFIX].iter()
+            .any(|p| library::write::latest_backup(&path, p).map(|b| b.display().to_string())
+                .is_some_and(|b| !todo.iter().any(|(_, ours)| *ours == b) && stamp(&b, p) >= at));
+        Ok(!later || library::write::unchanged_since(&path, Path::new(newest)))
+    };
+    still().unwrap_or(false)
+}
+
+/// sync.undo: every step's backup put back, the last one first. Checked before the first (`only_the_syncs`).
 fn sync_undo(nml: Option<&str>, force: bool, copy: bool) -> R {
     let app = tk::app()?;
     let rb = app == "rekordbox";
@@ -4891,27 +5229,17 @@ fn sync_undo(nml: Option<&str>, force: bool, copy: bool) -> R {
         None | Some(Json::Null) => return tk::exit("The last sync wrote to None; choose it on the Setup tab to undo it."),
         _ => return bad_value(),
     }
-    let Some(Json::List(steps)) = jget(&last, "steps") else { return bad_value() };
-    let mut all: Vec<(String, String)> = vec![];
-    for w in steps {
-        let (Some(Json::Str(s)), Some(Json::Str(b))) = (jget(w, "step"), jget(w, "backup")) else { return bad_value() };
-        all.push((s.clone(), b.clone()));
+    let Some(all) = sync_steps(&last) else { return bad_value() };
+    let mut todo = not_restored(&all);
+    if let Err(m) = only_the_syncs(nml, rb, &todo)? {
+        return tk::exit(m);
     }
-    let todo: Vec<&(String, String)> = all.iter().rev().filter(|(_, b)| !Path::new(&format!("{b}.restored")).exists()).collect();
-    if !copy && todo.iter().any(|(s, _)| s == "grids") {
-        grids_written()?;
-    }
-    let forced = |i: usize| force || i > 0 || todo.len() < all.len();
+    todo.reverse();
     let mut restored: Vec<Json> = vec![];
     for (i, (s, b)) in todo.iter().enumerate() {
-        let rf = if s == "grids" && !copy {
-            undo_write(nml, rb)?
-        } else if rb {
-            rbsync::undo(None, forced(i))?
-        } else {
-            let prefix = if s == "crates" { sp::BACKUP_PREFIX } else { tk::BACKUP_PREFIX };
-            traktor_undo(nml, forced(i), prefix)?
-        };
+        // the first always checks that the library is as its write left it, also when a step was undone by itself before;
+        // each one after it starts from the backup just put back
+        let rf = undo_last(nml, rb, force || i > 0, sync_backup_prefix(s))?.backup;
         if rf != *b {
             return tk::exit(format!("Undo stopped: restored {rf}, expected the sync's {b} (another write happened since). \
                                      Restored so far: {}.", restored.len() + 1));
@@ -4989,7 +5317,10 @@ fn sync(ns: &Namespace, note: &dyn Fn()) -> R {
                 "crates" => {
                     let ns2: Namespace = vec![("warmup_max_hype".into(), Json::Int(5)), ("peak_min_hype".into(), Json::Int(8)),
                                               ("closing_min_hype".into(), Json::Int(6))];
-                    crates_build(&ns2, None, nml).and_then(|(_, _, cs)| crates_to_traktor(&cs, None, nml, dry)).map(|j| match j {
+                    // while a tempo view is loaded its own crates ("@145"); the other steps say they wait
+                    let view = match tk::find_collection(nml) { Ok(p) => tk::tempo_view_in(&p)?, Err(_) => None };
+                    let tempo = view_tempo(view.as_ref());
+                    crates_build(&ns2, tempo, nml).and_then(|(_, _, cs)| crates_to_traktor(&cs, tempo, nml, dry, true)).map(|j| match j {
                         Json::Object(o) => o,
                         _ => vec![],
                     })
@@ -5453,17 +5784,23 @@ fn rb_playlists(rb: &RbSource) -> Result<Vec<RbList>, Error> {
     Ok(out)
 }
 
+/// A playlist a copy put there (its path "Folder / Playlist"), which the copy back leaves out. Only our two folders: a list
+/// of yours can be called "From the attic".
+fn copied_from_the_other(path: &str) -> bool {
+    COPY_FOLDERS.iter().any(|f| path.strip_prefix(f).is_some_and(|r| r.is_empty() || r.starts_with(" / ")))
+}
+
 /// sync._copy_playlists into Traktor, with _listed.
 fn copy_playlists(nml: Option<&str>, dry: bool, src: &Result<RbSource, String>, pending: &[String]) -> Result<Vec<(String, Json)>, Error> {
     let rb = match src {
         Ok(rb) => rb,
         Err(m) => return tk::exit(format!("Couldn't read Rekordbox's playlists: {m}")),
     };
-    let lists: Vec<RbList> = rb_playlists(rb)?.into_iter().filter(|p| !p.path.starts_with("From ")).collect();
+    let lists: Vec<RbList> = rb_playlists(rb)?.into_iter().filter(|p| !copied_from_the_other(&p.path)).collect();
     if lists.is_empty() {
         return tk::exit("Rekordbox has no playlists with tracks on disk");
     }
-    let folder = "From Rekordbox (Track Analyzer)";
+    let folder = COPY_FOLDERS[1];
     let pend: std::collections::HashSet<String> = pending.iter().map(|p| library::text::nfc(p)).collect();
     let path = tk::find_collection(nml)?;
     tk::refuse_if_tempo_view(&path)?;
@@ -5487,7 +5824,7 @@ fn copy_playlists(nml: Option<&str>, dry: bool, src: &Result<RbSource, String>, 
     }
     let items: Vec<(String, i64)> = written.iter().map(|(n, v)| (n.clone(), match v { Json::Int(i) => *i, _ => 0 })).collect();
     // a playlist gone from Rekordbox (or renamed there) goes from the folder too, as the copy into Rekordbox does
-    let (new, removed) = sp::prune_folder(&new, folder, &lists.iter().map(|p| p.path.clone()).collect::<Vec<_>>())?;
+    let (new, removed) = sp::prune_folder(&new, folder, |n| lists.iter().any(|p| p.path == n))?;
     let mut stats = vec![("folder".to_string(), Json::Str(folder.into())), ("playlists".into(), Json::Object(written)),
                          ("removed".into(), Json::List(removed.iter().cloned().map(Json::Str).collect())),
                          ("not_in_this_app".into(), Json::Int(missing))];

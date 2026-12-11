@@ -287,9 +287,16 @@ fn key_of(path: &str, version: &str) -> Result<String> {
     cache_key(path, version).map_err(Error::Io)
 }
 
-/// `cache_put`: `emb` and `styles` are float32 bytes.
+/// `cache_put`: `emb` and `styles` are float32 bytes. Another embedding than the one under this key is other audio: the
+/// key was moved to a replaced file by its length (`recover_key`), so the `deep` row moved with it goes, or the scan would
+/// take MAEST's scores from it (docs/notes/bugs.md).
 pub fn emb_put(sql: &mut dyn Sql, path: &str, version: &str, duration: f64, emb: &[u8], styles: &[u8]) -> Result<()> {
     let k = key_of(path, version)?;
+    if let Some(old) = sql.query("SELECT embedding, styles FROM emb WHERE k=?", &[Value::Text(k.clone())])?.first()
+        && (old[0].blob() != Some(emb) || old[1].blob() != Some(styles))
+    {
+        sql.execute("DELETE FROM deep WHERE k=?", &[Value::Text(k.clone())])?;
+    }
     sql.execute(
         "INSERT OR REPLACE INTO emb (k, path, duration, embedding, styles, ver) VALUES (?,?,?,?,?,?)",
         &[Value::Text(k), Value::Text(path.into()), Value::Real(duration), Value::Blob(emb.to_vec()),
@@ -322,6 +329,14 @@ pub fn deep_put(sql: &mut dyn Sql, path: &str, version: &str, maest: Option<&[u8
         &[Value::Text(key_of(path, version)?), Value::Text(path.into()), blob(maest), Value::Text(pyjson::dumps(moods)),
           text(instruments), text(extra), blob(maest_styles), Value::Text(version.into())],
     )?;
+    Ok(())
+}
+
+/// Drops every row of a file (its sound changed: nothing cached is of it any more); the caller commits.
+pub fn forget(sql: &mut dyn Sql, path: &str) -> Result<()> {
+    for table in ["emb", "deep"] {
+        sql.execute(&format!("DELETE FROM {table} WHERE path=?"), &[Value::Text(path.into())])?;
+    }
     Ok(())
 }
 

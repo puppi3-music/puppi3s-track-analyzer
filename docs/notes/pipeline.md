@@ -5,10 +5,20 @@ The Python files and functions named here are 1.x's: CLAUDE.md's table has the R
 names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
 
 ## How the analysis works
-- Decode once → stereo (loudness EBU R128), mono 44.1k (BPM via RhythmExtractor2013 multifeature, used raw,
-  folded into 85–220; key via the CNN (`keycnn.py`) and KeyExtractor `edma` → Camelot), mono 16k (models).
+- Decode once → stereo (loudness EBU R128), mono 44.1k (BPM via RhythmExtractor2013 multifeature,
+  folded into 85–220, then fitted to the whole track: next point; key via the CNN (`keycnn.py`) and KeyExtractor `edma` → Camelot), mono 16k (models).
 - Our key = `cnn_camelot`, else Essentia's (`collection.OUR_CAMELOT_SQL`, `our_camelot`, `our_key`); Essentia's
   key/camelot/key_strength stay stored because the colour model was trained on them.
+- **Our BPM is fitted to the whole track** (`dsp::bpmfit::refine`, 2026-12-10): from the rounded, folded BPM b, every tempo in
+  b ± 2.6 by 0.02. Envelope: log1p(100 * RMS) per 64 samples of the mono signal at 11025 Hz, its rises minus their mean. Score: the
+  sum of |DFT| at 1, 2 and 4 times the beat frequency over the whole track. The best tempo counts only at 2 times the median
+  score or more, else b stays. Then rounded, and folded after that (84.98 is 85, not 169.96). Only tracks: a mix's segments and a
+  tempo view keep theirs. Settings.json `bpm_mode: "essentia"` turns it off (Setup's "BPM measured", POST /api/bpm/use).
+  Vs Traktor on 509 tracks: Essentia's 449 right, fitted 506 (57 changed, none made worse; 507 without the 2x guard, in the
+  prototype). Fitting all 509 in a scan took 52 s on an M1 Pro. The 11025 Hz signal comes from a short low-pass, not `sinc_medium`:
+  3:16 with that, for the same BPMs.
+- **`bpm_essentia`** (collection.db): Essentia's BPM of a fitted row; NULL = not fitted. So it marks a row as done too, and the
+  switch can put Essentia's back (`bpm` = `bpm_essentia`, then NULL). `bpm_confidence` stays Essentia's.
 - **BPMs are whole numbers everywhere**: `analysis.round_bpm()` at measurement, Traktor's value as read
   (`load_traktor_info`), genre_bpm, the tempo view's source BPM, displays and CSVs (`collection.csv_value`).
   Traktor's own BPM/grid are never written.

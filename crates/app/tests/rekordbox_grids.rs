@@ -111,6 +111,29 @@ fn grid_fix_into_rekordbox_and_undo() {
     assert_eq!(num(at(&list(at(&a, "add"))[0], "ms")), 1000.0);
 }
 
+/// The page's Undo after writing grids names its write's backup: after another write since (here from the CLI) it
+/// refuses instead of undoing that one.
+#[test]
+fn page_grid_undo_refuses_after_another_write() {
+    let lib = library();
+    lib.scan(); // the edit needs the track scanned
+    let r = rb(&lib);
+    let web = lib.web();
+    approve(&web, &r.paths[0], 20.0);
+    let (code, w) = web.post("/api/grid/write", r#"{"dry_run": false}"#);
+    assert!(code == 200 && at(&w, "changed").truthy(), "{}", store::pyjson::dumps(&w));
+    let undo = body(vec![("backup", at(&w, "backup").clone())]);
+    lib.cli(&["edit", &r.paths[0], "--colour", "Red"]);
+    let (after_edit, dats) = (std::fs::read(&r.db).unwrap(), dats_now(&r));
+    let (code, u) = web.post("/api/grid/undo", &undo);
+    assert!(code != 200 && store::pyjson::dumps(&u).contains("written again since"), "{code} {}", store::pyjson::dumps(&u));
+    assert!(std::fs::read(&r.db).unwrap() == after_edit && dats_now(&r) == dats, "the refused undo changed something");
+    lib.cli(&["traktor", "--undo"]); // the edit's
+    let (code, u) = web.post("/api/grid/undo", &undo);
+    assert!(code == 200 && int(at(&u, "approvals_restored")) == 1, "{code} {}", store::pyjson::dumps(&u));
+    assert!(dats_now(&r) == r.before);
+}
+
 #[test]
 fn grid_fix_skips_a_grid_changed_since_approval() {
     let lib = library();

@@ -82,11 +82,15 @@ impl Query {
         self.get(k).ok_or_else(|| Error::Py(format!("KeyError: {}", py_repr(k))))
     }
 
-    /// web.py's num(q, k, default): float(q[k]) unless missing or empty.
+    /// web.py's num(q, k, default): float(q[k]) unless missing or empty. NaN and infinity (float() takes both) are bad
+    /// input: no reader means them, and they ended in a 500 or a panic further on (docs/notes/bugs.md).
     pub fn num(&self, k: &str, default: Option<f64>) -> Result<Option<f64>, Error> {
         match self.get(k) {
             None | Some("") => Ok(default),
-            Some(s) => py_float(s).map(Some),
+            Some(s) => match py_float(s)? {
+                x if x.is_finite() => Ok(Some(x)),
+                _ => Err(Error::Py(format!("ValueError: {k}: not a number: {}", py_repr(s)))),
+            },
         }
     }
 }
@@ -419,6 +423,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/genres/traktor", false, G(w::genres_traktor)),
         r("/api/genres/preview", false, G(w::genres_preview)),
         r("/api/genres/use", true, S(ww::genre_mode)),
+        r("/api/bpm/use", true, S(ww::bpm_mode)),
         r("/api/genres/browse", true, S(ww::genre_browse)),
         r("/api/update", false, G(wj::update_route)),
         r("/api/update/settings", true, S(wj::update_settings)),
@@ -552,7 +557,16 @@ async fn guide_answer(path: String) -> Response<Body> {
     }
 }
 
+/// Every answer says it may not be shown in another page's frame: that page could lay its own over this one's buttons
+/// (a click on Write or Undo has this page's Origin, so `from_this_page` can't tell).
 async fn handle(shared: Arc<Shared>, req: axum::extract::Request) -> Response<Body> {
+    let mut a = respond(shared, req).await;
+    a.headers_mut().insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    a.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
+    a
+}
+
+async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<Body> {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     if !host_ok(&shared.hosts, &host) {
         return plain(400, "Invalid host header");

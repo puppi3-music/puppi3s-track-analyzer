@@ -88,6 +88,10 @@ dj-track-analyzer scan --traktor "/path/to/New tracks"</pre></div>
   <li>Each line shows the progress and the time left. A first scan takes a while; later ones only analyse what's new.</li>
   <li>Traktor's own mix recordings and samples folders are left out, and so are Syncthing conflict copies (<code>*.sync-conflict-*</code>), which are the same tracks twice.</li>
   <li>Results for files that no longer exist, or are now in an excluded folder, are removed. With <code>--traktor</code>, your DJ apps are the source of truth: a track you took out of Traktor and Rekordbox goes too, though its file is still there, unless it's in a folder you scan. If an app that's set up can't be read, nothing is removed for this reason that time. Tracks on a drive that isn't plugged in are kept.</li>
+  <li>A track whose BPM changed in your DJ app gets its genres again at the new BPM, from the saved analysis. A genre you set by hand stays.</li>
+  <li>Tracks scanned before BPMs were fitted to the whole track get that too, once and without another analysis (about a minute for 500 tracks on an M1 Pro), and their genres again where the BPM changed. The Setup tab's <b>BPM measured</b> switches it off.</li>
+  <li>Tracks scanned before the key model came in get its key, as <a href="#keys">keys</a> would do.</li>
+  <li>A file that can only partly be read (a damaged or unfinished download) is analysed from the part that can. The scan's output, the track panel and the spreadsheet's <code>audio_note</code> say how much is missing: get the file again.</li>
   <li>At the end it writes the spreadsheet and prints the same summary as <a href="#stats">stats</a>.</li>
 </ul>
 <h3>Options</h3>

@@ -48,5 +48,8 @@ const NEXT = (() => {
     if (!count || !st.colours?.model || st.scan.app_not_scanned || plan(st) || count <= (hidden || 0)) return null;
     return { count, app: st.dj_app?.app === "rekordbox" ? "Rekordbox" : "Traktor" };
   }
-  return { plan, time, fresh, colours };
+  // What the colour notice's × has hidden (a count), now: lower once fewer tracks are without a colour, or the ones added
+  // after you coloured some would stay hidden up to the old count. Not when the DJ app's library wasn't read (no count then).
+  const hiddenColours = (st, hidden) => st.scan.app_tracks ? Math.min(hidden || 0, st.scan.uncoloured || 0) : hidden || 0;
+  return { plan, time, fresh, colours, hiddenColours };
 })();

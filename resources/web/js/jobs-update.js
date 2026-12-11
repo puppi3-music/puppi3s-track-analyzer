@@ -4,6 +4,7 @@ const JOB = { job: null, lines: [], since: 0, timer: 0, listeners: new Set(), wa
   startErr: "" };  // why the last job a button started couldn't (the Setup tab's job panel)
 async function jobPoll() {
   clearTimeout(JOB.timer);
+  const ran = jobRunning() ? JOB.job : null, waited = new Set(JOB.waiters);  // before asking: an answer can be older than a job started meanwhile
   let d;
   try { d = await api("jobs", { since: JOB.since }); } catch (e) { JOB.timer = setTimeout(jobPoll, 3000); return; }
   const j = d.job;
@@ -17,6 +18,10 @@ async function jobPoll() {
     }
   }
   if (j) JOB.endedId = Math.max(JOB.endedId ?? 0, ...(j.ended || []).map(e => e.id));
+  const known = id => j && (j.id <= id || (j.ended || []).some(e => e.id === id));
+  // ids only go up, so an answer about an older job is one from before, not a server that lost this one
+  if (ran && JOB.job?.id === ran.id && !known(ran.id)) jobLost(ran, j);
+  JOB.waiters = JOB.waiters.filter(w => !waited.has(w) || known(w.id) || (w.ok(lostJob({ id: w.id })), false));
   if (j && JOB.job && JOB.job.id !== j.id && JOB.since) { JOB.since = 0; JOB.job = null; return jobPoll(); }  // a newer job: its log from the start
   if (j) {
     if (!JOB.job || JOB.job.id !== j.id) JOB.lines = [];
@@ -35,6 +40,15 @@ async function jobPoll() {
   JOB.listeners.forEach(f => f());
   jobBar();
   if (j && (j.running || j.queued?.length)) JOB.timer = setTimeout(jobPoll, 1000);
+}
+// A job the server doesn't know: it was started again (or crashed) while the job ran, and how it ended can't be told
+const lostJob = j => ({ ...j, running: false, stopping: false, queued: [], error: "Interrupted: the analyzer was started again while this ran. Check what it did, then run it again if it isn't done." });
+function jobLost(was, now) {
+  const j = JOB.job = lostJob(was);
+  JOB.seenEnd = j.id;
+  if (now) JOB.failed.push(j); else JOB.since = 0;  // the new server's job has the bar, and jobPoll reads its log from the start
+  JOB.waiters = JOB.waiters.filter(w => w.id !== j.id || (w.ok(j), false));
+  jobEnded(j);
 }
 // Start a job; resolves with the finished job (its result, or its error message). begun(id): called when it has started.
 async function startJob(action, options = {}, dry_run = false, begun = null) {
@@ -187,7 +201,7 @@ function resultSummary(r, depth = 0, act = "", dry = true) {
     ${nums.length ? `<ul style="max-height:none">${nums.map(([k, v]) => `<li>${esc(human(k))}: <b>${v}</b></li>`).join("")}</ul>` : ""}
     ${r.warning ? `<div class="warnbox">${esc(forPage(r.warning))}</div>` : ""}
     ${[typeof r.skipped === "string" && r.skipped && `Skipped: ${r.skipped}`, r.skipped_why, r.undone && `Put back: ${r.undone.join(", ")}`, r.switched && `Switched: ${r.switched}`, r.note, r.clock && `Clock: ${r.clock}`, r.now_loaded && `Now loaded: ${r.now_loaded}`, !list_changes && r.smartlist_folder && `Smartlist folder: ${r.smartlist_folder}`]
-      .filter(Boolean).map(t => `<div class="small">${esc(t)}</div>`).join("")}
+      .filter(Boolean).map(t => `<div class="small">${esc(forPage(t))}</div>`).join("")}
     ${left.length ? `<div class="small" style="margin-top:6px"><b>Left alone</b></div><ul>${left.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${!list_changes && Array.isArray(r.smartlists) && r.smartlists.length ? `<div class="small muted">${r.smartlists.length} Smartlists: ${esc(r.smartlists.join(", "))}</div>` : ""}
     ${ex.length ? `<div class="small" style="margin-top:6px"><b>${r.commits ? "What's new" : r.changes || ex.length < 10 ? "What changes" : "Some of what changes"}</b></div><ul>${ex.map(x => `<li>${esc(exampleText(x))}</li>`).join("")}</ul>` : ""}
@@ -267,6 +281,9 @@ const MULTI = new Set(["sync", "copy"]);  // several steps: the preview ticks wh
 const ONE_UNDO = { sync_undo: "last sync (all of its steps at once)", copy_undo: "last copy from the other DJ app (all of its steps at once)" };
 const OPEN_WARN = `<div class="warnbox"><b>Your DJ app is open.</b> Quit it first: it saves its library when it quits and would undo these changes. Then press Check again.</div>`;
 
+// The backup a write made: in its own report, or a colour write's part for the DJ app
+const backupOf = r => r?.backup || r?.traktor?.backup || "";
+
 // Preview → write → undo for one of the CLI's writers, in a dialog. `after(j)` runs when the dialog closes after
 // `action` was written (not taken back in it): the tray's toast offers its Undo then. `seen(result)`: its preview's.
 async function writeDialog(action, options = {}, onDone, after, seen) {
@@ -289,7 +306,10 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
     title = act === "sync" && opts.only ? `Write the changes waiting for ${DJ()}` : label(act);  // the tray's: just those steps
     if (NO_PREVIEW.has(act)) {
       const rb = st?.dj_app?.app === "rekordbox", app = rb ? "Rekordbox" : "Traktor";
-      show(`<div>Puts ${rb ? "master.db" : "collection.nml"} back to how it was before the analyzer's ${ONE_UNDO[act] || "last change"}${!ONE_UNDO[act] && st?.traktor_backup ? ` (backup <span class="mono">${esc(st.traktor_backup)}</span>)` : ""}.
+      // the backup it names is the one it sends: the server refuses when another write was made since
+      const its = act === "traktor_undo" ? opts.backup || st?.undo_backup : "";
+      if (its) opts = { ...opts, backup: its };
+      show(`<div>Puts ${rb ? "master.db" : "collection.nml"} back to how it was before the analyzer's ${ONE_UNDO[act] || "last change"}${its ? ` (backup <span class="mono">${esc(its.split(/[\\/]/).pop())}</span>)` : ""}.
         It refuses if ${app} saved ${rb ? "its library" : "the collection"} since then, so nothing of yours is lost. ${app} must be closed.</div><div data-back></div>`,
         `<button class="primary" data-go>Undo it</button>`);
       undoTable(act, dlg.querySelector("[data-back]"));
@@ -328,6 +348,7 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
     // An undo refused because Traktor saved the collection since: offer to restore anyway, losing what it saved
     const forceable = (act === "traktor_undo" || act in ONE_UNDO) && !opts.force && /--force/.test(j.error || "");
     if (j.error) {
+      if (opts.backup) { SETUP = null; rerenderSetup(); recentChanges(); }  // another write since: the card and Setup's row show it
       show(`<div class="err">${esc(forPage(j.error))}</div>`,
         `${forceable ? `<button data-force>Undo anyway</button>` : ""}<button data-again>Try again</button>`);
       dlg.querySelector("[data-force]")?.addEventListener("click", () => {
@@ -336,13 +357,15 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
       return again(act, opts);
     }
     wrote = act === action ? j : null;  // an undo written from here takes the write back: no toast for it
-    const r = j.result || {}, undo = act === "colors_write_marked" && !r.undo ? null : j.undo;
+    const r = j.result || {}, backup = backupOf(r);
+    // this write's own: one that made no backup left the DJ app alone, and the plain undo would take an earlier change back
+    const undo = (act === "colors_write_marked" && !r.undo) || (j.undo === "traktor_undo" && !backup) ? null : j.undo;
     if (r.restart) return restartApp((html, buttons) => show(html, buttons), r);
     show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(colourResult(act, r), 0, act, false)}
-      ${r.backup ? `<div class="note">Backup: <span class="mono">${esc(r.backup)}</span>${undo === "traktor_undo" || undo in ONE_UNDO ? (DJ() === "Rekordbox" ? "<br>Undo works until Rekordbox changes master.db again." : "<br>Undo works until Traktor saves its collection again (it does when it quits).") : ""}</div>` : ""}
+      ${backup ? `<div class="note">Backup: <span class="mono">${esc(backup)}</span>${undo === "traktor_undo" || undo in ONE_UNDO ? (DJ() === "Rekordbox" ? "<br>Undo works until Rekordbox changes master.db again." : "<br>Undo works until Traktor saves its collection again (it does when it quits).") : ""}</div>` : ""}
       ${r.restored_from ? `<div class="note">Restored from <span class="mono">${esc(r.restored_from)}</span>.</div>` : ""}`,
       undo ? `<button data-undo>${esc(label(undo))}…</button>` : "");
-    dlg.querySelector("[data-undo]")?.addEventListener("click", () => preview(undo, opts));
+    dlg.querySelector("[data-undo]")?.addEventListener("click", () => preview(undo, undo === "traktor_undo" ? { backup } : opts));
     onDone?.(j);
   }
   dlg.showModal();
@@ -598,8 +621,9 @@ function changesCard() {
 // Every way back is one the page has already: a job's own dialog, or what the cue, grid or edit undo sends
 function undoChange(c) {
   const after = () => { S.tracks = {}; SETUP = null; trayDraw(); rerenderSetup(); reloadList(); };  // the dialog may end on another tab
-  const way = { cues: ["/api/cues/undo", {}], grids: ["/api/grid/undo", {}], edit: ["/api/track/edit", { ...c.edit, undo: true }] }[c.undo];
-  if (!way) return writeDialog(c.undo, {}, after);
+  const its = c.backup ? { backup: c.backup } : {};  // this change's: the server refuses when another write was made since
+  const way = { cues: ["/api/cues/undo", its], grids: ["/api/grid/undo", its], edit: ["/api/track/edit", { ...c.edit, undo: true }] }[c.undo];
+  if (!way) return writeDialog(c.undo, its, after);
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.appendChild(dlg);
   dlg.addEventListener("close", () => dlg.remove());
   dlg.innerHTML = `<h3>Undo</h3><div>${esc(c.label)}${c.size ? ` (${esc(c.size)})` : ""}, ${esc(HISTORY.when(c.at))}: put back as it was before.${c.undo === "edit" ? "" : ` What you approved waits to be written again.`} ${esc(DJ())} must be closed.</div>
@@ -609,7 +633,7 @@ function undoChange(c) {
   go.onclick = async () => {
     go.disabled = true; err.hidden = true;
     try { await postJSON(way[0], way[1]); dlg.close(); after(); toast("Undone."); }
-    catch (e) { go.disabled = false; err.textContent = forPage(e.message); err.hidden = false; }
+    catch (e) { go.disabled = false; err.textContent = forPage(e.message); err.hidden = false; recentChanges(); }  // another write since: the card shows it
   };
   if (c.undo !== "edit") undoTable("traktor_undo", dlg.querySelector("[data-back]"));
   dlg.showModal();

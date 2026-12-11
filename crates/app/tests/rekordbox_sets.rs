@@ -187,20 +187,95 @@ fn first(db: &Path) -> Vec<String> {
                   WHERE c.ID = '1'").remove(0)
 }
 
+/// The 145 BPM view as test_rekordbox_sets gave it: the first track Techno, one colour warmer, hype 7; the others nothing
+/// to change.
+fn view_145(lib: &Lib) {
+    lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]);
+    let c = rusqlite::Connection::open(lib.data.join("at-145").join("collection.db")).unwrap();
+    c.execute("UPDATE tracks SET genre = NULL, hype = NULL, color_position = 2.0, native_color_position = 2.0", []).unwrap();
+    let n = c.execute("UPDATE tracks SET genre = 'Techno', genre_2 = NULL, genre_3 = NULL, hype = 7, color_position = 3.0 \
+                       WHERE path = ?1", [lib.files[0].to_str().unwrap()]).unwrap();
+    assert_eq!(n, 1);
+}
+
+/// The plain undo and tempo views: while one is loaded only a set or crates written over it can be undone; the view's own
+/// load and switch back never are (undo put the view's values in again after `tempo native`, with no record of it), nor is
+/// a set written over a view that's gone. Setup and Recent changes offer what the undo takes.
+#[test]
+fn undo_keeps_out_of_tempo_views() {
+    let lib = library();
+    let db = rb(&lib, &lib.files, false);
+    view_145(&lib);
+    let now = || std::fs::read(&db).unwrap();
+    let load = || { lib.cli(&["tempo", "load", "--bpm", "145"]); };
+    let native = || { lib.cli(&["tempo", "native"]); };
+    let set = || { lib.cli(&["set", "--tempo", "145", "--tracks", "1", "--traktor", "--name", "At 145"]); };
+    // [Setup's undo, Setup's undo of the sync, whether Recent changes has an undo of the newest backup]
+    let offers = || {
+        let web = lib.web();
+        let (st, h) = (web.get("/api/setup"), web.get("/api/history"));
+        [at(&st, "undo_backup").truthy(), at(&st, "sync_undo").truthy(), list(at(&h, "changes")).iter().any(|c| get(c, "undo").is_some())]
+    };
+    let refused = |args: &[&str], why: &str| {
+        let was = now();
+        for force in [&[][..], &["--force"]] {
+            let r = lib.run(&[args, force].concat());
+            assert!(r.code != 0 && r.both().contains(why), "{args:?} {force:?}: {}", r.both());
+        }
+        assert!(now() == was, "a refused undo changed master.db");
+    };
+    // the backups' stamps are whole seconds, and Recent changes makes one row of two in one
+    let tick = || std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    let before = now();
+    lib.cli(&["sync", "--only", "genres"]);
+    assert_eq!(offers(), [true, true, true]);
+    tick();
+    load();
+    let in_view = first(&db);
+    assert_eq!(in_view[0], "Techno");
+    assert_eq!(offers(), [false, false, false]);
+    for a in [["traktor", "--undo"], ["sync", "--undo"]] {
+        refused(&a, "145 BPM view is loaded in Rekordbox");
+    }
+    // a set over the view: taken out again, the view stays
+    let loaded = now();
+    tick();
+    set();
+    assert_eq!(offers(), [true, false, true]);
+    lib.cli(&["traktor", "--undo"]);
+    assert!(now() == loaded, "the view isn't as it was");
+    assert_eq!(offers(), [false, false, false]);
+
+    tick();
+    native();
+    let own = first(&db);
+    assert_ne!(own, in_view);
+    assert_eq!(offers()[1..], [false, false], "the last change is the switch back");
+    // the backup undo finds now is the sync's, not the switch back's: master.db changed since
+    for a in [["traktor", "--undo"], ["sync", "--undo"]] {
+        let r = lib.run(&a);
+        assert!(r.code != 0 && r.both().contains("changed since"), "{}", r.both());
+    }
+    assert_eq!(first(&db), own);
+    lib.cli(&["traktor", "--undo", "--force"]);
+    assert!(now() == before);
+
+    // a set written over the view, which is switched back: its backup holds the view
+    load();
+    set();
+    native();
+    let own = first(&db);
+    refused(&["traktor", "--undo"], "switched back since");
+    assert_eq!(first(&db), own);
+    assert!(!offers()[0]);
+}
+
 #[test]
 fn tempo_view_swap_and_back() {
     let lib = library();
     let db = rb(&lib, &lib.files, false);
-    lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]);
-    {
-        // the view as test_rekordbox_sets gave it: the first track Techno, one colour warmer, hype 7; the others
-        // nothing to change
-        let c = rusqlite::Connection::open(lib.data.join("at-145").join("collection.db")).unwrap();
-        c.execute("UPDATE tracks SET genre = NULL, hype = NULL, color_position = 2.0, native_color_position = 2.0", []).unwrap();
-        let n = c.execute("UPDATE tracks SET genre = 'Techno', genre_2 = NULL, genre_3 = NULL, hype = 7, color_position = 3.0 \
-                           WHERE path = ?1", [lib.files[0].to_str().unwrap()]).unwrap();
-        assert_eq!(n, 1);
-    }
+    view_145(&lib);
     let before = first(&db);
     assert_eq!(before[1..], ["2", "my note"]);
     let out = lib.cli(&["tempo", "load", "--bpm", "145"]).json();
@@ -219,7 +294,38 @@ fn tempo_view_swap_and_back() {
         assert!(r.code != 0 && r.both().contains("145 BPM view is loaded in Rekordbox"), "{a:?}: {}", r.both());
     }
     assert!(std::fs::read(&db).unwrap() == loaded && lib.rb_backups() == backups, "{:?}", lib.rb_backups());
+    // but for playlists: a set, and the sync's crates, which are the view's own; the other steps wait
+    lib.cli(&["set", "--tempo", "145", "--tracks", "1", "--traktor", "--name", "At 145"]);
+    assert_eq!(playlist(&db, "At 145"), Some((Some(SETS.to_string()), vec![f0.to_string()])));
+    let out = lib.cli(&["sync", "--json"]).json();
+    let steps = at(&out, "steps");
+    assert!(str_of(at(at(steps, "genres"), "skipped")).contains("145 BPM view is loaded in Rekordbox"), "{}", store::pyjson::dumps(&out));
+    assert!(at(at(steps, "crates"), "changed").truthy() && playlist(&db, "Warm-up @145").is_some() && playlist(&db, "Warm-up").is_none());
+    assert_eq!(first(&db), now, "the view's values are as they were");
+    lib.cli(&["sync", "--undo"]); // the crates'; the view stays
+    assert!(playlist(&db, "Warm-up @145").is_none() && playlist(&db, "At 145").is_some() && first(&db) == now);
+    lib.cli(&["crates", "--tempo", "145", "--traktor"]);
+    lib.cli(&["crates", "--tempo", "145", "--remove"]);
+    assert!(playlist(&db, "Warm-up @145").is_none());
+    // the crates go with the view: a sync takes out another view's, and once switched back this one's; the normal ones
+    // stay next to them as they are
+    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    c.execute("UPDATE tracks SET hype = 9", []).unwrap();
+    drop(c);
+    lib.cli(&["crates", "--traktor"]);
+    let normal = playlist(&db, "Peak").unwrap();
+    lib.cli(&["sync"]);
+    let id = rb_query(&db, "SELECT ID FROM djmdPlaylist WHERE Name = 'Peak @145'")[0][0].clone();
+    rb_open(&db).execute("UPDATE djmdPlaylist SET Name = 'Peak @165' WHERE ID = ?1", [&id]).unwrap();
+    lib.cli(&["sync"]);
+    assert!(playlist(&db, "Peak @145").is_some() && playlist(&db, "Peak @165").is_none());
+    assert_eq!(playlist(&db, "Peak").as_ref(), Some(&normal));
     let back = lib.cli(&["tempo", "native"]).json();
     assert_eq!((int(at(&back, "restored")), int(at(&back, "kept_your_changes"))), (3, 0), "{}", store::pyjson::dumps(&back));
     assert_eq!(first(&db), before);
+    assert!(playlist(&db, "At 145").is_some() && playlist(&db, "Peak @145").is_some(), "switching leaves the crates to the next sync");
+    lib.cli(&["sync"]);
+    let names: Vec<String> = playlists(&db).into_iter().filter(|p| p.1.0.as_deref() == Some(CRATES)).map(|p| p.0).collect();
+    assert_eq!(names, ["Warm-up", "Peak", "Closing"]);
+    assert!(playlist(&db, "At 145").is_some(), "a set is yours to take out");
 }

@@ -185,6 +185,7 @@ test("key notations: Camelot, Open Key and Musical name the same keys; typed key
   try {
     assert.equal(QUERY.toText(QUERY.fromText("key:8A~", env)), "key:1m~");
     assert.equal(keysIn("BPM within ±4%, Camelot 8A, 7A, 9A, 8B, genre techno"), "BPM within ±4%, Open Key 1m, 12m, 2m, 1d, genre techno");
+    assert.equal(keysIn("2:10 of both at once; keys clash (9B into 7A); Song 8A into 7A"), "2:10 of both at once; keys clash (2d into 12m); Song 8A into 7A");
   } finally { vm.runInContext('KEYNOTE = "camelot"', box); }
 });
 test("the wheel's keys that also work: the diagonals and two round, round the clock too", () => {

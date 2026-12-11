@@ -6,7 +6,7 @@
 
 use crate::np::{mean_f32, mean_rows_f32, py_round};
 use crate::{
-    camelot, dj_genre, energy_arc, energy_curve, fmt_time, fold_bpm, label_scores, main_section_mask, masked_mean,
+    camelot, dj_genre, energy_arc, energy_curve, fitted_bpm, fmt_time, fold_bpm, label_scores, main_section_mask, masked_mean,
     masked_rows_mean, round_bpm, share, share_above, top_styles, window_energy_db, Rule, Scores,
     ARC_FEATURES,
 };
@@ -242,6 +242,8 @@ pub struct Opts {
     pub workers: usize,
     /// my_genre_model() is not None
     pub my_genre_model: bool,
+    /// a track's BPM fitted to the whole track (settings.json's `bpm_mode`), not Essentia's as it is
+    pub fit_bpm: bool,
 }
 
 /// What the mix steps after the timeline need (Python's locals there).
@@ -847,12 +849,22 @@ fn top_instruments<O>(inst: &Out<O>) -> Out<O> {
     Out::Map(kept.into_iter().take(5).map(|(k, v)| (k.to_owned(), Out::Float(v))).collect())
 }
 
+/// The seconds of a file that can't be read before its track gets a note. Of 515 healthy files none was 0.05 s short of
+/// its header's length; a few skipped damaged packets (up to 0.4 s of them) and lost nothing.
+const LOST_NOTE: f64 = 1.0;
+
+/// The note for a file only partly readable (a damaged or unfinished download): what's measured is of the rest.
+fn audio_note(lost: f64, read: f64) -> Option<String> {
+    (lost >= LOST_NOTE).then(|| format!("{} of {} couldn't be read: the file may be damaged or cut short", fmt_time(lost), fmt_time(read + lost)))
+}
+
 /// analyze_file up to the highlights: the result, the timeline (for a mix, or with segment_seconds) and, for a mix,
 /// what the steps after it need.
 pub fn analyze<H: Hooks>(h: &H, o: &Opts, m: &Models) -> Result<Output<H::Obj>, CoreError<H::Error>> {
     let hook = CoreError::Hook;
     let d = audio::decode(Path::new(&o.path)).map_err(CoreError::Audio)?;
     let sr = d.sample_rate as f64;
+    let note = audio_note(d.lost(), d.seconds());
     let mut stereo = d.stereo;
     if let Some((src, dst)) = o.tempo {
         stereo = h.stretch(stereo, sr, src, dst).map_err(hook)?;
@@ -876,6 +888,9 @@ pub fn analyze<H: Hooks>(h: &H, o: &Opts, m: &Models) -> Result<Output<H::Obj>, 
     result.set("file", text(o.path.clone()));
     result.set("duration", text(fmt_time(duration)));
     result.set("type", text(if is_mix { "dj_mix" } else { "track" }));
+    if let Some(n) = note {
+        result.set("audio_note", text(n));
+    }
 
     h.say("measuring loudness").map_err(hook)?;
     let (short, lufs, lra) = loudness(&stereo, sr)?;
@@ -915,7 +930,15 @@ pub fn analyze<H: Hooks>(h: &H, o: &Opts, m: &Models) -> Result<Output<H::Obj>, 
             let (bpm, _ticks, conf) = dsp::bpm::rhythm(&mono44, lo, hi, [4, 3, 2, 0, 1]);
             let raw = bpm as f64;
             let folded = fold_bpm(raw, o.bpm_min, o.bpm_max);
-            result.set("bpm", opt_int(round_bpm(Some(folded))));
+            let found = round_bpm(Some(folded));
+            match found.filter(|b| o.fit_bpm && *b > 0) {
+                Some(b) => {
+                    let fit = dsp::bpmfit::refine(&mono44, b as f64);
+                    result.set("bpm", Out::Int(fitted_bpm(b, fit, o.bpm_min, o.bpm_max)));
+                    result.set("bpm_essentia", Out::Int(b));
+                }
+                None => result.set("bpm", opt_int(found)),
+            }
             if (folded - raw).abs() > 0.5 {
                 result.set("bpm_note", text(format!("detected {raw:.1}, folded into {} range", o.bpm_range)));
             }
@@ -1131,6 +1154,12 @@ mod tests {
         let x: Vec<f64> = (0..24).map(|i| (i as f64 * 0.7).exp() * 1e-3).collect();
         let r: Vec<f64> = (0..8).map(|j| x[j] + x[j + 8] + x[j + 16]).collect();
         assert_eq!(crate::np::pairwise_sum_f64(&x), ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])));
+    }
+
+    #[test]
+    fn a_note_for_a_second_lost_or_more() {
+        assert_eq!(audio_note(34.9, 309.9).unwrap(), "0:35 of 5:45 couldn't be read: the file may be damaged or cut short");
+        assert!(audio_note(1.0, 60.0).is_some() && audio_note(0.4, 588.3).is_none() && audio_note(0.0, 60.0).is_none());
     }
 
     #[test]

@@ -273,6 +273,29 @@ pub fn keys_one(path: &str) -> Json {
     Json::Object(o)
 }
 
+/// A scan's BPM job for a track scanned before the fit: [path, Essentia's BPM] → {"path", "bpm", "found"} or
+/// {"path", "error"}, as the analysis gives it (pipeline.rs).
+pub fn bpm_one(v: &[Json]) -> Json {
+    let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(d);
+    let (path, found) = match v {
+        [Json::Str(p), Json::Float(b)] => (p.as_str(), *b),
+        _ => ("", 0.0),
+    };
+    let mut o = vec![("path".to_string(), Json::Str(path.to_string()))];
+    // whole since 1.5; a row from before that may hold a fraction
+    let whole = analysis::round_bpm(Some(found)).unwrap_or(0);
+    match resolve_audio(path).and_then(|p| mono44(&p)) {
+        Ok(x) => {
+            let fit = dsp::bpmfit::refine(&x, whole as f64);
+            let bpm = analysis::fitted_bpm(whole, fit, env("TRACK_ANALYZER_BPM_MIN", 85.0), env("TRACK_ANALYZER_BPM_MAX", 220.0));
+            o.push(("bpm".into(), Json::Float(bpm as f64)));
+            o.push(("found".into(), Json::Float(found)));
+        }
+        Err(e) => o.push(("error".into(), Json::Str(e))),
+    }
+    Json::Object(o)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

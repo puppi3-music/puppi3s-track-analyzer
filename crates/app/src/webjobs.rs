@@ -220,7 +220,7 @@ fn py_int_of_float(x: f64) -> Result<i64, Error> {
 /// GET /api/jobs: jobs.state(int(num(q, "since", 0))).
 pub fn jobs_state(_: &Ctx, q: &Query) -> J {
     let since = py_int_of_float(q.num("since", Some(0.0))?.unwrap_or(0.0))?;
-    Ok(state(since))
+    Ok(state(since.max(0)))
 }
 
 // ---- starting a job --------------------------------------------------------------------------------------------------
@@ -335,6 +335,14 @@ fn start(action: &str, options: &Json, dry_run: bool, c: &Ctx) -> J {
             drop(r);
             return Ok(state(0));
         }
+        if action == "traktor_undo" {
+            // Recent changes sends the backup of the change its row shows
+            match field(options, "backup") {
+                Some(Json::Str(b)) if !b.is_empty() => super::webwrite::check_next_undo(Some(b), tk::app()? == "rekordbox")?,
+                None | Some(Json::Null | Json::Str(_)) => {}
+                Some(_) => return bad_value(),
+            }
+        }
         let mut it = runs.into_iter();
         let (lb, args) = it.next().unwrap();
         r.queue.extend(it.map(|(lb, a)| (action.to_string(), lb, a)));
@@ -383,7 +391,8 @@ fn launch(r: &mut Runner, action: &str, label: String, args: Vec<String>, dry_ru
     }
     // started before the job is recorded: one that can't start never leaves the page busy (docs/notes/bugs.md)
     let mut child = cmd.spawn()?;
-    r.seq += 1;
+    // ids go up across restarts too: a tab left open would take a new server's job 1 for the old one's
+    r.seq = (r.seq + 1).max((now() * 1000.0) as i64);
     let job = Arc::new(Mutex::new(Job {
         id: r.seq, action: action.into(), label, command: library::jobs::command_line(&args, brew.as_deref(), winget.as_deref()),
         dry_run, writes, undo: wr::UNDO.iter().find(|u| u.0 == action).map(|u| u.1), started: now(), ended: None,

@@ -36,7 +36,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   colour² + (hype/HYPE_STEP)² − stars bonus + transitions (KEY_CLASH, KEY_UNKNOWN, SAME_ARTIST, BPM_JUMP with
   --bpm-step). `--traktor`: playlist in the "Sets (Track Analyzer)" root folder (`_with_playlist`, same name
   replaced), backup prefix `collection.nml.before-set-` so `traktor --undo` never restores it; undo = `set --remove
-  NAME` (surgical; write + remove is byte-identical), so it works while a tempo view is loaded.
+  NAME` (surgical; write + remove is byte-identical), so it works while a tempo view is loaded
+  (both apps since 2026-12-10).
   `crates` command (same module): `CRATES` rules (colour zone + hype range; Warm-up Green…Magenta ≤5 by
   approachability, Peak Red…Yellow ≥8, Closing Blue…Magenta ≥6; hype bounds are options), a track can be in several;
   playlists in "Crates (Track Analyzer)", " @<bpm>" with --tempo, replaced in place on re-run; `crates --remove

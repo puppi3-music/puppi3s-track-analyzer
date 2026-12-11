@@ -65,6 +65,11 @@ fn sync_undoable_follows_the_chosen_app() {
     std::fs::write(&last, "not json").unwrap();
     assert!(!undoable());
     std::fs::write(&last, "{\"app\": \"traktor\", \"steps\": []}").unwrap();
+    assert!(!undoable()); // nothing to put back
+    let backup = lib.nml.with_file_name(format!("{BACKUP_PREFIX}20261201-120000"));
+    std::fs::copy(&lib.nml, &backup).unwrap();
+    let step = Json::Object(vec![("step".into(), Json::Str("genres".into())), ("backup".into(), Json::Str(backup.to_str().unwrap().into()))]);
+    std::fs::write(&last, body(vec![("app", Json::Str("traktor".into())), ("steps", Json::List(vec![step]))])).unwrap();
     assert!(undoable());
     lib.choose_rekordbox(&lib.master_db(&[], None, &[]));
     assert!(!undoable()); // that sync was Traktor's

@@ -37,3 +37,15 @@ fn the_page_serves_its_guide() {
     let (st, page) = web.request("GET", "/", None);
     assert!(st == 200 && page.contains("data-guide href=\"/guide/\""));
 }
+
+/// No other page may show this one in a frame (and lay its own over the buttons): every answer says so, a refused one too.
+#[test]
+fn no_answer_goes_in_a_frame() {
+    let lib = library();
+    let web = lib.web();
+    for (method, path) in [("GET", "/"), ("HEAD", "/"), ("GET", "/guide/GUIDE.html"), ("GET", "/api/setup"), ("GET", "/nope"), ("GET", "/api/jobs/start")] {
+        let (_, head, _) = web.request_bytes("http://127.0.0.1", method, path, None);
+        let head = head.to_lowercase();
+        assert!(head.contains("x-frame-options: deny") && head.contains("content-security-policy: frame-ancestors 'none'"), "{method} {path}: {head}");
+    }
+}

@@ -71,7 +71,8 @@ in the Docker test image. Nothing has been written to Rekordbox yet. Plan: stage
 
 ## Stage 4: sets, History, tempo view
 - `set --traktor` / `set --remove` and `crates` write plain playlists into "Sets (Track Analyzer)" /
-  "Crates (Track Analyzer)" (`rekordbox.write_playlists`: same name replaced, empty folder removed), backup + undo.
+  "Crates (Track Analyzer)" (`rekordbox.write_playlists`: same name replaced in its place, left alone when its tracks and order are the same, empty
+  folder removed), backup + undo.
 - History: `rekordbox.histories()` reads djmdHistory/djmdSongHistory. Rekordbox stores only the order and each
   row's created_at (written at load), no deck or play length: a play's length runs to the next row's time (the
   last gets 7 min). `analyze --tracklist auto` picks the History playlist overlapping the recording most;

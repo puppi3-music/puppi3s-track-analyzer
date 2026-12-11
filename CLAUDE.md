@@ -42,7 +42,7 @@ that ports one names it in its doc comment, so `grep -rn resolve_audio crates/` 
 |---|---|---|
 | CLI | `app`: `main.rs`, `argparse.rs` (argparse's port: same help and errors), `spec.rs` (commands and options, edited by hand), `native.rs` (runs each command; one file per area below), `fail.rs` (worded errors) | docs/notes/core.md, docs/RUST.md |
 | One track's analysis | `analysis` (`pipeline.rs`, `groove.rs`), `features` (`keycnn.rs`, CQT, chroma, HPSS), `nets` (TF's C API; `app/tflib.rs` finds or downloads TF), `audio` (FFmpeg), `dsp/` (Essentia's DSP bit for bit), `store` (`cache.db`, `settings.json`); `app/analyze.rs`, `media.rs` | docs/notes/core.md, pipeline.md, dsp.md |
-| Scan, collection | `app/scanhost.rs`, `workers.rs`; `library/scanloop.rs`, `collection.rs` (`collection.db`, CSV) | docs/notes/core.md |
+| Scan, collection | `app/scanhost.rs`, `bpmfit.rs`, `workers.rs`; `library/scanloop.rs`, `collection.rs` (`collection.db`, CSV) | docs/notes/core.md |
 | Traktor | `library/traktor.rs`, `write.rs`, `xml.rs`; `app/tk.rs` | docs/notes/core.md |
 | Colours, hype, sets | `app/colors.rs`, `colortrain.rs`, `colorapply.rs`, `colorexplain.rs`, `colordeep.rs`, `bundle.rs`; `library/hype.rs`, `setplan.rs`; `ml` (sklearn's models, saved as JSON) | docs/notes/colours-hype-set.md |
 | Tempo view, Lexicon | `app/tempscan.rs`, `lexicon.rs`; `library/tempo.rs`, `lexicon.rs` | docs/notes/tempo-lexicon-mixes.md |

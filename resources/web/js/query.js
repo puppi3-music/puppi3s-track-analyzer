@@ -34,9 +34,11 @@ function keyCode(text) {
   const pc = ({ c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()] + (m[2] === "#" ? 1 : m[2] ? -1 : 0) + (minor ? 3 : 0) + 12) % 12;  // a minor key: its relative major
   return `${(pc * 7 % 12 + 7) % 12 + 1}${minor ? "A" : "B"}`;  // C major is 8B, a fifth up one more
 }
-// the keys in a server's sentence ("BPM within ±4%, Camelot 8A, 7A, 9A, 8B, genre …") as the notation shows them
+// the keys in a server's sentence ("BPM within ±4%, Camelot 8A, 7A, 9A, 8B, genre …"; a sub-mix's "keys clash (9B into
+// 7A)") as the notation shows them
 const keysIn = text => KEYNOTE === "camelot" ? text : String(text || "").replace(/\bCamelot ((?:(?:1[0-2]|[1-9])[AB](?:, (?=\d))?)+)/g,
-  (_, ks) => `${KEYNOTES[KEYNOTE]} ${ks.split(", ").map(k => keyName(k)).join(", ")}`);
+  (_, ks) => `${KEYNOTES[KEYNOTE]} ${ks.split(", ").map(k => keyName(k)).join(", ")}`)
+  .replace(/\bkeys clash \((\w+) into (\w+)\)/g, (_, a, b) => `keys clash (${keyName(a)} into ${keyName(b)})`);
 // where a key sorts: round the wheel from the notation's 1 (Musical from C, as Open Key), minor before major
 const keyRank = code => { const p = keyParts(code); if (!p) return 1e9; const n = KEYNOTE === "camelot" ? p[0] : openKeyNumber(p[0]); return n * 2 + (p[1] === "B"); };
 const keysInOrder = () => ["A", "B"].flatMap(l => Array.from({ length: 12 }, (_, i) => `${i + 1}${l}`)).sort((a, b) => keyRank(a) - keyRank(b));

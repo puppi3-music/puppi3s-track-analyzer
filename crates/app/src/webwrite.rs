@@ -559,8 +559,6 @@ fn cue_plans_json() -> J {
     Ok(Json::Object(out))
 }
 
-const WRITTEN_PLANS: &str = "cues-last-written.json";
-
 /// A write of the approved cues or grid fixes, for Recent changes (webhistory).
 fn note_write(from: &str, action: &str, what: &str, o: &[(String, Json)]) {
     let app = wr::dj_name().unwrap_or("the DJ app");
@@ -584,74 +582,79 @@ pub fn write_cues(_: &Ctx, b: &Body) -> J {
     let Json::Object(mut o) = out else { return bad_value() };
     tk::put(&mut o, "traktor_running", Json::Bool(running_now()?));
     tk::put(&mut o, "approved_tracks", Json::Int(n as i64));
-    let changed = o.iter().any(|(k, v)| k == "changed" && v.truthy());
     if !dry {
         note_write(&from, "cues", "Cues", &o);
-    }
-    if !dry && changed {
-        let backup = o.iter().find(|x| x.0 == "backup").map(|x| x.1.clone()).ok_or_else(|| Error::Py("KeyError: 'backup'".into()))?;
-        std::fs::write(host::home().join(WRITTEN_PLANS), pyjson::dumps(&obj(vec![("backup", backup), ("plans", before)])))?;
     }
     Ok(Json::Object(o))
 }
 
-/// traktor.undo() / rekordbox.undo(): {restored_from, collection}. With `expect` (the backup the page's write made)
-/// it refuses unless that is the backup undo would put back: the newest one, else another write made since (from
-/// the CLI, another tab, a sync) was undone in its place.
-fn app_undo(expect: Option<&str>) -> J {
-    let rb = tk::app()? == "rekordbox";
+/// The `backup` of an undo's body: the backup the page's write made.
+fn expected(b: &Body) -> Result<Option<String>, Error> {
+    match get(b, "backup") {
+        Some(Json::Str(x)) if !x.is_empty() => Ok(Some(x.clone())),
+        None | Some(Json::Null) | Some(Json::Str(_)) => Ok(None),
+        Some(_) => bad_value(),
+    }
+}
+
+/// The backup the plain undo would put back: the newest one not put back yet.
+pub(super) fn next_undo(rb: bool) -> Result<Option<String>, Error> {
+    if rb {
+        return rbsync::next_undo();
+    }
+    Ok(library::write::latest_backup(&tk::find_collection(None)?, tk::BACKUP_PREFIX).map(|b| b.display().to_string()))
+}
+
+/// `next_undo` where a tempo view lets it through: what Setup and Recent changes offer. None without a library.
+pub(super) fn offered_undo(rb: bool) -> Result<Option<String>, Error> {
+    let r = (|| -> Result<Option<String>, Error> {
+        let Some(b) = next_undo(rb)? else { return Ok(None) };
+        if rb {
+            return Ok(rbsync::offers_undo(std::path::Path::new(&b))?.then_some(b));
+        }
+        tk::refuse_if_tempo_view(&tk::find_collection(None)?)?;
+        Ok(Some(b))
+    })();
+    match r {
+        Err(Error::Py(m)) if m.starts_with("SystemExit: ") => Ok(None),
+        r => r,
+    }
+}
+
+/// With `expect` (`expected`), refuses unless that is the backup undo would put back: the newest one, else another
+/// write made since (from the CLI, another tab, a sync) was undone in its place.
+pub(super) fn check_next_undo(expect: Option<&str>, rb: bool) -> Result<(), Error> {
     if let Some(want) = expect {
-        let next = if rb { rbsync::next_undo()? } else {
-            library::write::latest_backup(&tk::find_collection(None)?, tk::BACKUP_PREFIX).map(|b| b.display().to_string())
-        };
+        let next = next_undo(rb)?;
         if next.as_deref() != Some(want) {
             return tk::exit(format!("Not undone: {} was written again since (the backup undo would put back now is {}). \
                 Undo the latest change from Recent changes on the Setup tab.", if rb { "master.db" } else { "collection.nml" },
                 next.as_deref().map_or("none", |b| library::write::path_name(b))));
         }
     }
-    let (rf, coll) = if rb {
-        let rf = rbsync::undo(None, false)?;
-        (rf, rbsync::find(None)?.display().to_string())
-    } else {
-        (traktor_undo(None, false, tk::BACKUP_PREFIX)?, tk::find_collection(None)?.display().to_string())
-    };
-    Ok(obj(vec![("restored_from", s(rf)), ("collection", s(coll))]))
+    Ok(())
 }
 
-/// POST /api/cues/undo: web.undo_write(): the library from before the last write and the approvals it used.
-pub fn undo_cues(_: &Ctx, b: &Body) -> J {
+/// The last write undone, and the approvals it used back: {restored_from, collection, approvals_restored?}. With the
+/// write's `backup` it refuses when another write was made since (`check_next_undo`).
+fn app_undo(b: &Body) -> J {
     super::webjobs::refuse_busy("Wait for it to finish first.")?;
-    let expect = match get(b, "backup") {
-        Some(Json::Str(x)) if !x.is_empty() => Some(x.clone()),
-        None | Some(Json::Null) | Some(Json::Str(_)) => None,
-        Some(_) => return bad_value(),
-    };
-    let out = app_undo(expect.as_deref()).map_err(exit_as_value)?;
-    let Json::Object(mut o) = out else { unreachable!() };
-    let f = host::home().join(WRITTEN_PLANS);
-    let saved = std::fs::read_to_string(&f).ok().and_then(|t| pyjson::loads(&t).ok());
-    let rf = o.iter().find(|x| x.0 == "restored_from").map(|x| x.1.clone());
-    if let Some(saved) = saved.filter(|v| v.truthy())
-        && let Json::Object(_) = saved
-        && jkey(&saved, "backup").cloned() == rf
-    {
-        let Some(Json::Object(plans)) = jkey(&saved, "plans") else { return bad_value() };
-        let _l = wr::lib_lock();
-        let mut con = db()?;
-        cue_tables(&mut con)?;
-        for (p, v) in dict(plans) {
-            let field = |k: &str| index(&v, k).cloned();
-            let (g, plan, at) = (field("grid")?, field("plan")?, field("at")?);
-            let val = |j: &Json| json_value(j).or_bad();
-            exec(&mut con, "INSERT OR REPLACE INTO cue_plan VALUES (?,?,?,?)", &[Value::Text(p.clone()), val(&g)?,
-                 Value::Text(pyjson::dumps(&plan)), val(&at)?])?;
-        }
-        con.commit().map_err(sql)?;
-        let _ = std::fs::remove_file(&f);
-        o.push(("approvals_restored".into(), Json::Int(dict(plans).len() as i64)));
+    let expect = expected(b)?;
+    let rb = tk::app()? == "rekordbox";
+    let _l = wr::lib_lock();
+    check_next_undo(expect.as_deref(), rb).map_err(exit_as_value)?;
+    let u = undo_last(None, rb, false, tk::BACKUP_PREFIX).map_err(exit_as_value)?;
+    let coll = if rb { rbsync::find(None)? } else { tk::find_collection(None)? };
+    let mut o = vec![("restored_from", s(&u.backup)), ("collection", s(coll.display().to_string()))];
+    if u.approvals() > 0 {
+        o.push(("approvals_restored", Json::Int(u.approvals() as i64)));
     }
-    Ok(Json::Object(o))
+    Ok(obj(o))
+}
+
+/// POST /api/cues/undo: web.undo_write().
+pub fn undo_cues(_: &Ctx, b: &Body) -> J {
+    app_undo(b)
 }
 
 // ---- grids -----------------------------------------------------------------------------------------------------------
@@ -748,17 +751,9 @@ pub fn write_grids(_: &Ctx, b: &Body) -> J {
     Ok(Json::Object(o))
 }
 
-/// POST /api/grid/undo: web.undo_grids(): gridfix.undo_write().
-pub fn undo_grids(_: &Ctx, _: &Body) -> J {
-    super::webjobs::refuse_busy("Wait for it to finish first.")?;
-    let rb = tk::app()? == "rekordbox";
-    let (rf, n) = undo_write_n(None, rb).map_err(exit_as_value)?;
-    let coll = if rb { rbsync::find(None)?.display().to_string() } else { tk::find_collection(None)?.display().to_string() };
-    let mut o = vec![("restored_from", s(rf)), ("collection", s(coll))];
-    if let Some(n) = n {
-        o.push(("approvals_restored", Json::Int(n as i64)));
-    }
-    Ok(obj(o))
+/// POST /api/grid/undo {backup?}: web.undo_grids().
+pub fn undo_grids(_: &Ctx, b: &Body) -> J {
+    app_undo(b)
 }
 
 // ---- the Setup tab's choices --------------------------------------------------------------------------------------
@@ -964,6 +959,14 @@ pub fn genre_mode(_: &Ctx, b: &Body) -> J {
     let mode = get(b, "mode").map(pystr).unwrap_or_default();
     let _l = wr::lib_lock();
     genretrain::set_mode(&mode)
+}
+
+/// POST /api/bpm/use: whose BPM a track gets from us, {mode: "fitted" | "essentia"}.
+pub fn bpm_mode(_: &Ctx, b: &Body) -> J {
+    super::webjobs::refuse_busy_exit("switching how BPMs are measured")?;
+    let mode = get(b, "mode").map(pystr).unwrap_or_default();
+    let _l = wr::lib_lock();
+    super::bpmfit::set_mode(&mode)
 }
 
 /// POST /api/genres/browse: web.pick_genre_folder(): the folder of example tracks.

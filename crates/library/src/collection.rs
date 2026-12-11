@@ -15,7 +15,7 @@ pub const COLUMNS: &[(&str, &str)] = &[
     ("path", "TEXT PRIMARY KEY"), ("folder", "TEXT"), ("filename", "TEXT"),
     ("artist", "TEXT"), ("title", "TEXT"), ("album", "TEXT"), ("tag_genre", "TEXT"),
     ("type", "TEXT"), ("duration_sec", "REAL"),
-    ("bpm", "REAL"), ("bpm_confidence", "REAL"), ("key", "TEXT"), ("camelot", "TEXT"),
+    ("bpm", "REAL"), ("bpm_essentia", "REAL"), ("bpm_confidence", "REAL"), ("key", "TEXT"), ("camelot", "TEXT"),
     ("key_strength", "REAL"), ("traktor_bpm", "REAL"), ("traktor_camelot", "TEXT"),
     ("cnn_key", "TEXT"), ("cnn_camelot", "TEXT"), ("cnn_confidence", "REAL"),
     ("lufs", "REAL"), ("loudness_range", "REAL"),
@@ -27,7 +27,7 @@ pub const COLUMNS: &[(&str, &str)] = &[
     ("styles", "TEXT"), ("my_genre", "TEXT"), ("my_genre_confidence", "REAL"),
     ("trained_genre", "TEXT"), ("trained_genre_confidence", "REAL"),
     ("nearest_genre", "TEXT"), ("nearest_genre_confidence", "REAL"),
-    ("error", "TEXT"), ("size", "INTEGER"), ("mtime", "INTEGER"), ("scanned_at", "TEXT"),
+    ("audio_note", "TEXT"), ("error", "TEXT"), ("size", "INTEGER"), ("mtime", "INTEGER"), ("scanned_at", "TEXT"),
 ];
 
 pub const KEEP_ON_RESCAN: &[&str] = &["traktor_color", "traktor_bpm", "traktor_camelot", "hype"];
@@ -408,11 +408,12 @@ pub fn to_row(p: &str, r: Option<&Json>, err: Option<&str>, mode: &str, moods: &
     let g = or_empty(dget(r, "dj_genre")?);
     let mine = or_empty(dget(r, "my_genre")?);
     let dur = get(r, "duration").cloned().unwrap_or_else(|| Json::Str("0:00".into()));
-    for k in ["type", "bpm", "bpm_confidence", "key", "camelot", "key_strength", "cnn_key", "cnn_camelot",
+    for k in ["type", "bpm", "bpm_essentia", "bpm_confidence", "key", "camelot", "key_strength", "cnn_key", "cnn_camelot",
               "cnn_confidence", "approachability"] {
         set(&mut row, k, dget(r, k)?.clone());
     }
     set(&mut row, "duration_sec", Json::Int(duration_sec(&dur)?));
+    set(&mut row, "audio_note", dget(r, "audio_note")?.clone());
     let Some(loud @ Json::Object(_)) = get(r, "loudness") else { return unsup("loudness") };
     for (col, k) in [("lufs", "integrated_lufs"), ("loudness_range", "loudness_range_lu")] {
         set(&mut row, col, get(loud, k).cloned().map_or_else(|| unsup("KeyError"), Ok)?);

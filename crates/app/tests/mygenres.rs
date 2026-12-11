@@ -369,3 +369,49 @@ fn cli_says_what_the_examples_lack_without_a_traceback() {
         assert!(r.both().contains(msg) && !r.both().contains("Traceback") && !r.both().contains("panicked"), "{}", r.both());
     }
 }
+
+/// `regenre` and training work your genres out again from the cached sounds: a track whose file can't be reached now (an
+/// unplugged drive) keeps what it had, one that's there without a cached sound is cleared. The switch still goes by
+/// what's kept.
+#[test]
+fn your_genres_stay_for_files_not_there() {
+    let lib = library();
+    let folder = setup(&lib, 15, 15);
+    // regenre reads the styles' names beside the cached scores (cache_put gives four)
+    let models = lib.data.join("models");
+    std::fs::create_dir_all(&models).unwrap();
+    for (name, _) in &library::model_files::tables()[0] {
+        std::fs::write(models.join(name), r#"{"classes": ["Electronic---House", "Electronic---Techno", "Pop---Ballad", "Rock---Punk"]}"#).unwrap();
+    }
+    train(&lib, &[folder.to_str().unwrap()]);
+    train(&lib, &["--use", "both"]);
+    let coll = lib.tmp.0.join("coll");
+    let row = |name: &str| -> (Option<String>, Option<f64>, Option<String>, Option<f64>, Option<String>, Option<f64>) {
+        lib.db().query_row("SELECT trained_genre, trained_genre_confidence, nearest_genre, nearest_genre_confidence, my_genre, \
+                            my_genre_confidence FROM tracks WHERE filename=?1", [name],
+                           |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).unwrap()
+    };
+    let (copy, house) = (row("Copy 0.flac"), row("House 0.mp3"));
+    assert!(copy.0 == s("Hyperpop") && copy.1.is_some() && copy.2.is_some() && copy.3.is_some() && copy.4 == s("Hyperpop"));
+    assert!(house.0.is_none() && house.2.is_some());
+    for f in ["Copy 0.flac", "House 0.mp3"] {
+        std::fs::rename(coll.join(f), coll.join(format!("{f}.away"))).unwrap();
+    }
+    // there, but changed since: its cached sound isn't this file's
+    std::fs::write(coll.join("Copy 1.flac"), b"another file with another size").unwrap();
+
+    let out = lib.cli(&["regenre"]).json();
+    assert!(int(at(&out, "not_in_cache")) >= 3);
+    assert_eq!((row("Copy 0.flac"), row("House 0.mp3")), (copy.clone(), house.clone()), "regenre");
+    assert_eq!(row("Copy 1.flac"), (None, None, None, None, None, None), "regenre");
+    assert_eq!(row("Copy 2.flac").0, s("Hyperpop"), "regenre");
+
+    train(&lib, &[folder.to_str().unwrap()]);
+    assert_eq!((row("Copy 0.flac"), row("House 0.mp3")), (copy, house.clone()), "train");
+    assert_eq!(row("Copy 1.flac").2, None, "train");
+
+    train(&lib, &["--use", "mine"]);
+    assert_eq!(row("House 0.mp3").4, house.2);
+    train(&lib, &["--use", "starter"]);
+    assert!(genres(&lib).values().all(|v| v.1.is_none()));
+}

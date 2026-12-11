@@ -276,7 +276,7 @@ async function mixDialog(file, again, was = {}) {
     const ran = closeOnRun(dlg);
     try { j = await startJob("analyze_mix", opts, false, id => { copied = ""; ran(id); }); }
     catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
-    if (j.error) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(j.error)}</span>`; return; }  // shown here if it failed at once
+    if (j.error) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(j.error))}</span>`; return; }  // shown here if it failed at once
     dlg.close();  // one that was done before it was seen running
     if (S.page !== "mixes") return;
     const stem = n => n.replace(/\.[^.]+$/, ""), name = stem(baseName(file)), L = await getLogs(true);
@@ -295,7 +295,7 @@ function uploadMix(file, onPct, signal) {
     x.open("POST", `/api/mix-upload?name=${encodeURIComponent(file.name)}`);
     x.setRequestHeader("X-Track-Analyzer", "upload");
     x.upload.onprogress = e => e.lengthComputable && onPct(Math.round(e.loaded / e.total * 100));
-    x.onload = () => { let d; try { d = JSON.parse(x.responseText); } catch (e) { d = { error: `The server answered ${x.status}` }; } d.path ? ok(d.path) : fail(new Error(d.error || "Upload failed")); };
+    x.onload = () => { let d; try { d = JSON.parse(x.responseText); } catch (e) { d = { error: `The server answered ${x.status}` }; } d.path ? ok(d.path) : fail(new Error(forPage(d.error || "Upload failed"))); };
     x.onerror = () => fail(new Error("The upload was cut off"));
     x.send(file);
   });
@@ -631,7 +631,7 @@ function saAudio() {
   a.addEventListener("loadedmetadata", () => { if (SAP.seekTo != null) { a.currentTime = SAP.seekTo; SAP.seekTo = null; } });
   a.addEventListener("error", async () => {  // the server says why (moved recording, …)
     let msg = "can't play the recording";
-    try { const r = await fetch(a.src, { headers: { Range: "bytes=0-0" } }); if (!r.ok) msg = (await r.json()).error || msg; } catch (e) {}
+    try { const r = await fetch(a.src, { headers: { Range: "bytes=0-0" } }); if (!r.ok) msg = forPage((await r.json()).error || msg); } catch (e) {}
     SAP.err = msg; a.pause(); saUi();
   });
   DECK.audio.addEventListener("play", () => a.pause());  // one player at a time
@@ -715,7 +715,7 @@ function standalonePanel(d) {
     : `${title(c.from)} into ${title(c.to)}${(c.with || []).map(n => ` with ${title(n)}`).join("")}`;
   const card = (c, i) => `<details class="sa-piece" open data-sa-at="${esc(c.at)}">
         <summary><span class="sa-num">${i + 1}</span><b data-sa-span>${esc(saHead(c)[0])}</b> · ${head(c)} <span class="dim small" data-sa-bars>${esc(saHead(c)[1])}</span></summary>
-        <div class="sa-body"><div class="small muted" style="margin:0 0 6px">Why: ${esc(c.why)}</div>
+        <div class="sa-body"><div class="small muted" style="margin:0 0 6px">Why: ${esc(keysIn(c.why))}</div>
         <div data-sa-view>${saPlayer(c)}${strip(c)}</div>
         ${saExportRow(c)}
         <div class="filters" style="flex-wrap:wrap;margin-top:8px"><label class="inline">Name <select data-sa-name>${sa.names.map(n => `<option>${esc(n)}</option>`).join("")}</select></label>
@@ -736,7 +736,7 @@ function standalonePanel(d) {
       + section(soloPicks, soloHead(false)) + section(soloShorts, soloHead(true))
       + `<div class="filters" style="border-top:1px solid var(--line);padding-top:10px;margin-top:8px"><label class="inline" style="flex:1 1 260px">Full set link <input id="sa-link" type="url" placeholder="https://soundcloud.com/…" style="flex:1;min-width:0"></label>
         <span class="dim small">goes into each piece's credits above</span></div>`
-      : `<div>Nothing qualifies in this mix, not even as a short edit.${miss ? ` Closest miss: the change at ${esc(miss.at)} into ${title(miss.to)}, ${esc(miss.why)}.` : ""}</div>
+      : `<div>Nothing qualifies in this mix, not even as a short edit.${miss ? ` Closest miss: the change at ${esc(miss.at)} into ${title(miss.to)}, ${esc(keysIn(miss.why))}.` : ""}</div>
         ${miss ? `<div data-sa-at="${esc(miss.at)}" style="margin-top:6px">${saPlayer(miss)}${saStrip(miss, title(miss.from), title(miss.to), near, (miss.others || []).map(title))}</div>` : ""}`}
     ${whole.length && whole.length < how.length ? `<div class="note">Measured without stems (no stem file): ${whole.join(", ")}. Tick "Separate tracks without a stem file" when you analyse it again to measure these by stem.</div>` : ""}
     ${skipped.length ? `<details style="margin-top:8px"><summary class="small muted">Couldn't measure ${skipped.length} ${skipped.length === 1 ? "change" : "changes"}</summary>
@@ -850,7 +850,7 @@ async function tcRun(dlg, id, opts) {
   const go = dlg.querySelector("#tc-go"), msg = dlg.querySelector("#tc-msg"), say = m => { go.disabled = false; msg.innerHTML = `<span class="err">${esc(m)}</span>`; };
   go.disabled = true; msg.textContent = "Starting…";
   let j; try { j = await startJob("mix_transcode", { ...opts, ids: [id] }, false, closeOnRun(dlg)); } catch (e) { return say(e.message); }
-  if (dlg.isConnected) { if (j.error) return say(j.error); dlg.close(); }
+  if (dlg.isConnected) { if (j.error) return say(forPage(j.error)); dlg.close(); }
   if (j.error) return;  // the job bar says why
   LOGS = null;
   if (j.result?.kept?.length) toast(`✓ Made ${j.result.made.map(x => `<b>${esc(baseName(x))}</b>`).join(" and ")}. ${j.result.kept.map(x => esc(baseName(x))).join(" and ")} stayed as ${j.result.kept.length === 1 ? "it was" : "they were"}.`, [], true);

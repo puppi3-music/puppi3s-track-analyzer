@@ -628,7 +628,7 @@ impl Analyzer {
             mix_threshold: env_f("TRACK_ANALYZER_MIX_THRESHOLD", 720.0), use_maest: use_maest(),
             maest_blocks: (env_f("TRACK_ANALYZER_MAEST_BLOCKS", 3.0) as i64).max(1) as usize, maest_weight: 0.6,
             main_section_db: env_f("TRACK_ANALYZER_MAIN_SECTION_DB", 6.0), silence, cache_version: version,
-            workers: pool_workers(), my_genre_model: self.my_genre.is_some(),
+            workers: pool_workers(), my_genre_model: self.my_genre.is_some(), fit_bpm: super::bpmfit::on()?,
         };
         let keynet = crate::media::keynet().ok();
         let m = self.loaded.models(&self.rules, keynet);

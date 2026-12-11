@@ -299,9 +299,14 @@ fn backup_order(name: String) -> (String, usize, String) {
 
 /// The newest backup beside the collection that hasn't been put back: the one an undo restores.
 pub fn latest_backup(path: &Path, prefix: &str) -> Option<PathBuf> {
+    backups(path, prefix).pop()
+}
+
+/// The backups beside the collection that haven't been put back, oldest first.
+pub fn backups(path: &Path, prefix: &str) -> Vec<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new(""));
     let mut backups: Vec<((String, usize, String), PathBuf)> = Vec::new();
-    let rd = std::fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }).ok()?;
+    let Ok(rd) = std::fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }) else { return vec![] };
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         let starts = if cfg!(windows) { n.to_lowercase().starts_with(&prefix.to_lowercase()) } else { n.starts_with(prefix) };
@@ -311,7 +316,12 @@ pub fn latest_backup(path: &Path, prefix: &str) -> Option<PathBuf> {
         }
     }
     backups.sort();
-    backups.pop().map(|b| b.1)
+    backups.into_iter().map(|b| b.1).collect()
+}
+
+/// Whether the collection is still as the write that made this backup left it.
+pub fn unchanged_since(path: &Path, backup: &Path) -> bool {
+    std::fs::read_to_string(written(backup)).is_ok_and(|m| sha1_file(path).is_ok_and(|h| py::strip(&m) == h))
 }
 
 /// `undo`'s restore after find_collection/check_closed: (restored_from).
@@ -665,6 +675,27 @@ fn seen_add(seen: &mut Vec<String>, set: &mut HashSet<String>, g: &str) {
     }
 }
 
+/// Whether a track the sync has no genre for keeps the one the DJ app has, and that genre its Smartlist: it isn't one of
+/// those the analysis is to write (accepting one track's genre left only that genre's Smartlist), or its file can't be
+/// reached. A file that's there without a genre tag doesn't hold a Smartlist.
+pub fn keeps_genre(from_analysis: bool, path: &str) -> bool {
+    from_analysis || !Path::new(path).exists()
+}
+
+/// The scanned tracks' genres as Traktor has them.
+pub fn genres_in(t: &str, scanned: &HashSet<String>) -> Result<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    each_entry(t, |entry| {
+        if let Some(p) = entry_paths(entry).and_then(|ps| ps.into_iter().find(|p| scanned.contains(p)))
+            && let Some(g) = info_get(entry, "GENRE").filter(|g| !g.is_empty())
+        {
+            out.insert(p, g);
+        }
+        Ok(entry.to_string())
+    })?;
+    Ok(out)
+}
+
 /// `sync`'s pass over the COLLECTION (update_genres or colors).
 pub fn sync(t: &str, a: &SyncIn) -> Result<SyncPass> {
     let mut c = [0usize; 10];
@@ -692,7 +723,14 @@ pub fn sync(t: &str, a: &SyncIn) -> Result<SyncPass> {
                 None => file_genre(p),
             };
             match g.filter(|g| !g.is_empty()) {
-                None => c[4] += 1,
+                None => {
+                    c[4] += 1;
+                    if keeps_genre(a.analysed.is_some(), p)
+                        && let Some(g) = info_get(&entry, "GENRE")
+                    {
+                        seen_add(&mut seen, &mut seen_set, &g);
+                    }
+                }
                 Some(g) => {
                     seen_add(&mut seen, &mut seen_set, &g);
                     let has_info = search_tag(&entry, "INFO", 0).is_some();

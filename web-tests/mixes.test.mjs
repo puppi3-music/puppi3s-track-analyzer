@@ -14,6 +14,8 @@ function page(more = {}) {
     MutationObserver: class { observe() {} }, AbortController, setTimeout: () => 0, clearTimeout: nothing, console, location: { hash: "#mixes" },
     $: () => null, tip: { style: {} }, S: { page: "mixes", routeId: 1 }, SNAP: null, esc: x => String(x ?? ""), DJ: () => "Traktor", fmt: String, pct: String,
     loadLibs: async () => {}, rerenderSetup: nothing, toast: nothing, route: () => calls.push("route"), api: async () => ({}), postJSON: async () => ({}), ...more });
+  const q = read("query");
+  vm.runInContext(q.slice(q.indexOf("// ---------- key notation"), q.indexOf("function camelotNeighbours")), box);  // keysIn: keys as View → Keys names them
   for (const n of ["mixrun", "mixes"]) vm.runInContext(read(n), box, { filename: `${n}.js` });
   // of the jobs' script, the polling, starting and the dialogs' listener
   const jobs = read("jobs-update"), from = jobs.indexOf("const JOB ="), to = jobs.indexOf("// a job a button or the palette starts");
@@ -89,6 +91,14 @@ test("the panel drawn again keeps the edges moved", () => {
   const p = page(); p.box.d = mix();
   p.run("MIX_ID = '0/a.json'; standalonePanel(d); SA_ADJ['1:00'] = { lead: 8, tail: 0 }");
   assert.match(p.run("standalonePanel(d)"), /24 bars/);
+});
+
+test("a sub-mix's keys are named as View → Keys has them", () => {
+  const p = page(), d = mix();
+  d.standalone.changes[0].why = "16 bars; keys clash (9B into 7A)";
+  p.box.d = d;
+  assert.match(p.run("standalonePanel(d)"), /Why: 16 bars; keys clash \(9B into 7A\)/);
+  assert.match(p.run('KEYNOTE = "musical"; standalonePanel(d)'), /Why: 16 bars; keys clash \(G into Dm\)/);
 });
 
 test("drawn again in place, a mix keeps its buttons, its sub-mixes and its folds as they were", () => {

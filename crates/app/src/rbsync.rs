@@ -244,14 +244,22 @@ fn tracks_changed(was: &[TrackNow], now: &[TrackNow]) -> Vec<Json> {
 }
 
 /// tk::refuse_if_tempo_view's twin for master.db: a tempo view loaded in Rekordbox refuses when it is in this
-/// master.db (the one it was loaded into; any one when that file is gone or the state names none). Every write but
-/// the view's own load and switch back goes through it (in `write`), and so do the reads that would take the view's
-/// genres, colours and hype for yours (the colours read for training, the sync and the copy).
+/// master.db (`tempo_view_in`). Every write but those in VIEW_WRITES goes through it (in `write`), and so do the reads
+/// that would take the view's genres, colours and hype for yours (the colours read for training, the sync and the copy).
 pub(super) fn refuse_if_tempo_view(path: &Path) -> Result<(), Error> {
-    let Some(st) = tk::tempo_state()? else { return Ok(()) };
+    let Some(st) = tempo_view_in(path)? else { return Ok(()) };
+    let bpm = tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?;
+    tk::exit(format!("The {bpm} BPM view is loaded in Rekordbox. Switch back first (Switch Rekordbox back to normal on \
+        the page, or: dj-track-analyzer tempo native)"))
+}
+
+/// tk::tempo_view_in's twin: the loaded view's record when it's in this master.db (the one it was loaded into; any one
+/// when that file is gone or the state names none).
+fn tempo_view_in(path: &Path) -> Result<Option<Json>, Error> {
+    let Some(st) = tk::tempo_state()? else { return Ok(None) };
     let Json::Object(_) = &st else { return bad_value() };
     if !matches!(jget(&st, "app"), Some(Json::Str(a)) if a == "rekordbox") {
-        return Ok(());
+        return Ok(None);
     }
     if let Some(Json::Str(c)) = jget(&st, "collection")
         && !c.is_empty()
@@ -259,17 +267,17 @@ pub(super) fn refuse_if_tempo_view(path: &Path) -> Result<(), Error> {
         && path.to_str() != Some(c.as_str())
         && !matches!((std::fs::canonicalize(path), std::fs::canonicalize(c)), (Ok(a), Ok(b)) if a == b)
     {
-        return Ok(()); // another master.db
+        return Ok(None); // another master.db
     }
-    let bpm = tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?;
-    tk::exit(format!("The {bpm} BPM view is loaded in Rekordbox. Switch back first (Switch Rekordbox back to normal on \
-        the page, or: dj-track-analyzer tempo native)"))
+    Ok(Some(st))
 }
 
-/// The writes that put a tempo view in or take it out again: the only ones the lock lets through.
-const VIEW_WRITES: [&str; 2] = ["the tempo view", "switching back from the tempo view"];
+/// What may be written while a tempo view is loaded: the view itself, and set and crate playlists, as in Traktor (they
+/// hold tracks, not the view's values: switching back leaves them, and the view's own, "@145", are for playing it).
+const VIEW_WRITES: [&str; 6] = ["the tempo view", "switching back from the tempo view", "the set playlist", "removing the playlist",
+                                "the crate playlists", "removing the crates"];
 
-/// rekordbox._write: master.db found, no tempo view loaded in it (but for the view's own writes), Rekordbox closed,
+/// rekordbox._write: master.db found, no tempo view loaded in it (but for VIEW_WRITES), Rekordbox closed,
 /// `collection` and `dry_run` in the stats, a backup (before opening), change(session, stats, today) says whether it
 /// changed anything, then commit (or roll back), the mark for undo and the log lines.
 fn write(db: Option<&str>, dry: bool, what: &str, stats: &mut Stats,
@@ -283,6 +291,14 @@ fn write(db: Option<&str>, dry: bool, what: &str, stats: &mut Stats,
     tk::put(stats, "dry_run", Json::Bool(dry));
     let clk = write_clock()?;
     let saved = if dry { None } else { Some(rw::backup(&path, &host::home().join(BACKUPS), &clk.stamp, KEEP_BACKUPS).map_err(werr)?) };
+    if let Some(b) = &saved {
+        // what `undo_allowed` goes by
+        if VIEW_WRITES[..2].contains(&what) {
+            rw::mark_view(b, rw::VIEW_ITSELF).map_err(werr)?;
+        } else if let Some(st) = tempo_view_in(&path)? {
+            rw::mark_view(b, &view_id(&st)?).map_err(werr)?;
+        }
+    }
     let ids = clk.seed.map(rw::Ids::Seeded).unwrap_or(rw::Ids::Os);
     let run = |stats: &mut Stats| -> Result<bool, Error> {
         let mut s = match Session::open(&path, clk.now, ids) {
@@ -326,9 +342,28 @@ fn write(db: Option<&str>, dry: bool, what: &str, stats: &mut Stats,
     Ok(())
 }
 
+/// One loading of a tempo view, as a backup made over it names it.
+fn view_id(st: &Json) -> Result<String, Error> {
+    let at = match jget(st, "loaded_at") { Some(Json::Str(s)) => s.as_str(), _ => "" };
+    Ok(format!("{} {at}", tk::g(jget(st, "bpm").unwrap_or(&Json::Null))?))
+}
+
+/// Refuses putting `backup` back (None: there is none) where it would mix up a tempo view, also with force: while one is
+/// loaded only what was written over it (sets, crates) can be undone, and once it's switched back not even that, since
+/// those backups hold the view's values.
+fn undo_allowed(path: &Path, backup: Option<&Path>) -> Result<(), Error> {
+    let loaded = match tempo_view_in(path)? { Some(st) => Some(view_id(&st)?), None => None };
+    match (backup.and_then(rw::view_of), loaded) {
+        (Some(v), Some(l)) if v == l => Ok(()),
+        (Some(_), None) => tk::exit(super::OVER_A_VIEW),
+        _ => refuse_if_tempo_view(path),
+    }
+}
+
 /// rekordbox.undo(db, force): the backup restored.
 pub(super) fn undo(db: Option<&str>, force: bool) -> Result<String, Error> {
     let path = find(db)?;
+    undo_allowed(&path, rw::backups(&path, &host::home().join(BACKUPS)).map_err(werr)?.last().map(PathBuf::as_path))?;
     check_closed(false, "the undo")?;
     Ok(rw::undo(&path, &host::home().join(BACKUPS), force).map_err(werr)?.display().to_string())
 }
@@ -488,10 +523,23 @@ fn root_folders(s: &Session, name: &str) -> Result<Vec<rw::Playlist>, Error> {
         .filter(|p| pl_name(p) == Some(name) && p.attribute == FOLDER && p.parent.as_deref() == Some("root")).collect())
 }
 
+/// Which of the folder's playlists that `write_playlists` isn't given go: none, every one (the copy's folder is the other
+/// app's lists), or other tempo views' crates (a sync's: `view_crate`).
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum Prune {
+    #[default]
+    None,
+    All,
+    ViewCrates,
+}
+
 /// rekordbox.write_playlists(lists, folder, db, dry_run, first, what): {name: [paths] or None to remove}. With
-/// `prune`, the folder's playlists `lists` doesn't name go too (the copy's: one gone from Traktor stayed for good).
+/// `prune`, playlists in the folder that `lists` doesn't name go too (the copy's: one gone from Traktor stayed for good).
+/// A playlist that already holds these tracks in this order is left alone (every one was deleted and made again, so a
+/// sync with nothing to write rewrote master.db and made a backup). One that changed keeps its place in the folder, a
+/// new one goes after the one before it in `lists`; the copy's are all made again when Traktor has them in another order.
 pub(super) fn write_playlists(lists: &[(String, Option<Vec<String>>)], folder: &str, db: Option<&str>, dry: bool, first: bool,
-                   what: &str, prune: bool) -> Result<Stats, Error> {
+                   what: &str, prune: Prune) -> Result<Stats, Error> {
     let mut stats: Stats = vec![
         ("folder".into(), Json::Str(folder.into())), ("playlists".into(), Json::Object(vec![])),
         ("removed".into(), Json::List(vec![])), ("replaced".into(), Json::List(vec![])),
@@ -506,54 +554,86 @@ pub(super) fn write_playlists(lists: &[(String, Option<Vec<String>>)], folder: &
             None => return Ok(false),
         };
         // a dict by name: a later child takes an earlier one's place
-        let mut kids: Vec<(Option<String>, String)> = vec![];
+        let mut kids: Vec<(Option<String>, rw::Playlist)> = vec![];
         for p in s.playlists().map_err(werr)? {
             if p.parent.as_deref() != Some(parent.as_str()) {
                 continue;
             }
             let n = pl_name(&p).map(str::to_string);
             match kids.iter_mut().find(|k| k.0 == n) {
-                Some(k) => k.1 = p.id,
-                None => kids.push((n, p.id)),
+                Some(k) => k.1 = p,
+                None => kids.push((n, p)),
             }
         }
+        // where a playlist is in the folder now (writing one moves those after it)
+        let place = |s: &Session, id: &str| -> Result<Option<i64>, Error> {
+            Ok(s.playlists().map_err(werr)?.into_iter().find(|p| p.id == id).and_then(|p| p.seq))
+        };
+        let in_order = prune != Prune::All || {
+            let seqs: Vec<Option<i64>> = lists.iter().filter_map(|(n, _)| kids.iter().find(|k| k.0.as_deref() == Some(n.as_str()))).map(|k| k.1.seq).collect();
+            seqs.is_sorted()
+        };
+        let (mut fresh, mut before): (HashSet<String>, Option<String>) = (HashSet::new(), None);
         let (mut written, mut removed, mut replaced, mut missing, mut n_missing): (Stats, Vec<String>, Vec<String>, Vec<String>, i64) =
             (vec![], vec![], vec![], vec![], 0);
         for (name, paths) in lists {
-            if let Some(i) = kids.iter().position(|k| k.0.as_deref() == Some(name.as_str())) {
-                let (_, id) = kids.remove(i);
-                s.delete_playlist(&id).map_err(werr)?;
-                if paths.is_none() { removed.push(name.clone()) } else { replaced.push(name.clone()) }
-            }
-            let Some(paths) = paths else { continue };
-            let pl = s.create_playlist(name, Some(&parent), if first { Some(1) } else { None }, PLAYLIST, None).map_err(werr)?;
-            let mut n = 0;
-            for p in paths {
+            let mut tracks: Vec<String> = vec![];
+            for p in paths.iter().flatten() {
                 match rows.get(&norm(p)) {
                     None => {
                         n_missing += 1;
                         missing.push(p.clone());
                     }
-                    Some(c) => {
-                        n += 1;
-                        s.add_to_playlist(&pl, c, Some(n)).map_err(werr)?;
-                    }
+                    Some(c) => tracks.push(c.clone()),
                 }
             }
-            tk::put(&mut written, name, Json::Int(n));
+            if paths.is_some() {
+                tk::put(&mut written, name, int(tracks.len()));
+            }
+            let mut seq = None;
+            if let Some(i) = kids.iter().position(|k| k.0.as_deref() == Some(name.as_str())) {
+                let (_, old) = kids.remove(i);
+                seq = place(s, &old.id)?;
+                if paths.is_some() && in_order && old.attribute == PLAYLIST && (!first || seq == Some(1))
+                    && s.playlist_tracks(&old.id).map_err(werr)? == tracks
+                {
+                    before = Some(old.id);
+                    continue;
+                }
+                s.delete_playlist(&old.id).map_err(werr)?;
+                if paths.is_none() { removed.push(name.clone()) } else { replaced.push(name.clone()) }
+            } else if let Some(b) = &before {
+                seq = place(s, b)?.map(|n| n + 1);
+            } else if let Some(k) = lists.iter().find_map(|(n, _)| kids.iter().find(|k| k.0.as_deref() == Some(n.as_str()))) {
+                seq = place(s, &k.1.id)?;
+            }
+            if paths.is_none() {
+                continue;
+            }
+            let others = s.playlists().map_err(werr)?.iter().filter(|p| p.parent.as_deref() == Some(parent.as_str())).count() as i64;
+            let seq = if first { Some(1) } else { seq.filter(|n| in_order && (1..=others + 1).contains(n)) };
+            let pl = s.create_playlist(name, Some(&parent), seq, PLAYLIST, None).map_err(werr)?;
+            for (n, c) in (1..).zip(&tracks) {
+                s.add_to_playlist(&pl, c, Some(n)).map_err(werr)?;
+            }
+            fresh.insert(name.clone());
+            before = Some(pl);
         }
-        if prune {
-            for (name, id) in std::mem::take(&mut kids) {
-                s.delete_playlist(&id).map_err(werr)?;
+        if prune != Prune::None {
+            let (gone, stay) = std::mem::take(&mut kids).into_iter()
+                .partition(|k: &(Option<String>, rw::Playlist)| prune == Prune::All || k.0.as_deref().is_some_and(super::view_crate));
+            kids = stay;
+            for (name, p) in gone {
+                s.delete_playlist(&p.id).map_err(werr)?;
                 removed.push(name.unwrap_or_default());
             }
         }
         if kids.is_empty() && written.is_empty() {
             s.delete_playlist(&parent).map_err(werr)?;
         }
-        let changed = !written.is_empty() || !removed.is_empty();
+        let changed = !fresh.is_empty() || !removed.is_empty();
         let n = |v: &Json| if let Json::Int(i) = v { usize::try_from(*i).ok() } else { None };
-        let rows = written.iter().map(|(name, v)| (name, replaced.contains(name).then_some(0), n(v))).chain(removed.iter().map(|name| (name, Some(0), None)));
+        let rows = written.iter().filter(|(name, _)| fresh.contains(name)).map(|(name, v)| (name, replaced.contains(name).then_some(0), n(v))).chain(removed.iter().map(|name| (name, Some(0), None)));
         tk::put_changes(st, vec![], rows.map(|(name, was, tracks)| {
             let mut j = library::changes::list(&format!("{folder} / {name}"), "playlist", was, tracks);
             if let Json::Object(o) = &mut j {
@@ -1205,31 +1285,38 @@ fn smart_conditions(v: &Val) -> Option<Vec<(i64, String)>> {
     Some(out)
 }
 
-/// rekordbox._smart_folder(master, genres): None when the folder is already so, else "replaced" / "added".
-fn smart_folder(s: &mut Session, genres: &[String], rules: &[String]) -> Result<Option<&'static str>, Error> {
+/// A list in the genres folder that a write changes: (name, kind, "new" / "changed" / "removed"), as in list_changes.
+type ListChange = (String, &'static str, &'static str);
+
+/// rekordbox._smart_folder(master, genres): None when the folder is already so, else "replaced" / "added". `lists`: what
+/// differs in it, for the preview.
+fn smart_folder(s: &mut Session, genres: &[String], rules: &[String], lists: &mut Vec<ListChange>) -> Result<Option<&'static str>, Error> {
     let mut universe: Vec<String> = genres.iter().chain(rules.iter()).cloned().collect::<HashSet<_>>().into_iter().collect();
     universe.sort();
     let want: Vec<(String, Vec<(i64, String)>)> = genres.iter().map(|g| (g.clone(), genre_conditions(g, &universe))).collect();
     let old = root_folders(s, GENRE_FOLDER)?;
-    if old.len() == 1 {
-        let mut have: Vec<(Option<String>, Option<Conds>)> = vec![];
-        for p in s.playlists().map_err(werr)? {
-            if p.parent.as_deref() != Some(old[0].id.as_str()) {
-                continue;
-            }
-            let v = smart_conditions(&p.smart);
-            let n = pl_name(&p).map(str::to_string);
-            match have.iter_mut().find(|h| h.0 == n) {
-                Some(h) => h.1 = v,
-                None => have.push((n, v)),
-            }
+    let mut have: Vec<(String, &'static str, Option<Conds>)> = vec![];
+    for p in s.playlists().map_err(werr)? {
+        if !old.iter().any(|f| p.parent.as_deref() == Some(f.id.as_str())) {
+            continue;
         }
-        let same = have.len() == want.len() && want.iter().all(|(g, c)| {
-            have.iter().any(|(n, v)| n.as_deref() == Some(g.as_str()) && v.as_ref() == Some(c))
-        });
-        if same {
-            return Ok(None);
+        let v = smart_conditions(&p.smart);
+        let n = pl_name(&p).unwrap_or("").to_string();
+        match have.iter_mut().find(|h| h.0 == n) {
+            Some(h) => h.2 = v,
+            None => have.push((n, if p.attribute == SMART { "smartlist" } else { "playlist" }, v)),
         }
+    }
+    for (g, c) in &want {
+        match have.iter().find(|h| h.0 == *g) {
+            None => lists.push((g.clone(), "smartlist", "new")),
+            Some(h) if h.2.as_ref() != Some(c) => lists.push((g.clone(), "smartlist", "changed")),
+            _ => {}
+        }
+    }
+    lists.extend(have.into_iter().filter(|h| !want.iter().any(|w| w.0 == h.0)).map(|(n, kind, _)| (n, kind, "removed")));
+    if old.len() == 1 && lists.is_empty() {
+        return Ok(None);
     }
     for p in &old {
         s.delete_playlist(&p.id).map_err(werr)?;
@@ -1340,7 +1427,12 @@ pub(super) fn sync_lib(dry: bool, o: &SyncOpts) -> Result<Stats, Error> {
                 }
             } else if o.update_genres {
                 match genre_of(p) {
-                    None => c[4] += 1,
+                    None => {
+                        c[4] += 1;
+                        if library::write::keeps_genre(from_analysis, p) {
+                            see(&mut seen, cur_g.as_deref().unwrap_or(""));
+                        }
+                    }
                     Some(g) => {
                         see(&mut seen, &g);
                         if cur_g.as_deref() == Some(g.as_str()) {
@@ -1357,7 +1449,7 @@ pub(super) fn sync_lib(dry: bool, o: &SyncOpts) -> Result<Stats, Error> {
                 }
             } else if o.make_smartlists {
                 let g = if from_analysis || Path::new(p).exists() { genre_of(p) } else { None };
-                if let Some(g) = g {
+                if let Some(g) = g.or_else(|| cur_g.filter(|_| library::write::keeps_genre(from_analysis, p))) {
                     see(&mut seen, &g);
                 }
             }
@@ -1415,8 +1507,16 @@ pub(super) fn sync_lib(dry: bool, o: &SyncOpts) -> Result<Stats, Error> {
             }
             tk::put(st, "smartlists", strs(&found));
             if !found.is_empty() {
-                how = smart_folder(s, &found, &rules)?;
+                let mut lists = vec![];
+                how = smart_folder(s, &found, &rules, &mut lists)?;
                 tk::put(st, "smartlist_folder", Json::Str(format!("{GENRE_FOLDER} ({})", how.unwrap_or("already up to date"))));
+                let gone: Vec<String> = lists.iter().filter(|l| l.2 == "removed").map(|l| l.0.clone()).collect();
+                if !gone.is_empty() {
+                    tk::put(st, "smartlists_removed", strs(&gone));
+                }
+                tk::put_changes(st, vec![], lists.iter().map(|(name, kind, what)| {
+                    library::changes::list_row(&format!("{GENRE_FOLDER} / {name}"), kind, what)
+                }).collect());
             } else {
                 tk::put(st, "note", Json::Str("No genre tags found in the scanned files yet. Run `dj-track-analyzer tag` first.".into()));
             }
@@ -1560,22 +1660,31 @@ fn sync_tracks(dry: bool, tracks: &[Known], relink: bool) -> Result<Stats, Error
 
 // ---- the sync's steps on Rekordbox ----------------------------------------------------------------------------
 
-/// rekordbox.latest_backup(): the Setup tab's "last backup" name (None without a master.db).
-pub(super) fn latest_backup() -> Result<Option<String>, Error> {
-    let path = match find(None) {
-        Ok(p) => p,
-        Err(Error::Py(m)) if m.starts_with("SystemExit: ") => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let b = rw::backups(&path, &host::home().join(BACKUPS)).map_err(werr)?;
-    Ok(b.last().map(|b| b.file_name().unwrap_or_default().to_string_lossy().into_owned()))
+/// Whether a tempo view lets `undo` put this backup back (`undo_allowed`).
+pub(super) fn offers_undo(backup: &Path) -> Result<bool, Error> {
+    match undo_allowed(&find(None)?, Some(backup)) {
+        Ok(()) => Ok(true),
+        Err(e) if system_exit(&e).is_some() => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether a tempo view's load or switch back came after the write that made `backup` and master.db isn't as that
+/// write left it any more: what the page's undo of a sync goes by.
+pub(super) fn view_came_after(backup: &Path) -> Result<bool, Error> {
+    let path = find(None)?;
+    Ok(rw::view_since(&path, &host::home().join(BACKUPS), backup).map_err(werr)? && !rw::unchanged_since(&path, backup).map_err(werr)?)
 }
 
 /// The backup `undo` would put back now (its path as a write's `backup` gives it), None when there's none.
 pub(super) fn next_undo() -> Result<Option<String>, Error> {
+    Ok(to_undo()?.pop())
+}
+
+/// master.db's backups not put back yet, oldest first, as `next_undo` names them.
+pub(super) fn to_undo() -> Result<Vec<String>, Error> {
     let path = find(None)?;
-    let b = rw::backups(&path, &host::home().join(BACKUPS)).map_err(werr)?;
-    Ok(b.last().map(|b| b.display().to_string()))
+    Ok(rw::backups(&path, &host::home().join(BACKUPS)).map_err(werr)?.iter().map(|b| b.display().to_string()).collect())
 }
 
 pub(super) fn sampler() -> Result<String, Error> {
@@ -1811,15 +1920,10 @@ pub(super) fn cues_step(rdb: Option<&str>, dry: bool, todo: Vec<(String, library
     stats.push(("not_in_collection".into(), Json::Int(n_new - done.len() as i64 - regridded)));
     stats.push(("changes".into(), strs(&examples)));
     if !dry && changed {
-        // _mark_written (new approvals reach here only in a preview: the sync hands them off up front, as _unticked
-        // runs the cue model on them)
         let mut con = db()?;
-        cue_tables(&mut con)?;
-        for p in &done {
-            exec(&mut con, "INSERT OR REPLACE INTO cue_written SELECT * FROM cue_plan WHERE path=?", &[Value::Text(p.clone())])?;
-            exec(&mut con, "DELETE FROM cue_plan WHERE path=?", &[Value::Text(p.clone())])?;
-        }
-        con.commit().map_err(sql)?;
+        let mut done: Vec<String> = done.into_iter().collect();
+        done.sort();
+        super::cues_after_write(&mut con, &done, stats.iter().find(|(k, _)| k == "backup").map(|(_, v)| v))?;
         colledit::log_feedback(&mut con, "cue_unticked", &unticked)?;
         con.commit().map_err(sql)?;
         stats.push(("undo".into(), Json::Str("Undo on the Setup tab (restores master.db from its backup)".into())));
@@ -1895,7 +1999,7 @@ pub(super) fn grids_step(rdb: Option<&str>, dry: bool, todo: &[GridRow]) -> Resu
 /// setplan.crates_to_traktor on Rekordbox.
 fn crates_step(cs: &[Crate], dry: bool) -> Result<Stats, Error> {
     let lists: Vec<(String, Option<Vec<String>>)> = cs.iter().map(|c| (c.name.clone(), Some(c.tracks.iter().map(|t| t.path.clone()).collect()))).collect();
-    let mut out = write_playlists(&dedup(lists), CRATE_FOLDER, None, dry, false, "the crate playlists", false)?;
+    let mut out = write_playlists(&dedup(lists), CRATE_FOLDER, None, dry, false, "the crate playlists", Prune::ViewCrates)?;
     let n = out.iter().find(|(k, _)| k == "not_in_rekordbox").map(|(_, v)| v.clone()).unwrap_or(Json::Int(0));
     out.push(("not_in_traktor".into(), n));
     out.push(("undo".into(), Json::Str("dj-track-analyzer crates --remove".into())));
@@ -1914,7 +2018,7 @@ pub(super) fn dedup<V>(v: Vec<(String, V)>) -> Vec<(String, V)> {
     out
 }
 
-/// A sync or a copy refuses up front while a tempo view is loaded in the Setup tab's master.db (each write would
+/// A copy, or a sync without the crates, refuses up front while a tempo view is loaded in the Setup tab's master.db (each write would
 /// too, step by step; the colours read into the analyzer after a write would take the view's).
 fn view_lock() -> Result<(), Error> {
     match find(None) {
@@ -1969,9 +2073,13 @@ fn run_steps(steps: &[String], dry: bool, mut step: impl FnMut(&str, &[String]) 
 /// `nml` is Traktor's collection (the colours step reads Traktor's marks there), never master.db: Rekordbox's is the
 /// Setup tab's.
 pub(super) fn sync(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String]) -> R {
-    view_lock()?;
+    // with a tempo view loaded only the crates go in, the view's own
+    let view = match find(None) { Ok(p) => tempo_view_in(&p)?, Err(_) => None };
+    if !steps.iter().any(|s| s == "crates") {
+        view_lock()?;
+    }
     check_closed(dry, "the sync")?;
-    let has = |s: &str| steps.iter().any(|x| x == s);
+    let has = |s: &str| (view.is_none() || s == "crates") && steps.iter().any(|x| x == s);
     let mut con = db()?;
     let known = if has("tracks") { known_tracks(&mut con)? } else { vec![] };
     let (mut cue_plans, pending_plans) = if has("cues") || has("grids") { cue_todo(&mut con)? } else { (vec![], false) };
@@ -1982,6 +2090,7 @@ pub(super) fn sync(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String
     drop(con);
     probe(None)?;
     let (res, out_steps, changed, written) = run_steps(steps, dry, |s, pending| match s {
+        _ if !has(s) => view_lock().map(|_| vec![]),
         "tracks" => sync_tracks(dry, &known, true),
         "colours" => super::colors::sync_marked(nml, dry),
         "genres" => genres_step(dry),
@@ -1996,7 +2105,8 @@ pub(super) fn sync(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String
         "crates" => {
             let ns2: Namespace = vec![("warmup_max_hype".into(), Json::Int(5)), ("peak_min_hype".into(), Json::Int(8)),
                                       ("closing_min_hype".into(), Json::Int(6))];
-            crates_build(&ns2, None, nml).and_then(|(_, _, cs)| crates_step(&cs, dry))
+            let tempo = super::view_tempo(view.as_ref());
+            crates_build(&ns2, tempo, nml).and_then(|(_, _, cs)| crates_step(&cs, dry))
         }
         _ => samples_step(dry),
     });
@@ -2106,14 +2216,14 @@ fn copy_playlists(dry: bool, lists: &Result<Vec<library::traktor::Playlist>, Str
         Ok(l) => l,
         Err(m) => return tk::exit(format!("Couldn't read Traktor's playlists: {m}")),
     };
-    let lists: Vec<&library::traktor::Playlist> = lists.iter().filter(|p| !p.path.starts_with("From ")).collect();
+    let lists: Vec<&library::traktor::Playlist> = lists.iter().filter(|p| !super::copied_from_the_other(&p.path)).collect();
     if lists.is_empty() {
         return tk::exit("Traktor has no playlists with tracks on disk");
     }
-    let folder = "From Traktor (Track Analyzer)";
+    let folder = super::COPY_FOLDERS[0];
     let pend: HashSet<String> = pending.iter().map(|p| library::text::nfc(p)).collect();
     let mut out = write_playlists(&dedup(lists.iter().map(|p| (p.path.clone(), Some(p.files.clone()))).collect()), folder, None, dry,
-                                  false, "the playlists", true)?;
+                                  false, "the playlists", Prune::All)?;
     let missing = match out.iter().find(|(k, _)| k == "missing") { Some((_, Json::List(l))) => l.clone(), _ => vec![] };
     out.retain(|(k, _)| k != "missing");
     let gone: HashSet<String> = missing.iter().filter_map(|m| match m { Json::Str(s) => Some(library::text::nfc(s)), _ => None }).collect();

@@ -105,7 +105,7 @@ test("the log's edits: added at the end, cut at the start, or another log", () =
 });
 test("why a job couldn't start stays until hidden, or until one starts", async () => {
   let busy = true;
-  const p = page({ postJSON: async () => { if (busy) throw new Error("Busy with: Scan."); return { job: job({ id: 2 }) }; }, api: async () => ({ job: job({ id: 2, line_to: 0 }) }) });
+  const p = page({ postJSON: async () => { if (busy) throw new Error("Busy with: Scan."); return { job: job({ id: 2 }) }; }, api: async () => ({ job: job({ id: 2, line_to: 0, ended: [{ id: 1 }] }) }) });
   p.run("pageSetup = async () => {}");
   poll(p, job(), []);
   await p.run("runJob('hype')");

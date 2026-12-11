@@ -58,6 +58,8 @@ const forPage = m => String(m ?? "")
   .replace(/\. Run: +dj-track-analyzer cues train/, ": learn your cue points on the Setup tab.")
   .replace(/\. Run: +dj-track-analyzer cues scan/, ": listen to your tracks on the Setup tab.")
   .replace(/\. Run: +dj-track-analyzer tempo scan --bpm \d+/, ": scan it on the Setup tab.")
+  .replace(/\. Make one with: dj-track-analyzer tempo scan --bpm \S+\s*\(or plan without --tempo: [^)]*\)/, ": scan it on the Setup tab.")
+  .replace(/Switch it back: dj-track-analyzer tempo native --lexicon/, "Switch it back on the Tempo view tab")
   .replace(/\. Run: +dj-track-analyzer setup/, ": download them on the Setup tab.")
   .replace(/\. Run `dj-track-analyzer (setup|tag|scan [^`]*)`(?: and `tag`)?(?: first)?\./, (_, c) => c === "setup" ? ": download them on the Setup tab." : c === "tag" ? ": write them on the Setup tab." : ": scan your music on the Setup tab.")
   .replace(/,? or pass --nml \S+/, "")
@@ -160,7 +162,11 @@ async function api(path, params = {}, { signal } = {}) {
     }
   }
   const d = await readJSON(r);
-  if (!r.ok) throw new Error(d?.error || `The server answered ${r.status} ${r.statusText}`);
+  if (!r.ok) {
+    // the tempo view on screen may be gone (deleted since): loadLibs then goes back to Own BPM
+    if (r.status === 409 && params.lib && params.lib !== "native" && params.lib === S.lib) await loadLibs().catch(() => {});
+    throw new Error(forPage(d?.error || `The server answered ${r.status} ${r.statusText}`));  // worded here: most places show e.message as it is
+  }
   return d;
 }
 // Under each "Loading…": what the server is working on (a first start reads the DJ app's collection, counts cue

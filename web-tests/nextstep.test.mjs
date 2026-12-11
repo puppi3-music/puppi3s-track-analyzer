@@ -54,6 +54,16 @@ test("tracks without a colour get the notice, once everything is scanned", () =>
   assert.equal(colours(done, 20, "x", 19).count, 20);
 });
 
+test("the colour notice's × hides up to a count that goes down with the tracks", () => {
+  const at = (n, inApp = 509) => { const x = st({ tracks: 509, inApp, left: 0, synced: true }); x.scan.uncoloured = n; x.colours = { model: "x" }; return x; };
+  let hidden = 19;  // × pressed at 19, then 17 of them coloured
+  hidden = NEXT.hiddenColours(at(2), hidden); assert.equal(hidden, 2);
+  assert.equal(NEXT.colours(at(2), hidden), null);  // the same two stay hidden
+  assert.equal(NEXT.colours(at(3), NEXT.hiddenColours(at(3), hidden)).count, 3);  // one more: said again
+  assert.equal(NEXT.hiddenColours(at(0, 0), 19), 19);  // the DJ app's library wasn't read: nothing was counted
+  assert.equal(NEXT.hiddenColours(at(5), 0), 0);
+});
+
 test("without a DJ app it ends at the scan", () => {
   assert.equal(line({ lib: null, inApp: 0 }), "+models >collection -scan");
   assert.equal(line({ lib: null, inApp: 0, tracks: 20 }), null);

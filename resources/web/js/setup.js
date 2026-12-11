@@ -51,6 +51,7 @@ function newNote() {
   const f = SNAP || S.page === "setup" ? null : NEXT.fresh(SETUP), j = jobRunning() ? JOB.job : null;
   let gone = false; try { gone = !!f && localStorage.getItem("ta-newnote-x") === f.key; } catch (e) {}
   let seen = 0; try { seen = +localStorage.getItem("ta-colournote-x") || 0; } catch (e) {}
+  if (SETUP && !SNAP) { const now = NEXT.hiddenColours(SETUP, seen); if (now !== seen) { seen = now; try { localStorage.setItem("ta-colournote-x", now); } catch (e) {} } }
   const c = SNAP || S.page === "setup" || S.lib !== "native" || j?.action === "scan" ? null : NEXT.colours(SETUP, seen);
   if (c) {
     const html = `<span><b>${plural(c.count, "track")} ${c.count === 1 ? "has" : "have"} no colour in ${c.app} yet</b>, and one suggested here. Tick the ones you like, then <b>Accept suggestions</b>.</span>
@@ -249,7 +250,14 @@ async function pageSetup(main, at) {
   const scanFolder = `<input type="text" id="su-folder" aria-label="A folder to scan" placeholder="or a folder: ~/Music/Tracks" value="${esc(SF.folder)}">${jb("su-scan-dir", "Scan folder", !LIB && scanState === "todo", !st.models.ready && "disabled")}`;
   // once grids are checked, a scan checks those of the tracks it analyses (scan --no-grid-check when unticked)
   const scanGrids = st.grids?.checked ? `<label class="inline small" data-tip="After the scan, listens to the tracks it analysed for cue points and checks their beat grids. Nothing is written to ${APP}: fixes wait for your approval in the track's panel."><input type="checkbox" id="su-scan-grids" ${SF.scanGrids ? "checked" : ""}> Check beat grids too</label>` : "";
-  const scanStep = step(scanState, 3, sc.tracks ? "Your music, scanned" : "Scan your music", scanBody + (st.models.ready ? "" : " <b>Download the models first.</b>"),
+  // How our own BPM is measured: switching to Essentia's is instant, back to the fitted one takes a scan
+  const bp = st.bpm, B_MODES = { fitted: "Fitted to the whole track", essentia: "Essentia's" };
+  const bpmBox = !sc.tracks || !bp ? "" : `<div class="sw-row"><span class="small">BPM measured:</span><div class="seg-toggle" id="su-bmode">${Object.entries(B_MODES).map(([m, label]) =>
+      `<button data-mode="${m}" class="${bp.mode === m ? "on" : ""}" ${jobRunning() ? "disabled" : ""}>${label}</button>`).join("")}</div></div>
+    <div class="small" style="margin-top:6px">${bp.mode === "fitted"
+      ? `Essentia's BPM, then the one near it that fits the beat of the whole track best. On a test collection of 509 tracks it gave 506 the BPM Traktor has; Essentia's alone gave 449.${bp.waiting ? ` <b>${plural(bp.waiting, "track")} still ${bp.waiting === 1 ? "has" : "have"} Essentia's: scan again to fit ${bp.waiting === 1 ? "it" : "them"}</b> (about a minute for 500 tracks; nothing else is analysed again).` : ""}`
+      : "The BPM as Essentia finds it, often 1 or 2 off on a track with a steady beat. After switching to the fitted one, scan again to fit your tracks."}${LIB ? ` Where ${APP} has a BPM, that one is used.` : ""}</div><div id="su-bmode-msg" class="small err" hidden></div>`;
+  const scanStep = step(scanState, 3, sc.tracks ? "Your music, scanned" : "Scan your music", scanBody + (st.models.ready ? "" : " <b>Download the models first.</b>") + (simple && bpmBox ? `<details class="help" data-more="setup-opt-bpm" ${FOLDS.has("setup-opt-bpm") ? "open" : ""}><summary>How BPM is measured</summary>${bpmBox}</details>` : bpmBox),
     !LIB ? scanFolder  // without a DJ app, the folder is the only way in: never folded
       : simple ? jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled") + opt("scan", scanGrids + scanFolder)
       : `${scanGrids}${jb("su-scan-tk", `Scan ${APPLIB}`, scanState === "todo", !st.models.ready && "disabled")}
@@ -470,6 +478,12 @@ async function pageSetup(main, at) {
     b.disabled = true; swMsg("su-qmode", "");
     try { await postJSON("/api/cues/use", { mode: b.dataset.mode }); S.tracks = {}; SETUP = null; route(); }
     catch (err) { b.disabled = false; swMsg("su-qmode", err.message); }
+  });
+  document.querySelectorAll("#su-bmode button[data-mode]").forEach(b => b.onclick = async () => {
+    if (b.classList.contains("on")) return;
+    b.disabled = true; swMsg("su-bmode", "");
+    try { await postJSON("/api/bpm/use", { mode: b.dataset.mode }); S.tracks = {}; SETUP = null; route(); }
+    catch (err) { b.disabled = false; swMsg("su-bmode", err.message); }
   });
   const gmsg = (text, bad) => { const m = $("#su-gmsg"); if (!m) return; m.hidden = !text; m.className = `small${bad ? " err" : ""}`; m.textContent = text || ""; };
   const gBox = async () => {
