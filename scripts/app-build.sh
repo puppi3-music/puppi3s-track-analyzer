@@ -46,12 +46,18 @@ fetch() {
   got=$(sha256 "$f")
   [ "$got" = "$2" ] || { rm -f "$f"; echo "$(basename "$1"): sha256 $got, expected $2" >&2; exit 1; }
 }
+# Windows: its own tar (bsdtar, which reads zips), as the CI runner's Git Bash has no unzip since image 20261207
+wintar() { "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" "$@"; }
 # PyAV's FFmpeg libraries unpacked from the wheel into target/pyav-18.1.0/<os>/ (unchanged files: the gates' bits)
 avlibs="$root/target/pyav-18.1.0/$os"
 if [ ! -f "$avlibs/.sha256" ] || [ "$(cat "$avlibs/.sha256")" != "$sha" ]; then
   fetch "$whl" "$sha" "$root/target/wheels"
   rm -rf "$avlibs.part" && mkdir -p "$avlibs.part"
-  unzip -q -j "$root/target/wheels/$(basename "$whl")" "$inner/*" -d "$avlibs.part"
+  if [ "$os" = windows ]; then
+    wintar -xf "$root/target/wheels/$(basename "$whl")" -C "$avlibs.part" --strip-components 1 "$inner/*"
+  else
+    unzip -q -j "$root/target/wheels/$(basename "$whl")" "$inner/*" -d "$avlibs.part"
+  fi
   echo "$sha" > "$avlibs.part/.sha256"
   rm -rf "$avlibs" && mv "$avlibs.part" "$avlibs"
 fi
@@ -99,10 +105,10 @@ if [ ! -f "$ff/include/libavcodec/version.h" ]; then
     curl -fsSL "$base/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz" | tar xJ --strip-components=1 --wildcards '*/include/*'
   else
     curl -fsSL -o h.zip "$base/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip"
-    # only include/ kept (Git Bash's unzip: its '*' stops at '/', so '*/include/*' would take only the empty folder);
+    # only include/ kept;
     # an include/ already there (rust-cache restores target/ffmpeg-8.1's folders without their headers) goes first,
     # or mv would put the new one inside it
-    rm -rf h include && unzip -q h.zip -d h && mv h/*/include include && rm -rf h
+    rm -rf h include && mkdir h && wintar -xf h.zip -C h && mv h/*/include include && rm -rf h
     rm -f h.zip
   fi
   cd "$root"

@@ -141,6 +141,10 @@ name = "page_setup"
 required-features = ["stand-in"]
 
 [[test]]
+name = "page_bad_input"
+required-features = ["stand-in"]
+
+[[test]]
 name = "page_colours"
 required-features = ["stand-in"]
 
