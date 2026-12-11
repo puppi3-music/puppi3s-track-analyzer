@@ -3,6 +3,90 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## 2.0.0b2 (2026-12-11)
+
+**This is the second beta of 2.0.** Copies on 2.0.0b1 are offered it on the Setup tab; 1.x isn't: download it below.
+What 2.0 itself brings is in [2.0.0b1's notes](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/v2.0.0b1).
+
+- **Coming from 2.0.0b1?** Press **Update now…**, then scan once more (**Scan Traktor's collection**, **Scan Rekordbox's
+  library** or **Scan folder** on the Setup tab). That scan fits the BPM of the tracks you already have, in about a
+  minute per 500; it doesn't analyse them again. The update card doesn't list this step.
+- **Coming from 1.x?** Try it on a copy of your data, so your 1.x stays as it is:
+  1. Quit 1.x.
+  2. Download the **zip** below and unzip it into a new folder.
+  3. Copy (don't move) the `data` and `logs` folders from your 1.x folder into it.
+  4. Start it. It moves those copies to its own data folder, and your library isn't analysed again. On the Setup tab,
+     press **Download the new analysis models**, then scan once for the BPMs, and after that, if you use tempo views,
+     **Scan your tempo views again**.
+  5. If you'd rather have an installer, install it after that: it finds the same data. (An installer started first
+     begins with an empty library.)
+- **To go back to 1.x:** quit the beta and start 1.x from its old folder. Anything the beta wrote to Traktor, Rekordbox
+  or your files stays; undo it on the beta's Setup tab first if you don't want it.
+- Both versions use the same Traktor or Rekordbox library, so don't run them at the same time.
+
+**Better BPMs**
+- A track's BPM is now fitted to the beat of the whole track. On a test collection of 509 tracks, 506 get the BPM
+  Traktor has, against 449 before. The rest were often 1 or 2 off.
+- Tracks scanned before are fitted once, by your next scan. Where Traktor or Rekordbox has a BPM, that one is still used.
+  Otherwise a track whose BPM changes gets its genres worked out again, and your tempo views redo it on their next scan.
+- **BPM measured** on the Setup tab switches back to the old way.
+
+**New**
+- **A new guide**: it opens on what you want to do ("I bought new tracks", "Fix my beat grids", "Plan a set") and goes
+  step by step, with more pictures. **What's on each tab** explains every tab, and the command line has its own page.
+  It comes with the app: **Guide** at the foot of the page.
+- **Straight from one tempo view to another** in Traktor: **Switch Traktor to 165 BPM…** on the Tempo view tab, with a
+  preview and an undo back to the view before (`tempo load --switch`, `tempo load --previous`). When the page shows
+  another tempo than your DJ app has, the line under the header offers the button that matches them.
+- **Keys your way**: **View → Keys** shows them as Camelot (8A), Open Key (1m) or musical notation (Am) on the whole page.
+  Where you type a key, any of the three works.
+- **Accept suggestions → Genres** on the Tracks tab: the ticked tracks' genres, as the table shows them, go into
+  Traktor or Rekordbox with the next **Review & write…** (your files' tags stay as they are).
+- **A scan checks beat grids too**: once you've checked your grids before, the tracks a scan analysed get theirs checked
+  and are listened to for cue points. Fixes still wait for your approval. Untick **Check beat grids too** beside Setup's
+  scan, or use `scan --no-grid-check`, to skip it.
+- **Sets and crates with a tempo view loaded**: both apps take them now. A sync then writes the view's own crates and
+  skips the rest, saying why.
+- **Damaged files**: when part of a file can't be read, the scan, the track's panel and the spreadsheet say how much is missing.
+  Tracks you already have get the note when they're analysed again.
+- **Scan folder** names the scanned files your DJ app doesn't have yet: they're left out of writes until you add them there.
+- **Write hype scores from Setup** too, once your tracks have them.
+- **Transcode a mix**: a 16-bit recording gives 16-bit WAV and FLAC files. The FLAC used to come out bigger than the recording.
+- The zip's launchers (`.command` and `.bat`) take `web`'s options: `--no-open` keeps the browser closed, `--port 8800`
+  picks another port.
+
+**Easier to use**
+- Track panel: the playing needle moves smoothly, and the view follows it in the beat grid's close look too. A grid you
+  marked as right says so, with **Take back**.
+- With the track panel docked, the list keeps its place in a wide window and no longer runs under the panel.
+- The Tempo view step on Setup names the BPM it scans, and notes about missing tracks lead to its button.
+- The footer stays at the bottom of the window, and Tracks and the Overview no longer scroll by a stray bit.
+- Error messages on the page name the button to press, not a terminal command.
+
+**Fixed: undo**
+- Undo only takes back the write it names, never a later one or a tempo view's.
+- Undoing a write brings back the cues and grid fixes you had approved for it, ready to write again.
+- Rekordbox: after a write that failed, undo refused to work.
+
+**Fixed: writing to Traktor and Rekordbox**
+- Rekordbox: with a tempo view loaded, a sync, cues or colours could be written over it, and the view's colours were read
+  back as yours. Those now wait until you switch back.
+- Windows: copying between Traktor and Rekordbox (`sync --copy`) left out every genre and colour.
+- Copying between them: playlists deleted or renamed in one app now go from the other's copy too, and your own playlists
+  called "From …" are copied. With Rekordbox chosen, `--nml` is the Traktor collection again.
+- A sync with nothing new writes nothing and makes no backup, and playlists keep their place in their folder.
+- Genre Smartlists still in use stay, and the preview names the ones that go.
+- Traktor: a playlist with ">" in its name was added a second time, and lost a track you had moved.
+- Rekordbox: cues, genres and playlist entries you had deleted were still read. Two samples with the same file name now both
+  reach the sampler.
+
+**Fixed: scanning**
+- A track whose BPM changed in your DJ app keeps its genres in step, and a scan fills in keys that were missing.
+- A file you replaced with another recording kept some of the old one's scores.
+- Colours and your own genres were cleared for files on a drive that wasn't plugged in.
+- A job cut off when the analyzer restarted showed as running for good.
+- When the tempo view on the page has been deleted, the page goes back to **Own BPM**.
+
 ## 2.0.0b1 (2026-12-08)
 
 **This is a beta of 2.0.** It isn't offered to 1.x: download it below. Once on it, the update card offers newer betas
@@ -73,13 +157,6 @@ and release candidates, then 2.0.0.
 - On Simple, `dj-track-analyzer` lists the six everyday commands. `help --all` lists them all, and they all still run.
 - `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
   `--offset`), for an audio upload of the mix.
-- **Accept suggestions → Genres** on the Tracks tab: the ticked tracks' genres, as the table shows them, go into
-  Traktor or Rekordbox with the next **Review & write…** (your files' tags stay as they are).
-- After the scan, the tracks it analysed have their beat grids checked and are listened to for cue points, once
-  you've checked the grids before (fixes still wait for your approval). Untick **Check beat grids too** beside Setup's
-  scan, or `scan --no-grid-check`, to skip it.
-- The zip's launchers (`.command` and `.bat`) take `web`'s options: `--no-open` keeps the browser closed, `--port 8800` picks
-  another port.
 
 **One program, nothing to install**
 - The analyzer is rewritten in Rust: one program, `dj-track-analyzer`, with the same results, commands and web page.
