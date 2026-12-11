@@ -52,6 +52,9 @@ What 2.0 itself brings is in [2.0.0b1's notes](https://github.com/puppi3-music/p
   scan, or use `scan --no-grid-check`, to skip it.
 - **Sets and crates with a tempo view loaded**: both apps take them now. A sync then writes the view's own crates and
   skips the rest, saying why.
+- **Tidy up old Traktor backups**: every write to Traktor leaves a backup in Traktor's folder, and they piled up (124 of them, 306 MB,
+  on a test collection). Once there are more than 10 of a kind, Setup offers **Tidy up…**: choose how many to keep and see what goes. From
+  then on every write keeps that many. Nothing is deleted before you choose, and undo keeps working.
 - **Damaged files**: when part of a file can't be read, the scan, the track's panel and the spreadsheet say how much is missing.
   Tracks you already have get the note when they're analysed again.
 - **Scan folder** names the scanned files your DJ app doesn't have yet: they're left out of writes until you add them there.

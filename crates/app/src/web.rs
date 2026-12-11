@@ -418,6 +418,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/setup", false, G(w::setup)),
         r("/api/app-running", false, G(w::app_running)),
         r("/api/traktor/collection", true, S(ww::set_collection)),
+        r("/api/traktor/backups", true, S(crate::native::tidy::set_keep)),
         r("/api/dj-app", true, S(ww::set_dj_app)),
         r("/api/rekordbox/database", true, S(ww::set_rekordbox_database)),
         r("/api/to-learn", false, G(w::to_learn)),

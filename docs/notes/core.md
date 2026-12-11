@@ -35,6 +35,11 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   nothing (an ID3v1 tag's change can reach the last packet), every changed sound caught.
   Another print drops the file's cached analysis. A tempo view's collection.db has its own `audio_print` (`same_sounds`); for a view from
   before that (2026-12-10), the normal library's print counts when it's older than the view's row, then the size as above.
+- **Old Traktor backups** (`app/tidy.rs`, `write::spare_backups`): `tk::save` and the tempo view's settings write call `tidy::after_write`,
+  which keeps the newest N of each kind (writes, `before-set-`, `before-tempo-view-`, Traktor Settings.tsi's), undone ones counted apart, plus
+  every backup named in sync-last.json and copy-last.json. N is settings.json's `traktor_backups` (10, 20, 50 or "all"); without it
+  nothing is deleted and Setup asks (POST /api/traktor/backups, `dry_run` = what would go). Only names that are exactly prefix + stamp count,
+  so a user's renamed copy stays. `webhistory::settle` first saves "undone" for writes known as undone only by their `.restored` backup.
 - `traktor.py`: `traktor` command. `find_collection()`: `--nml`, else the Setup tab's choice (`data/settings.json` via
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on
@@ -42,7 +47,7 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   Traktor version's. `TESTED_TRAKTOR` / `TESTED_FORMATS` (NML VERSION): above them Setup says "not verified yet"
   (`collection_version`) and `_save` logs `untested_note` on every write and preview; raise them after checking a new
   Traktor version for real. A "Traktor 4.5.0 copy" folder loses to "Traktor 4.5.0" (`_version_key`). The NML text helpers, reads and the writers sync, write_hype, set_track, set_colors and set_genres run in Rust (crates/library, docs/RUST.md stage 9; `python=True` / `python_only()` is the Python reference). Surgical text edits of collection.nml (never a full XML rewrite),
-  timestamped backups + `--undo` (refuses if the NML changed since our write, via a `.written-sha1` file next to
+  timestamped backups (old ones: `tidy.rs`, below) + `--undo` (refuses if the NML changed since our write, via a `.written-sha1` file next to
   the backup; `--force` overrides), refuses while Traktor runs (`check_closed(dry_run)`, used by every NML writer;
   `running_state()`: pgrep, `tasklist` on Windows, None when it can't tell. Never assumed closed: in a container
   (`CONTAINER` = TRACK_ANALYZER_CONTAINER=1, pgrep can't see Traktor) or when the check fails, it needs a y in a terminal,

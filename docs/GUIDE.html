@@ -942,6 +942,7 @@
 <tr><td><code>deck-audio/</code>, <code>uploads/</code></td><td>Temporary: audio for the page's player, and a mix dropped on the page while it's analysed. Safe to delete</td></tr>
 </tbody></table></div>
 <p>Traktor backups sit next to <code>collection.nml</code> in <code>~/Documents/Native Instruments/Traktor &lt;version&gt;/</code> (Windows: <code>Documents\Native Instruments\Traktor &lt;version&gt;\</code>), named <code>collection.nml.before-track-analyzer-&lt;date-time&gt;</code> (for set and crate playlists: <code>collection.nml.before-set-&lt;date-time&gt;</code>).</p>
+<p><b>Old Traktor backups</b> stay until you say how many to keep: on the Setup tab, press <b>Tidy up…</b> at <b>Old backups of Traktor's collection</b> (it's there once there are more than 10 of a kind). It shows how many would go and how much space they take. After that, every write keeps the newest 10 (or 20, or 50) of each kind by itself, and the ones the last sync's undo needs. <b>Change…</b> on the same row picks another number, or <b>all of them</b>. Rekordbox's and Lexicon's backups always keep the newest 10.</p>
 <p>A mix analysed on the page is saved as a <code>.json</code> in the Mixes tab's folder (normally the data folder's <code>logs/</code>).</p>
 <p>A track is only re-analysed if the file's audio changes, or it moves or gets renamed. Tagging, by this app or another tagger, doesn't count.</p>
 

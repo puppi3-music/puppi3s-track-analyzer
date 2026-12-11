@@ -288,6 +288,7 @@ pub fn save(path: &Path, text: &str, new_text: &str, stats: &mut Vec<(String, Js
     let backup = library::write::save(path, new_text, prefix)?;
     put(stats, "backup", Json::Str(backup.display().to_string()));
     host::log(&format!("Updated {}\nBackup: {}", path.display(), backup.display()));
+    crate::native::tidy::after_write(path);
     Ok(())
 }
 

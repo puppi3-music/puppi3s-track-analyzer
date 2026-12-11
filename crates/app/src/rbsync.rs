@@ -290,6 +290,9 @@ fn write(db: Option<&str>, dry: bool, what: &str, stats: &mut Stats,
     tk::put(stats, "collection", Json::Str(path.display().to_string()));
     tk::put(stats, "dry_run", Json::Bool(dry));
     let clk = write_clock()?;
+    if !dry {
+        super::webhistory::settle("rekordbox");  // rw::backup deletes the oldest ones
+    }
     let saved = if dry { None } else { Some(rw::backup(&path, &host::home().join(BACKUPS), &clk.stamp, KEEP_BACKUPS).map_err(werr)?) };
     if let Some(b) = &saved {
         // what `undo_allowed` goes by

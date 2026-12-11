@@ -66,17 +66,15 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 - 💡 **Problem-file check.** Flag files tools can't handle: surround/multichannel, very low bitrate, clipping, missing tags.
 - 💡 **Missing-tag filler.** Fill empty BPM/key/genre tags from the analysis.
 - 💡 **Genre clean-up.** Compare existing genre tags with the analysed genres and list the biggest mismatches.
-- 💡 **Stem check.** The grid check already finds a track's generated stem and measures whether it lines up. A Setup step could list tracks whose stem is missing, out of date (older than the file) or offset, so they can be remade before a gig.
+- 💡 **Stem check and repair (planned for 2.1.0).** The grid check already finds a track's generated stem and measures whether it lines up. A Setup step could list tracks whose stem is missing, out of date (older than the file) or offset, so they can be remade before a gig.
+  **Repair stem links:** Traktor can lose the link between a track and its stem, seemingly after the original file's date changes, though the stem is still on disk. The step would find those stems and link them to their tracks again, with a preview, backup and undo. First to find out: where Traktor keeps the link (a generated stem is named by an ID that isn't in the collection file) and what breaks it.
 - 🛠️ **Samples in Sync everything.** Loops saved from the page used to go only to Traktor's sample folder. Plan:
   - ✅ **Stage A (done):** a `samples` sync step. It drops `saved_sample` rows whose WAV is gone. For Traktor, it adds the WAVs to the collection plus a "Track Analyzer loops" playlist. For Rekordbox, it copies them to `~/Music/rekordbox/Sampler/Track Analyzer loops/` and adds them as `djmdContent` rows. Preview, backup and one undo, as for the other steps.
   - **Check after A:** do the loops show in Rekordbox's sampler browser ("All Samples")?
   - **Stage B (only if not):** write the sampler tree. `djmdSampler` holds the tree (Root, "All Samples" Attribute 5, "Capture" 6, folders 3, kits 2 of 8 slots) and `djmdSongSampler` holds the slots (SamplerID, ContentID, TrackNo 1–8). Make one kit by hand in Rekordbox first and diff master.db so the rows (usn, UUIDs) match exactly what Rekordbox writes.
-- 💡 **Rescan only when a file's contents change.** A scan counts a track as changed when its size or modification
-  time differs from the last scan, so a sync tool or NAS that only touches the files (same bytes, new time) sends
-  them all through the analysis again. On a test collection of about 470 tracks, one such touch left 412 to analyse.
-  A file whose size is the same but whose time moved could be hashed (once, only those files) and compared with a
-  hash kept in `collection.db`; same hash, the row just takes the new time.
-- 💡 **Backup tidy-up.** Every write leaves a timestamped collection.nml backup. An optional clean-up that keeps the last N (and always the ones `--undo`, `set --remove` and `tempo native` still need) would stop them piling up.
+- ✅ **Rescan only when the sound changes.** A scan compares an audio fingerprint of each file whose size or date is new,
+  so a sync tool or NAS that only touches the files, or new tags, no longer sends them through the analysis again.
+- ✅ **Backup tidy-up.** Setup offers to delete old Traktor backups once there are more than 10 of a kind; after that every write keeps the newest 10 (or 20, or 50) of each kind, and the ones the last sync's undo needs.
 
 ### Cues and beat-grids
 - 💡 **Test the section names.** Cue names (intro, breakdown, drop…) come from the kick and level and have never been checked against real names, since the test cues are all "Cue N". Naming the cues of 20–30 tracks by hand would give a number for how often they're right.

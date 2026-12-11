@@ -2352,6 +2352,8 @@ pub(crate) mod webart;
 pub(crate) mod webguide;
 #[path = "webhistory.rs"]
 pub(crate) mod webhistory;
+#[path = "tidy.rs"]
+pub(crate) mod tidy;
 #[path = "appcmds.rs"]
 pub(crate) mod appcmds;
 #[path = "zipread.rs"]
@@ -3651,6 +3653,7 @@ fn tempo_load(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
     if !dry && jtruthy(jget(&Json::Object(stats.clone()), "changed")) {
         if let Some(y) = &yours {
             library::write::set_setting(&path, MASTER_TEMPO, &g, "before-tempo-view-")?;
+            tidy::after_write(&path);
             state.push(("clock".into(), Json::List(vec![Json::Str(y.clone()), Json::Str(g.clone())])));
         }
         std::fs::write(host::home().join(tk::TEMPO_STATE), pyjson::dumps_utf8(&Json::Object(state)))?;
@@ -3738,6 +3741,7 @@ fn switch_views(ns: &Namespace, to: Option<f64>, say: &dyn Fn()) -> Result<Json,
             ("native_folder".into(), ostr(&native_folder))];
         if let Some(y) = &yours {
             library::write::set_setting(&path, MASTER_TEMPO, &g, "before-tempo-view-")?;
+            tidy::after_write(&path);
             state.push(("clock".into(), Json::List(vec![Json::Str(y.clone()), Json::Str(g.clone())])));
         }
         if !previous.is_empty() {
@@ -3870,6 +3874,7 @@ fn tempo_native(ns: &Namespace, say: &dyn Fn()) -> Result<Json, Error> {
         stats.push(("clock".into(), Json::Str(format!("{now} → {y} BPM"))));
         if !dry {
             library::write::set_setting(&path, MASTER_TEMPO, &y, "before-tempo-view-")?;
+            tidy::after_write(&path);
         }
     }
     if !dry {

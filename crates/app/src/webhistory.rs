@@ -215,6 +215,28 @@ fn backups(app: &str) -> Vec<Backup> {
     }).collect()
 }
 
+/// Whether a noted write was undone by putting its backups back: the first span's (a later one is its undo's own).
+fn put_back(e: &Json, backups: &[Backup], app: &str) -> bool {
+    let first: Vec<&Backup> = spans(e).first().map(|(a, z)| backups.iter().filter(|b| *a <= b.stamp && b.stamp <= *z).collect()).unwrap_or_default();
+    text(e, "app") == app && !first.is_empty() && first.iter().all(|b| b.restored)
+}
+
+/// Before old backups of this app's library are deleted: the noted writes they say were undone keep saying so without them.
+pub(super) fn settle(app: &str) {
+    let _l = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut l, baks) = (load(), backups(app));
+    let mut any = false;
+    for e in l.iter_mut().filter(|e| !on(e, "undone")) {
+        if put_back(e, &baks, app) {
+            set(e, "undone", Json::Bool(true));
+            any = true;
+        }
+    }
+    if any && let Err(e) = save(l) {
+        host::log(&format!("Couldn't save {FILE}: {e}"));
+    }
+}
+
 /// The rows, newest first: every noted write, and every backup made in none of them.
 fn rows(noted: Vec<Json>, backups: &[Backup], app: &str) -> Vec<Json> {
     let inside = |e: &Json, b: &Backup| spans(e).iter().any(|(a, z)| *a <= b.stamp && b.stamp <= *z);
@@ -224,9 +246,7 @@ fn rows(noted: Vec<Json>, backups: &[Backup], app: &str) -> Vec<Json> {
                  ("spans", Json::List(vec![span(&b.stamp, &b.stamp)]))])
     }).collect();
     for mut e in noted {
-        // "its" backups: the first span's (a later one is its undo's own)
-        let first: Vec<&Backup> = spans(&e).first().map(|(a, z)| backups.iter().filter(|b| *a <= b.stamp && b.stamp <= *z).collect()).unwrap_or_default();
-        if text(&e, "app") == app && !first.is_empty() && first.iter().all(|b| b.restored) {
+        if put_back(&e, backups, app) {
             set(&mut e, "undone", Json::Bool(true));
         }
         out.push(e);

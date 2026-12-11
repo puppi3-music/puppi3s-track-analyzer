@@ -67,3 +67,55 @@ fn undo_orders_same_second_backups_by_number() {
                      "20261128-115959-3".to_string()]);
     assert!(lib.run(&["traktor", "--undo", "--force"]).both().contains("No Puppi3's Track Analyzer backups"));
 }
+
+/// Old backups stay until the page's question is answered; from then on every write keeps the newest 10 of each kind, and
+/// the ones the last sync's undo goes by.
+#[test]
+fn old_backups_go_once_the_number_is_chosen() {
+    let lib = library();
+    if traktor_running() {
+        eprintln!("skipped: Traktor is running on this computer");
+        return;
+    }
+    lib.scan();
+    let dir = lib.nml.parent().unwrap();
+    let old = |k: usize| format!("{BACKUP_PREFIX}20261101-1000{k:02}");
+    for k in 0..14 {
+        std::fs::write(dir.join(old(k)), "old").unwrap();
+        std::fs::write(dir.join(format!("{}.written-sha1", old(k))), "x").unwrap();
+        std::fs::write(dir.join(format!("Traktor Settings.tsi.before-tempo-view-20261101-1000{k:02}")), "tsi").unwrap();
+    }
+    std::fs::write(dir.join("collection.nml.before-fix-20261101"), "mine").unwrap();
+    let home = lib.db().path().map(|p| Path::new(p).parent().unwrap().to_path_buf()).unwrap();
+    let step = Json::Object(vec![("step".into(), Json::Str("hype".into())), ("backup".into(), Json::Str(dir.join(old(1)).display().to_string()))]);
+    std::fs::write(home.join("sync-last.json"), store::pyjson::dumps(&Json::Object(vec![("app".into(), Json::Str("traktor".into())),
+        ("steps".into(), Json::List(vec![step]))]))).unwrap();
+    let edit = |colour: &str| { lib.cli(&["edit", lib.files[0].to_str().unwrap(), "--colour", colour]); };
+    let live = || names(dir).into_iter().filter(|n| !n.contains(".written")).count();
+    edit("Red");
+    assert_eq!(live(), 15, "nothing is deleted before the choice");
+
+    let web = lib.web();
+    let row = web.get("/api/setup");
+    let row = at(&row, "backups");
+    assert!(matches!(at(row, "keep"), Json::Null));
+    // 15 writes (one the sync's) and 14 settings: 4 and 4 past the newest 10
+    assert_eq!((int(at(row, "count")), int(at(row, "spare"))), (29, 8));
+    let (st, dry) = web.post("/api/traktor/backups", r#"{"keep": 10, "dry_run": true}"#);
+    assert_eq!((st, int(at(&dry, "spare")), live()), (200, 8, 15));
+    assert_eq!(web.post("/api/traktor/backups", r#"{"keep": 3}"#).0, 400);
+    let (st, r) = web.post("/api/traktor/backups", r#"{"keep": 10}"#);
+    assert_eq!((st, int(at(&r, "deleted")), int(at(&r, "spare")), int(at(&r, "keep"))), (200, 8, 0, 10));
+    let there = |k: usize| dir.join(old(k)).exists();
+    assert!(there(1) && !there(0) && !there(2) && there(5), "{:?}", names(dir));
+    assert!(!dir.join(format!("{}.written-sha1", old(0))).exists());
+
+    edit("Blue");
+    assert_eq!(live(), 11, "the newest 10 and the sync's");
+    assert!(there(1) && !there(5) && there(6));
+    web.post("/api/traktor/backups", r#"{"keep": "all"}"#);
+    edit("Green");
+    assert_eq!(live(), 12);
+    assert!(dir.join("collection.nml.before-fix-20261101").exists());
+    lib.cli(&["traktor", "--undo"]);
+}

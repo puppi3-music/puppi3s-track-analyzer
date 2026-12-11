@@ -654,6 +654,8 @@ Each run makes that folder match your genres, so keep customised copies of a Sma
 
 Before every change it saves `collection.nml.before-track-analyzer-<date-time>` next to the collection, and it checks the result is valid before saving.
 
+Old backups stay until you choose how many to keep: **Tidy up…** at **Old backups of Traktor's collection** on the Setup tab shows what would go. From then on every write, from the page or the terminal, keeps the newest 10 (or 20, or 50) of each kind (writes, crates and sets, tempo view switches, Traktor's settings) and the ones the last sync or copy needs for its undo.
+
 > **Tested with Traktor Pro 4.5:** Traktor opens and saves a collection edited this way, and the genre Smartlists show the right tracks.
 
 ### Rekordbox instead of Traktor

@@ -99,6 +99,43 @@ function step(state, n, title, body, actions = "") {
   return `<div class="step ${state}"><div class="ic">${state === "done" ? "✓" : n}</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div><div class="act">${actions}</div></div>`;
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const mega = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
+// How many old backups of Traktor's collection to keep (tidy.rs): what each choice deletes, then that choice saved
+function backupsDialog(b) {
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.innerHTML = `<h3>Old backups of Traktor's collection</h3>
+    <div>Each write to Traktor leaves a backup in <span class="mono" style="overflow-wrap:anywhere">${esc(b.folder)}</span>. Undo only needs the newest.</div>
+    <div style="margin:12px 0"><label class="inline">Keep <select id="bk-keep">${b.choices.map(n => `<option value="${n}" ${n === b.keep ? "selected" : ""}>the newest ${n} of each kind</option>`).join("")}<option value="all" ${b.keep === "all" ? "selected" : ""}>all of them</option></select></label></div>
+    <div id="bk-what"></div>
+    <div class="note">The kinds: writes, crates and sets, tempo view switches, and Traktor's settings. The backups the last sync or copy needs for its undo always stay. Copies you made yourself aren't touched.</div>
+    <div class="filters" style="margin-top:12px"><button class="primary" id="bk-go" disabled>Save</button><button data-close>Cancel</button></div>`;
+  const keep = dlg.querySelector("#bk-keep"), what = dlg.querySelector("#bk-what"), go = dlg.querySelector("#bk-go");
+  const value = () => keep.value === "all" ? "all" : +keep.value, day = t => HISTORY.when(t).replace(/ \d\d:\d\d$/, "");
+  const fail = e => { what.innerHTML = `<span class="err">${esc(e.message)}</span>`; };
+  let asked = 0;
+  async function look() {
+    const mine = ++asked; go.disabled = true;
+    try {
+      const r = await postJSON("/api/traktor/backups", { keep: value(), dry_run: true });
+      if (mine !== asked) return;
+      what.innerHTML = r.spare ? `<b>Deletes ${plural(r.spare, "backup")}</b> (${mega(r.spare_bytes)}), made ${day(r.from) === day(r.to) ? esc(day(r.from)) : `${esc(day(r.from))} to ${esc(day(r.to))}`}. They can't be brought back.${r.keep === "all" ? "" : " After this, every write deletes the ones past that number by itself."}`
+        : r.keep === "all" ? "Deletes nothing, now or later." : "Deletes nothing now. Every write deletes the ones past that number by itself.";
+      go.textContent = r.spare ? `Delete ${plural(r.spare, "backup")}` : "Save"; go.disabled = false;
+    } catch (e) { if (mine === asked) fail(e); }
+  }
+  keep.onchange = look;
+  dlg.querySelector("[data-close]").onclick = () => dlg.close();
+  go.onclick = async () => {
+    go.disabled = keep.disabled = true;
+    try {
+      const r = await postJSON("/api/traktor/backups", { keep: value() });
+      dlg.close(); toast(r.deleted ? `Deleted ${plural(r.deleted, "old backup")}` : "Saved");
+      await getSetup(true); rerenderSetup();
+    } catch (e) { fail(e); go.disabled = keep.disabled = false; }
+  };
+  dlg.showModal(); look();
+}
 // what training your own model again would learn that it hasn't: {added, changed, removed} since it was trained
 function learnNew(n, what) {
   if (!n) return { text: "", any: false, none: false };  // unknown (a starter or an older model): the button stays on
@@ -394,13 +431,20 @@ async function pageSetup(main, at) {
     copyUndo: st.copy_undo ? undo("wr-copy-undo", `Undo the last copy from ${OTHER}`, "Puts back every step of it at once.", "Undo copy…") : "",
     undo: st.traktor_backup ? undo("wr-undo", `Undo the last change to ${APP}`, `Last backup: <span class="mono">${esc(st.traktor_backup)}</span>`, "Undo…") : "",
   };
+  // the old backups: in sight until the choice is made, if there are any to delete; then one of the other rows
+  const bk = st.backups, bkAsk = bk && bk.keep == null && bk.spare > 0;
+  const bkRow = !bk || (bk.keep == null && !bk.spare) ? ""
+    : `<div class="step"><div class="ic">${bkAsk ? "○" : "✓"}</div><div><div class="st">Old backups of ${APPLIB}</div><div class="small muted">${bkAsk
+        ? `${plural(bk.count, "backup")} from the analyzer ${bk.count === 1 ? "takes" : "take"} ${mega(bk.bytes)} in Traktor's folder. Undo only needs the newest. Choose how many to keep: nothing is deleted until you do.`
+        : `${bk.keep === "all" ? "Keeps all of them." : `Keeps the newest ${bk.keep} of each kind; every write deletes older ones.`} Now ${plural(bk.count, "backup")}, ${mega(bk.bytes)}.`}</div></div>
+      <div class="act"><button id="wr-backups">${bkAsk ? "Tidy up…" : "Change…"}</button></div></div>`;
   // Simple: only Sync everything and its undo; the other rows under "More ways to write", named in its line
   const moreWrites = rows => {
     const names = [...rows.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
     return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary><div class="steps">${rows}</div></details>`;
   };
-  const writes = simple ? `<div class="steps">${W.sync}${W.syncUndo}</div>${moreWrites(W.tag + W.copy + W.traktor + W.hype + W.capply + W.recolour + W.copyUndo + W.undo)}`
-    : `<div class="steps">${W.tag}${W.sync}${W.copy}${W.traktor}${W.hype}${W.capply}${W.recolour}${W.syncUndo}${W.copyUndo}${W.undo}</div>`;
+  const writes = simple ? `<div class="steps">${W.sync}${W.syncUndo}${bkAsk ? bkRow : ""}</div>${moreWrites(W.tag + W.copy + W.traktor + W.hype + W.capply + W.recolour + W.copyUndo + W.undo + (bkAsk ? "" : bkRow))}`
+    : `<div class="steps">${W.tag}${W.sync}${W.copy}${W.traktor}${W.hype}${W.capply}${W.recolour}${W.syncUndo}${W.copyUndo}${W.undo}${bkRow}</div>`;
   const intoApp = `<div class="card"><h3>Into your files and ${APP}</h3>
       <div class="note" style="margin:0 0 6px">Every change shows a preview first and nothing is written until you press Write. ${APPLIB} is backed up before each write, and you can undo it.</div>
       ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:8px 0">${untested}</div>` : ""}
@@ -594,6 +638,7 @@ async function pageSetup(main, at) {
   on("wr-capply", () => writeDialog("colors_apply"));
   on("wr-recolour", () => writeDialog("colors_recolour"));
   on("wr-undo", () => writeDialog("traktor_undo"));
+  on("wr-backups", () => backupsDialog(st.backups));
   on("wr-sync", DO.sync);
   on("wr-sync-undo", () => writeDialog("sync_undo", {}, () => getSetup(true).then(route)));
   on("wr-copy", () => writeDialog("copy", {}, () => getSetup(true).then(route)));

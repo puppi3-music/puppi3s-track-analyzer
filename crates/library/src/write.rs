@@ -319,6 +319,56 @@ pub fn backups(path: &Path, prefix: &str) -> Vec<PathBuf> {
     backups.into_iter().map(|b| b.1).collect()
 }
 
+/// A backup this app made beside the collection: its name is the prefix, a stamp ("20261211-101500", "-2" within the same
+/// second) and, once an undo put it back, ".restored". Anything else there (a copy somebody renamed) isn't one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Own {
+    pub path: PathBuf,
+    pub stamp: String,
+    pub restored: bool,
+    pub size: u64,
+}
+
+/// The app's backups of one kind beside the collection, oldest first.
+pub fn own_backups(path: &Path, prefix: &str) -> Vec<Own> {
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit());
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let mut out: Vec<((String, usize, String), Own)> = rd.flatten().filter_map(|e| {
+        let name = e.file_name().to_str()?.to_string();
+        let rest = name.strip_prefix(prefix)?;
+        let (rest, restored) = rest.strip_suffix(".restored").map_or((rest, false), |r| (r, true));
+        let (stamp, n) = rest.split_at_checked(15)?;
+        let (day, time) = stamp.split_once('-')?;
+        let ours = day.len() == 8 && digits(day) && digits(time) && (n.is_empty() || n.strip_prefix('-').is_some_and(digits));
+        let m = e.metadata().ok().filter(|m| ours && m.is_file())?;
+        Some((backup_order(format!("{prefix}{rest}")), Own { path: e.path(), stamp: stamp.into(), restored, size: m.len() }))
+    }).collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.into_iter().map(|b| b.1).collect()
+}
+
+/// The backups of these kinds past the newest `keep` of each, but for the `needed` ones. Those still to undo and those put
+/// back count apart, as Rekordbox's do (`rbwrite::backup`), so undone ones don't push out ones to undo.
+pub fn spare_backups(path: &Path, kinds: &[&str], keep: usize, needed: &[PathBuf]) -> Vec<Own> {
+    kinds.iter().flat_map(|k| {
+        let (done, live): (Vec<Own>, Vec<Own>) = own_backups(path, k).into_iter().partition(|b| b.restored);
+        [live, done].into_iter().flat_map(|mut l| {
+            l.truncate(l.len().saturating_sub(keep));
+            l
+        }).collect::<Vec<_>>()
+    }).filter(|b| !needed.contains(&b.path)).collect()
+}
+
+/// Deletes a backup and its `.written-sha1` mark.
+pub fn remove_backup(b: &Own) -> std::io::Result<()> {
+    std::fs::remove_file(&b.path)?;
+    match std::fs::remove_file(written(&b.path)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Whether the collection is still as the write that made this backup left it.
 pub fn unchanged_since(path: &Path, backup: &Path) -> bool {
     std::fs::read_to_string(written(backup)).is_ok_and(|m| sha1_file(path).is_ok_and(|h| py::strip(&m) == h))
@@ -1001,5 +1051,42 @@ mod tests_info_attr {
         let (new, old) = super::set_info_attr(entry, "GENRE", "House").unwrap();
         assert_eq!(old.as_deref(), Some("Old"));
         assert_eq!(new, r#"<ENTRY><INFO COMMENT="&lt;p>text&lt;/p>" GENRE="House"></INFO></ENTRY>"#);
+    }
+}
+
+#[cfg(test)]
+mod tests_spare_backups {
+    use super::*;
+
+    const KIND: &str = "collection.nml.before-track-analyzer-";
+
+    #[test]
+    fn the_newest_of_each_kind_and_the_needed_ones_stay() {
+        let d = std::env::temp_dir().join(format!("spare-backups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let nml = d.join("collection.nml");
+        let put = |n: &str| std::fs::write(d.join(n), "x").unwrap();
+        let mine = ["collection.nml", "collection.nml.before-track-analyzer-keep me", "collection.nml.before-fix-20261201",
+                    "collection.nml.before-track-analyzer-20261201-100000 copy", "collection.nml.backup-20261124-171819"];
+        mine.iter().for_each(|n| put(n));
+        for s in ["20261201-100000", "20261201-100000-2", "20261201-100000-10", "20261202-100000", "20261203-100000"] {
+            put(&format!("{KIND}{s}"));
+            put(&format!("{KIND}{s}.written-sha1"));
+        }
+        put(&format!("{KIND}20261130-100000.restored"));
+        put("collection.nml.before-set-20261101-100000");
+        let kinds = [KIND, "collection.nml.before-set-"];
+        let names = |l: &[Own]| l.iter().map(|b| name_of(&b.path)[KIND.len()..].to_string()).collect::<Vec<_>>();
+        // -10 is newer than -2; the one put back and the set's count apart
+        assert_eq!(names(&spare_backups(&nml, &kinds, 2, &[])), ["20261201-100000", "20261201-100000-2", "20261201-100000-10"]);
+        assert!(spare_backups(&nml, &kinds, 5, &[]).is_empty());
+        let spare = spare_backups(&nml, &kinds, 2, &[d.join(format!("{KIND}20261201-100000-2"))]);
+        assert_eq!(names(&spare), ["20261201-100000", "20261201-100000-10"]);
+        spare.iter().for_each(|b| remove_backup(b).unwrap());
+        assert!(!d.join(format!("{KIND}20261201-100000.written-sha1")).exists());
+        assert!(mine.iter().all(|n| d.join(n).exists()));
+        assert_eq!(own_backups(&nml, KIND).len(), 4);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

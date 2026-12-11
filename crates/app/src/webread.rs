@@ -2545,6 +2545,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     st.push(("next_step".into(), super::webjobs::next_step(wrote)?));
     st.push(("traktor_backup".into(), backup));
     st.push(("undo_backup".into(), opt_s(undo_backup)));
+    st.push(("backups".into(), if app == "rekordbox" { Json::Null } else { super::tidy::row() }));
     let views = library::jobs::tempo_views(&home.display().to_string())?;
     let lx = read_state(&home.join(LEXICON_STATE))?;
     st.push(("tempo".into(), obj(vec![("views", Json::List(views.into_iter().map(Json::Float).collect())),
