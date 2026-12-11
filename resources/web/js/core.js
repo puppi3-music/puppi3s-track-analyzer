@@ -138,7 +138,7 @@ function colourMarked(paths, action) {  // a colour review mark changed: the cac
   const set = new Set(paths);
   for (const list of Object.values(S.tracks)) for (const t of list) if (set.has(t.path) && t.colour_review) { if (action && !COLOURS.includes(action)) t.colour_review.marked = action; else delete t.colour_review.marked; }
   for (const t of S.tracks.native || []) if (set.has(t.path)) { if (COLOURS.includes(action) && t.traktor_color !== action) t.colour_set = action; else delete t.colour_set; }  // a colour picked by hand (A5)
-  trayDraw();
+  navCounts();  // the tray, and the Tracks tab's dot
   if (S.page === "colours") S.colourMarked?.(paths, action);
 }
 // A colour held or let go: the review leaves held tracks out (held_colour, colour_review), so the lists are read again

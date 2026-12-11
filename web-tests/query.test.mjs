@@ -133,6 +133,13 @@ test("every field's examples are ones it takes", () => {
   }
 });
 
+test("todo: what's to decide under Corrections, all of it or a kind", () => {
+  const list = [{ id: "k", type: "track", traktor_camelot: "7A", camelot: "10B" }, { id: "c", type: "track", corrections: 1 }, { id: "g", type: "track", grid_off: 9 }, { id: "n", type: "track" }];
+  const ids = (line, env = {}) => { const F = QUERY.fromText(line, env); assert.equal(QUERY.toText(F), line); return QUERY.filter(list, F, env).rows.map(t => t.id).join(""); };
+  assert.equal(ids("todo:any"), "kcg"); assert.equal(ids("todo:key"), "k"); assert.equal(ids("todo:cues"), "c"); assert.equal(ids("todo:grid"), "g"); assert.equal(ids("todo:colour"), "");
+  assert.equal(ids("todo:any", { edit: false }), "cg"); assert.equal(ids("todo:key", { edit: false }), "");
+  assert.equal(QUERY.fromText("todo:any", {}).cues, "todo"); assert.equal(QUERY.filter(list, TF0, {}).counts.cues.todo, 3);
+});
 test("colour:differs: over the recolour threshold, nothing decided yet", () => {
   const f = QUERY.fromText("colour:differs", { genres: [], colours: ["Red"], now: new Date() });
   assert.equal(f.cues, "differs");

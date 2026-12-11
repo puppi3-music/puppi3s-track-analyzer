@@ -2,9 +2,9 @@
 const DECK = { audio: new Audio(), path: null, c: null, box: null, loop: null, raf: 0, loaded: false,
   ctx: null, buf: null, bufPath: null, src: null, wa: null };  // Web Audio, for gapless loops
 DECK.audio.preload = "none";
-function deckViewBpm() {  // the tempo view the player can stretch to: the one shown, else the first scanned
+function deckViewBpm() {  // the tempo view the player can stretch to: the one shown, else 145 (as the Tempo view tab picks), else the first scanned
   const views = (S.libs?.libraries || []).filter(l => l.bpm);
-  return (S.lib !== "native" && views.find(l => l.id === S.lib)?.bpm) || views[0]?.bpm || null;
+  return (views.find(l => l.id === S.lib) || views.find(l => l.bpm === 145) || views[0])?.bpm || null;
 }
 const deckBpm = () => (S.deckStretch ?? S.lib !== "native") ? deckViewBpm() : null;  // on by default in a tempo view
 const DECK_RATIOS = new Map(), DECK_PENDING = new Set();  // "path|bpm" -> stretched time / Traktor time, once the server has the stretched file
@@ -55,7 +55,7 @@ function deckClick() {  // started, stopped, switched on or off, or the grid mov
   clearInterval(CLICK.timer);
   for (const n of CLICK.nodes) try { n.stop(); } catch (e) {}
   CLICK.nodes = []; CLICK.upto = 0;
-  if (DECK.music) DECK.music.gain.value = CLICK.on ? 0.45 : 1;  // mastered tracks sit near full scale
+  if (DECK.music) { DECK.music.gain.value = CLICK.on || toneOn() ? 0.45 : 1; toneSync(); }  // mastered tracks sit near full scale; the key check's chord starts and stops with the music
   if (CLICK.on && DECK.src) { clickPlan(); CLICK.timer = setInterval(clickPlan, 200); }
 }
 function clickPlan() {  // the clicks due in the next 1.2 s (a tab in the background wakes once a second)
@@ -317,6 +317,7 @@ function deckUi() {
     const on = !!DECK.src && !!DECK.loop && CLICK.on && CLICK.moved === (b.dataset.click === "moved");
     setText(b, on ? b.dataset.label.replace("▶", "⏸") : b.dataset.label); b.classList.toggle("on", on);
   });
+  toneUi(box);
   box.querySelectorAll(".pads [data-loop]").forEach(b => b.classList.toggle("on", !!DECK.loop && Math.abs(+b.dataset.t - DECK.loop[0]) < 0.01));
   const w = box._wave, ph = box.querySelector("#ph"), pho = box.querySelector("#phov");
   if (!w || !ph) return;
@@ -480,12 +481,12 @@ function drawWave(c, box) {
       g.fillStyle = "rgba(91,158,240,.30)"; g.fillRect(x0, TOP, x1 - x0, BOT - TOP);
       g.fillStyle = "#5b9ef0"; g.fillRect(x0, TOP, x1 - x0, 3); g.fillRect(x0, BOT - 3, x1 - x0, 3); g.fillRect(Math.round(x0) - 1, TOP, 3, BOT - TOP);
     }
-    (c.loop_ideas || []).forEach((l, k) => {  // loop ideas on top of the waveform: L1 solid edges, the others lighter, numbered
+    CUELIST.loops(c.loop_ideas).forEach(({ l, id, best }) => {  // loop ideas on top of the waveform, numbered in track order: the one most like yours with thick edges, the others lighter
       const lx = X(l.ms / 1000), lw = Math.max(3, X(l.ms / 1000 + l.len_ms / 1000) - lx);
       if (!vis(lx) && !vis(lx + lw)) return;
-      g.fillStyle = k === 0 ? "rgba(240,138,36,.30)" : "rgba(240,138,36,.16)"; g.fillRect(lx, TOP, lw, BOT - TOP);
-      g.fillStyle = "#f08a24"; const e = k === 0 ? 4 : 2; g.fillRect(lx, TOP, lw, e); g.fillRect(lx, BOT - e, lw, e);
-      g.font = "bold 10px system-ui, sans-serif"; g.textAlign = "left"; g.fillStyle = "#ffb067"; g.fillText(`L${k + 1}`, lx + 2, TOP + 14);
+      g.fillStyle = best ? "rgba(240,138,36,.30)" : "rgba(240,138,36,.16)"; g.fillRect(lx, TOP, lw, BOT - TOP);
+      g.fillStyle = "#f08a24"; const e = best ? 4 : 2; g.fillRect(lx, TOP, lw, e); g.fillRect(lx, BOT - e, lw, e);
+      g.font = "bold 10px system-ui, sans-serif"; g.textAlign = "left"; g.fillStyle = "#ffb067"; g.fillText(id, lx + 2, TOP + 14);
     });
     g.font = "11px system-ui, sans-serif"; g.textAlign = "center";
     const pend = box._pending?.path === c.path ? box._pending : null;  // ticked in the approve panel, not approved yet
@@ -506,7 +507,7 @@ function drawWave(c, box) {
       g.textAlign = "left"; g.font = "10px system-ui, sans-serif"; g.fillText(y.nofit ? "won't fit" : "new", x + 9, 14);
       g.textAlign = "center"; g.font = "11px system-ui, sans-serif";
     }
-    for (const y of shownCues(c, box)) {  // your cues: white lines, slot numbers on top; approved new ones green, moved ones yellow
+    for (const y of shownCues(c, box)) {  // your cues: white lines, slot numbers on top (a loop's in orange); approved new ones green, moved ones yellow
       if (y.del) {  // marked for deletion: red dashed line, its number outlined and struck through
         const x = Math.round(X(y.ms / 1000));
         if (!vis(x)) continue;
@@ -544,7 +545,8 @@ function drawWave(c, box) {
         g.fill();
       }
       const label = y.hotcue >= 0 ? String(y.hotcue + 1) : y.type === "loop" ? "L" : "•", to = pendSlot(y, pend);
-      g.fillStyle = col; g.fillRect(x - 7, 3, 14, 15); g.fillStyle = "#0c0c0e"; g.fillText(label, x, 14);
+      const tag = y.type === "loop" && y.status === "yours" ? "#f08a24" : col;  // a loop's number in the loops' orange; approved and moved ones keep their colour
+      g.fillStyle = tag; g.fillRect(x - 7, 3, 14, 15); g.fillStyle = "#0c0c0e"; g.fillText(label, x, 14);
       let kx = x + 9;
       if (to === -1) {  // approved, but the ticked cues leave no slot for it
         g.textAlign = "left"; g.font = "bold 10px system-ui, sans-serif"; g.fillStyle = "#ff786e"; g.fillText("won't fit", kx, 14);
@@ -554,7 +556,7 @@ function drawWave(c, box) {
         kx += g.measureText(`→${to + 1}`).width + 5; g.textAlign = "center"; g.font = "11px system-ui, sans-serif";
       }
       if (y.type !== "cue") {  // what it is, next to the number
-        g.textAlign = "left"; g.font = "10px system-ui, sans-serif"; g.fillStyle = col; g.fillText(cueKind(y), kx, 14);
+        g.textAlign = "left"; g.font = "10px system-ui, sans-serif"; g.fillStyle = tag; g.fillText(cueKind(y), kx, 14);
         g.textAlign = "center"; g.font = "11px system-ui, sans-serif";
       }
     }
@@ -588,7 +590,7 @@ function drawWave(c, box) {
       g.fillStyle = col; g.fillRect(x, OV0, 1, OV1 - OV0);
       if (y.type === "loop" && y.bars) g.fillRect(x, OV1 - 3, Math.max(3, OX(y.bars * c.bar_seconds)), 3);
       const to = pendSlot(y, pend), label = to != null && to >= 0 ? String(to + 1) : y.hotcue >= 0 ? String(y.hotcue + 1) : y.type === "loop" ? "L" : "";
-      if (label) { g.fillStyle = col; g.fillRect(x + 1, OV0, 9, 10); g.fillStyle = "#0c0c0e"; g.fillText(label, x + 3, OV0 + 8); }
+      if (label) { g.fillStyle = y.type === "loop" && y.status === "yours" ? "#f08a24" : col; g.fillRect(x + 1, OV0, 9, 10); g.fillStyle = "#0c0c0e"; g.fillText(label, x + 3, OV0 + 8); }
     }
     for (const y of pend?.adds || []) {  // pending new cues on the overview: dashed, outlined number
       const x = Math.round(OX(y.ms / 1000)) + 0.5, col = y.nofit ? "rgba(255,120,110,.95)" : "#4cd17a";
@@ -647,7 +649,7 @@ function drawWave(c, box) {
   window.addEventListener("resize", resized, { signal: WAVE_UP.signal });  // zoom changes devicePixelRatio, maybe not the CSS width
   WAVE_UP.signal.addEventListener("abort", () => ro.disconnect());
   const marks = [...myCues(c).map(y => ({ t: y.ms / 1000, s: `${y.status === "new" ? "approved (not written yet): " : y.status === "moved" ? "your cue, approved to move here: " : ""}your ${cueKind(y).toLowerCase()}${y.hotcue >= 0 ? ` (slot ${y.hotcue + 1})` : ""}` })),
-    ...c.cues.map(q => ({ t: q.ms / 1000, s: `suggested: ${q.name}` })), ...(c.loop_ideas || []).map((l, k) => ({ t: l.ms / 1000, s: `loop idea L${k + 1}: ${l.kind} (${l.bars} bars, ${l.why})` })),
+    ...c.cues.map(q => ({ t: q.ms / 1000, s: `suggested: ${q.name}` })), ...CUELIST.loops(c.loop_ideas).map(({ l, id, best }) => ({ t: l.ms / 1000, s: `loop idea ${id}: ${l.kind} (${l.bars} bars, ${best ? bestLoop(c) : l.why})` })),
     ...(c.corrections || []).filter(f => !fixSettled(c, f)).map(f => ({ t: f.to_ms / 1000, s: `proposed: move your cue ${f.hotcue + 1} here` }))];
   cv.onmousemove = e => {
     const x = e.offsetX;
@@ -696,7 +698,7 @@ function drawWave(c, box) {
 function cueTable(c, sugg) {
   const yours = myCues(c).map(y => ({ when: y.ms / 1000, what: (y.status === "new" ? "✓ approved: " : y.status === "moved" ? "✓ moved: " : "") + `${cueKind(y)}${y.hotcue >= 0 ? ` · slot ${y.hotcue + 1}` : ""}`, who: "yours" }));
   const ours = sugg.map(q => ({ when: q.ms / 1000, what: q.name, who: "suggested" }));
-  (c.loop_ideas || []).forEach((l, k) => ours.push({ when: l.ms / 1000, what: `Loop idea L${k + 1}: ${l.bars} bars · ${l.kind}`, who: "suggested" }));
+  CUELIST.loops(c.loop_ideas).forEach(({ l, id, best }) => ours.push({ when: l.ms / 1000, what: `Loop idea ${id}: ${l.bars} bars · ${l.kind}${best ? ` · ${bestLoop(c)}` : ""}`, who: "suggested" }));
   const rows = [...yours, ...ours].sort((a, b) => a.when - b.when);
   return `<details style="margin-top:8px"><summary class="small muted">As a list</summary>${table([{ h: "Time", f: r => mmss(r.when) },
     { h: "", f: r => r.who === "yours" ? `<span class="chip">yours</span>` : `<span class="chip good">suggested</span>` }, { h: "What", f: r => esc(r.what) }], rows)}</details>`;

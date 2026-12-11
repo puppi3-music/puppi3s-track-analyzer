@@ -829,6 +829,79 @@ fn key_place(entry: &str) -> usize {
     entry.rfind("</ENTRY>").unwrap_or(entry.len())
 }
 
+/// The entry with this key: MUSICAL_KEY's VALUE, and INFO's KEY as Open Key. Whether anything changed.
+fn put_key(entry: &str, v: &str, ok: &str) -> Result<(String, bool)> {
+    let (mut out, mut set) = (entry.to_string(), false);
+    let key_m = search_tag(&out, "MUSICAL_KEY", 0);
+    if key_m.is_none_or(|(s, e)| get(&attrs(&out[s..e]), "VALUE") != Some(v)) {
+        out = match key_m {
+            Some((s, e)) => format!("{}{}{}", &out[..s], set_attr(&out[s..e], "VALUE", v)?, &out[e..]),
+            None => {
+                let at = key_place(&out);
+                format!("{}\n<MUSICAL_KEY VALUE=\"{v}\"></MUSICAL_KEY>{}", &out[..at], &out[at..])
+            }
+        };
+        set = true;
+    }
+    if info_get(&out, "KEY").as_deref() != Some(ok) {
+        out = set_info_attr(&out, "KEY", ok)?.0;
+        set = true;
+    }
+    Ok((out, set))
+}
+
+/// One track's key to write: `from` is the Camelot key it had when you picked `to`; `value` and `open` are `to` as
+/// MUSICAL_KEY's VALUE and INFO's KEY write it.
+pub struct KeyChange {
+    pub path: String,
+    pub from: String,
+    pub to: String,
+    pub value: String,
+    pub open: String,
+}
+
+#[derive(Default)]
+pub struct KeyPass {
+    pub text: Option<String>,
+    pub changed: Vec<String>,
+    /// the track has this key already
+    pub already: Vec<String>,
+    /// its key is neither now: (path, the key it has), left alone
+    pub other: Vec<(String, Option<String>)>,
+    /// their files' tags changed since Traktor read them (`stamp_if_unchanged`)
+    pub tags_changed: Vec<String>,
+}
+
+/// Many tracks' keys at once, each only where the track still has the key it was picked over.
+pub fn set_keys(t: &str, changes: &[KeyChange]) -> Result<KeyPass> {
+    let mut p = KeyPass::default();
+    let by: HashMap<&str, &KeyChange> = changes.iter().map(|c| (c.path.as_str(), c)).collect();
+    p.text = each_entry(t, |entry| {
+        let Some(paths) = entry_paths(entry) else { return Ok(entry.to_string()) };
+        let Some(c) = paths.iter().find_map(|x| by.get(x.as_str())) else { return Ok(entry.to_string()) };
+        let now = match search_tag(entry, "MUSICAL_KEY", 0).and_then(|(s, e)| get(&attrs(&entry[s..e]), "VALUE").map(str::to_string)) {
+            Some(v) if !v.is_empty() => crate::traktor::key_camelot(&v)?,
+            _ => None,
+        };
+        if now.as_deref() == Some(c.to.as_str()) {
+            p.already.push(c.path.clone());
+            return Ok(entry.to_string());
+        }
+        if now.as_deref() != Some(c.from.as_str()) {
+            p.other.push((c.path.clone(), now));
+            return Ok(entry.to_string());
+        }
+        let (e, _) = put_key(entry, &c.value, &c.open)?;
+        let (e, how) = stamp_if_unchanged(&e, &paths)?;
+        if how == "tags_changed" {
+            p.tags_changed.push(c.path.clone());
+        }
+        p.changed.push(c.path.clone());
+        Ok(e)
+    })?;
+    Ok(p)
+}
+
 /// `set_track`'s pass.
 pub fn set_track(t: &str, a: &TrackIn) -> Result<TrackPass> {
     let (mut found, mut ch, mut notes) = (0, Vec::<&'static str>::new(), Vec::<&'static str>::new());
@@ -854,22 +927,10 @@ pub fn set_track(t: &str, a: &TrackIn) -> Result<TrackPass> {
             ch.push("genre");
         }
         if let Some((v, ok)) = &a.key {
-            let key_m = search_tag(&entry, "MUSICAL_KEY", 0);
-            if key_m.is_none_or(|(s, e)| get(&attrs(&entry[s..e]), "VALUE") != Some(v.as_str())) {
-                entry = match key_m {
-                    Some((s, e)) => format!("{}{}{}", &entry[..s], set_attr(&entry[s..e], "VALUE", v)?, &entry[e..]),
-                    None => {
-                        let at = key_place(&entry);
-                        format!("{}\n<MUSICAL_KEY VALUE=\"{v}\"></MUSICAL_KEY>{}", &entry[..at], &entry[at..])
-                    }
-                };
+            let (e, set) = put_key(&entry, v, ok)?;
+            if set {
+                entry = e;
                 ch.push("key");
-            }
-            if get(&info, "KEY") != Some(ok.as_str()) {
-                entry = set_info_attr(&entry, "KEY", ok)?.0;
-                if !ch.contains(&"key") {
-                    ch.push("key");
-                }
             }
         }
         if let Some(h) = a.hype {

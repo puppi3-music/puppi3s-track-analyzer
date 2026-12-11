@@ -34,6 +34,8 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 | Everything in a local web page: charts, track list, hype, colours, tempo view, mixes; a snapshot file to share | `web` | ✅ |
 | Keep a track's genre or colour as it is when writing | `hold`, or the web page | ✅ |
 | Cue points and a mix loop per track, learned from your own cues; approve them and write them into free hot-cue slots | `cues train / scan / show / apply`, the web page | ✅ |
+| Check a key by ear when Traktor's and ours don't mix: a chord in each key over looped bars, then keep Traktor's or write the one you chose | the web page (**Check by ear**), `sync` | ✅ |
+| What a track needs you to decide (key, beat grid, colour, cues) in one **Corrections** box, with a count over the track list and filters to find them (`todo:any`) | the web page | ✅ |
 | Loop ideas saved as WAV samples in Traktor's sample folder, cut on Traktor's timeline | the web page | ✅ |
 
 ## Ideas

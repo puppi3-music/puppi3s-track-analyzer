@@ -654,7 +654,7 @@ fn digit_int(s: &str) -> Result<i128> {
 }
 
 /// The Camelot key of a MUSICAL_KEY VALUE (`kv.isdigit() and int(kv) < 24`).
-fn key_camelot(kv: &str) -> Result<Option<String>> {
+pub(crate) fn key_camelot(kv: &str) -> Result<Option<String>> {
     if py::isdigit(kv) {
         let v = digit_int(kv)?;
         if v < 24 {

@@ -86,13 +86,13 @@ async function getTracks(lib = S.lib, fresh = false) {
   return S.tracks[lib];
 }
 
-// the Tracks tab's count, and a dot when the model proposes corrections to your cues
+// the Tracks tab's count, and a dot while tracks have corrections to decide (TODO in query.js; #t-why says which)
 function navCounts() {
   trayDraw();  // the changes tray counts from the same list
   const list = S.tracks[S.lib], a = document.querySelector('#nav a[href="#tracks"]');
   if (!list || !a) return;
-  const n = list.filter(t => t.type === "track").length, fixes = list.filter(t => t.corrections > 0).length;
-  a.innerHTML = `Tracks<span class="count">${n}</span>${fixes ? `<span class="dot" data-tip="${plural(fixes, "track")} with proposed corrections to your cues"></span>` : ""}`;
+  const n = list.filter(t => t.type === "track").length, todo = todoCounts(list, queryEnv(list)).any;
+  a.innerHTML = `Tracks<span class="count">${n}</span>${todo ? `<span class="dot" data-tip="${plural(todo, "track")} with corrections to decide"></span>` : ""}`;
   tabbarSync();
 }
 

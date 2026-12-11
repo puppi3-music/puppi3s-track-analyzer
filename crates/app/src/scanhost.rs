@@ -565,8 +565,11 @@ pub(super) fn traktor_info(con: &mut Con, nml: Option<&str>) -> Result<(TkInfo, 
         Ok(i) => i,
         Err(e) => return Ok((vec![], system_exit(&e).map(|m| format!("(Traktor's BPM/key not used: {m})")))),
     };
-    let info: TkInfo = info.into_iter()
+    let mut info: TkInfo = info.into_iter()
         .map(|(p, (b, c))| (p, b.map_or(Value::Null, Value::Real), c.map_or(Value::Null, Value::Text))).collect();
+    if tk::app()? == "rekordbox" {
+        keypicks::over_rekordbox(&mut info)?;
+    }
     let mut hand: Vec<(String, String)> = vec![];
     for (p, f) in edit_manual(con)? {
         match f.into_iter().find(|x| x.0 == "bpm").map(|x| x.1) {

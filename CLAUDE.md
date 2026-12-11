@@ -52,7 +52,7 @@ that ports one names it in its doc comment, so `grep -rn resolve_audio crates/` 
 | Jobs, setup, update | `app/webjobs.rs`, `appcmds.rs` (`setup`, `update`), `zipread.rs`; `library/jobs.rs`, `model_files.rs` | docs/notes/web.md |
 | Rekordbox, sync | `library/rekordbox.rs`, `rbwrite.rs`, `anlz.rs`, `plans.rs`; `app/rbsync.rs` | docs/notes/rekordbox.md, cues-grids.md |
 | Cues, grids | `app/cues.rs`, `cuetrain.rs`, `cuebars.rs`, `grids.rs`, `parts.rs`; `library/cues.rs`; `demucs` | docs/notes/cues-grids.md |
-| Keys, genres | `features/keycnn.rs`; `library/keys.rs`, `mygenres.rs`; `app/genretrain.rs`; `resources/dj_genres.json` | docs/notes/keys-genres.md |
+| Keys, genres | `features/keycnn.rs`; `library/keys.rs`, `mygenres.rs`; `app/genretrain.rs`, `keypicks.rs` (keys chosen by ear); `resources/dj_genres.json` | docs/notes/keys-genres.md |
 | Tags | `tags` (mutagen's layouts byte for byte) | docs/notes/bugs.md |
 
 ## Before you change something

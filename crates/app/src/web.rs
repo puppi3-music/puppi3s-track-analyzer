@@ -402,6 +402,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/colours/forget", true, S(ww::colour_forget)),
         r("/api/colours/mark", true, S(ww::colour_mark)),
         r("/api/genres/mark", true, S(ww::genre_mark)),
+        r("/api/key/decide", true, S(ww::decide_key)),
         r("/api/cues/use", true, S(ww::cue_mode)),
         r("/api/cues/approve", true, S(ww::approve_cues)),
         r("/api/cues/slots", true, S(ww::cue_slots)),

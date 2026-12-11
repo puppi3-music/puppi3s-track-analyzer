@@ -1650,6 +1650,7 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
             picks.into_iter().filter_map(|p| all.get(&p).map(|g| (p, g.clone()))).collect()
         }
     };
+    let key_picks = if is_view(&lib) { HashMap::new() } else { keypicks::picks()? };
     let approved = cue_plans()?;
     let fixes = correction_counts()?;
     let g: HashMap<String, std::rc::Rc<rbsync::TkTrack>> = match cues::cue_grids(None) {
@@ -1720,6 +1721,14 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
         tk::put(r, "camelot", cam);
         let mc = or_json(rget(r, "traktor_camelot"), rget(r, "camelot"));
         tk::put(r, "mix_camelot", mc);
+        // the key check: your choice, while the DJ app's key is the one you made it over
+        if let Some(k) = key_picks.get(&p).filter(|k| k.stands(rtext(r, "traktor_camelot").as_deref(), rb)) {
+            tk::put(r, "traktor_camelot", s(k.dj.clone())); // Rekordbox keeps its own; mix_camelot is the choice
+            r.push(("key_pick".into(), s(k.key.clone())));
+            if k.waits(rb) {
+                r.push(("key_set".into(), Json::Bool(true)));
+            }
+        }
         if genre_held.contains(&p) {
             r.push(("held_genre".into(), Json::Bool(true)));
         }

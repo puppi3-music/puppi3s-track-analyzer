@@ -3,14 +3,14 @@
 // Track names, artists, albums and file paths are swapped for made-up ones in the browser before each capture,
 // so the pictures show no one's collection; recordings get made-up dates. What a library may not have just now (tracks
 // without a colour, something to sync) is made up in the browser too, and no job is ever started. Drives headless Chrome over the DevTools protocol (node 22+).
-//   node readme_shots.mjs <chrome> <base url> <out dir> <track path> [<shot>,<shot>…]
+//   node readme_shots.mjs <chrome> <base url> <out dir> <track path> [<shot>,<shot>…] [<path of a track whose keys differ>]
 // readme_shots.py runs it against its own server.
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [chrome, base, out, track, only] = process.argv.slice(2);
+const [chrome, base, out, track, only, unsure] = process.argv.slice(2);
 const want = name => !only || only.split(",").includes(name);
 const port = 9300 + Math.floor(Math.random() * 500);
 const proc = spawn(chrome, ["--headless=new", "--disable-gpu", `--remote-debugging-port=${port}`,
@@ -184,6 +184,13 @@ for (const scheme of ["light", "dark"]) {
   if (want("mixes")) {
     await open("mixes", 1400, 1500, `!!document.querySelector("#mix .card")`);
     await shot(`mixes-${scheme}.png`, `(() => { ${R} const t = [...document.querySelectorAll("#mix .card")].find(c => /^Timeline/.test(c.textContent.trim())); return { x: 0, y: 0, w: 1400, h: R(t).b + 16 }; })()`);
+  }
+
+  if (want("key") && unsure) {  // the Key line under a waveform, opened: the two keys to play and the buttons that decide
+    await open("tracks/" + encodeURIComponent(unsure), 1000, 3000, `!!document.querySelector("#kr-open") && !/Listening for|Checking where/.test(document.querySelector("#drawer").innerText)`);
+    await evaluate(`document.querySelector("#kr-body") || document.querySelector("#kr-open").click()`);
+    await sleep(1500);
+    await shot(`key-${scheme}.png`, `(() => { ${R} const d = R(document.querySelector("#drawer")), w = R(document.querySelector("#cuebox .wavewrap")), k = R(document.querySelector("#kr-body")); return { x: d.x, y: w.y - 1, w: d.w, h: k.b + 14 - w.y + 1 }; })()`);
   }
 
   if (!want("track") && !want("cues")) continue;

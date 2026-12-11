@@ -147,9 +147,9 @@ fn changed(r: &Json) -> bool {
 
 /// How big a write was, from its report: "2 genres, 109 hype scores, cues on 3 tracks". Empty when it doesn't say.
 fn size(action: &str, r: &Json) -> String {
-    const COUNTS: [(&str, &str, &str); 10] = [("added", "track added", "tracks added"), ("relinked", "track relinked", "tracks relinked"),
+    const COUNTS: [(&str, &str, &str); 11] = [("added", "track added", "tracks added"), ("relinked", "track relinked", "tracks relinked"),
         ("genres_updated", "genre", "genres"), ("genres_changed", "genre", "genres"), ("colours_set", "colour", "colours"),
-        ("colours_changed", "colour", "colours"), ("comment_updated", "hype score", "hype scores"), ("written", "file", "files"),
+        ("colours_changed", "colour", "colours"), ("keys_changed", "key", "keys"), ("comment_updated", "hype score", "hype scores"), ("written", "file", "files"),
         ("marked_up_to_date", "file that had its names", "files that had their names"),
         ("restored", "file", "files")];
     let n = |r: &Json, k: &str| match field(r, k) {
