@@ -6,7 +6,7 @@ Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgen
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/cues-dark.png">
-  <img src="docs/img/cues-light.png" alt="A track's waveform in the web page, coloured by lows, mids and highs, with the DJ's own hot cues 1-8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, six loop ideas L1-L6 described by their sound, and whether the beat grid is on the kicks">
+  <img src="docs/img/cues-light.png" alt="A track's waveform in the web page, coloured by lows, mids and highs, with the DJ's own hot cues 1-7 and loop 8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, six loop ideas L1-L6 in the order they come, the box with what's left to decide, and whether the beat grid is on the kicks">
 </picture>
 
 *One track in the web page: your hot cues on Traktor's beat grid, and the cues and mix loops the analyzer suggests (learned from where you put yours). Loop ideas are named by what plays in them, and every pad plays from the page.*
@@ -471,7 +471,7 @@ dj-track-analyzer cues scan                    # listen to the other tracks with
 dj-track-analyzer cues show "Title"            # suggestions for one track, next to yours
 ```
 
-**Loop ideas.** Each track gets up to 6 loops (L1-L6, in your most common loop length):
+**Loop ideas.** Each track gets up to 6 loops, in your most common loop length. They're numbered L1-L6 as they come in the track, and the one most like your own loops is marked **most like yours** (**best match** with the starter model). They are:
 
 - the two most like where you put your own loops
 - two peak-energy loops: the cleanest-looping stretches within 1.5 dB of the track's loudest, with the kick playing. They stay outside the first and last 15% of the track, where DJ intros and outros sit (looser when too few qualify).
@@ -506,7 +506,7 @@ Everything in the page runs on Traktor's timeline. Most MP3s start with a header
 
 One Rubber Band uses one core (≈30 s for a track), so the player stretches 15 s pieces 8 at a time. Each piece starts 4 s early so the stretcher has settled, and the pieces are joined with a 30 ms crossfade. That takes ≈6 s for a 4-minute track; it starts when you open the track, and the last few tracks are kept.
 
-**Approve and write them.** Under the waveform, tick the suggested cues and loop you want, and any proposed correction of your own cues. A correction is a yellow arrow: one of your cues the model would put 1-2 bars away, or onto the downbeat. It's judged by a model that never saw that track's cues, since some off-grid cues are on purpose.
+**Approve and write them.** Under the waveform, tick the suggested cues and loop you want, and any proposed correction of your own cues. New cues and loops are listed together, one line each, in the order they play; suggestions on a cue you already have are only counted, on the last line. A correction is a yellow arrow: one of your cues the model would put 1-2 bars away, or onto the downbeat. It's judged by a model that never saw that track's cues, since some off-grid cues are on purpose.
 
 Each correction has a list of other bars the model found for that cue, each with its score. They are the bar before and after, nearby bars it scores well, the suggested cues, and the downbeat of its own bar. ★ marks the proposal, and picking one ticks the move. Hovering a bar in the list lights it, and the cue where it is now, on the waveform.
 
@@ -514,7 +514,7 @@ To change your cues by hand:
 
 - Move a cue: drag it on the waveform to another beat. The move is ticked under **Your cues moved by hand** (a cue you set by hand just moves).
 - Move a cue that has no correction onto a suggestion: use **move my cue here…** next to that suggested cue. The move appears under **Your cues moved by hand**, ticked, where you can still pick another bar.
-- Add a cue: **C** (or **+ Cue**) sets a new cue where the playhead is, on the nearest beat. Each new cue has a slot menu: **Auto** takes a free hot-cue slot, or pick one your cue holds and that cue and the ones after it move up a slot. With a free slot, a folded list under New cues offers more places for a new cue (lower scores, away from your cues and the suggestions).
+- Add a cue: **C** (or **+ Cue**) sets a new cue where the playhead is, on the nearest beat. Each new cue has a slot menu (a loop's shows once you tick it, when the panel is narrow): **Auto** takes a free hot-cue slot, or pick one your cue holds and that cue and the ones after it move up a slot. With a free slot, a folded list under **New cues and loops** offers more places for a new cue (lower scores, away from your cues and the suggestions).
 - Delete one of your cues, loops or fade / load markers from Traktor: press the ✕ on its pad (or tick it under **Delete your cues**). Its slot is left free.
 - **Number cues in order** puts your cue points 1-7 (and any new ones) in the order they play, filling the slots no loop holds. The pads show the new numbers at once and **Approve ticked** keeps it.
 

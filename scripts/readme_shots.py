@@ -7,8 +7,8 @@ Chrome/Brave/Chromium and node 22+; with ffmpeg the files come out half the size
     python3 scripts/readme_shots.py --track "Title"   # a track whose path contains this
     python3 scripts/readme_shots.py --only hype,mixes --out /tmp/shots
 
-The pictures, each -light and -dark: overview, new-tracks, sync, genres, hype, tempo, mixes, track, cues. Tempo needs a
-scanned tempo view and mixes an analysed mix.
+The pictures, each -light and -dark: overview, new-tracks, sync, genres, hype, tempo, mixes, track, cues, key. Tempo needs a
+scanned tempo view, mixes an analysed mix, and key a track whose two keys differ.
 
 Look at every picture before committing: the swap covers what the page shows today, not text added later.
 """
@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SHOTS = ["overview", "new-tracks", "sync", "genres", "hype", "tempo", "mixes", "track", "cues"]
+SHOTS = ["overview", "new-tracks", "sync", "genres", "hype", "tempo", "mixes", "track", "cues", "key"]
 OUT = HERE.parent / "docs" / "img"
 
 
@@ -87,9 +87,12 @@ def main() -> None:
         tracks = [p for p in tracks if a.track.lower() in p.lower()]
     if not tracks:
         raise SystemExit("no scanned track with your own cues" + (f" matches {a.track!r}" if a.track else ""))
+    # the Key line: a track to decide, listened to for its cues
+    unsure = [t["path"] for t in rows if t["path"] in tracks and t.get("traktor_camelot") and t.get("camelot")
+              and t["traktor_camelot"] != t["camelot"] and not t.get("key_pick")]
     a.out.mkdir(parents=True, exist_ok=True)
     began = time.time()
-    subprocess.run([node, str(HERE / "readme_shots.mjs"), chrome, base, str(a.out), tracks[0], a.only or ""], check=True, timeout=600)
+    subprocess.run([node, str(HERE / "readme_shots.mjs"), chrome, base, str(a.out), tracks[0], a.only or "", unsure[0] if unsure else ""], check=True, timeout=600)
     shrink([p for p in a.out.glob("*.png") if p.stat().st_mtime >= began - 1])
 
 

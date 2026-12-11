@@ -407,6 +407,7 @@ td.cb, th.cb { width: 28px; padding-right: 0; }
 .pads button { padding: 3px 8px; font-size: 12px; }
 /* your cue pads: solid in the text colour (white in dark, as on the waveform; black in light) */
 .pads button.mine { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 700; min-width: 28px; }
+.pads button.mine.loop { background: #f08a24; border-color: #f08a24; color: #111; }  /* a loop: the loops' orange, as on the waveform */
 .pads button.mine.new { background: #4cd17a; border-color: #4cd17a; color: #111; }
 .pads button.mine.pend { background: transparent; color: var(--good); border: 1px dashed var(--good); }
 .pads button.mine.del { background: transparent; color: var(--bad); border: 1px dashed var(--bad); text-decoration: line-through; }
@@ -420,6 +421,11 @@ td.cb, th.cb { width: 28px; padding-right: 0; }
 .pads button.sug { border-color: #6fb4ff; }
 .pads button.lp { border-color: #f08a24; }
 .pads button.on { background: #f08a24; color: #111; }
+.pads button.mine.loop:is(.pend, .new):not(.nofit, .del) { box-shadow: inset 0 -3px #f08a24; }  /* ticked or approved: green, with the loops' orange under it */
+.pads button.mine.loop.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #f08a24; }
+.pads button.lp.best { border-width: 2px; font-weight: 650; }
+.padrow { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: baseline; margin-bottom: 8px; }
+.padrow .pads { margin: 0; }
 .apgroup { margin: 10px 0 4px; }
 dialog.write { border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--text); padding: 18px 20px;
   width: min(640px, calc(100vw - 32px)); max-height: 80vh; overflow-y: auto; box-shadow: 0 16px 48px rgba(0,0,0,.3); }
@@ -464,7 +470,7 @@ label.approved { background: color-mix(in srgb, var(--good) 10%, transparent); b
 .fixbox { border-left: 3px solid #ffd23f; background: color-mix(in srgb, #ffd23f 9%, transparent); border-radius: 0 8px 8px 0; padding: 8px 10px; }
 .fixbox .fix { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, #ffd23f 25%, transparent); }
 .fixbox .fix:last-child { border-bottom: 0; } .fixbox .fix > * { min-width: 0; } .fixbox .fix > input { flex: none; }  /* a long list of bars doesn't widen a phone's panel */
-#approve button.useas { font-size: 12px; padding: 1px 6px; margin-left: 4px; }
+#approve button.useas { font-size: 12px; padding: 1px 6px; }
 .usemenu { position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0,0,0,.2); padding: 4px; font-size: 12px; max-height: 50vh; overflow-y: auto; }
 .usemenu div { padding: 4px 10px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
@@ -487,9 +493,26 @@ td .clip { display: inline-block; max-width: 220px; overflow: hidden; text-overf
 .stars { color: var(--accent-strong); letter-spacing: 1px; white-space: nowrap; }
 .fixbox select.target { font-size: 12px; padding: 1px 4px; max-width: 100%; }
 #approve select.slot, #approve select.as, #approve select.len { font-size: 12px; padding: 1px 4px; }
-#approve label.add { display: flex; align-items: flex-start; gap: 6px; margin: 3px 0; padding: 4px 6px; }
-#approve label.add input { margin-top: 3px; }
-#approve label.add > span > div:first-child > .mini { margin: 0 6px 0 0; }
+/* a new cue or loop: one line in columns; the controls drop under it where they don't fit */
+#approve label.add { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 3px 6px; min-height: 30px; font-size: 13px; border-radius: 6px; }
+#approve label.add:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+#approve label.add > input { margin: 0; flex: none; }
+#approve label.add .mini { margin: 0; }
+#approve label.add .when { flex: none; width: 88px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#approve label.add .what { flex: none; width: 92px; }
+#approve .what::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: #6fb4ff; }
+#approve .what.loop::before { background: #f08a24; }
+#approve label.add .why { flex: 1 1 130px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#approve label.add .ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; margin-left: auto; }
+#approve label.add .ctl:empty { display: none; }
+#approve .ctl select.slot { width: 100px; }
+#approve .ctl select.len { width: 84px; }
+#approve .ctl input.nm { width: 130px; font-size: 12px; padding: 1px 4px; }
+#approve .loopopts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 0 4px; }
+#approve { container-type: inline-size; }  /* a loop's slot matters once it's ticked: shown then, so a narrow panel keeps one line */
+@container (max-width: 820px) { #approve label.aloop:not(:has(> input:checked)) select.slot { display: none; } }
+@container (min-width: 620px) and (max-width: 820px) { #approve label.aloop:has(> input:checked) .why { flex-basis: 24px; } }
+#approve .havecue { padding: 4px 6px; }
 #approve label.del { display: flex; align-items: center; gap: 6px; margin: 3px 0; padding: 3px 6px; }
 #approve label.del .mini { margin: 0 6px 0 0; }
 #approve label.add .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }

@@ -54,6 +54,10 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   ms, identical) and are saved in `data/cue-corrections.json`, keyed by the model's mtime and, per track, a hash of its grid + cues
   (`_fix_sig`): a write to Traktor or Traktor saving recounts only the tracks that changed (≤ `FIXES_SYNC` 30 in the
   request, more in the background; counting all of them on each NML change made the list show "counting…" for a minute).
+  The panel's lists (`js/cuelist.js`, pure; tests web-tests/cuelist.test.mjs): /api/cues keeps loop ideas best first, the page numbers them
+  L1.. by time (`CUELIST.loops`, also the waveform and the sample's name) and marks the first one "most like yours"; new cues and loops
+  share one list by time, suggestions that can't be added (`haveCue`) are one line. `#approve` is a size container: under 820px a loop's slot menu
+  shows only once it's ticked, so a row stays one line.
   Loop ideas (`loop_ideas`, `_idea`, up to 6): the 2 best by the loop model, 2 peak loops (best loopability within
   1.5 dB of the loudest bar, kick on, outside the first/last 15%; then without the kick: kick_on still misses it
   under a full drop on ~3% of tracks; then anywhere; then loudest), then the best `loopability()` (mean timbre

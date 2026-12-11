@@ -427,14 +427,18 @@ function bindEdit(t) {
   box.querySelector("#ed-undo")?.addEventListener("click", () => send({ ...S.editMsg.undo, undo: true }, "Undone"));
 }
 
-// The loop-idea buttons; each says what plays in it once Demucs has listened (parts: vocals, synth, drums + bass only)
+// The loop-idea buttons, in track order; each says what plays in it once Demucs has listened (parts: vocals, synth, drums + bass only)
+const bestLoop = c => c.starter ? "best match" : "most like yours";  // the starter model learned from another DJ's loops
 function loopPads(c) {
   if (!(c.loop_ideas || []).length) return "";
   const parts = l => l.parts ? ` · drums ${Math.round(l.parts.drums * 100)}%, bass ${Math.round(l.parts.bass * 100)}%, synth ${Math.round(l.parts.synth * 100)}%, vocals ${Math.round(l.parts.vocals * 100)}% of its beats` : "";
   const wait = c.parts_pending && !SNAP;
-  return `<div class="pads${wait ? " listening" : ""}" id="loop-pads"><span class="small muted">Loop ideas:</span>${c.loop_ideas.map((l, k) =>
-    `<button class="lp" data-t="${l.ms / 1000}" data-loop="${l.len_ms / 1000}" data-tip="L${k + 1}: ${esc(l.kind)} · ${l.bars} bars from bar ${barLabel(c, l.bar).n} · ${esc(l.why)}${parts(l)}. Plays looped, gapless.">L${k + 1} · ${esc(l.kind.split(" · ")[0])}${l.parts?.label ? " · " + esc(l.parts.label.replaceAll(" · ", ", ")) : ""} · bar ${barLabel(c, l.bar).n}</button>`).join("")}${wait ? `<span class="small dim parts-wait" id="parts-wait" data-tip="Separating each loop into drums, bass, synths and vocals: about 8 seconds, once per track">Listening for vocals, synths and kicks…</span>` : ""}</div>`;
+  return `<div class="padrow"><span class="small muted">Loop ideas</span><div class="pads${wait ? " listening" : ""}" id="loop-pads">${CUELIST.loops(c.loop_ideas).map(({ l, id, best }) =>
+    `<button class="lp${best ? " best" : ""}" data-t="${l.ms / 1000}" data-loop="${l.len_ms / 1000}" data-tip="${id}: ${esc(l.kind)} · ${l.bars} bars from bar ${barLabel(c, l.bar).n} · ${best ? bestLoop(c) : esc(l.why)}${parts(l)}. Plays looped, gapless.">${id} ${esc(CUELIST.short(l))}</button>`).join("")}${wait ? `<span class="small dim parts-wait" id="parts-wait" data-tip="Separating each loop into drums, bass, synths and vocals: about 8 seconds, once per track">Listening for vocals, synths and kicks…</span>` : ""}</div></div>`;
 }
+// what the approve list says about a loop idea
+const loopWhy = (c, l, best) => `${best ? `<span class="chip good">${bestLoop(c)}</span> ` : ""}${esc(CUELIST.short(l))}${best ? " · slot 8 when free" : ` · ${esc(l.why)}`}`;
+const loopTip = (c, l, best) => `${l.kind} · ${best ? `${bestLoop(c)} · slot 8 when free` : l.why}`;  // in full
 
 // What plays in each loop idea, separated on the server (~8 s the first time per track); updates the buttons in place
 function loadParts(c, b, path) {
@@ -445,8 +449,9 @@ function loadParts(c, b, path) {
     if (!b.isConnected || $("#drawer")?.dataset.path !== path) return;
     for (const x of new Set([c, b._c || c])) { x.loop_ideas = r.loop_ideas; x.parts_pending = false; }  // b._c: read again meanwhile
     const row = b.querySelector("#loop-pads"), now = document.createElement("template"); now.innerHTML = loopPads(c);
-    const pads = now.content.firstElementChild;
-    if (row && pads) { row.className = pads.className; row.replaceChildren(...pads.childNodes); deckUi(); } else row?.remove();  // in the same row: the hover is bound to it
+    const pads = now.content.querySelector("#loop-pads");
+    if (row && pads) { row.className = pads.className; row.replaceChildren(...pads.childNodes); deckUi(); } else row?.closest(".padrow").remove();  // in the same row: the hover is bound to it
+    CUELIST.loops(c.loop_ideas).forEach(({ l, best }) => { const w = b.querySelector(`#approve [data-why="l${l.ms}"]`); if (w) { w.innerHTML = loopWhy(c, l, best); w.dataset.tip = loopTip(c, l, best); } });  // the list says it too
   }).catch(e => { if (b._parts === signal) b._parts = null;
     if (aborted(e)) return;  // left the track: it asks again when you come back
     const w = b.querySelector("#parts-wait"); if (w) { w.classList.add("failed"); w.textContent = `Couldn't listen for vocals: ${e.message}`; }
@@ -464,7 +469,7 @@ const yourPads = (c, pend) => [...myCues(c).map(y => { const to = pendSlot(y, pe
       .map(y => { const del = isDel(y, pend), was = origOf(y).hotcue, rn = was >= 0 && y.hotcue >= 0 && was !== y.hotcue;  // rn: pushed to another slot, the pad reads "2→3"
         const x = SNAP || y.status === "new" ? "" : y.status === "pending" ? `<button class="padx" type="button" data-unadd="${y.ms}" data-tip="Take it out: untick it (a cue you set by hand is dropped)">✕</button>`
         : `<button class="padx" type="button" data-del="${esc(delKey(y))}" data-tip="${del ? "Keep it: untick its deletion" : `Delete your ${esc(cueKind(y).toLowerCase())}${was >= 0 ? " " + (was + 1) : ""}${rn ? ` (shown as ${y.hotcue + 1} ${y.renum ? "once the ticked cues are approved" : "after the approved changes"})` : ""} from ${DJ()} (ticks it under Delete your cues; written when you approve and write)`}">${del ? "↺" : "✕"}</button>`;
-        return `<span class="pad">` + `<button class="mine${del ? " del" : y.status === "new" ? " new" + (y.nofit ? " nofit" : "") : y.status === "pending" ? " pend" + (y.nofit ? " nofit" : "") : ""}" data-t="${y.ms / 1000}" ${y.type === "loop" && y.bars ? `data-loop="${y.bars * c.bar_seconds}"` : ""} data-tip="${del ? `Marked for deletion: ${y.status === "deleted" ? "approved, " : ""}not deleted in ${DJ()} yet · ` : ""}${y.status === "pending" ? (y.nofit ? `Ticked ${esc(y.name || y.type)}: no free slot, won't be written` : `Ticked ${esc(y.name || y.type)}, not approved yet`) : y.status === "new" ? (y.nofit ? `Approved ${esc(y.name || y.type)}, but with the ticked cues there's no slot left for it` : `Approved ${esc(y.name || y.type)}, not written yet`) : y.status === "moved" ? "Your cue, approved to move here, not written yet" : "Your " + cueKind(y).toLowerCase()}${y.hotcue >= 0 ? " · slot " + (y.hotcue + 1) : ""}${y.was_hotcue != null ? ` (was slot ${y.was_hotcue + 1}, renumbered${y.renum ? " once the ticked cues are approved" : ""})` : ""} · ${barLabel(c, Math.round((y.ms / 1000 - c.first_bar_s) / c.bar_seconds)).text}${y.type === "loop" ? " (plays looped)" : ""}">${y.nofit ? "✕" : y.hotcue >= 0 ? (rn ? `${was + 1}→` : "") + (y.hotcue + 1) : y.type === "loop" ? "L" : "•"}${y.status === "moved" ? "→" : ""}</button>${x}</span>`; }).join("") || `<span class="dim small">none</span>`;
+        return `<span class="pad">` + `<button class="mine${y.type === "loop" ? " loop" : ""}${del ? " del" : y.status === "new" ? " new" + (y.nofit ? " nofit" : "") : y.status === "pending" ? " pend" + (y.nofit ? " nofit" : "") : ""}" data-t="${y.ms / 1000}" ${y.type === "loop" && y.bars ? `data-loop="${y.bars * c.bar_seconds}"` : ""} data-tip="${del ? `Marked for deletion: ${y.status === "deleted" ? "approved, " : ""}not deleted in ${DJ()} yet · ` : ""}${y.status === "pending" ? (y.nofit ? `Ticked ${esc(y.name || y.type)}: no free slot, won't be written` : `Ticked ${esc(y.name || y.type)}, not approved yet`) : y.status === "new" ? (y.nofit ? `Approved ${esc(y.name || y.type)}, but with the ticked cues there's no slot left for it` : `Approved ${esc(y.name || y.type)}, not written yet`) : y.status === "moved" ? "Your cue, approved to move here, not written yet" : "Your " + cueKind(y).toLowerCase()}${y.hotcue >= 0 ? " · slot " + (y.hotcue + 1) : ""}${y.was_hotcue != null ? ` (was slot ${y.was_hotcue + 1}, renumbered${y.renum ? " once the ticked cues are approved" : ""})` : ""} · ${barLabel(c, Math.round((y.ms / 1000 - c.first_bar_s) / c.bar_seconds)).text}${y.type === "loop" ? " (plays looped)" : ""}">${y.nofit ? "✕" : y.hotcue >= 0 ? (rn ? `${was + 1}→` : "") + (y.hotcue + 1) : y.type === "loop" ? "L" : "•"}${y.status === "moved" ? "→" : ""}</button>${x}</span>`; }).join("") || `<span class="dim small">none</span>`;
 function renderCues(c) {
   // not listened to yet: this track's button here, every track's on Setup; no cue model: Setup
   const listen = SNAP ? "" : ` <button id="dk-rescan" class="mini" data-busy="Listening…" data-tip="Listens to this track's audio for its phrases (a few seconds)">Listen to this track</button>`;
@@ -472,23 +477,23 @@ function renderCues(c) {
     model: () => `No cue model yet${SNAP ? "." : `: learn your cue points on <a href="#setup">Setup</a>.`}` }[c.need];
   if (!c.bars) return `<div class="dim small">${need ? need() : esc(c.note || "No suggestions yet.")}</div>` + ((c.yours || []).length ? cueTable(c, []) : "");
   if (!c.wave) return `<div class="dim small">No waveform for this track yet.${listen}</div>` + cueTable(c, c.cues);
+  const sug = c.cues.filter(q => !sugHidden(c, q) && !haveCue(c, q));  // the ones on a cue of yours: that cue's pad plays them
   const deck = SNAP ? "" : `<div class="deck"><button class="primary" id="dk-play" style="min-width:84px">▶ Play</button><span class="time" id="dk-time">0:00.0</span>
       <label class="vol small" data-tip="Playback volume (here only: not the track or ${DJ()})">Vol <input type="range" id="dk-vol" min="0" max="100" step="1" value="${Math.round(deckVolume() * 100)}"></label>
       ${deckViewBpm() ? `<label class="inline small" data-tip="Hear the track as the ${deckViewBpm()} BPM tempo view does: stretched with key lock by Rubber Band, the same way its scan heard it. A few seconds the first time for a track, started when you open it"><input type="checkbox" id="dk-stretch" ${deckBpm() ? "checked" : ""}> at ${deckViewBpm()} BPM</label><span class="small dim parts-wait" id="dk-stretching" hidden data-tip="Rubber Band stretches the track in pieces on every core: a few seconds, once per track (the last few are kept)">Stretching to ${deckViewBpm()} BPM…</span>` : ""}
       <label class="inline small"><input type="checkbox" id="dk-follow" checked> follow when zoomed</label>
       <label class="inline small" data-tip="A click on every beat of ${DJ()}'s grid while it plays (higher on the first beat of the bar), with the music turned down: each click should land on the kick"><input type="checkbox" id="dk-click" ${CLICK.on ? "checked" : ""}> click on the beat</label>
-      <button id="dk-cue" data-tip="Set a cue where the playhead is, on the nearest beat (C): it's ticked under New cues; Approve ticked keeps it, Write to ${DJ()} writes it">+ Cue</button>
+      <button id="dk-cue" data-tip="Set a cue where the playhead is, on the nearest beat (C): it's ticked under New cues and loops; Approve ticked keeps it, Write to ${DJ()} writes it">+ Cue</button>
       <button id="dk-rescan" data-tip="Measure this track's audio again and re-read its beat grid and cues from ${DJ()} (${DJ()} saves them when it quits)">Rescan track</button></div>
-    <div class="pads"><span class="small muted">${c.approved_view ? "Yours, with approved:" : "Yours:"}</span><span id="your-pads" style="display:contents">${yourPads(c, null)}</span>
-      <span class="small muted" style="margin-left:8px">Suggested:</span>${c.cues.filter(q => !sugHidden(c, q)).map(q => `<button class="sug" data-t="${q.ms / 1000}">${esc(q.name)} · bar ${barLabel(c, q.bar).n}</button>`).join("")}
-      </div>${loopPads(c)}`;
+    <div class="padrow"><span class="small muted">${c.approved_view ? "Yours, with approved" : "Yours"}</span><div class="pads"><span id="your-pads" style="display:contents">${yourPads(c, null)}</span></div></div>
+    <div class="padrow"><span class="small muted">Suggested</span><div class="pads">${sug.map(q => `<button class="sug" data-t="${q.ms / 1000}" data-tip="Suggested: ${esc(q.name)} · ${q.time} · bar ${barLabel(c, q.bar).n}">${esc(q.name)} ${barLabel(c, q.bar).n}</button>`).join("") || `<span class="dim small">${c.cues.some(q => haveCue(c, q)) ? "only where you have a cue already" : "none"}</span>`}</div></div>${loopPads(c)}`;
   return `${deck}<div class="filters" style="margin:0 0 6px"><button data-zoom="in" data-tip="Zoom in, down to a single beat (or pinch / ${MAC ? "⌘" : "Ctrl"}+scroll on the waveform, double-click)">+</button><button data-zoom="out" data-tip="Zoom out (or pinch / ${MAC ? "⌘" : "Ctrl"}+scroll on the waveform, shift+double-click)">−</button><button data-zoom="fit" data-tip="Show the whole track">Fit</button>
     <span class="small muted" id="wavezoom"></span><span class="small dim" id="wavemove" hidden>drag or scroll sideways to move</span></div>
     <div class="wavewrap"><div class="wavehl" id="wavehl"></div><div class="wavebeat" id="wavebeat"></div><div class="playhead" id="ph"></div><div class="playhead ov" id="phov"></div><canvas id="wave" aria-label="Waveform with your cues (white, top) and suggested cues (blue, bottom)"></canvas></div>
     ${SNAP ? "" : `<div id="gridslot"></div>`}
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${SNAP ? "" : helpFold("keys", "Keys", `<div class="small dim">Space play/pause · 1–8 your cues · C cue here · ←/→ 1 bar · shift+←/→ 8 bars · click the waveform to jump · ${MAC ? "⌘" : "Ctrl"}+scroll or pinch to zoom, double-click zooms in (shift: out)</div>`)}
-    ${helpFold("legend", "Legend", `<div class="legend" style="margin-top:0"><span><i style="background:var(--text)"></i>your cues (numbered, top; loops shaded over their length, fades and load named)</span><span><i style="background:#6fb4ff"></i>suggested (named, bottom)</span>
-    <span><i style="background:#f08a24;opacity:.6"></i>loop ideas (L1 = most like yours)</span>${(c.corrections || []).some(f => !fixSettled(c, f)) ? `<span><i style="background:#ffd23f"></i>proposed correction</span>` : ""}<span><i style="background:#ffd23f"></i>your cue moved (ticked or approved; grey = where it was)</span><span>colour: <i style="background:#ff5a4f"></i>lows · <i style="background:#5fe36b"></i>mids · <i style="background:#5aa8ff"></i>highs · grid: beat, bar, every 4 bars, 8-bar phrase, 32 bars</span></div>`)}</div>
+    ${helpFold("legend", "Legend", `<div class="legend" style="margin-top:0"><span><i style="background:var(--text)"></i>your cues (numbered, top; fades and load named)</span><span><i style="background:#f08a24"></i>your loops (number in orange, shaded over their length)</span><span><i style="background:#6fb4ff"></i>suggested (named, bottom)</span>
+    <span><i style="background:#f08a24;opacity:.6"></i>loop ideas (L1 is the first in the track; thick edges = ${bestLoop(c)})</span>${(c.corrections || []).some(f => !fixSettled(c, f)) ? `<span><i style="background:#ffd23f"></i>proposed correction</span>` : ""}<span><i style="background:#ffd23f"></i>your cue moved (ticked or approved; grey = where it was)</span><span>colour: <i style="background:#ff5a4f"></i>lows · <i style="background:#5fe36b"></i>mids · <i style="background:#5aa8ff"></i>highs · grid: beat, bar, every 4 bars, 8-bar phrase, 32 bars</span></div>`)}</div>
     ${SNAP ? cueTable(c, c.cues) : approveBox(c)}<div class="note">${c.starter ? "Suggestions come from the starter model, learned from another DJ's cues. Learn your own in Setup to get suggestions like yours." : `Suggestions are learned from the cues you set yourself (trained ${esc(c.trained_at || "")}).`}</div>`;
 }
 // your cues as they'll be in Traktor: with an approval, moved ones at their new place and new ones in their slot
@@ -549,25 +554,28 @@ function barLabel(c, bar) {  // bar: index into the track's bars; bar 1 = Trakto
   const n = bar - c.grid_bar + 1, ph = Math.floor((n - 1) / 8) + 1, inph = ((n - 1) % 8 + 8) % 8 + 1;
   return { n, text: `bar ${n}`, phrase: n < 1 ? "before the grid marker" : inph === 1 ? `first bar of phrase ${ph} (8-bar grid)` : `bar ${inph} of phrase ${ph}` };
 }
-function approveItems(c) {
+// a suggestion on a cue you have (that isn't moved away): its slot's number; "loop" where your loop is. Nothing to add there
+const haveCue = (c, q) => { const mine = q.matches != null && (c.yours || []).find(y => y.hotcue === q.matches && y.type === "cue");
+  return q.matches != null && !(mine && movedAway(c, mine.ms)) ? q.matches + 1 : q.at_your_loop ? "loop" : null; };
+function approveItems(c) {  // loop ideas best first, as the server ranks them; the list shows everything in track order
   const items = [];
   const free = c.free_slots > 0;
   (c.cues || []).forEach(q => {  // none when the track isn't measured yet (the panel shows c.note)
     if (q.moves != null && !free) return;  // offered below as a correction of your cue; with a free slot, also as a new cue
-    const mine = q.matches != null && (c.yours || []).find(y => y.hotcue === q.matches && y.type === "cue"),
-      note = q.matches != null && !(mine && movedAway(c, mine.ms)) ? `✓ matches your cue ${q.matches + 1}` : q.at_your_loop ? "your loop is here" : "";
-    const also = q.moves != null ? ` <span class="dim small">· or move your cue ${q.moves + 1} here (correction)</span>` : "";
-    items.push({ key: "a" + q.ms, kind: "add", also: q.moves != null, label: `${q.time} · bar ${barLabel(c, q.bar).n} · <b>${esc(q.name)}</b>${also}`, disabled: note, data: { ms: q.ms, name: q.name, type: "cue", len_ms: 0 } });
+    const at = haveCue(c, q);
+    items.push({ key: "a" + q.ms, kind: "add", also: q.moves != null, at, time: q.time, bar: barLabel(c, q.bar).n, name: q.name, why: q.moves != null ? `or move your cue ${q.moves + 1} here (correction)` : "",
+      disabled: at === "loop" ? "your loop is here" : at ? `✓ matches your cue ${at}` : "", data: { ms: q.ms, name: q.name, type: "cue", len_ms: 0 } });
   });
   if (free) (c.more_cues || []).forEach(q => items.push({ key: "a" + q.ms, kind: "add", extra: true,  // the next-best bars, for a free slot
-    label: `${q.time} · bar ${barLabel(c, q.bar).n} · <b>${esc(q.name)}</b> <span class="dim small">· scores ${q.score}</span>`, disabled: "", data: { ms: q.ms, name: q.name, type: "cue", len_ms: 0 } }));
+    time: q.time, bar: barLabel(c, q.bar).n, name: q.name, why: `scores ${q.score}`, disabled: "", data: { ms: q.ms, name: q.name, type: "cue", len_ms: 0 } }));
+  const ids = new Map(CUELIST.loops(c.loop_ideas).map(x => [x.l, x.id]));
   (c.loop_ideas || []).forEach((l, k) => {
     const barMs = l.len_ms / l.bars, mine = (c.approved?.add || []).find(a => a.type === "loop" && Math.abs(a.ms - l.ms) < 1);
     const picked = l.suggested_bars ?? l.bars;  // the length you'd likely give it (cues train learns it), else your most common
     const bars = loopLen(c.path).get("l" + l.ms) ?? (mine ? Math.round(mine.len_ms / barMs * 4) / 4 : picked);  // chosen here, else as approved, else suggested
     items.push({ key: "l" + l.ms, kind: "add", lenOf: { picked, learned: l.suggested_bars != null, bars, room: c.bars - l.bar },  // room: bars left before the track ends
-      label: `${l.time} · bar ${barLabel(c, l.bar).n} · <b>Loop ${bars} bar${bars === 1 ? "" : "s"}</b> <span class="dim small">L${k + 1} · ${esc(l.kind)} · ${esc(l.why)}${k === 0 ? " · slot 8 when free" : ""}</span>`,
-      sample: { bar: barLabel(c, l.bar).n, kind: `L${k + 1} ${l.kind.split(" · ")[0]}` },
+      time: l.time, bar: barLabel(c, l.bar).n, name: `${ids.get(l)} loop`, whyHtml: loopWhy(c, l, k === 0), whyTip: loopTip(c, l, k === 0),
+      sample: { bar: barLabel(c, l.bar).n, kind: `${ids.get(l)} ${l.kind.split(" · ")[0]}` },
       asCue: { ms: l.ms, name: (k => k.charAt(0).toUpperCase() + k.slice(1))(l.kind.split(" · ")[0] || "Loop").slice(0, 40), type: "cue", len_ms: 0 },  // "as cue point": a hot cue at its start
       data: { ms: l.ms, name: `Loop ${bars}`, type: "loop", len_ms: +(barMs * bars).toFixed(3) } });
   });
@@ -606,7 +614,7 @@ function approveItems(c) {
   hand.filter((h, k) => !known(h.ms) && !(c.yours || []).some(y => Math.abs(y.ms - h.ms) < 1 && !movedAway(c, y.ms)) && hand.findIndex(g => Math.abs(g.ms - h.ms) < 1) === k).sort((a, b) => a.ms - b.ms).forEach(h => {
     const k = Math.round((h.ms - c.grid_ms) / (60000 / c.bpm)), n = Math.floor(k / 4) + 1, beat = ((k % 4) + 4) % 4 + 1;
     items.push({ key: "h" + h.ms, kind: "add", hand: true, disabled: "",
-      label: `${clock(h.ms / 1000)} · bar ${n}${beat > 1 ? ` beat ${beat}` : ""} · <b>Cue set by hand</b>`,
+      time: clock(h.ms / 1000), bar: n, beat, name: "By hand", why: "",
       data: { ms: h.ms, name: h.name || "Cue", type: "cue", len_ms: 0, hand: true } });
   });
   return items;
@@ -619,8 +627,9 @@ function approveBox(c) {
   const approvedOk = it => isOn(it) && !(ap && ap.grid_changed) && !(c.approved_view?.skipped_ms || []).some(m => Math.abs(m - (it.kind === "move" ? it.data.from_ms : it.data.ms)) < 1);
   const approved = items.filter(approvedOk), pending = items.filter(it => !approvedOk(it));
   const fixes = pending.filter(i => i.group === "fix"), ignoredFixes = pending.filter(i => i.group === "ignored"), others = pending.filter(i => i.group === "other"),
-    cues_ = pending.filter(i => i.kind === "add" && i.data.type === "cue" && !i.extra), more = pending.filter(i => i.extra),
-    loops = pending.filter(i => i.kind === "add" && i.data.type === "loop"), newCues = cues_.filter(i => !i.disabled).length,
+    adds = pending.filter(i => i.kind === "add" && !i.extra), more = pending.filter(i => i.extra), byTime = (a, b) => a.data.ms - b.data.ms,
+    loops = adds.filter(i => i.data.type === "loop"), listed = adds.filter(i => !i.disabled).sort(byTime), newCues = listed.length - loops.length,  // cues and loops together, as they come in the track
+    have = CUELIST.folded(adds.filter(i => i.disabled).map(i => i.at), listed.length > 0),
     dels = pending.filter(i => i.kind === "remove");
   const held = new Map([...(c.yours || []), ...(c.marks || [])].filter(y => y.hotcue >= 0).map(y => [y.hotcue, y]));  // slot → your cue
   const row = it => {
@@ -635,17 +644,17 @@ function approveBox(c) {
       : `<button class="mini" type="button" data-save="${esc(it.key)}" data-tip="Save this loop as a WAV sample (exact samples, gapless) in the folder chosen above">Save sample</button><span class="small" style="color:var(--good)" data-saved="${esc(it.key)}"></span>`;
     const ign = it.kind === "move" && it.fixes.length && !SNAP && !isOn(it) ? `<button class="mini" type="button" data-ignore="${esc(it.key)}" data-tip="${it.ignored ? "Show this correction again" : "Your cue is right: hide this correction (it comes back only if the cue moves). You can still pick another bar for it"}">${it.ignored ? "Restore" : "Ignore"}</button>` : "";
     const mine = it.kind === "add" && it.data.type === "cue" && !SNAP ? items.filter(m => m.kind === "move" && m.opts.some(o => Math.abs(o.to_ms - it.data.ms) < 1)) : [];
-    const useAs = mine.length ? ` <button type="button" class="useas" data-useas="${it.data.ms}" data-add="${esc(it.key)}" data-mine="${esc(mine.map(m => m.key).join(" "))}" data-tip="Move one of your cues here instead of adding a new one (point at one in the list to see it on the waveform)">move my cue here… ▾</button>` : "";
+    const useAs = mine.length ? `<button type="button" class="useas" data-useas="${it.data.ms}" data-add="${esc(it.key)}" data-mine="${esc(mine.map(m => m.key).join(" "))}" data-tip="Move one of your cues here instead of adding a new one (point at one in the list to see it on the waveform)">move my cue here… ▾</button>` : "";
     const mySlot = it.kind === "add" && ap ? ap.add.find(a => Math.abs(a.ms - it.data.ms) < 1)?.slot : undefined;
-    const slot = it.kind === "add" && !it.disabled && !SNAP && c.free_slots > 0 ? ` <select class="slot" aria-label="Hot-cue slot" data-slot="${esc(it.key)}" data-tip="Which hot-cue slot it goes in. Auto: a free one, keeping your cues in time order when they are. A slot your cue holds: that cue and the ones after it move up one">
+    const slot = it.kind === "add" && !it.disabled && !SNAP && c.free_slots > 0 ? `<select class="slot" aria-label="Hot-cue slot" data-slot="${esc(it.key)}" data-tip="Which hot-cue slot it goes in. Auto: a free one, keeping your cues in time order when they are. A slot your cue holds: that cue and the ones after it move up one">
       <option value="">slot: auto</option>${[0, 1, 2, 3, 4, 5, 6, 7].map(n => { const y = held.get(n);
         return `<option value="${n}" ${mySlot === n ? "selected" : ""} ${y && y.type !== "cue" ? "disabled" : ""}>slot ${n + 1}${!y ? " · free" : y.type === "cue" ? ` · yours move up` : ` · your ${cueKind(y).toLowerCase()}`}</option>`; }).join("")}</select>` : "";
     const asCue = it.asCue && ap?.add.some(a => Math.abs(a.ms - it.data.ms) < 1 && a.type === "cue");
     const as = it.asCue && !SNAP ? `<select class="as" aria-label="Write as" data-as="${esc(it.key)}" data-tip="Write it as a loop, or as a plain hot cue at the loop's start (it then goes in the cue slots 1–7 with your other cues, in time order)">
       <option value="loop" ${asCue ? "" : "selected"}>as loop</option><option value="cue" ${asCue ? "selected" : ""}>as cue point</option></select>` : "";
-    const len = it.lenOf && !SNAP ? `<select class="len" aria-label="Loop length" data-len="${esc(it.key)}" data-tip="How long the loop is. ${it.lenOf.learned ? `Suggested: ${it.lenOf.picked} bar${it.lenOf.picked === 1 ? "" : "s"}, the length you'd likely give a loop here (learned from your loops by cues train)` : `Suggested: ${it.lenOf.picked} bars, your most common loop length`}. Press ▶ to hear another length before approving">
-      ${[...new Set([...LOOP_BARS.filter(n => n <= it.lenOf.room), it.lenOf.picked, it.lenOf.bars])].sort((a, b) => a - b).map(n => `<option value="${n}" ${n === it.lenOf.bars ? "selected" : ""}>${n} bar${n === 1 ? "" : "s"}${n === it.lenOf.picked ? " (suggested)" : ""}</option>`).join("")}</select>` : "";
-    const nm = it.hand && !SNAP ? `<input class="nm" data-nm="${esc(it.key)}" value="${esc(it.data.name)}" maxlength="40" placeholder="name" style="width:130px;font-size:12px;padding:1px 4px" data-tip="Its name in ${DJ()} (saved when you press Approve ticked)">${isOn(it) ? "" : ` <button class="mini" type="button" data-unhand="${it.data.ms}" data-tip="Remove this hand-set cue">✕</button>`}` : "";
+    const len = it.lenOf && !SNAP ? `<select class="len" aria-label="Loop length" data-len="${esc(it.key)}" data-tip="How long the loop is. ${it.lenOf.learned ? `Suggested: ${it.lenOf.picked} bar${it.lenOf.picked === 1 ? "" : "s"}, the length you'd likely give a loop here (learned from your loops by cues train)` : `Suggested: ${it.lenOf.picked} bars, your most common loop length`}. Press ▶ to hear another length before approving (★ = suggested)">
+      ${[...new Set([...LOOP_BARS.filter(n => n <= it.lenOf.room), it.lenOf.picked, it.lenOf.bars])].sort((a, b) => a - b).map(n => `<option value="${n}" ${n === it.lenOf.bars ? "selected" : ""}>${n} bar${n === 1 ? "" : "s"}${n === it.lenOf.picked ? " ★" : ""}</option>`).join("")}</select>` : "";
+    const nm = it.hand && !SNAP ? `<input class="nm" data-nm="${esc(it.key)}" value="${esc(it.data.name)}" maxlength="40" placeholder="name" data-tip="Its name in ${DJ()} (saved when you press Approve ticked)">${isOn(it) ? "" : `<button class="mini" type="button" data-unhand="${it.data.ms}" data-tip="Remove this hand-set cue">✕</button>`}` : "";
     const note = it.disabled ? ` <span class="small" style="color:${it.disabled.startsWith("✓") ? "var(--good)" : "var(--text-3)"}">· ${esc(it.disabled)}</span>` : "";
     const from = it.kind === "move" ? it.data.from_ms : it.data.ms;  // a deletion: its place (data.ms)
     const left = isOn(it) && (c.approved_view?.skipped_ms || []).some(m => Math.abs(m - from) < 1);  // approved but won't fit
@@ -653,9 +662,15 @@ function approveBox(c) {
     const chip = done ? `<span class="chip good" style="margin-right:6px">✓ approved</span>` : left ? `<span class="chip warn" style="margin-right:6px" data-tip="Approved, but it won't be written: see the note above">won't fit</span>` : "";
     const body = it.kind === "remove" ? `${play}${chip}<span style="color:var(--bad)">Delete</span> ${it.label}`
       : it.kind === "move" ? `${chip}${it.label}${play}${ign}${note}`  // a new cue or loop: ▶ and its name, then the rest of its controls on a line of their own
-      : `<div>${play}${chip}${it.label}${note}</div><div class="ctl">${nm}${as}${len}${slot}${useAs}${save}</div>`;
-    return `<label class="${it.kind === "move" ? "fix" : it.kind === "remove" ? "del" : "add"}${done ? " approved" : ""}" style="${dim}" ${tipAttr}>
-      <input type="checkbox" data-key="${esc(it.key)}" ${it.extra || it.also ? "data-more" : ""} ${isOn(it) ? "checked" : ""} ${it.disabled ? "disabled" : ""}> <span>${body}</span></label>`;
+      : "";
+    const box_ = `<input type="checkbox" data-key="${esc(it.key)}" ${it.extra || it.also ? "data-more" : ""} ${isOn(it) ? "checked" : ""} ${it.disabled ? "disabled" : ""}>`;
+    if (it.kind === "add") {  // a new cue or loop: one line in columns, its controls at the end (on a line of their own where there's no room)
+      const why = [it.whyHtml || esc(it.why), it.disabled && esc(it.disabled)].filter(Boolean).join(" · "), tip = [esc(it.whyTip || it.why), it.disabled && esc(it.disabled)].filter(Boolean).join(" · ");
+      return `<label class="add${it.lenOf ? " aloop" : ""}${done ? " approved" : ""}" style="${dim}" ${tipAttr}>${box_}${play}<span class="when" data-tip="${it.time} · bar ${it.bar}${it.beat > 1 ? ` beat ${it.beat}` : ""}">${it.time} <span class="dim">· ${it.bar}${it.beat > 1 ? `.${it.beat}` : ""}</span></span><b class="what ${it.data.type}">${esc(it.name)}</b>`
+        + `${chip}<span class="why small muted" ${it.whyHtml ? `data-why="${esc(it.key)}"` : ""} ${why ? `data-tip="${tip}"` : ""}>${why}</span><span class="ctl">${nm}${as}${len}${slot}${useAs}${save}</span></label>`;
+    }
+    return `<label class="${it.kind === "move" ? "fix" : "del"}${done ? " approved" : ""}" style="${dim}" ${tipAttr}>
+      ${box_} <span>${body}</span></label>`;
   };
   const summary = [fixes.length && `<b style="color:var(--warn)">${fixes.length} correction${fixes.length > 1 ? "s" : ""} to your cues</b>`,
     `${newCues} new cue${newCues === 1 ? "" : "s"}`, loops.length && `${loops.length} loop idea${loops.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
@@ -663,13 +678,14 @@ function approveBox(c) {
     ${ap ? `<div class="note" style="margin:0 0 6px"><b style="color:var(--good)">✓ ${ap.add.length + ap.move.length + (ap.remove || []).length + (ap.renumber ? 1 : 0)} approved</b> ${esc(ap.at)}${ap.grid_changed ? ` · <b>the beat grid changed since: approve again</b>` : ` · shown above as your cues (green = new, → = moved${(ap.remove || []).length ? ", red struck through = deleted" : ""})`}. Not in ${DJ()} yet: press <b>Write to ${DJ()}…</b> below (${DJ()} closed).${(c.approved_view?.skipped || []).length ? `<br>Won't be written: ${c.approved_view.skipped.map(esc).join("; ")}` : ""}</div>` : ""}
     <div class="small muted">${summary}</div>
     <div id="approve">
-      ${approved.length ? `<div class="apgroup"><h4 style="color:var(--good)">✓ Approved · not in ${DJ()} yet <span class="small muted" style="font-weight:400">· untick and press Approve ticked to take one back</span></h4>${approved.map(row).join("")}</div>` : ""}
+      ${approved.length ? `<div class="apgroup"><h4 style="color:var(--good)">✓ Approved · not in ${DJ()} yet <span class="small muted" style="font-weight:400">· untick and press Approve ticked to take one back</span></h4>${approved.sort((a, b) => (a.kind === "remove") - (b.kind === "remove") || (a.data.from_ms ?? a.data.ms) - (b.data.from_ms ?? b.data.ms)).map(row).join("")}</div>` : ""}
       ${fixes.length ? `<div class="apgroup"><h4>Corrections to your cues <button class="mini" id="ap-fixall" type="button">Tick all corrections</button></h4><div class="fixbox" id="fixes">${fixes.map(row).join("")}</div></div>` : ""}
       ${ignoredFixes.length ? `<details class="apgroup" id="ignbox"><summary class="small muted">${ignoredFixes.length} ignored correction${ignoredFixes.length > 1 ? "s" : ""} · show</summary><div class="fixbox">${ignoredFixes.map(row).join("")}</div></details>` : ""}
       ${others.length ? `<div class="apgroup" id="byhand" hidden><h4>Your cues moved by hand</h4><div class="fixbox">${others.map(it => `<div data-hand="${esc(it.key)}" hidden>${row(it)}</div>`).join("")}</div></div>` : ""}
-      ${cues_.length || more.length ? `<div class="apgroup"><h4>New cues <span class="small muted" style="font-weight:400">· ${c.free_slots > 0 ? `${c.free_slots} free hot-cue slot${c.free_slots > 1 ? "s" : ""}` : `<b style="color:var(--warn)">all 8 hot-cue slots are used</b>: free one in ${DJ()} first, or use a correction to move a cue`}</span></h4>${cues_.map(row).join("")}${more.length ? `<details class="apgroup" id="morebox"${newCues ? "" : " open"}><summary class="small muted">${more.length} more place${more.length > 1 ? "s" : ""} for a new cue (lower scores than the picks above)</summary>${more.map(row).join("")}</details>` : ""}</div>` : ""}
-      ${loops.length ? `<div class="apgroup"><h4>Loops ${SNAP ? "" : `<span class="small muted" style="font-weight:400">· save as WAV sample to <select id="smp-folder" style="font-size:12px;padding:1px 4px"></select> <button class="mini" type="button" id="smp-open" data-tip="Open this folder">Open folder</button></span>`}
-        <label class="inline small" style="font-weight:400;margin-left:8px" data-tip="Fade the loop's last 5 ms into the audio just before its start, so a sound ringing over the end isn't cut off with a click. Changes the loop pads and saved samples; off = the track's exact samples"><input type="checkbox" id="smooth-loops" ${smoothLoops() ? "checked" : ""}> smooth loop point</label></h4>${loops.map(row).join("")}</div>` : ""}
+      ${adds.length || more.length ? `<div class="apgroup"><h4>New cues and loops <span class="small muted" style="font-weight:400">· ${c.free_slots > 0 ? `${c.free_slots} free hot-cue slot${c.free_slots > 1 ? "s" : ""}` : `<b style="color:var(--warn)">all 8 hot-cue slots are used</b>: free one in ${DJ()} first, or use a correction to move a cue`}</span></h4>
+        ${loops.length ? `<div class="small muted loopopts">${SNAP ? "" : `<span>Save loops as WAV samples to <select id="smp-folder" style="font-size:12px;padding:1px 4px"></select> <button class="mini" type="button" id="smp-open" data-tip="Open this folder">Open folder</button></span>`}
+        <label class="inline" data-tip="Fade the loop's last 5 ms into the audio just before its start, so a sound ringing over the end isn't cut off with a click. Changes the loop pads and saved samples; off = the track's exact samples"><input type="checkbox" id="smooth-loops" ${smoothLoops() ? "checked" : ""}> smooth loop point</label></div>` : ""}
+        ${listed.map(row).join("")}${have ? `<div class="small muted havecue"><span style="color:var(--good)">✓</span> ${have}</div>` : ""}${more.length ? `<details class="apgroup" id="morebox"${newCues ? "" : " open"}><summary class="small muted">${more.length} more place${more.length > 1 ? "s" : ""} for a new cue (lower scores than the picks above)</summary>${more.sort(byTime).map(row).join("")}</details>` : ""}</div>` : ""}
       ${dels.length ? `<details class="apgroup" id="delbox"><summary class="small muted">Delete your cues · ${dels.length} · or press ✕ next to a pad above</summary><div class="small dim" style="margin:2px 0 4px">Your cues after it in slots 1–7 slide back to close the gap; slot 8 keeps its cue.</div>${dels.map(row).join("")}</details>` : ""}
     </div>
     <div class="filters" style="margin-top:8px"><button class="primary" id="ap-save">Approve ticked</button><button id="ap-all">Tick all new cues</button>${SNAP ? "" : `<button id="ap-renum" class="${renumOn(c) ? "primary" : ""}" aria-pressed="${renumOn(c)}" data-tip="Number your cue points 1-7 in the order they play, filling the slots no loop holds. Shows on the pads at once; Approve ticked keeps it, Write to ${DJ()} writes it">Number cues in order</button>`}
@@ -838,7 +854,7 @@ function bindApprove(c, box, t) {
         const it = items.find(i => i.key === s.dataset.slot), cb = box.querySelector(`#approve input[data-key="${CSS.escape(s.dataset.slot)}"]`);
         if (!it || !cb?.checked) return label(s, "slot: auto");
         const got = r.new.find(a => Math.abs(a.ms - it.data.ms) < 1);
-        label(s, got ? `slot ${got.slot + 1} (auto)` : "auto: won't fit");
+        label(s, got ? `auto: slot ${got.slot + 1}` : "won't fit");
       });
     }).catch(() => {});
   };
@@ -875,7 +891,7 @@ function bindApprove(c, box, t) {
     if (ms < 0) return;
     const y = shownCues(c, box).find(y => !y.del && Math.abs(y.ms - ms) < 1);  // as moved: a cue moved off this beat leaves it free
     if (y) return msg(`Your ${cueKind(y).toLowerCase()}${y.hotcue >= 0 ? " " + (y.hotcue + 1) : ""} is already on this beat`);
-    const tick = () => { if (tickAdd(ms)) msg(`Cue set at ${clock(ms / 1000)}: ticked under New cues, press Approve ticked to keep it`); };
+    const tick = () => { if (tickAdd(ms)) msg(`Cue set at ${clock(ms / 1000)}: ticked under New cues and loops, press Approve ticked to keep it`); };
     if (!items.some(i => i.kind === "add" && Math.abs(i.data.ms - ms) < 1)) { HAND.set(c.path, [...(HAND.get(c.path) || []), { ms, name: "Cue" }]); redraw(tick); }
     else { tick(); box.querySelector("#approve")?.dispatchEvent(new Event("change")); }  // a suggestion is already on this beat: tick that one
   });

@@ -62,6 +62,9 @@ What 2.0 itself brings is in [2.0.0b1's notes](https://github.com/puppi3-music/p
 
 **Easier to use**
 - Track panel: with several tempo views, the player in the normal library now offers 145 BPM rather than the slowest view.
+- Track panel: new cues and loops are one list now, a line each, in the order they play. Loop ideas are numbered that way too
+  (L1 is the first in the track), with the one most like your own loops marked. Suggestions on cues you already have take
+  one line, and your loops' numbers are orange on the pads and the waveform.
 - Track panel: the playing needle moves smoothly, and the view follows it in the beat grid's close look too. A grid you
   marked as right says so, with **Take back**.
 - With the track panel docked, the list keeps its place in a wide window and no longer runs under the panel.
