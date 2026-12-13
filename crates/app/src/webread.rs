@@ -553,6 +553,14 @@ fn saved_files(dirs: &[PathBuf], strips: Option<&Played>) -> Result<Vec<Json>, E
                 row.push(("peak", if peaks::has(get("peak")) { Json::Bool(true) } else if there() { Json::Bool(false) } else { s("gone") }));
                 // its transcoded files not measured yet
                 row.push(("unmeasured", Json::Int(if file.is_empty() || strips.is_none() { 0 } else { mixcopies::unmeasured(file, &kept, &folders) as i64 })));
+                // why it has no tracklist, for the list's line under the strip (mixes.js skippedText)
+                if get("tracklist_skipped").is_some_and(|v| v.truthy()) {
+                    for k in ["tracklist_skipped", "tracklist_skipped_kind", "recording_start"] {
+                        if let Some(v) = get(k) {
+                            row.push((k, v.clone()));
+                        }
+                    }
+                }
             }
             if kind == "mix"
                 && let Some(lib) = strips

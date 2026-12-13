@@ -47,7 +47,7 @@ function stripSums(p) {  // { mean, top, at (seconds), colours: the ones there l
   return { mean: w ? sum / w : top, top, at, colours: Object.entries(by).sort((a, b) => b[1] - a[1]).filter(([, n], i) => i < 2 && n >= all / 5).map(x => x[0]) };
 }
 const stripWords = f => {  // what the strip shows, in words: the row's tip, and read out with it
-  const s = stripSums(f.strip); if (!s) return f.strip ? "Its loudness from start to end (no tracklist, so no hype or colours)" : "";
+  const s = stripSums(f.strip); if (!s) return f.strip ? `Its loudness from start to end (no tracklist, so no hype or colours)${f.tracklist_skipped ? `\n${skippedText(f)}` : ""}` : "";
   return `Hype ${s.mean.toFixed(1)} on average, highest (${s.top.toFixed(1)}) at ${clockS(s.at)}${s.colours.length ? `\nMostly ${s.colours.join(" and ")}` : ""}`;
 };
 // Two mixes ticked in the list: side by side at #mixes/~compare/<id>/<id> (an id is "<folder number>/<file name>")
@@ -122,7 +122,7 @@ async function pageMixes(main, id) {
         ${SNAP ? "" : `<button class="primary" id="mx-new">Analyse a mix…</button>`}</div>
       ${mixes.length > 1 ? `<label class="inline small" style="padding:0 10px 6px">Sort <select id="mx-sort">${Object.entries(MIX_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? " selected" : ""}>${v}</option>`).join("")}</select></label>` : ""}
       <div class="small muted" id="mx-hint" role="status"></div>
-      ${mixes.map(f => `<div class="mixrow"><a href="${mixLink(f.id)}" class="${!shownDrop && (f.id === id || pair?.includes(f.id)) ? "on" : ""}" ${f.strip ? `data-tip="${esc(stripWords(f))}"` : ""}><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div>${mixStrip(f)}${f.strip ? `<span class="vh">${esc(stripWords(f))}</span>` : ""}</a>${mixes.length > 1 ? `<label class="mixtick" data-tip="Tick two mixes to see them side by side"><input type="checkbox" data-mixtick="${esc(f.id)}" aria-label="Compare ${esc(mixTitle(f))}" ${MIX_TICKS.includes(f.id) ? "checked" : ""}></label>` : ""}</div>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`}
+      ${mixes.map(f => `<div class="mixrow"><a href="${mixLink(f.id)}" class="${!shownDrop && (f.id === id || pair?.includes(f.id)) ? "on" : ""}" ${f.strip ? `data-tip="${esc(stripWords(f))}"` : ""}><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div>${mixStrip(f)}${skippedLine(f) ? `<div class="k">${esc(skippedLine(f))}</div>` : ""}${f.strip ? `<span class="vh">${esc(stripWords(f))}</span>` : ""}</a>${mixes.length > 1 ? `<label class="mixtick" data-tip="Tick two mixes to see them side by side"><input type="checkbox" data-mixtick="${esc(f.id)}" aria-label="Compare ${esc(mixTitle(f))}" ${MIX_TICKS.includes(f.id) ? "checked" : ""}></label>` : ""}</div>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`}
       <div class="small dim" style="padding:10px">Saved in ${L.folders.map(f => `<span class="mono" title="${esc(f)}">${esc(baseName(f))}/</span>`).join(", ")}${SNAP ? "" : ` · <a href="#" id="pick" style="display:inline;padding:0">Open a saved result…</a>`}<input type="file" id="file" accept=".json,.txt" hidden></div>`;
     $("#mx-new")?.addEventListener("click", () => mixDialog());
     $("#mx-sort")?.addEventListener("change", e => { try { localStorage.setItem("ta-mix-sort", e.target.value); } catch (err) {} route(); });
@@ -489,13 +489,20 @@ function renderMixReport(r) {
       <div class="note">At the tempo you play, the models may hear sped-up tracks as more aggressive or party than they are alone; compare with the table above before reading much into it.</div></div>`)}
     ${SIMPLE() ? "" : changes}`;
 }
-function skippedNote(d) {
-  const kind = d.tracklist_skipped_kind || (/^Can't tell when/.test(d.tracklist_skipped) ? "start" : /^No Traktor history/.test(d.tracklist_skipped) ? "history" : "");  // saved before the kind was
+const skippedKind = d => d.tracklist_skipped_kind || (/^Can't tell when/.test(d.tracklist_skipped) ? "start" : /^No Traktor history/.test(d.tracklist_skipped) ? "history" : "");  // saved before the kind was
+const skippedRb = d => /Rekordbox/.test(d.tracklist_skipped || "");  // the app it was checked against, maybe not today's
+function skippedText(d) {  // why a mix has no tracklist check, as plain text
+  const kind = skippedKind(d), at = d.recording_start ? ` (it started ${new Date(d.recording_start.replace(" ", "T")).toLocaleString()})` : "";
   if (kind === "start") return `Its name doesn't say when it started, so ${DJ()}'s history of that session can't be found. If you played it in ${DJ()}, analyse it again with its start time (Analyse a mix… → Started at).`;
-  const rb = /Rekordbox/.test(d.tracklist_skipped || "");  // the app it was checked against, maybe not today's
-  if (kind === "history" && rb) return `No Rekordbox History playlist covers it${d.recording_start ? ` (it started ${esc(new Date(d.recording_start.replace(" ", "T")).toLocaleString())})` : ""}. Rekordbox writes one per session as you play: check its History folder, and if the start is wrong, analyse the mix again with the right one (Analyse a mix… → Started at).`;
-  if (kind === "history") return `No ${DJ()} history covers it${d.recording_start ? ` (it started ${esc(new Date(d.recording_start.replace(" ", "T")).toLocaleString())})` : ""}. ${DJ()} saves a session's history when it closes: quit ${DJ()} once after the set, then analyse the mix again.`;
-  return esc(d.tracklist_skipped);
+  if (kind === "history" && skippedRb(d)) return `No Rekordbox History playlist covers it${at}. Rekordbox writes one per session as you play: check its History folder, and if the start is wrong, analyse the mix again with the right one (Analyse a mix… → Started at).`;
+  if (kind === "history") return `No ${DJ()} history covers it${at}. ${DJ()} saves a session's history when it closes: quit ${DJ()} once after the set, then analyse the mix again.`;
+  return d.tracklist_skipped || "";
+}
+const skippedNote = d => esc(skippedText(d));
+function skippedLine(f) {  // the list's short line under a mix's strip when it has no tracklist check
+  if (!f.tracklist_skipped) return "";
+  const kind = skippedKind(f);
+  return `No tracklist: ${kind === "start" ? "its start time is unknown" : kind === "history" && skippedRb(f) ? "no Rekordbox History covers it" : kind === "history" ? `quit ${DJ()}, then analyse again` : "see the mix"}`;
 }
 // Standalone pieces (standalone.py): long blends that work as their own track, ready to post on SoundCloud
 let SA_SHOWN = null;
