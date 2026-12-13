@@ -143,7 +143,14 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
 - Traktor re-reads file tags on deck load / Check Consistency when the file's mtime ≠ ENTRY MODIFIED_DATE/TIME
   (UTC date + seconds into that day); the file's genre/colour then replace INFO GENRE/COLOR (and COMMENT, from the file comment tag).
   So `load` stamps changed entries with the file's mtime (`traktor.file_stamp`, field "MODIFIED") and refuses while
-  `FileAccess.TagsSerialization` ≠ 0 in Traktor Settings.tsi (`--force` overrides). Not yet confirmed in real Traktor.
+  `FileAccess.TagsSerialization` ≠ 0 in Traktor Settings.tsi (`--force` overrides). Confirmed in real Traktor 4.5
+  (2026-12-12): Syncthing touched ~440 files each morning (bytes the same) after a load; each track loaded into a deck
+  got its file's genre/comment back and MODIFIED = the file's new mtime, so it left the view's genre Smartlists.
+  `traktor --restamp` (`tt::restamp_pass`, page: the `#stampnote` banner, `/api/restamp`, job `restamp`) stamps every
+  entry again by `stamp_if_unchanged`'s rule and, with a view loaded, gives the view's value back to a field that is
+  yours again (a comment: equal without its "Hype NN"). A re-read entry's stamp already matches, so those are found by
+  value, not time. Backup = `tk::BACKUP_PREFIX`; `traktor --undo` takes it back over a loaded view when the newest
+  backup holds that view's folder (as set playlists).
 - `load` sets `Status.Master Tempo` in the .tsi to the view BPM (`traktor.set_setting`). Traktor saves no deck Sync
   state and no clock-master state.
 

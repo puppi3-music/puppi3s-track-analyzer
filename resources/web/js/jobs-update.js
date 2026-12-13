@@ -180,9 +180,11 @@ const LABELS = { would_write: "files that would get a new tag", written: "files 
   files_put_back: "files put back", files_removed: "files taken out", traktor: "In Traktor", rekordbox: "In Rekordbox", lexicon: "In Lexicon",
   genre_held: "tracks that keep the genre you gave them", colour_held: "tracks that keep the colour you gave them", colours_kept: "tracks that keep the colour they have", kept_your_text: "comments where your own text stays too",
   skipped_changed_since: "left alone: changed in the meantime", changed_since: "left alone: changed in the meantime", skipped_file_tags_changed: "left alone: their files' tags were edited since Traktor read them",
-  get not_in_collection() { return `left out: not in ${DJ()}`; }, not_in_rekordbox: "left out: not in Rekordbox", get not_in_this_app() { return `left out: not in ${DJ()}`; }, errors: "files that couldn't be written" };
+  get not_in_collection() { return `left out: not in ${DJ()}`; }, not_in_rekordbox: "left out: not in Rekordbox", get not_in_this_app() { return `left out: not in ${DJ()}`; }, errors: "files that couldn't be written",
+  file_times_refreshed: "tracks whose file time Traktor gets again, so a deck load doesn't re-read their tags", view_values_back: "tracks given the tempo view's values back",
+  view_values_back_tracks: "given back", left_alone_file_tags_edited: "left alone: their files' tags were edited since Traktor read them", left_alone_tracks: "left alone" };
 // the counts a table of the changes doesn't say: what was left alone, and what went wrong
-const LEFT = /^((would_)?mark(ed)?_up_to_date$|errors$|missing$|skipped|not_in|kept_|changed_since$|colours_kept$|(genre|colour)_held$)/;
+const LEFT = /^((would_)?mark(ed)?_up_to_date$|errors$|missing$|skipped|left_alone|not_in|kept_|changed_since$|colours_kept$|(genre|colour)_held$)/;
 const human = k => LABELS[k] || k.replace(/_/g, " ");
 function exampleText(x) {
   return typeof x === "string" ? x : Object.entries(x).map(([k, v]) => k === "file" ? v : `${k}: ${v}`).join(" · ");
@@ -274,7 +276,7 @@ function nothingToDo(r) {  // as the CLI's say_if_nothing
   const counts = ["written", "would_write", "would_mark_up_to_date", "marked_up_to_date", "restored", "would_restore", "top_genre_changed"].filter(k => k in r).map(k => r[k]);
   return (flags.length && !flags.some(Boolean)) || (!flags.length && counts.length && !counts.some(Boolean));
 }
-const TOUCHES_TRAKTOR = new Set(["names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo", "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native", "tempo_switch", "tempo_switch_undo"]);
+const TOUCHES_TRAKTOR = new Set(["restamp", "names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo", "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native", "tempo_switch", "tempo_switch_undo"]);
 const NAMES = new Set(["names", "names_undo"]);  // file tags, plus Traktor's stamps
 const NO_PREVIEW = new Set(["traktor_undo", "sync_undo", "copy_undo"]);
 const MULTI = new Set(["sync", "copy"]);  // several steps: the preview ticks which to write

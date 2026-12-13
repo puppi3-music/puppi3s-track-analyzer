@@ -167,6 +167,22 @@ pub fn libraries(_: &Ctx, _: &Query) -> J {
     ]))
 }
 
+/// The header's file-times warning: Traktor tracks whose file a sync tool (Syncthing) touched since Traktor read it,
+/// so a deck load re-reads its tags and brings back the file's genre and comment; and, with a tempo view loaded,
+/// tracks that already lost the view's values that way. What `traktor --restamp` would fix (its preview, no write).
+pub fn restamp_status(_: &Ctx, _: &Query) -> J {
+    let none = || Ok(obj(vec![("moved", Json::Int(0)), ("view_back", Json::Int(0))]));
+    if tk::app()? != "traktor" {
+        return none();
+    }
+    let Ok(path) = tk::find_collection(None) else { return none() };
+    let text = library::traktor::read_text(&path)?;
+    let p = super::restamp_text(&path, &text)?;
+    let view = tk::tempo_view_in(&path)?.and_then(|st| jget(&st, "bpm").cloned()).unwrap_or(Json::Null);
+    Ok(obj(vec![("moved", Json::Int(p.stamped)), ("view_back", Json::Int(p.view_back.len() as i64)),
+                ("examples", Json::List(p.view_back.iter().take(3).cloned().map(Json::Str).collect())), ("view", view)]))
+}
+
 /// web.lexicon_missing().
 pub fn lexicon_missing(_: &Ctx, _: &Query) -> J {
     if tk::app()? != "traktor" || !lexicon_library().exists() {
@@ -2556,7 +2572,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
 }
 
 /// jobs.UNDO.
-pub(super) const UNDO: [(&str, &str); 12] = [("update", "update_undo"), ("tag", "untag"), ("traktor", "traktor_undo"), ("hype_traktor", "traktor_undo"),
+pub(super) const UNDO: [(&str, &str); 13] = [("update", "update_undo"), ("restamp", "traktor_undo"), ("tag", "untag"), ("traktor", "traktor_undo"), ("hype_traktor", "traktor_undo"),
     ("colors_apply", "traktor_undo"), ("colors_recolour", "traktor_undo"), ("colors_write_marked", "traktor_undo"),
     ("tempo_load", "tempo_native"), ("tempo_switch", "tempo_switch_undo"), ("sync", "sync_undo"), ("copy", "copy_undo"), ("names", "names_undo")];
 

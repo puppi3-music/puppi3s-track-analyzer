@@ -205,6 +205,7 @@ dj-track-analyzer traktor</pre></div>
 <tr><td><code>--genres-from-analysis</code></td><td>Genres straight from the analysis, as <code>tag --multi</code> picks them, leaving the files' tags alone.</td><td class="def">off</td></tr>
 <tr><td><code>--smartlists-only</code></td><td>Only (re)creates the Smartlists; genres stay.</td><td class="def">off</td></tr>
 <tr><td><code>--no-smartlists</code></td><td>Only updates the genres in the collection.</td><td class="def">off</td></tr>
+<tr><td><code>--restamp</code></td><td>Only saves each file's current modified time again, so Traktor doesn't read the tags of files a sync tool such as Syncthing touched again on deck load; with a tempo view loaded, also gives back the view's values Traktor already read away. A file whose title, artist, album or comment changed is left alone. Works while a tempo view is loaded; <code>--undo</code> takes it back. The page: <b>Fix…</b> in the line under the header.</td><td class="def">off</td></tr>
 <tr><td><code>--no-colors</code></td><td>Doesn't set predicted colours.</td><td class="def">off</td></tr>
 <tr><td><code>--overwrite-colors</code></td><td>Also replaces colours you set yourself. Not recommended.</td><td class="def">off</td></tr>
 <tr><td><code>--color-min-confidence C</code></td><td>Only sets predicted colours at or above this confidence.</td><td class="def">0, all</td></tr>
@@ -297,6 +298,7 @@ dj-track-analyzer edit</pre></div>
 <tr><td><code>--no-traktor</code></td><td>edit</td><td class="def">off</td></tr>
 <tr><td><code>--overwrite-colors</code></td><td>traktor</td><td class="def">off</td></tr>
 <tr><td><code>--release</code></td><td>hold</td><td class="def">off</td></tr>
+<tr><td><code>--restamp</code></td><td>traktor</td><td class="def">off</td></tr>
 <tr><td><code>--smartlists-only</code></td><td>traktor</td><td class="def">off</td></tr>
 <tr><td><code>--traktor-genre GENRE</code></td><td>train</td><td class="def">none</td></tr>
 <tr><td><code>--traktor-playlist PLAYLIST</code></td><td>train</td><td class="def">none</td></tr>

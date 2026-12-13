@@ -716,8 +716,11 @@
   <p><b>The page and Traktor differ:</b> when Overview, Tracks or Hype show a different tempo than Traktor has, the line under the header offers the button that matches them (load, switch or back to normal); it never writes by itself.</p>
 </div></details>
 <details id="tempo-lexicon"><summary>Switch Lexicon too</summary><div>
-  <p>Open Lexicon, turn on Settings → Integrations → <b>Local API</b> once, and tick <b>Lexicon too</b> on the Setup tab before loading. Its genre, colour, comment and Energy switch to the view.</p>
+  <p>Open Lexicon, turn on Settings → Integrations → <b>Local API</b> once, then use the Setup tab's Tempo view step: <b>Load into Traktor and Lexicon…</b>, or <b>Load into Lexicon too…</b> when Traktor already has the view. Its genre, colour, comment and Energy switch to the view. <b>Switch Lexicon back…</b> (or <b>Switch Traktor and Lexicon back…</b>) puts them back.</p>
   <p>While it's loaded, don't sync Lexicon → Traktor; syncing to your USB is fine (sync again after switching back).</p>
+</div></details>
+<details id="tempo-restamp"><summary>Tracks drop out of the view's genre Smartlists when you load them</summary><div>
+  <p>Traktor reads a file's tags again when a deck loads it if the file's modified time changed since Traktor noted it, and the file's own genre comes back. A sync tool such as Syncthing can touch every file without changing it. The page then says so in a line under the header: quit Traktor and press <b>Fix…</b> there. It notes the files' times again and gives back the view's genre, colour and comment to tracks Traktor already read away. In a terminal: <code>dj-track-analyzer traktor --restamp</code>.</p>
 </div></details>
 </div>
 <p class="lookup">What's on the tab: <a href="commands/tabs.html#tempo-tab">the Tempo view tab</a>.</p>

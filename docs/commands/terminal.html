@@ -115,7 +115,7 @@
   <li>Changed your mind? Put it all back:
     <div class="cmd"><pre>dj-track-analyzer sync --undo</pre></div></li>
 </ol>
-<p>From the other DJ app: <code>sync --copy --dry-run</code>, then <code>sync --copy</code>; undo with <code>sync --copy --undo</code>.</p>
+<p>From the other DJ app: <code>sync --copy --dry-run</code>, then <code>sync --copy</code>; undo with <code>sync --copy --undo</code>. It copies into the DJ app chosen on the Setup tab; to copy the other way, choose the other app there first.</p>
 
 <h3 id="cli-recoloured">I recoloured some tracks</h3>
 <p class="ref-link">All options: <a href="colours.html#colors-train">Colours</a> reference</p>
@@ -397,6 +397,7 @@
 <tr><td><code>--undo --force</code></td><td><code>traktor</code></td><td>Restore even though Traktor saved the collection since (loses those changes)</td></tr>
 <tr><td><code>--lexicon</code></td><td><code>tempo load</code>, <code>tempo native</code></td><td>Switch Lexicon too (Lexicon open, Local API on). Your Lexicon edits made meanwhile are kept on <code>native</code></td></tr>
 <tr><td><code>--force</code></td><td><code>tempo load</code></td><td>Load the view even while Traktor is set to write tags to your files (it could write the view's genres into them)</td></tr>
+<tr><td><code>--restamp</code></td><td><code>traktor</code></td><td>Only save the files' current modified times again, so Traktor doesn't re-read tags a sync tool touched (undo: <code>traktor --undo</code>)</td></tr>
 <tr><td><code>--smartlists-only</code> / <code>--no-smartlists</code></td><td><code>traktor</code></td><td>Only rebuild Smartlists / only update genres</td></tr>
 <tr><td><code>--genres-from-analysis</code></td><td><code>traktor</code></td><td>Genres straight from the analysis, leaving your files' tags alone (the page's "only in Traktor")</td></tr>
 <tr><td><code>--no-colors</code></td><td><code>traktor</code></td><td>Don't set colours</td></tr>

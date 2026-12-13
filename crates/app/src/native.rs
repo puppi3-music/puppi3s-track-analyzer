@@ -3777,11 +3777,7 @@ struct Unloaded {
 fn unload_text(st: &Json, text: &str, path: &Path) -> Result<Unloaded, Error> {
     let bpm_j = jget(st, "bpm").cloned().unwrap_or(Json::Null);
     let g = tk::g(&bpm_j)?;
-    let Some(Json::Object(tr)) = jget(st, "tracks") else { return bad_value() };
-    let mut tracks = HashMap::new();
-    for (k, v) in tr {
-        tracks.insert(k.clone(), change_list(v)?);
-    }
+    let tracks = view_changes(st)?;
     let native_folder = match jget(st, "native_folder") {
         None | Some(Json::Null) => None,
         Some(Json::Str(s)) => Some(s.clone()).filter(|s| !s.is_empty()),
@@ -4054,6 +4050,16 @@ fn traktor(ns: &Namespace, note: &dyn Fn()) -> R {
         return Ok(Done::Code(ExitCode::SUCCESS));
     }
     let dry = truthy(ns, "dry_run");
+    if truthy(ns, "restamp") {
+        if rb {
+            return tk::exit("--restamp is for Traktor: Rekordbox doesn't re-read a file's tags when only its modified time moved.");
+        }
+        note();
+        let out = traktor_restamp(nml.as_deref(), dry)?;
+        print_json(&out);
+        say_if_nothing(&out, dry);
+        return Ok(Done::Code(ExitCode::SUCCESS));
+    }
     let update_genres = !truthy(ns, "smartlists_only");
     let make_smartlists = !truthy(ns, "no_smartlists");
     let colors_on = !truthy(ns, "no_colors");
@@ -4076,6 +4082,49 @@ fn traktor(ns: &Namespace, note: &dyn Fn()) -> R {
     print_json(&out);
     say_if_nothing(&out, dry);
     Ok(Done::Code(ExitCode::SUCCESS))
+}
+
+/// `traktor --restamp`: Syncthing (or any sync tool) moves the files' modified times, and Traktor then re-reads a
+/// file's tags when a deck loads it, putting the file's genre and comment back over what the analyzer wrote (a tempo
+/// view's genre: the track drops out of the view's genre Smartlists). This saves every file's current time as its
+/// entry's MODIFIED again where the tags still match, and with a view loaded gives back the view's values Traktor
+/// already re-read away (`tt::restamp_pass`). The normal backup, so `traktor --undo` takes it back, view or not.
+pub(super) fn traktor_restamp(nml: Option<&str>, dry: bool) -> Result<Json, Error> {
+    let path = tk::find_collection(nml)?;
+    tk::check_closed(dry, "these changes")?;
+    let text = library::traktor::read_text(&path)?;
+    let p = restamp_text(&path, &text)?;
+    let list = |v: &[String]| Json::List(v.iter().take(30).cloned().map(Json::Str).collect());
+    let mut stats: Vec<(String, Json)> = vec![("collection".into(), Json::Str(path.display().to_string())),
+        ("file_times_refreshed".into(), Json::Int(p.stamped)), ("view_values_back".into(), Json::Int(p.view_back.len() as i64))];
+    if !p.view_back.is_empty() {
+        stats.push(("view_values_back_tracks".into(), list(&p.view_back)));
+    }
+    if !p.tags_changed.is_empty() {
+        stats.push(("left_alone_file_tags_edited".into(), Json::Int(p.tags_changed.len() as i64)));
+        stats.push(("left_alone_tracks".into(), list(&p.tags_changed)));
+    }
+    tk::save(&path, &text, &p.text, &mut stats, dry, tk::BACKUP_PREFIX)?;
+    Ok(Json::Object(stats))
+}
+
+/// `restamp_pass` over this collection, with the loaded view's changes when the view is in it.
+pub(super) fn restamp_text(path: &Path, text: &str) -> Result<tt::RestampPass, Error> {
+    let view = match tk::tempo_view_in(path)? {
+        Some(st) => view_changes(&st)?,
+        None => HashMap::new(),
+    };
+    Ok(tt::restamp_pass(text, &view)?)
+}
+
+/// The state's tracks: {location key: [(field, yours, view)]}.
+fn view_changes(st: &Json) -> Result<HashMap<String, Vec<tt::Change>>, Error> {
+    let Some(Json::Object(tr)) = jget(st, "tracks") else { return bad_value() };
+    let mut tracks = HashMap::new();
+    for (k, v) in tr {
+        tracks.insert(k.clone(), change_list(v)?);
+    }
+    Ok(tracks)
 }
 
 /// The Tracks tab's Accept suggestions → Genres: tracks whose genre, as the analysis has it (`analysed_genres`), is to
@@ -5032,8 +5081,10 @@ const OVER_A_VIEW: &str = "Not undone: the newest backup was made while a tempo 
 /// a sync wrote over it: their backup holds the view too.
 fn traktor_undo(nml: Option<&str>, force: bool, prefix: &str) -> Result<String, Error> {
     let path = tk::find_collection(nml)?;
+    // set and crate playlists, and `traktor --restamp`, write over a loaded view: undoing one taken with the view in
+    // it leaves the view loaded
     let over_view = match (tk::tempo_view_in(&path)?, library::write::latest_backup(&path, prefix)) {
-        (Some(st), Some(b)) if prefix == sp::BACKUP_PREFIX => {
+        (Some(st), Some(b)) if prefix == sp::BACKUP_PREFIX || prefix == tk::BACKUP_PREFIX => {
             library::traktor::read_text(&b)?.contains(&format!("NAME=\"{}\"", library::traktor::esc(&tk::view_folder(&st)?)))
         }
         (None, Some(b)) if prefix == sp::BACKUP_PREFIX && holds_a_view(&library::traktor::read_text(&b)?) => return tk::exit(OVER_A_VIEW),

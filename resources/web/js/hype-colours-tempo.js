@@ -317,7 +317,7 @@ function colourProfile(e) {
 
 // ---------- tempo ----------
 // a tempo view into the DJ app, and back (a preview first): this tab's buttons and the palette
-const tempoLoad = bpm => writeDialog("tempo_load", { bpm, lexicon: SF.lexicon === true });  // Lexicon too: the Setup tab's tick box
+const tempoLoad = bpm => writeDialog("tempo_load", { bpm });  // the DJ app only: Lexicon has its own button on the Setup tab
 const tempoNative = () => writeDialog("tempo_native", { lexicon: !!S.libs.lexicon_view });
 const tempoSwitch = bpm => writeDialog("tempo_switch", { bpm });  // Traktor only: from the view it has straight to another, one undo back
 // What makes the DJ app hold `want` (a BPM; null: each track's own tempo) when L.loaded_view isn't it: the button's

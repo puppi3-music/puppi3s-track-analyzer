@@ -369,6 +369,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/doing", false, D),
         r("/api/libraries", false, G(w::libraries)),
         r("/api/lexicon/missing", false, G(w::lexicon_missing)),
+        r("/api/restamp", false, G(w::restamp_status)),
         r("/api/stats", false, G(w::stats)),
         r("/api/tracks", false, G(w::tracks)),
         r("/api/suggest", false, G(w::suggest)),

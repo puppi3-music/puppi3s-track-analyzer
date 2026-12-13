@@ -94,7 +94,7 @@ function setupDot(part, why) {
 }
 const LEARN_BOX_AT = 20;
 let G_TRAKTOR = null;  // the Setup tab's Traktor choices for learning genres (/api/genres/traktor), read once per visit
-const SF = { folder: "", nmlPath: "", nmlPick: false, rbPath: "", rbPick: false, gfolder: "", gsrc: "", gpl: null, ggenres: null, bpm: "", noMaest: false, multi: true, colours: true, onlyTraktor: false, lexicon: null, scanGrids: true };  // lexicon: null until ticked/unticked here (then the tick follows Lexicon having the view)
+const SF = { folder: "", nmlPath: "", nmlPick: false, rbPath: "", rbPick: false, gfolder: "", gsrc: "", gpl: null, ggenres: null, bpm: "", noMaest: false, multi: true, colours: true, onlyTraktor: false, scanGrids: true };
 function step(state, n, title, body, actions = "") {
   return `<div class="step ${state}"><div class="ic">${state === "done" ? "✓" : n}</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div><div class="act">${actions}</div></div>`;
 }
@@ -396,9 +396,10 @@ async function pageSetup(main, at) {
      ${!st.tools.rubberband ? "<b>Needs rubberband (above).</b>" : ""} ${st.models.ready ? "" : "<b>Download the models first.</b>"} ${T.loaded ? `<b>${esc(T.loaded_app || APP)} has the ${T.loaded} BPM view loaded.</b>` : ""}`,
     `<label class="inline small">BPM <input type="number" id="su-bpm" value="${esc(bpm)}" min="60" max="250"></label>
      ${jb("su-tempo", tempoBtn(haveView, esc(bpm)), !haveView && tempoOk, !tempoOk && "disabled")}
-     ${T.loaded ? `<button id="su-native">Switch ${esc(T.loaded_app || APP)} back…</button>` : T.lexicon_loaded ? `<button id="su-native">Switch Lexicon back…</button>` : ""}
+     ${T.loaded ? `<button id="su-native">Switch ${esc(T.loaded_app || APP)} back…</button>` : ""}
+     ${T.lexicon_loaded ? `<button id="su-native-lex">Switch ${T.loaded ? `${esc(T.loaded_app || APP)} and ` : ""}Lexicon back…</button>` : ""}
      ${!T.loaded && T.views.length ? `<button id="su-load">Load into ${APP}…</button>` : ""}
-     ${act("tempo", T.views.length ? `<label class="inline small"><input type="checkbox" id="su-lexicon" ${SF.lexicon ?? T.lexicon_loaded ? "checked" : ""}> Lexicon too</label>` : "", "")}`);
+     ${S.libs?.lexicon && T.views.length && !T.lexicon_loaded ? `<button id="su-load-lex">${T.loaded ? "Load into Lexicon too…" : `Load into ${APP} and Lexicon…`}</button>` : ""}`);
   const G = st.grids || {};
   const gridStep = !LIB ? "" : step(!sc.tracks ? "blocked" : G.checked && G.checked >= (G.tracks || 0) ? "done" : "todo", 11, "Beat grids",
     `Optional: checks that ${APP}'s grid sits on the kicks, track by track. Grids that are off get a fix to approve in the track's panel (Tracks tab), with a click on the old and new grid to compare by ear; your cues move with the grid. About 3 minutes for 470 tracks; later only changed grids. Once checked, each scan checks the grids of the tracks it analyses.
@@ -470,7 +471,7 @@ async function pageSetup(main, at) {
   const go = runJob;
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };
   bindVal("su-nml-path", "nmlPath"); bindVal("su-rb-path", "rbPath"); bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");
-  bindVal("wr-colours", "colours", "checked"); bindVal("wr-only-traktor", "onlyTraktor", "checked"); bindVal("su-lexicon", "lexicon", "checked"); bindVal("su-scan-grids", "scanGrids", "checked");
+  bindVal("wr-colours", "colours", "checked"); bindVal("wr-only-traktor", "onlyTraktor", "checked"); bindVal("su-scan-grids", "scanGrids", "checked");
   const nml = async (body, btn) => {
     const msg = $("#su-nml-msg"), label = btn?.textContent;
     msg.hidden = true;
@@ -627,9 +628,11 @@ async function pageSetup(main, at) {
     btn.textContent = tempoBtn(have, +e.target.value || "…"); btn.classList.toggle("primary", !have);
   });
   on("su-tempo", () => go("tempo_scan", { bpm: +($("#su-bpm").value || 145) }));
-  const lex = () => !!$("#su-lexicon")?.checked;
-  on("su-load", () => writeDialog("tempo_load", { bpm: +($("#su-bpm").value || 145), lexicon: lex() }));
-  on("su-native", () => writeDialog("tempo_native", { lexicon: lex() || (!st.tempo.loaded && st.tempo.lexicon_loaded) }));
+  // Lexicon has its own buttons: with the view already in the DJ app, only Lexicon is switched (it takes that view)
+  on("su-load", () => writeDialog("tempo_load", { bpm: +($("#su-bpm").value || 145) }));
+  on("su-load-lex", () => writeDialog("tempo_load", { bpm: +(st.tempo.loaded || $("#su-bpm").value || 145), lexicon: true }));
+  on("su-native", () => writeDialog("tempo_native", {}));
+  on("su-native-lex", () => writeDialog("tempo_native", { lexicon: true }));
   on("wr-tag", () => writeDialog("tag", { multi: SF.multi }));
   on("wr-untag", () => writeDialog("untag"));
   on("wr-traktor", () => writeDialog("traktor", { colours: SF.colours, only_traktor: SF.onlyTraktor }));

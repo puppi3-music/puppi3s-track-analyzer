@@ -159,7 +159,7 @@ test("Setup's undo refused for a later write reads Setup again", async () => {
 function page(answers, S) {
   const calls = [], kept = {};
   const box = vm.createContext({ console, URLSearchParams, setTimeout, SNAP: null, START_HOW: "", S, DJ: () => "Traktor", esc: String, confirm: () => false,
-    localStorage: { setItem: (k, v) => kept[k] = v }, history: {}, viewFill() {}, route: () => calls.push(`route ${S.lib}`), toast: m => calls.push(m), libNote() {}, modeSwitch() {},
+    localStorage: { setItem: (k, v) => kept[k] = v }, history: {}, viewFill() {}, route: () => calls.push(`route ${S.lib}`), toast: m => calls.push(m), libNote() {}, stampNote() {}, modeSwitch() {},
     fetch: async url => { const [status, d] = answers[url.split("?")[0]]; return { ok: status < 400, status, statusText: "", json: async () => d }; } });
   const run = code => vm.runInContext(code, box);
   run(part("core", "const forPage =", "const LOCK ="));

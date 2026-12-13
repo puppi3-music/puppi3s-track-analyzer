@@ -664,6 +664,65 @@ pub fn unload_pass(t: &str, tracks: &HashMap<String, Vec<Change>>) -> TkResult<U
     Ok(UnloadPass { text, restored, kept_your_changes: n_kept, kept })
 }
 
+pub struct RestampPass {
+    pub text: String,
+    /// entries whose MODIFIED now holds their file's mtime again
+    pub stamped: i64,
+    /// view tracks given the view's genre, colour or comment again: "name: field value" each
+    pub view_back: Vec<String>,
+    /// files whose title, artist, album or comment changed since Traktor read them: left alone (their names)
+    pub tags_changed: Vec<String>,
+}
+
+/// Whether `now` is the view's value put back to yours: a comment counts when only its "Hype NN" differs (a re-read
+/// gives the file's comment, without the view's hype).
+fn put_back(field: &str, now: Option<&str>, yours: Option<&str>, view: Option<&str>) -> bool {
+    if now == view {
+        return false;
+    }
+    if field == "COMMENT" {
+        let bare = |v: Option<&str>| py::strip(&crate::text::with_hype(v, None)).to_string();
+        return bare(now) == bare(view);
+    }
+    now == yours
+}
+
+/// A file whose mtime moved (Syncthing touches every file it syncs) makes Traktor re-read its tags when a deck loads
+/// it, so the file's genre and comment replace what the analyzer wrote. Every entry gets its file's mtime as MODIFIED
+/// again where the tags still match (`stamp_if_unchanged`'s rule); with a view loaded (`view`: its tracks' changes, as
+/// `unload_pass` takes them), a field Traktor already put back to yours gets the view's value again. A field you
+/// changed in Traktor to anything else stays (docs/notes/tempo-lexicon-mixes.md).
+pub fn restamp_pass(t: &str, view: &HashMap<String, Vec<Change>>) -> TkResult<RestampPass> {
+    let (mut stamped, mut view_back, mut tags_changed) = (0, vec![], vec![]);
+    let text = w::each_entry(t, |entry| {
+        let Some((key, paths)) = loc_key(entry) else { return Ok(entry.to_string()) };
+        let (mut entry, how) = w::stamp_if_unchanged(entry, &paths)?;
+        match how {
+            "stamped" => stamped += 1,
+            "tags_changed" => {
+                tags_changed.push(first_name(&paths)?.to_string());
+                return Ok(entry);
+            }
+            _ => {}
+        }
+        let Some(fields) = view.get(&key) else { return Ok(entry) };
+        let cur = info(&entry);
+        let mut bits = vec![];
+        for (field, yours, v) in fields.iter().filter(|c| c.0 != "MODIFIED") {
+            if put_back(field, get(&cur, field), yours.as_deref(), v.as_deref()) {
+                entry = set_or_drop(&entry, field, v.as_deref())?;
+                bits.push(format!("{} {}", field.to_lowercase(), show(field, v.as_deref())));
+            }
+        }
+        if !bits.is_empty() {
+            view_back.push(format!("{}: {}", first_name(&paths)?, bits.join(", ")));
+        }
+        Ok(entry)
+    })?
+    .ok_or_else(|| Error::Unsupported("no COLLECTION".into()))?;
+    Ok(RestampPass { text, stamped, view_back, tags_changed })
+}
+
 #[cfg(test)]
 mod tests_e2 {
     //! tests/test_tempo_lexicon_rs.py's report_negative_limit_shows_none and test_tempo_unload_colours.py
@@ -750,5 +809,36 @@ mod tests_e2 {
             assert_eq!(p.kept, [format!("a.mp3: color {shown} (view had Violet, normally Magenta)")]);
             assert!(p.text.contains(r#"GENRE="Yours""#) && p.text.contains(&format!(r#"COLOR="{now}""#)));
         }
+    }
+
+    /// Syncthing moved the file's mtime and Traktor re-read it on deck load (genre and comment back to the file's):
+    /// restamp saves the file's mtime and gives the view's values back; a genre changed by hand to another stays.
+    #[cfg(unix)]
+    #[test]
+    fn restamp_puts_the_view_back() {
+        let d = std::env::temp_dir().join(format!("restamp-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.mp3"), b"").unwrap(); // no tags: nothing to disagree with
+        let dir = format!("{}/:", d.to_str().unwrap().replace('/', "/:"));
+        let stamp = tk::file_stamp(d.join("a.mp3").to_str().unwrap()).unwrap();
+        let key = format!("|{dir}|a.mp3");
+        let view: HashMap<String, Vec<Change>> = [(key, vec![
+            ("GENRE".to_string(), Some("House".to_string()), Some("Trance".to_string())),
+            ("COMMENT".to_string(), Some("Bought".to_string()), Some("Bought · Hype 06".to_string())),
+            ("MODIFIED".to_string(), Some("2026/1/1 5".to_string()), Some("2026/1/2 5".to_string()))])].into_iter().collect();
+        for (genre, back) in [("House", true), ("Hand picked", false)] {
+            let t = format!(r#"<NML><COLLECTION ENTRIES="1"><ENTRY MODIFIED_DATE="2026/1/3" MODIFIED_TIME="7" TITLE="t"><LOCATION DIR="{dir}" FILE="a.mp3" VOLUME=""></LOCATION><INFO GENRE="{genre}" COMMENT="Bought"></INFO></ENTRY></COLLECTION></NML>"#);
+            let p = restamp_pass(&t, &view).unwrap();
+            assert_eq!(p.stamped, 1, "{genre}");
+            assert!(p.tags_changed.is_empty());
+            let (date, time) = stamp.split_once(' ').unwrap();
+            assert!(p.text.contains(&format!(r#"MODIFIED_DATE="{date}" MODIFIED_TIME="{time}""#)), "{}", p.text);
+            assert!(p.text.contains(r#"COMMENT="Bought · Hype 06""#), "{}", p.text);
+            assert_eq!(p.text.contains(r#"GENRE="Trance""#), back, "{}", p.text);
+            assert_eq!(p.view_back, [if back { "a.mp3: genre Trance, comment Bought · Hype 06" } else { "a.mp3: comment Bought · Hype 06" }]);
+            let again = restamp_pass(&p.text, &view).unwrap(); // a second run finds nothing to do
+            assert_eq!((again.stamped, again.view_back.len()), (0, 0));
+        }
+        std::fs::remove_dir_all(&d).ok();
     }
 }

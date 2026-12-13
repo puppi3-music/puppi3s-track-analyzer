@@ -646,6 +646,7 @@ Each run makes that folder match your genres, so keep customised copies of a Sma
 | `--undo` | Restore `collection.nml` from before the last run; run again to step back further | |
 | `--undo --force` | Restore even though Traktor saved the collection since (loses what Traktor saved: plays, cues, edits) | |
 | `--smartlists-only` / `--no-smartlists` | Only rebuild the Smartlists / only update genres | |
+| `--restamp` | Only save each file's current modified time again (below); `--undo` takes it back | |
 | `--genres-from-analysis` | Genres straight from the analysis (as `tag --multi` picks them; a genre set by hand as typed), leaving your files' tags as they are. Traktor may bring back a file's own genre when it re-reads that file's tags; writing again fixes it. On the page: "only in Traktor" | |
 | `--no-colors` | Don't colour uncoloured tracks | |
 | `--color-min-confidence 0.3` | Only colour the more reliable guesses | 0 |
@@ -657,6 +658,8 @@ Before every change it saves `collection.nml.before-track-analyzer-<date-time>` 
 Old backups stay until you choose how many to keep: **Tidy up…** at **Old backups of Traktor's collection** on the Setup tab shows what would go. From then on every write, from the page or the terminal, keeps the newest 10 (or 20, or 50) of each kind (writes, crates and sets, tempo view switches, Traktor's settings) and the ones the last sync or copy needs for its undo.
 
 > **Tested with Traktor Pro 4.5:** Traktor opens and saves a collection edited this way, and the genre Smartlists show the right tracks.
+
+**Files touched by a sync tool.** Traktor reads a file's tags again when you load it into a deck if the file's modified time isn't the one it noted, and the file's own genre and comment then replace what the analyzer wrote (a tempo view's genre: the track leaves that view's genre Smartlist). Every write here notes the files' times, but a tool such as Syncthing can touch the files again later without changing them. When that happened, a line under the header on the page says how many tracks it affects, with **Fix…** (Traktor closed, a preview first): it notes the files' current times again, and with a tempo view loaded gives back the view's values Traktor already read away. A file whose title, artist, album or comment changed since Traktor read it is left alone. From a terminal: `dj-track-analyzer traktor --restamp --dry-run`, then without `--dry-run`; `traktor --undo` takes it back, also while a tempo view is loaded.
 
 ### Rekordbox instead of Traktor
 
@@ -715,7 +718,7 @@ While a tempo view is loaded, a sync writes only that view's crates (see [sectio
 - its playlists, in a **From … (Track Analyzer)** folder
 - its samples
 
-Recordings are never copied. It has its own undo, separate from the sync's.
+Recordings are never copied. It has its own undo, separate from the sync's. It always copies into the app chosen on the Setup tab: to copy the other way (Traktor into Rekordbox, or back), choose the other app there first.
 
 ```bash
 dj-track-analyzer sync --copy --dry-run

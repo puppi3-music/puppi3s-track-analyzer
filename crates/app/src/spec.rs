@@ -106,6 +106,7 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("show what would change without touching anything"));
         p.add(Arg::flag(&["--smartlists-only"], "smartlists_only").help("only (re)create the Smartlists, don't update genres"));
         p.add(Arg::flag(&["--no-smartlists"], "no_smartlists").help("only update genres in the collection"));
+        p.add(Arg::flag(&["--restamp"], "restamp").help("save each file's current modified time in the collection again, so Traktor doesn't re-read tags a sync tool (Syncthing) only touched; with a tempo view loaded, also gives back the view's values Traktor re-read away (Traktor closed; undo: --undo)"));
         p.add(Arg::flag(&["--undo"], "undo").help("restore collection.nml from before the last run"));
         p.add(Arg::flag(&["--genres-from-analysis"], "genres_from_analysis").help("genres straight from the analysis (as tag --multi picks them), leaving the files' tags alone"));
         p.add(Arg::flag(&["--force"], "force").help("with --undo: restore even if Traktor changed the collection since (loses those changes)"));

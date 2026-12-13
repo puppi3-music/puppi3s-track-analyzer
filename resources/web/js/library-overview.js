@@ -10,10 +10,30 @@ async function loadLibs() {
     } else { S.lib = "native"; try { localStorage.setItem("ta-lib", "native"); } catch (e) {} }
   }
   libNote();
+  stampNote();
   LEX_DUE = true;  // lexNote, once refreshSetupNote has read what isn't scanned
   modeSwitch();
 }
 let LEX_DUE = false;
+// Files a sync tool (Syncthing) touched since Traktor read them: a deck load re-reads their tags, and the file's own
+// genre and comment come back over the analyzer's (a tempo view's genre: the track leaves its Smartlist). The fix
+// saves the files' times again (traktor --restamp); never by itself.
+async function stampNote() {
+  const n = $("#stampnote");
+  if (SNAP || DJ() !== "Traktor") { n.hidden = true; return; }
+  let d; try { d = await api("restamp"); } catch (e) { return; }
+  const key = d.moved + ":" + d.view_back;  // dismissed until the numbers change
+  let gone = false; try { gone = localStorage.getItem("ta-stampnote-x") === key; } catch (e) {}
+  n.hidden = !(d.moved + d.view_back) || gone;
+  if (n.hidden) return;
+  const tracks = k => `${k} track${k > 1 ? "s" : ""}`;
+  n.innerHTML = (d.moved ? `<b>Traktor will read the tags of ${tracks(d.moved)} again when you load ${d.moved > 1 ? "them" : "it"} into a deck</b>: something such as Syncthing touched ${d.moved > 1 ? "their files" : "its file"} since. The file's own genre and comment then come back${d.view ? `, and the track leaves the ${esc(d.view)} BPM view's genre Smartlists` : " over the ones the analyzer wrote"}.` : "")
+    + (d.view_back ? ` <b>${tracks(d.view_back)} already lost the ${esc(d.view)} BPM view's values that way</b> (${d.examples.map(esc).join("; ")}${d.view_back > d.examples.length ? "; …" : ""}).` : "")
+    + ` <button id="stamp-fix">Fix…</button> <span class="small muted">Quit Traktor first.</span>`
+    + `<button class="banner-x" title="Hide until these numbers change" aria-label="Hide">×</button>`;
+  $("#stamp-fix").onclick = () => writeDialog("restamp", {}, null, () => stampNote());
+  n.querySelector(".banner-x").onclick = () => { n.hidden = true; try { localStorage.setItem("ta-stampnote-x", key); } catch (e) {} };
+}
 // Tracks in Traktor that Lexicon hasn't imported (its "Sync to Traktor" only goes the other way). Once they're scanned
 // here: until then newNote's is the one to see.
 async function lexNote() {
