@@ -12,7 +12,7 @@ Reviewed the same day against the source: stages split to one session each and r
 speed measured first, accessibility and security rules added (see the Log).
 
 ## Decisions (December 2026)
-- **Its own branch, `ux-2.0`**, cut from `rust-rewrite` (the page in `resources/web/` and the Rust server exist only
+- **Its own branch, `ux-2.0`** (renamed `release-2.0.0` on 2026-12-13: everything for 2.0.0 goes there), cut from `rust-rewrite` (the page in `resources/web/` and the Rust server exist only
   there; `main` is the 1.x layout). Port work stays on `rust-rewrite`.
 - **Simple / Full moves to `ux-2.0`** as its first commit, so `rust-rewrite` stays the port only.
 - **All three phases gate 2.0.0.**
@@ -303,8 +303,8 @@ covers:
    since the next session starts without this one's context.
 
 ## Branch workflow
-Work on `ux-2.0` in the main checkout. When port work on `rust-rewrite` touches the same files, merge
-`rust-rewrite` into `ux-2.0` (a merge commit, never a rebase). When every item is done, `ux-2.0` merges into
+Work on `release-2.0.0` (was `ux-2.0`) in the main checkout. When port work on `rust-rewrite` touches the same files, merge
+`rust-rewrite` into `release-2.0.0` (a merge commit, never a rebase). When every item is done, `release-2.0.0` merges into
 `rust-rewrite` before the single 2.0.0 PR to `main`, so PRs aren't stacked. Pushes and PRs only when the maintainer
 says so.
 

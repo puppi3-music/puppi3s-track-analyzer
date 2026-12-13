@@ -9,7 +9,7 @@ checkout's `data/`, else the per-user folder (`host::user_home`; a zip's `data/`
 Docs: README.md (install + full reference), docs/GUIDE.html (task-first guide, opened in a browser), docs/commands/ (`tabs.html`: what's on each tab; `terminal.html`: the command line; command reference, a page per area; and
 the look, menu and search both share: `ref.css`, `ref.js`, `search.js`; `ref_coverage.py` checks it; `ref_index.py`
 rebuilds the search index after the guide or a page changes),
-docs/IDEAS.md (features, ideas, tried-and-failed), docs/UX.md (2.0.0's usability and visual plan, branch `ux-2.0`;
+docs/IDEAS.md (features, ideas, tried-and-failed), docs/UX.md (2.0.0's usability and visual plan, branch `release-2.0.0`, was `ux-2.0`;
 RUST.md's last stage), docs/WINDOWS.md (what a Windows port needs), docs/RELEASING.md
 (version bump PR, `AFTER` steps, tag `v<version>`). Keep them in sync when commands, options or numbers change: the
 `/update-docs` skill does this (`.claude/skills/update-docs/scripts/doc_drift.py` lists CLI options the docs miss).
