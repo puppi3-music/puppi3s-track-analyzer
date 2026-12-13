@@ -84,7 +84,7 @@ pub(super) struct Write<'a> {
 }
 
 /// The jobs whose undo leaves no put-back backup to know it by: the undo says so itself.
-const SAYS_UNDONE: [&str; 4] = ["untag", "names_undo", "tempo_native", "tempo_switch_undo"];
+const SAYS_UNDONE: [&str; 5] = ["untag", "names_undo", "tempo_native", "tempo_switch_undo", "stems_undo"];
 /// Undoes that put the DJ app's backup back: the backup says so. update: the update card has its own way back.
 const NOT_NOTED: [&str; 5] = ["traktor_undo", "sync_undo", "copy_undo", "update", "update_undo"];
 
@@ -160,6 +160,9 @@ fn size(action: &str, r: &Json) -> String {
         match name {
             "cues" => n(r, "tracks").map(|k| if k == 1 { "cues on 1 track".into() } else { format!("cues on {k} tracks") }).into_iter().collect(),
             "grids" => n(r, "tracks").map(|k| format!("{k} beat grid{}", if k == 1 { "" } else { "s" })).into_iter().collect(),
+            "stems_fix" => [("relinked", "stem relinked", "stems relinked"), ("flags_set", "stems flag set", "stems flags set")].iter()
+                .filter_map(|(k, one, many)| n(r, k).map(|c| format!("{c} {}", if c == 1 { one } else { many }))).collect(),
+            "stems_trash" => n(r, "trashed").map(|k| format!("{k} stem file{} to the Trash", if k == 1 { "" } else { "s" })).into_iter().collect(),
             _ => COUNTS.iter().filter_map(|(k, one, many)| n(r, k).map(|c| format!("{c} {}", if c == 1 { one } else { many }))).collect(),
         }
     };
@@ -194,7 +197,7 @@ fn backups(app: &str) -> Vec<Backup> {
     let Some(rd) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
     let kinds: &[(&str, &str, bool)] = if rb { &[("", "A change to Rekordbox", true)] } else {
         &[(tk::BACKUP_PREFIX, "A change to Traktor", true), (sp::BACKUP_PREFIX, "Crates or a set into Traktor", false),
-          (TEMPO_BACKUP_PREFIX, "Traktor's tempo view switched", false)]
+          (TEMPO_BACKUP_PREFIX, "Traktor's tempo view switched", false), (stems::BACKUP_PREFIX, "Stem links repaired in Traktor", false)]
     };
     rd.flatten().filter_map(|e| {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -334,6 +337,8 @@ fn undoable(e: &Json, backups: &[Backup], app: &str) -> bool {
             .is_some_and(|st| matches!(jget(&st, "previous"), Some(Json::List(l)) if !l.is_empty())),
         "sync_undo" => record(SYNC_LAST),
         "copy_undo" => record(COPY_LAST),
+        // the fix's record names this collection (a later fix replaces it, and a later write's backup leaves it be)
+        "stems_undo" => text(e, "app") == app && tk::find_collection(None).ok().and_then(|c| super::stems::last(&c)).is_some(),
         // the plain undo puts the newest backup back: it has to be this change's
         _ => text(e, "app") == app && backups.iter().filter(|b| b.plain && !b.restored).max_by(|a, b| a.stamp.cmp(&b.stamp))
             .is_some_and(|b| spans(e).first().is_some_and(|(a, z)| *a <= b.stamp && b.stamp <= *z)),

@@ -37,6 +37,7 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 | Check a key by ear when Traktor's and ours don't mix: a chord in each key over looped bars, then keep Traktor's or write the one you chose | the web page (**Check by ear**), `sync` | ✅ |
 | What a track needs you to decide (key, beat grid, colour, cues) in one **Corrections** box, with a count over the track list and filters to find them (`todo:any`) | the web page | ✅ |
 | Loop ideas saved as WAV samples in Traktor's sample folder, cut on Traktor's timeline | the web page | ✅ |
+| Link back stems Traktor 4 lost after a file changed; send left-over stems to the Trash | `stems`, or **Stem links in Traktor** on the Setup tab | ✅ |
 
 ## Ideas
 
@@ -66,8 +67,8 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 - 💡 **Problem-file check.** Flag files tools can't handle: surround/multichannel, very low bitrate, clipping, missing tags.
 - 💡 **Missing-tag filler.** Fill empty BPM/key/genre tags from the analysis.
 - 💡 **Genre clean-up.** Compare existing genre tags with the analysed genres and list the biggest mismatches.
-- 💡 **Stem check and repair (planned for 2.1.0).** The grid check already finds a track's generated stem and measures whether it lines up. A Setup step could list tracks whose stem is missing, out of date (older than the file) or offset, so they can be remade before a gig.
-  **Repair stem links:** Traktor can lose the link between a track and its stem, seemingly after the original file's date changes, though the stem is still on disk. The step would find those stems and link them to their tracks again, with a preview, backup and undo. First to find out: where Traktor keeps the link (a generated stem is named by an ID that isn't in the collection file) and what breaks it.
+- ✅ **Stem repair (2.1.0).** Traktor 4 loses the link between a track and its generated stem when the track's file changes and Traktor reads it again: the stem's name is a hash of the track's AUDIO_ID, so a new fingerprint orphans it (docs/notes/core.md, "Generated stems"). `stems` and the Setup tab's **Stem links in Traktor → Check and repair…** match each orphan to its track (artist, title, length), rename it to the name the current AUDIO_ID gives and set the stems flag, with a preview, backup and undo; unclear matches are picked by hand, left-over stems can go to the Trash.
+- 💡 **Stem check: out of date or offset.** The grid check already finds a track's stem and measures whether it lines up. A Setup step could also list stems older than their track's file, or offset, so they can be remade before a gig. Later, maybe: make missing stems with our own demucs and place them the same way.
 - 🛠️ **Samples in Sync everything.** Loops saved from the page used to go only to Traktor's sample folder. Plan:
   - ✅ **Stage A (done):** a `samples` sync step. It drops `saved_sample` rows whose WAV is gone. For Traktor, it adds the WAVs to the collection plus a "Track Analyzer loops" playlist. For Rekordbox, it copies them to `~/Music/rekordbox/Sampler/Track Analyzer loops/` and adds them as `djmdContent` rows. Preview, backup and one undo, as for the other steps.
   - **Check after A:** do the loops show in Rekordbox's sampler browser ("All Samples")?

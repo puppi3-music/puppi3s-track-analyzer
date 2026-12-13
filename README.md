@@ -105,6 +105,7 @@ However you installed it, the page starts on its **Setup** tab, a checklist that
 - learns your colours and cue points
 - installs ffmpeg and rubberband (with Homebrew on a Mac, if you have it; on Windows with winget and Rubber Band's own build)
 - puts the results into your files and Traktor
+- finds stems Traktor lost track of and links them back (see [Stems Traktor lost track of](#stems-traktor-lost-track-of))
 
 Each button runs the same command as below, in the background, with a progress bar and a live log. **Stop** is safe: scans carry on where they stopped next time.
 
@@ -432,6 +433,7 @@ The writers are there too, each with **Preview…** first (the command's `--dry-
 | Recolour or keep the listed tracks you pick | Mark rows **Approve** / **Keep** in the Colours tab (or tick several), then **Write…** (`colors review --apply --planned`; one by one: `--track PATH`) | `traktor --undo` |
 | Load into Traktor (tempo view) | `tempo load` (`--lexicon` when ticked; also on the Tempo view tab) | `tempo native` |
 | Switch Traktor to another tempo view | `tempo load --bpm 165 --switch` (Tempo view tab, or the header line's button) | `tempo load --previous` |
+| Stem links in Traktor: **Check and repair…** | `stems` (check), `stems --fix --only …` (the ticked moves); **Send to Trash…**: `stems --trash --only …` | **Undo the stem repair** (`stems --undo`); the Trash: put them back from there |
 | Undo the last change to Traktor | `traktor --undo` (refuses if Traktor saved since; **Undo anyway** is `--force`) | |
 
 With Rekordbox chosen, the buttons say Rekordbox instead of Traktor. The writers refuse while your DJ app is open, exactly as in a terminal; the preview says so and offers **Check again**. The Hype tab has the Comment button as well.
@@ -724,6 +726,28 @@ Recordings are never copied. It has its own undo, separate from the sync's. It a
 dj-track-analyzer sync --copy --dry-run
 dj-track-analyzer sync --copy --only tracks,cues,playlists
 dj-track-analyzer sync --copy --undo
+```
+
+### Stems Traktor lost track of
+
+Traktor 4 keeps the stems it makes for a track in its stems folder, under a name worked out from the track's audio fingerprint; nothing in the collection points at the file. When a track's file changes (new tags, or a sync tool rewriting it) and Traktor reads it again, the fingerprint changes: the stem stays on disk under the old name, and Traktor shows the track without stems. This is Traktor only (Mac and Windows).
+
+On the Setup tab, **Stem links in Traktor → Check and repair…** (there when Traktor's stems folder is found) says how many tracks have their stems and lists:
+
+- **Stems to relink**: a stem no track uses that fits exactly one track (same artist, title and length), ticked. The repair renames the file to the name the track has now and sets Traktor's "has stems" flag.
+- **More than one track fits**: pick the track, or leave it (the default: nothing moves).
+- Tracks that have their stem but not Traktor's stems flag: the repair sets the flag.
+- **Stems no track uses**: no track to go to, or the track has a new stem since. They stay where they are unless you tick them and press **Send to Trash…**.
+
+Quit Traktor first. The repair shows a preview, backs up `collection.nml` beside it, and renames stem files; it never deletes one and never clears a stems flag. **Undo the stem repair** (Setup tab) gives the files their old names back and puts the collection back. It refuses if Traktor saved the collection since; `--force` restores anyway and loses those changes. Stems sent to the Trash (the Recycle Bin on Windows) aren't part of the undo: put them back from there.
+
+```bash
+dj-track-analyzer stems                         # check: tracks with their stems, and the stem files no track uses
+dj-track-analyzer stems --fix --dry-run         # what the repair would rename and flag
+dj-track-analyzer stems --fix                   # quit Traktor first: every clear match, and the missing flags
+dj-track-analyzer stems --fix --only OLD=NEW    # just these moves (stem IDs as the check lists them), also where more than one track fits
+dj-track-analyzer stems --trash --dry-run       # the left-over stems that would go to the Trash (--only ID,ID for some)
+dj-track-analyzer stems --undo                  # the last repair's files and collection back
 ```
 
 ### After editing `dj_genres.json`
@@ -1199,6 +1223,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `edit [TRACK] [--colour C] [--key K] [--genre G] [--hype N] [--bpm N] [--clear FIELD] [--no-traktor] [--dry-run]` | Set a track's values by hand, or list the tracks edited by hand; `--clear colour`, `--clear genre`, `--clear hype` or `--clear bpm` goes back to the analysis (the panel's ✎ Edit does the same) | collection.nml (colour, key, genre, Hype in Comment; backup) + app database |
 | `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, colours, genres, genre_picks, keys, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
 | `sync --copy [--dry-run] [--only STEPS] [--undo]` | The other DJ app's tracks, genres, colours, hot cues, grids, playlists and samples into the chosen one | **Traktor or Rekordbox** (undo: `sync --copy --undo`) |
+| `stems [--fix \| --trash \| --undo [--force]] [--only IDS] [--dry-run]` | Check Traktor's generated stems; `--fix` relinks the ones Traktor lost (renames them, sets the stems flag), `--trash` sends left-over ones to the Trash (see [Stems Traktor lost track of](#stems-traktor-lost-track-of)) | check: nothing; `--fix`: **Traktor** and stem file names (undo: `stems --undo`); `--trash`: stem files |
 
 ## Settings
 

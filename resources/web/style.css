@@ -437,6 +437,9 @@ dialog.write:has(.chgtab) { width: min(700px, calc(100vw - 32px)); }
 dialog.write:has(.chgtab:not(.c1)) { width: min(920px, calc(100vw - 32px)); }
 dialog.write:has(.chgtab) > .filters:last-child { position: sticky; bottom: -18px; z-index: 2; margin-bottom: -18px; padding: 10px 0 18px; background: var(--surface); border-top: 1px solid var(--line); }  /* Write it, in reach however long the table */
 dialog.write label.inline { white-space: normal; }
+dialog.write ul.stems { list-style: none; padding-left: 0; font-size: 13px; }  /* the stem check's ticks (setup.js stemsDialog) */
+dialog.write ul.stems li { margin: 6px 0; }
+dialog.write ul.stems label.inline { align-items: flex-start; }
 /* a mix's Transcode… and its transcoded files */
 .upl + div { margin-top: 4px; }
 .trans .tc { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; margin: 14px 0; align-items: baseline; } .trans .tc > :nth-child(odd) { color: var(--text-2); }

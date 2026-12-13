@@ -68,3 +68,21 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
 - LOCATION: `DIR="/:Users/:me/:Music/:" FILE="x.mp3" VOLUME="Macintosh HD"`; other drives → /Volumes/<VOLUME>.
 - Playlists point at tracks by PRIMARYKEY KEY = VOLUME+DIR+FILE: relinking a moved file (sync step `tracks`, `trackfiles.py`) rewrites those keys too; a new ENTRY bumps COLLECTION ENTRIES. VOLUMEID is copied from a track already on that volume (none → left for Traktor to import).
 - Real Traktor format uses explicit close tags and `standalone="no"`; keep edits textual.
+- **Generated stems (Traktor 4, found 2026-12-12):** a track's stem is `<stems folder>/<shard>/<ID>.stem.mp4`; nothing in
+  the NML points at it. ID = Traktor's MD5 variant of the entry's AUDIO_ID (base64-decoded, 256 bytes): MD5's
+  compression over the four 64-byte blocks, then one more compression of an all-zero 64-byte block instead of MD5's
+  padding (0x80 + length). The four state words are written each as 7 characters of `A–Z0–5`, low 5 bits first (so
+  characters 7, 14, 21 and 28 are A–D). Shard = first word & 127, 3 digits. The same ID names the track's
+  `Transients/` and `Stripes/` files. INFO `FLAGS` bit 64 = "has stems". So a stem's link breaks when Traktor
+  re-reads a changed file and gets a different AUDIO_ID; the stem stays on disk under the old ID. Source:
+  TraktorBuddy's `TraktorHash.py` (GPL-3; algorithm only, no code taken); checked on all 515 entries of the test
+  collection against NUO-STEMS 4's own result.
+  The repair (2.1.0): `stems` (crates/app/src/stems.rs, library/src/stems.rs). Stems folder = Traktor's setting
+  `Browser.Dir.GeneratedStems`. An orphan = a stem file no entry's ID names (also one in the wrong shard folder);
+  matched to entries by artist, title and length: one fit = a clear move, more = picked by hand (`--only OLD=NEW`),
+  none (or the track has a new stem) = left over. `--fix` renames (never deletes) and sets bit 64 (never clears it),
+  also where only the flag is missing; backup `collection.nml.before-stems-*` (its own prefix: `traktor --undo`
+  wouldn't move the files back) + `stems-last.json` for `--undo`, which refuses unless that backup is still the
+  newest of its kind. `--trash`: left-overs to the Trash / Recycle Bin, no NML change, not undone. Fix and undo
+  refuse while Traktor runs; the check and trash don't. Page side: Setup's "Stem links in Traktor" row and dialog,
+  jobs stems_fix / stems_undo / stems_trash, GET /api/stems: docs/notes/web.md "Stem links".

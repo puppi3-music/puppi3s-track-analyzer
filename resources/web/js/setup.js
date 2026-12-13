@@ -136,6 +136,53 @@ function backupsDialog(b) {
   };
   dlg.showModal(); look();
 }
+// Traktor's generated stems (stems.rs): the check, a tick per stem to relink (clear ones ticked), a pick where more than
+// one track fits (none picked: no forced picks), then the write dialog with the ticks as `only`. Left-over stems go to
+// the Trash only when ticked, by their own button.
+async function stemsDialog() {
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  const show = (html, buttons = "") => {
+    dlg.innerHTML = `<h3>Stem links in Traktor</h3>${html}<div class="filters" style="margin-top:12px">${buttons}<button data-close>Close</button></div>`;
+    dlg.querySelector("[data-close]").onclick = () => dlg.close();
+  };
+  show(`<div class="muted">Checking the stems folder…</div>`);
+  dlg.showModal();
+  let c;
+  try { c = await api("stems"); } catch (e) { return show(`<div class="err">${esc(forPage(e.message))}</div>`, `<button data-again>Check again</button>`), again(); }
+  function again() { dlg.querySelector("[data-again]")?.addEventListener("click", () => { dlg.close(); stemsDialog(); }); }
+  const stem = o => `<b>${esc(o.artist || "no artist")} – ${esc(o.title || "no title")}</b> <span class="muted">${o.length != null ? mmss(o.length) : ""}</span>`;
+  const files = ts => ts.map(t => `<span class="fname" title="${esc(t.path)}">${esc(t.file)}</span>`).join(", ");
+  const id = o => `<div class="mono small dim" style="overflow-wrap:anywhere">${esc(o.from.split(/[\\/]/).slice(-2).join("/"))}</div>`;
+  const moves = c.moves.map(m => `<li><label class="inline"><input type="checkbox" data-move="${esc(`${m.id}=${m.to_id}`)}" checked> <span>${stem(m)} → ${files(m.tracks)}${id(m)}</span></label></li>`).join("");
+  const amb = c.ambiguous.map((a, i) => `<li>${stem(a)}${id(a)}<div style="margin:4px 0 0 12px">${a.ways.map(w =>
+      `<label class="inline"><input type="radio" name="st-amb-${i}" value="${esc(`${a.id}=${w.to_id}`)}"> → ${files(w.tracks)}</label><br>`).join("")}
+    <label class="inline"><input type="radio" name="st-amb-${i}" value="" checked> <span class="muted">leave it</span></label></div></li>`).join("");
+  const why = l => l.why === "replaced" ? `Traktor has made a new stem for ${files(l.tracks)} since` : "no track in the collection has this artist, title and length";
+  const left = c.leftovers.map(l => `<li><label class="inline"><input type="checkbox" data-trash="${esc(l.id)}"> <span>${stem(l)} <span class="small muted">· ${why(l)}</span>${id(l)}</span></label></li>`).join("");
+  const flags = c.flag_missing.length;
+  const head = `<div>${c.linked + flags} of ${plural(c.tracks, "track")} have their stems${c.no_audio_id ? ` (${c.no_audio_id} not analysed by Traktor yet)` : ""}.
+      ${c.no_stem_flagged ? `${plural(c.no_stem_flagged, "track")} ${c.no_stem_flagged === 1 ? "is" : "are"} flagged as having stems, but the file is missing.` : ""}</div>
+    <div class="small muted" style="margin-top:4px">Traktor names a stem file after the track's audio, so when a file is rewritten (its tags changed) its stem is no longer found. A stem nobody uses is matched to its track by artist, title and length.</div>`;
+  const nothing = !c.moves.length && !c.ambiguous.length && !flags;
+  show(`${head}
+    ${flags ? `<div style="margin-top:10px">${plural(flags, "track")} ${flags === 1 ? "has its" : "have their"} stem but not Traktor's stems flag: the repair sets it.</div>` : ""}
+    ${moves ? `<div style="margin-top:10px"><b>Stems to relink</b> <span class="small muted">(renamed to the name the track has now)</span></div><ul class="stems">${moves}</ul>` : ""}
+    ${amb ? `<div style="margin-top:10px"><b>More than one track fits</b> <span class="small muted">(pick one, or leave it)</span></div><ul class="stems">${amb}</ul>` : ""}
+    ${nothing ? `<div style="margin-top:10px"><b>Nothing to repair:</b> every stem Traktor made is where its track looks for it.</div>` : ""}
+    ${left ? `<div style="margin-top:10px"><b>Stems no track uses</b> <span class="small muted">(${plural(c.leftovers.length, "file")}; kept unless you tick them and send them to the Trash)</span></div><ul class="stems">${left}</ul>` : ""}`,
+    `${nothing ? "" : `<button class="primary" data-go>Preview…</button>`}${left ? `<button data-trash-go disabled>Send to Trash…</button>` : ""}`);
+  const picks = () => [...dlg.querySelectorAll("[data-move]:checked")].map(b => b.dataset.move)
+    .concat([...dlg.querySelectorAll('input[type="radio"]:checked')].map(b => b.value).filter(Boolean));
+  const trash = () => [...dlg.querySelectorAll("[data-trash]:checked")].map(b => b.dataset.trash);
+  const go = dlg.querySelector("[data-go]"), bin = dlg.querySelector("[data-trash-go]");
+  const ticked = () => { if (go) go.disabled = !picks().length && !flags; if (bin) bin.disabled = !trash().length; };
+  dlg.querySelectorAll("input").forEach(b => b.onchange = ticked);
+  ticked();
+  const reload = () => getSetup(true).then(route);
+  go?.addEventListener("click", () => { const only = picks(); dlg.close(); writeDialog("stems_fix", { only }, reload); });
+  bin?.addEventListener("click", () => { const only = trash(); dlg.close(); writeDialog("stems_trash", { only }); });
+}
 // what training your own model again would learn that it hasn't: {added, changed, removed} since it was trained
 function learnNew(n, what) {
   if (!n) return { text: "", any: false, none: false };  // unknown (a starter or an older model): the button stays on
@@ -430,6 +477,9 @@ async function pageSetup(main, at) {
     recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "Recolours the few tracks whose colour clearly disagrees with how they sound (gap 2.5+ colours, confidence 75%+; the Colours tab lists them). Tracks you keep always are skipped.", "", !LIB && "disabled") : "",
     syncUndo: st.sync_undo ? undo("wr-sync-undo", `Undo the last sync to ${APP}`, "Puts back every step of it at once.", "Undo sync…") : "",
     copyUndo: st.copy_undo ? undo("wr-copy-undo", `Undo the last copy from ${OTHER}`, "Puts back every step of it at once.", "Undo copy…") : "",
+    stems: st.stems ? `<div class="step"><div class="ic">→</div><div><div class="st">Stem links in ${APP}</div><div class="small muted">Finds stems ${APP} lost track of (after a file's tags changed, its stem stays in the folder under the old name) and links them back, with a tick for each. Stem files are renamed, never deleted, unless you send ones no track uses to the Trash.</div></div>
+      <div class="act"><button id="wr-stems">Check and repair…</button></div></div>` : "",
+    stemsUndo: st.stems?.undo ? undo("wr-stems-undo", "Undo the stem repair", "Gives the stem files their old names back and puts the collection back as it was before.", "Undo repair…") : "",
     undo: st.traktor_backup ? undo("wr-undo", `Undo the last change to ${APP}`, `Last backup: <span class="mono">${esc(st.traktor_backup)}</span>`, "Undo…") : "",
   };
   // the old backups: in sight until the choice is made, if there are any to delete; then one of the other rows
@@ -444,8 +494,8 @@ async function pageSetup(main, at) {
     const names = [...rows.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
     return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary><div class="steps">${rows}</div></details>`;
   };
-  const writes = simple ? `<div class="steps">${W.sync}${W.syncUndo}${bkAsk ? bkRow : ""}</div>${moreWrites(W.tag + W.copy + W.traktor + W.hype + W.capply + W.recolour + W.copyUndo + W.undo + (bkAsk ? "" : bkRow))}`
-    : `<div class="steps">${W.tag}${W.sync}${W.copy}${W.traktor}${W.hype}${W.capply}${W.recolour}${W.syncUndo}${W.copyUndo}${W.undo}${bkRow}</div>`;
+  const writes = simple ? `<div class="steps">${W.sync}${W.syncUndo}${bkAsk ? bkRow : ""}</div>${moreWrites(W.tag + W.copy + W.traktor + W.hype + W.capply + W.recolour + W.stems + W.copyUndo + W.stemsUndo + W.undo + (bkAsk ? "" : bkRow))}`
+    : `<div class="steps">${W.tag}${W.sync}${W.copy}${W.traktor}${W.hype}${W.capply}${W.recolour}${W.stems}${W.syncUndo}${W.copyUndo}${W.stemsUndo}${W.undo}${bkRow}</div>`;
   const intoApp = `<div class="card"><h3>Into your files and ${APP}</h3>
       <div class="note" style="margin:0 0 6px">Every change shows a preview first and nothing is written until you press Write. ${APPLIB} is backed up before each write, and you can undo it.</div>
       ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:8px 0">${untested}</div>` : ""}
@@ -642,6 +692,8 @@ async function pageSetup(main, at) {
   on("wr-recolour", () => writeDialog("colors_recolour"));
   on("wr-undo", () => writeDialog("traktor_undo"));
   on("wr-backups", () => backupsDialog(st.backups));
+  on("wr-stems", stemsDialog);
+  on("wr-stems-undo", () => writeDialog("stems_undo", {}, () => getSetup(true).then(route)));
   on("wr-sync", DO.sync);
   on("wr-sync-undo", () => writeDialog("sync_undo", {}, () => getSetup(true).then(route)));
   on("wr-copy", () => writeDialog("copy", {}, () => getSetup(true).then(route)));

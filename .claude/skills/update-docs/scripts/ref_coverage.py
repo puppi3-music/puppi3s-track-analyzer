@@ -13,7 +13,7 @@ AREAS = {
     "library.html": ["setup", "scan", "analyze", "stats", "export", "keys", "styles"],
     "genres.html": ["tag", "untag", "names", "regenre", "train", "traktor", "hold", "edit"],
     "hype-sets.html": ["hype", "set", "crates"],
-    "cues-grids-sync.html": ["cues", "grids", "sync"],
+    "cues-grids-sync.html": ["cues", "grids", "sync", "stems"],
     "tempo.html": ["tempo", "install"],
     "mixes.html": ["mixes", "clips", "clips-describe"],
     "app.html": ["web", "serve", "update", "help"],

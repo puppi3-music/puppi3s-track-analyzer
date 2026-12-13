@@ -455,6 +455,26 @@ fn join(v: &Json) -> Result<String> {
     Ok(out.join(","))
 }
 
+/// The page's ticks as `--only=OLD=NEW,...`: always given, so no tick at all relinks nothing (only the flags are set),
+/// never every move. One `=` form, so an ID starting with "-" can't read as an option.
+fn stems_fix(o: &[(String, Json)]) -> Result<Vec<String>> {
+    let v = get(o, "only");
+    let picks = if truthy(v) { join(v)? } else { String::new() };
+    if picks.split(',').filter(|p| !p.is_empty()).any(|p| p.matches('=').count() != 1) {
+        return value_err("Each pick is OLD=NEW: two stem IDs.".into());
+    }
+    Ok(vec!["stems".into(), "--fix".into(), format!("--only={picks}")])
+}
+
+/// Only the stems ticked: never every left-over one.
+fn stems_trash(o: &[(String, Json)]) -> Result<Vec<String>> {
+    let v = get(o, "only");
+    if !truthy(v) {
+        return value_err("Tick the left-over stems to send to the Trash.".into());
+    }
+    Ok(vec!["stems".into(), "--trash".into(), format!("--only={}", join(v)?)])
+}
+
 /// The page's action names with their labels and whether they write (jobs.ACTIONS).
 pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("setup", "Download the models", false),
@@ -494,6 +514,9 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("copy_undo", "Undo the last copy into Traktor", true),
     ("names", "Write Traktor's artist and title into files without them", true),
     ("names_undo", "Take the names out of those files again", true),
+    ("stems_fix", "Repair Traktor's stem links", true),
+    ("stems_undo", "Undo the stem repair", true),
+    ("stems_trash", "Send left-over stems to the Trash", true),
     ("update", "Update the app", true),
     ("update_undo", "Go back to the version before", true),
 ];
@@ -560,6 +583,9 @@ pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
         "copy_undo" => force(s(&["sync", "--copy", "--undo"])),
         "names" => s(&["names"]),
         "names_undo" => s(&["names", "--undo"]),
+        "stems_fix" => stems_fix(o)?,
+        "stems_undo" => force(s(&["stems", "--undo"])),
+        "stems_trash" => stems_trash(o)?,
         "update" => s(&["update"]),
         "update_undo" => s(&["update", "--undo"]),
         _ => return uns("not an action"),

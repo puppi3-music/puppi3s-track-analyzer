@@ -36,6 +36,7 @@
   <a class="sub" href="#grids-show">grids show</a>
   <a class="sub" href="#grids-apply">grids apply</a>
   <a class="sub" href="#sync">sync</a>
+  <a class="sub" href="#stems">stems</a>
   <a class="sub" href="#all-options">All options</a>
   <a href="app.html">The app itself</a>
   <div class="group">Command line</div>
@@ -48,7 +49,7 @@
 <main>
 <div class="crumbs"><a href="index.html">Command reference</a> › Cues, grids and sync</div>
 <h1>Cues, grids and sync</h1>
-<p class="lede">The commands that learn where you put cue points and loops, check that your DJ app's beat grids sit on the kicks, and write everything the analyzer has into your DJ app in one go: <a href="#cues-train">cues</a>, <a href="#grids-check">grids</a> and <a href="#sync">sync</a>.</p>
+<p class="lede">The commands that learn where you put cue points and loops, check that your DJ app's beat grids sit on the kicks, write everything the analyzer has into your DJ app in one go, and link back stems Traktor lost track of: <a href="#cues-train">cues</a>, <a href="#grids-check">grids</a>, <a href="#sync">sync</a> and <a href="#stems">stems</a>.</p>
 
 <h2 id="before">Before you start</h2>
 <ul>
@@ -57,8 +58,9 @@
   <li>Approving cues and grid fixes happens on the web page (a track's <b>Cues and phrases</b> section, with <b>Beat grid</b> under the waveform). From a terminal you learn, listen, look at one track and write what you approved.</li>
   <li>Learning, listening and checking are fine with your DJ app open. Quit it before <code>cues apply</code>, <code>grids apply</code> and <code>sync</code>: they refuse while it runs. Their <code>--dry-run</code> works either way.</li>
   <li>Everything that writes makes a backup first and has <code>--dry-run</code> and an undo.</li>
+  <li><code>stems</code> is for Traktor 4 only (Mac and Windows). Its check is fine with Traktor open; <code>--fix</code> and <code>--undo</code> refuse while it runs.</li>
 </ul>
-<p>On the web page, all of this lives on the Setup tab (<b>Your cue points</b>, <b>Check the beat grids</b>, <b>Sync everything into …</b>) and in each track's panel. The guide's <a href="../GUIDE.html#cues">Cue points like mine</a>, <a href="../GUIDE.html#grids">Beat grids that sit on the kicks</a> and <a href="../GUIDE.html#sync">Everything into my DJ app in one go</a> walk through it.</p>
+<p>On the web page, all of this lives on the Setup tab (<b>Your cue points</b>, <b>Check the beat grids</b>, <b>Sync everything into …</b>, <b>Stem links in Traktor</b>) and in each track's panel. The guide's <a href="../GUIDE.html#cues">Cue points like mine</a>, <a href="../GUIDE.html#grids">Beat grids that sit on the kicks</a>, <a href="../GUIDE.html#sync">Everything into my DJ app in one go</a> and <a href="../GUIDE.html#stems">Traktor lost my stems</a> walk through it.</p>
 
 <h2 id="cues-train"><code>cues train</code></h2>
 <p>Learns from the tracks you cued yourself which bars you cue and where you put your mix loop, and how long you make your loops.</p>
@@ -277,6 +279,43 @@ dj-track-analyzer sync --undo</pre></div>
 <tr><td><code>--json</code></td><td>Prints the full result as JSON.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
+<h2 id="stems"><code>stems</code></h2>
+<p>Finds the stems Traktor 4 lost track of and links them back. Traktor names a track's stem file after the track's audio fingerprint, and nothing in the collection points at the file. When a file changes (new tags, a sync tool rewriting it) and Traktor reads it again, the fingerprint changes: the stem stays in the stems folder under its old name, and the track shows no stems.</p>
+<ul class="facts">
+  <li class="stop"><b>Quit Traktor</b> for <code>--fix</code> and <code>--undo</code> (not for the check or <code>--dry-run</code>)</li>
+  <li><b>Changes:</b> <code>--fix</code>: stem file names and the tracks' stems flag in collection.nml (backup first); <code>--trash</code>: sends stem files to the Trash</li>
+  <li><b>Undo:</b> <code>stems --undo</code>, or <b>Undo the stem repair</b> on the Setup tab; stems sent to the Trash: put them back from there</li>
+  <li><b>Needs:</b> Traktor's stems folder (its setting, found by itself)</li>
+</ul>
+<div class="cmd"><pre>dj-track-analyzer stems
+dj-track-analyzer stems --fix --dry-run
+dj-track-analyzer stems --fix
+dj-track-analyzer stems --undo</pre></div>
+<ul>
+  <li>The check prints how many tracks have their stems, then the stem files no track uses, sorted into three kinds:
+    <ul>
+      <li>clear moves: a stem that fits exactly one track (same artist, title and length);</li>
+      <li>stems more than one track fits: <code>--fix</code> leaves them unless you pick one with <code>--only</code>;</li>
+      <li>left-over stems: no track to go to, or the track has a new stem since.</li>
+    </ul></li>
+  <li><code>--fix</code> renames each clear move to the name its track has now and sets the track's stems flag, also on tracks that have their stem and only lack the flag. Files are renamed, never deleted; a stems flag is never cleared.</li>
+  <li><code>--trash</code> sends left-over stems to the Trash (the Recycle Bin on Windows). It doesn't touch the collection, and the undo doesn't bring them back.</li>
+  <li><code>--undo</code> gives the last fix's files their old names back and puts collection.nml back. It refuses if Traktor saved the collection since; <code>--force</code> restores anyway and loses those changes.</li>
+  <li>On the web page: <b>Stem links in Traktor → Check and repair…</b> on the Setup tab, with a tick per stem (clear moves ticked, the rest left) and <b>Send to Trash…</b> for left-over ones you tick.</li>
+</ul>
+<h3>Options</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><code>--fix</code></td><td>Relinks every stem that fits one track and sets the missing stems flags.</td><td class="def">off: check only</td></tr>
+<tr><td><code>--only IDS</code></td><td>With <code>--fix</code>: only these moves, <code>OLD=NEW</code> pairs of stem IDs as the check lists them, comma-separated; also moves where more than one track fits. With <code>--trash</code>: only these left-over stem IDs.</td><td class="def">all clear ones</td></tr>
+<tr><td><code>--trash</code></td><td>Sends left-over stems (no track to go to, or the track has a new stem) to the Trash.</td><td class="def">off</td></tr>
+<tr><td><code>--undo</code></td><td>Moves the last fix's stems back and puts collection.nml back.</td><td class="def">off</td></tr>
+<tr><td><code>--force</code></td><td>With <code>--undo</code>: puts collection.nml back even if Traktor changed it since. Those changes are lost.</td><td class="def">off</td></tr>
+<tr><td><code>--dry-run</code></td><td>Shows what would change without touching anything.</td><td class="def">off</td></tr>
+<tr><td><code>--nml PATH</code></td><td>Uses this <code>collection.nml</code> instead of the one chosen on the Setup tab or found automatically.</td><td class="def">found</td></tr>
+</tbody></table></div>
+
 <h2 id="all-options">All options</h2>
 <p>Every option of these commands and the commands it works with.</p>
 <input class="filter" data-table="opt-table" type="search" placeholder="Filter options…" aria-label="Filter options">
@@ -284,13 +323,15 @@ dj-track-analyzer sync --undo</pre></div>
 <thead><tr><th>Option</th><th>Commands</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>--copy</code></td><td>sync</td><td class="def">off</td></tr>
-<tr><td><code>--dry-run</code></td><td>cues apply, grids apply, sync</td><td class="def">off</td></tr>
-<tr><td><code>--force</code></td><td>sync (with <code>--undo</code>)</td><td class="def">off</td></tr>
+<tr><td><code>--dry-run</code></td><td>cues apply, grids apply, sync, stems</td><td class="def">off</td></tr>
+<tr><td><code>--force</code></td><td>sync, stems (with <code>--undo</code>)</td><td class="def">off</td></tr>
 <tr><td><code>--json</code></td><td>sync</td><td class="def">off</td></tr>
-<tr><td><code>--nml PATH</code></td><td>cues, grids, sync</td><td class="def">found</td></tr>
-<tr><td><code>--only STEPS</code></td><td>sync</td><td class="def">all</td></tr>
+<tr><td><code>--nml PATH</code></td><td>cues, grids, sync, stems</td><td class="def">found</td></tr>
+<tr><td><code>--fix</code></td><td>stems</td><td class="def">off</td></tr>
+<tr><td><code>--only STEPS</code></td><td>sync; stems (<code>--only IDS</code>)</td><td class="def">all</td></tr>
+<tr><td><code>--trash</code></td><td>stems</td><td class="def">off</td></tr>
 <tr><td><code>--rescan</code></td><td>cues scan, grids check</td><td class="def">off</td></tr>
-<tr><td><code>--undo</code></td><td>sync</td><td class="def">off</td></tr>
+<tr><td><code>--undo</code></td><td>sync, stems</td><td class="def">off</td></tr>
 <tr><td><code>--use MODE</code></td><td>cues switch, cues train</td><td class="def">auto</td></tr>
 <tr><td><code>--workers N</code></td><td>cues train / scan, grids check</td><td class="def">half your cores, max 5 / 6</td></tr>
 </tbody></table></div>

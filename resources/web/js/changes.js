@@ -9,6 +9,7 @@ const CHANGES_SAID = (() => {
     hype: ["Hype", "hype score", "hype scores"], bpm: ["BPM", "BPM", "BPMs"], key: ["Key", "key", "keys"], rating: ["Rating", "rating", "ratings"],
     comment: ["Comment", "comment", "comments"], comment2: ["Comment 2", "second comment", "second comments"],
     grid: ["Beat grid", "beat grid", "beat grids"], cues: ["Cues and loops", "cue or loop", "cues and loops"],
+    stems: ["Stems", "stem", "stems"],
   };
   const label = f => FIELDS[f]?.[0] || f[0].toUpperCase() + f.slice(1).replace(/_/g, " ");
   const order = f => { const i = Object.keys(FIELDS).indexOf(f); return i < 0 ? 99 : i; };

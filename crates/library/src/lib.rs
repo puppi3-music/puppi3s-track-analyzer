@@ -24,6 +24,7 @@ pub mod mixtools;
 pub mod model_files;
 pub mod plans;
 pub mod standalone;
+pub mod stems;
 pub mod standalone_find;
 pub mod setplan;
 pub mod tempo;
