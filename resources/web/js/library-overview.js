@@ -134,6 +134,7 @@ async function route() {
   if (!SNAP) { jobBar(); refreshSetupNote(); trayDraw(); }
   if (S.page !== "tracks") getTracks().then(navCounts, () => {});  // in the background (cached): the tab's count
   const main = $("#main"), me = S.routeId = (S.routeId || 0) + 1;
+  if (was === "mixes" && S.page === "mixes" && MIX_LIST?.swap?.(decodeURIComponent(rest.join("/")))) return;  // another mix: only its side drawn anew, the list stays as it is
   main.innerHTML = skeleton(SKELS[S.page] || "cards"); stack();  // the selection bar went with the page
   try { await PAGES[S.page](main, decodeURIComponent(rest.join("/"))); }
   catch (e) { if (me === S.routeId) main.innerHTML = errBox(e); }

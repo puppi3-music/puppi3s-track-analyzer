@@ -84,8 +84,9 @@ function tickHint() {
   document.querySelectorAll("[data-mixtick]").forEach(x => { x.checked = MIX_TICKS.includes(x.dataset.mixtick); });
   const h = $("#mx-hint"); if (h) h.textContent = MIX_TICKS.length === 1 ? "Tick one more to see the two side by side." : "";
 }
-let MIX_LIST = null;  // the list on the Mixes page: { files (its rows), ids (what's beside it), draw(L) }
+let MIX_LIST = null;  // the list on the Mixes page: { files (its rows), ids (what's beside it), draw(L), swap(id), update(L, beside) }
 let MIX_TAP = null;  // the mix tapped in it on a phone, scrolled to once it's drawn: the list is above it there
+let MIX_LIST_Y = null;  // the list's own scroll (it scrolls on its own beside the mix on a wide screen), kept when the page is drawn anew
 // An analysis ended: the list shows it. What's being looked at stays, unless it was that mix
 async function refreshMixes() {
   if (S.page !== "mixes") return;
@@ -93,57 +94,106 @@ async function refreshMixes() {
   let L; try { L = await getLogs(true); } catch (e) { return; }
   if (me !== S.routeId || M !== MIX_LIST) return;
   const what = MIXRUN.redraw(M.files, L.files, M.ids);
-  if (what === "page") route(); else if (what === "list") M.draw(L);
+  if (what === "page" && !M.files.some(f => f.kind === "mix")) route();  // the first one: the page drawn anew
+  else if (what) M.update(L, what === "page");  // the rows; what's beside them too if it was re-analysed
 }
 async function pageMixes(main, id) {
   MIX_LIST = null;
   const me = S.routeId, first = await getLogs(true);
   if (me !== S.routeId) return;
-  let mixes = sortMixes(first.files.filter(f => f.kind === "mix"), mixSort()), pair = comparing(id);
-  if (pair && (pair[0] === pair[1] || !pair.every(x => mixes.some(f => f.id === x)))) pair = null;  // one was deleted
-  MIX_TICKS = pair || (MIX_TICKS.length === 2 ? [] : MIX_TICKS.filter(x => mixes.some(f => f.id === x)));
-  MIX_PAIR = null; MIX_ID = null;
-  if (!pair && (!id || id !== "~all" && !mixes.some(f => f.id === id)) && mixes.length) id = mixes[0].id;  // also a link to a deleted one
-  const all = id === "~all";
+  let mixes = sortMixes(first.files.filter(f => f.kind === "mix"), mixSort()), pair = null, all = false, asked = id, shownDrop = false, lastL = first;
+  // what's beside the list for the address's id: one mix, two compared, or All mixes (a link to a deleted one: the first)
+  const pick = to => {
+    let p = comparing(to);
+    if (p && (p[0] === p[1] || !p.every(x => mixes.some(f => f.id === x)))) p = null;  // one was deleted
+    MIX_TICKS = p || (MIX_TICKS.length === 2 ? [] : MIX_TICKS.filter(x => mixes.some(f => f.id === x)));
+    MIX_PAIR = null; MIX_ID = null;
+    if (!p && (!to || to !== "~all" && !mixes.some(f => f.id === to)) && mixes.length) to = mixes[0].id;
+    pair = p; id = to; all = to === "~all";
+    if (MIX_LIST) MIX_LIST.ids = pair || [id];
+  };
+  pick(id);
   main.innerHTML = `<div class="split">
     <div class="card list" id="drop" style="padding:8px"></div><div id="mix">${id ? skeleton("cards") : empty("No mix analysed yet",
       `Analyse a recorded DJ mix to see its genre, mood, a loudness timeline, a tracklist check against ${DJ()}'s history and clip ideas.
       ${SNAP ? "" : `<div style="margin:12px 0"><button class="primary" id="mx-new2">Analyse a mix…</button></div>`}`)}</div></div>`;
   $("#mx-new2")?.addEventListener("click", () => mixDialog());
-  let shownDrop = false;
+  const box = $("#drop");
+  // one part of the list (its head, rows, foot), replaced only when what's in it changes: the rest keeps its state and focus
+  const part = (k, html) => {
+    let el = box.querySelector(`:scope > [data-part="${k}"]`);
+    if (!el) { el = document.createElement("div"); el.dataset.part = k; box.appendChild(el); }
+    if (el._html !== html) el.innerHTML = el._html = html;
+  };
+  // what's open, on what's drawn: the row(s) beside, All mixes, the ticks
+  const mark = () => {
+    box.querySelectorAll(".mixrow a").forEach(a => a.classList.toggle("on", !shownDrop && (a.dataset.id === id || !!pair?.includes(a.dataset.id))));
+    $("#mx-all")?.classList.toggle("on", all);
+    tickHint();
+  };
+  const reveal = () => {  // the open mix in view in the list, the window left alone
+    const on = box.querySelector(".mixrow a.on"); if (!on) return;
+    const r = on.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - 40;
+  };
   const drawList = L => {
-    const byAnalysed = L.files.filter(f => f.kind === "mix"), sort = mixSort(), box = $("#drop"), y = box.scrollTop;
+    lastL = L;
+    const byAnalysed = L.files.filter(f => f.kind === "mix"), sort = mixSort();
     mixes = sortMixes(byAnalysed, sort);
     MIX_LIST.files = L.files;
     const sets = new Set(mixes.map(f => f.recording || f.id)).size;  // the overview counts each recording once
     const seen = new Set(), older = new Set(byAnalysed.filter(f => f.recording && (seen.has(f.recording) || !seen.add(f.recording))).map(f => f.id));  // newest first: a later save of the same recording
-    box.innerHTML = `<div class="filters" style="padding:4px 10px 8px;margin:0"><h3 style="margin:0">Mixes</h3><div class="spacer"></div>
-        ${sets > 1 ? `<button id="mx-all" class="${all ? "on" : ""}" data-tip="What your mixes add up to: keys to check, mood as played, your sets by fifth">All ${sets} mixes</button>` : ""}
+    part("head", `<div class="filters" style="padding:4px 10px 8px;margin:0"><h3 style="margin:0">Mixes</h3><div class="spacer"></div>
+        ${sets > 1 ? `<button id="mx-all" data-tip="What your mixes add up to: keys to check, mood as played, your sets by fifth">All ${sets} mixes</button>` : ""}
         ${SNAP ? "" : `<button class="primary" id="mx-new">Analyse a mix…</button>`}</div>
-      ${mixes.length > 1 ? `<label class="inline small" style="padding:0 10px 6px">Sort <select id="mx-sort">${Object.entries(MIX_SORTS).map(([k, v]) => `<option value="${k}"${k === sort ? " selected" : ""}>${v}</option>`).join("")}</select></label>` : ""}
-      <div class="small muted" id="mx-hint" role="status"></div>
-      ${mixes.map(f => `<div class="mixrow"><a href="${mixLink(f.id)}" class="${!shownDrop && (f.id === id || pair?.includes(f.id)) ? "on" : ""}" ${f.strip ? `data-tip="${esc(stripWords(f))}"` : ""}><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div>${mixStrip(f)}${skippedLine(f) ? `<div class="k">${esc(skippedLine(f))}</div>` : ""}${f.strip ? `<span class="vh">${esc(stripWords(f))}</span>` : ""}</a>${mixes.length > 1 ? `<label class="mixtick" data-tip="Tick two mixes to see them side by side"><input type="checkbox" data-mixtick="${esc(f.id)}" aria-label="Compare ${esc(mixTitle(f))}" ${MIX_TICKS.includes(f.id) ? "checked" : ""}></label>` : ""}</div>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`}
-      <div class="small dim" style="padding:10px">Saved in ${L.folders.map(f => `<span class="mono" title="${esc(f)}">${esc(baseName(f))}/</span>`).join(", ")}${SNAP ? "" : ` · <a href="#" id="pick" style="display:inline;padding:0">Open a saved result…</a>`}<input type="file" id="file" accept=".json,.txt" hidden></div>`;
-    $("#mx-new")?.addEventListener("click", () => mixDialog());
-    $("#mx-sort")?.addEventListener("change", e => { try { localStorage.setItem("ta-mix-sort", e.target.value); } catch (err) {} route(); });
-    $("#mx-all")?.addEventListener("click", () => { MIX_TAP = all ? null : "~all"; location.hash = all && mixes.length ? `#mixes/${encodeURIComponent(mixes[0].id)}` : "#mixes/~all"; });
-    box.querySelectorAll(".mixrow a").forEach((a, i) => a.onclick = () => {
-      MIX_TAP = mixes[i].id;
-      if (a.getAttribute("href") === location.hash) mixTapped(mixes[i].id);  // it's open already
-    });
-    box.querySelectorAll("[data-mixtick]").forEach(x => x.onchange = () => tickMix(x.dataset.mixtick, x.checked));
-    tickHint();
+      ${mixes.length > 1 ? `<label class="inline small" style="padding:0 10px 6px">Sort <select id="mx-sort">${Object.entries(MIX_SORTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>` : ""}
+      <div class="small muted" id="mx-hint" role="status"></div>`);
+    part("rows", mixes.map(f => `<div class="mixrow"><a href="${mixLink(f.id)}" data-id="${esc(f.id)}" ${f.strip ? `data-tip="${esc(stripWords(f))}"` : ""}><div>${esc(mixTitle(f))}${older.has(f.id) ? ` <span class="chip warn small" data-tip="The same recording is saved again, newer: All ${sets} mixes counts that one. Open this one and delete it if you don't need it.">older copy</span>` : ""}</div><div class="k">${esc([f.duration, mixFile(f)].filter(Boolean).join(" · "))}</div>${mixStrip(f)}${skippedLine(f) ? `<div class="k">${esc(skippedLine(f))}</div>` : ""}${f.strip ? `<span class="vh">${esc(stripWords(f))}</span>` : ""}</a>${mixes.length > 1 ? `<label class="mixtick" data-tip="Tick two mixes to see them side by side"><input type="checkbox" data-mixtick="${esc(f.id)}" aria-label="Compare ${esc(mixTitle(f))}"></label>` : ""}</div>`).join("") || `<div class="dim small" style="padding:10px">No mixes yet.</div>`);
+    part("foot", `<div class="small dim" style="padding:10px">Saved in ${L.folders.map(f => `<span class="mono" title="${esc(f)}">${esc(baseName(f))}/</span>`).join(", ")}${SNAP ? "" : ` · <a href="#" id="pick" style="display:inline;padding:0">Open a saved result…</a>`}<input type="file" id="file" accept=".json,.txt" hidden></div>`);
+    if ($("#mx-sort")) $("#mx-sort").value = sort;  // set, not drawn: the menu stays, and its focus
+    mark();
     dropZone(box, $("#file"), $("#pick"), data => {
       shownDrop = true; MIX_ID = null; MIX_LIST.ids = null;  // not a saved analysis: nothing of another mix's to play or export
-      box.querySelectorAll(".mixrow a.on").forEach(a => a.classList.remove("on"));
+      mark();
       $("#mix").innerHTML = data.type === "dj_mix" ? renderMix(data) : `<div class="card tree">${tree(data)}</div>`;
     }, SNAP ? null : mixDialog);  // a recording dropped on the list: analyse it
-    box.scrollTop = y;
   };
-  MIX_LIST = { files: first.files, ids: pair || [id], draw: drawList };
+  // the list's controls, once: they keep working when a part is drawn again
+  box.addEventListener("click", e => {
+    if (e.target.closest("#mx-new")) mixDialog();
+    if (e.target.closest("#mx-all")) { MIX_TAP = all ? null : "~all"; location.hash = all && mixes.length ? mixLink(mixes[0].id) : "#mixes/~all"; }
+    const a = e.target.closest(".mixrow a");
+    if (a) { MIX_TAP = a.dataset.id; if (a.getAttribute("href") === location.hash) mixTapped(a.dataset.id); }  // it's open already
+  });
+  box.addEventListener("change", e => {
+    if (e.target.id === "mx-sort") { try { localStorage.setItem("ta-mix-sort", e.target.value); } catch (err) {} drawList(lastL); reveal(); }  // the rows only
+    else if (e.target.dataset.mixtick) tickMix(e.target.dataset.mixtick, e.target.checked);
+  });
+  box.onscroll = () => { MIX_LIST_Y = box.scrollTop; };
+  // what's beside the list drawn again, the list as it is (shown: false when it isn't a saved mix's place to go)
+  const showAgain = () => {
+    shownDrop = false; mark();
+    $("#mix").setAttribute("aria-busy", "true");
+    if (!PHONE.matches) scrollTo({ top: 0, behavior: "instant" });  // from its top; on a phone mixTapped scrolls to it
+    show().finally(() => $("#mix")?.removeAttribute("aria-busy"));
+  };
+  // Another address on the Mixes page (route() asks before drawing the page anew): another mix, two compared or All
+  // mixes beside the list, which stays as it is. false: the page is drawn anew (the same address again: a refresh;
+  // no mixes yet)
+  const swap = to => {
+    if (to === asked || !mixes.length) return false;
+    asked = to; MIX_FOCUS = null; pick(to); showAgain();  // a tick ticked keeps its focus: it's still there
+    return true;
+  };
+  // the list read again (an analysis ended, one deleted): its rows drawn again, and what's beside it if it changed
+  const update = (L, beside) => { drawList(L); pick(asked); mark(); if (beside) showAgain(); };
+  MIX_LIST = { files: first.files, ids: pair || [id], draw: drawList, swap, update };
   drawList(first);
+  if (MIX_LIST_Y != null) box.scrollTop = MIX_LIST_Y;
+  reveal();
   if (MIX_FOCUS) { [...main.querySelectorAll("[data-mixtick]")].find(x => x.dataset.mixtick === MIX_FOCUS)?.focus({ preventScroll: true }); MIX_FOCUS = null; }
-  if (id) {
+  await show();
+  async function show() {  // the mix (or two, or All mixes) beside the list
+    if (!id) return;
     const me = S.routeId;  // a newer click wins over a slower earlier answer
     if (pair) {
       try {
@@ -165,9 +215,10 @@ async function pageMixes(main, id) {
         if (!confirm(`Delete this analysis of ${mixTitle(f)}?\n\n${f.name} moves to ${f.folder}${/\\/.test(f.folder) ? "\\" : "/"}deleted. The recording itself isn't touched.`)) return;
         try { await postJSON("/api/saved-file/delete", { id }); } catch (e) { $("#mix").insertAdjacentHTML("afterbegin", errBox(e)); return; }
         LOGS = null;
-        const left = mixes.filter(x => x.id !== id);
-        const to = left.length ? `#mixes/${encodeURIComponent(left[0].id)}` : "#mixes";
-        if (location.hash === to) route(); else location.hash = to;
+        const L = await getLogs(true).catch(() => null);
+        if (!L?.files.some(x => x.kind === "mix") || MIX_LIST?.draw !== drawList) { MIX_LIST = null; route(); return; }  // none left: the page drawn anew
+        drawList(L);  // the rows without it; the first one left beside them
+        if (location.hash === mixLink(mixes[0].id)) update(L, true); else location.hash = mixLink(mixes[0].id);
       };
     }
     if (me === S.routeId && !shownDrop) { mixTapped(id); mixGo(); }

@@ -237,7 +237,15 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   before `renderMix`. `saLive()` (it, and no snapshot) decides whether sub-mixes can be heard and exported. `redrawMix` keeps
   `.head-btns` and `#sa` as the same elements. A dialog that closes when its job runs passes `closeOnRun(dlg)` as `startJob`'s
   `begun`: only its own job closes it. An analysis that ends redraws only the list (`refreshMixes`; what to redraw:
-  `js/mixrun.js`, pure). /api/recordings leaves out transcoded copies and keeps the file that was analysed over a lossless copy.
+  `js/mixrun.js`, pure), and what's beside it only if it was that mix or All mixes (`MIX_LIST.update`).
+- Mixes list, drawn in place: its head, rows and foot are `[data-part]` boxes replaced only when their HTML changes; the
+  open row, All mixes' `.on`, the ticks and the sort's value are set on the elements (`mark()`), never in the HTML, so
+  picking or sorting keeps the elements and the focus. Its controls are delegated from `#drop`, wired once. Another
+  address on the Mixes tab (a mix, `~all`, `~compare/…`) goes through `MIX_LIST.swap` from `route()`: only `#mix` is
+  drawn again; the same address again (a retry, Simple/Full, a saved-file change) still draws the page anew. Sort and
+  delete redraw the rows, never `route()`. On a wide screen the list is sticky with its own scroll (`MIX_LIST_Y`).
+  /api/saved gives a mix without a tracklist `tracklist_skipped(_kind)` and `recording_start`, for the line under its
+  strip (`skippedLine`; the full words: `skippedText`, also the mix's own note). /api/recordings leaves out transcoded copies and keeps the file that was analysed over a lossless copy.
 - Findings and the selection bar (docs/UX.md, 17-12): `/api/stats` has `findings` [{id, text, q, n, colour?}]
   (`webfindings.rs`; every bar in `from()`, unit-tested there), shown on Simple by `findings(d)` (library-overview.js) as links to
   `#tracks?q=`; `n` must be what that filter lists. `colour:differs` = a track's `colour_review.meets` (the recolour threshold) with

@@ -52,15 +52,17 @@ test("the dialog closes once its own job runs, and only then", async () => {
   assert.equal(p.run("JOB.listeners.size"), 0);
 });
 
-test("a queued mix that ends: its list is drawn again, what's on screen stays", async () => {
+test("a queued mix that ends: its list is drawn again in place, what's beside it only when it was that one", async () => {
   const files = [{ id: "0/b.json", kind: "mix", modified: 2 }, { id: "0/a.json", kind: "mix", modified: 1 }];
   const p = page({ api: async () => ({ files, folders: [] }) });
   p.box.drawn = [];
-  const list = ids => p.run(`MIX_LIST = { files: ${JSON.stringify(files.slice(1))}, ids: ${JSON.stringify(ids)}, draw: L => drawn.push(L.files.length) }`);
+  const list = (ids, had = files.slice(1)) => p.run(`MIX_LIST = { files: ${JSON.stringify(had)}, ids: ${JSON.stringify(ids)}, update: (L, beside) => drawn.push(L.files.length + ' ' + beside) }`);
   list(["0/a.json"]); await p.run("refreshMixes()");
-  assert.deepEqual([p.box.drawn, p.calls], [[2], []]);
-  list(["~all"]); await p.run("refreshMixes()");
-  assert.deepEqual([p.box.drawn, p.calls], [[2], ["route"]]);
+  assert.deepEqual([p.box.drawn, p.calls], [["2 false"], []]);
+  list(["~all"]); await p.run("refreshMixes()");  // All mixes counts the new one: drawn again beside the list, the page stays
+  assert.deepEqual([p.box.drawn, p.calls], [["2 false", "2 true"], []]);
+  list(["0/a.json"], []); await p.run("refreshMixes()");  // the first mix: the page drawn anew
+  assert.deepEqual([p.box.drawn.length, p.calls], [2, ["route"]]);
   p.box.S.page = "tracks"; list(["~all"]); await p.run("refreshMixes()");
   assert.equal(p.calls.length, 1);
   assert.match(read("jobs-update"), /j\.action === "analyze_mix" && !j\.error\) refreshMixes\(\)/);
