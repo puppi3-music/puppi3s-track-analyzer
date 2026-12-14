@@ -2570,6 +2570,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     st.push(("traktor_backup".into(), backup));
     st.push(("undo_backup".into(), opt_s(undo_backup)));
     st.push(("backups".into(), if app == "rekordbox" { Json::Null } else { super::tidy::row() }));
+    st.push(("stems".into(), if app == "rekordbox" { Json::Null } else { tk::find_collection(None).map_or(Json::Null, |c| super::stems::row(&c)) }));
     let views = library::jobs::tempo_views(&home.display().to_string())?;
     let lx = read_state(&home.join(LEXICON_STATE))?;
     st.push(("tempo".into(), obj(vec![("views", Json::List(views.into_iter().map(Json::Float).collect())),
@@ -2580,9 +2581,9 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
 }
 
 /// jobs.UNDO.
-pub(super) const UNDO: [(&str, &str); 13] = [("update", "update_undo"), ("restamp", "traktor_undo"), ("tag", "untag"), ("traktor", "traktor_undo"), ("hype_traktor", "traktor_undo"),
+pub(super) const UNDO: [(&str, &str); 14] = [("update", "update_undo"), ("restamp", "traktor_undo"), ("tag", "untag"), ("traktor", "traktor_undo"), ("hype_traktor", "traktor_undo"),
     ("colors_apply", "traktor_undo"), ("colors_recolour", "traktor_undo"), ("colors_write_marked", "traktor_undo"),
-    ("tempo_load", "tempo_native"), ("tempo_switch", "tempo_switch_undo"), ("sync", "sync_undo"), ("copy", "copy_undo"), ("names", "names_undo")];
+    ("tempo_load", "tempo_native"), ("tempo_switch", "tempo_switch_undo"), ("sync", "sync_undo"), ("copy", "copy_undo"), ("names", "names_undo"), ("stems_fix", "stems_undo")];
 
 /// str(OSError): "[Errno 2] No such file or directory: '…'" as Rust words it (the message without the type).
 fn os_error_str(e: &std::io::Error) -> String {

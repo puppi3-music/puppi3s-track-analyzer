@@ -11,7 +11,7 @@ use library::write::Own;
 const SETTING: &str = "traktor_backups";
 /// What the page offers. A sync makes fewer than the first of one kind, so its undo has them all while it runs.
 const CHOICES: [usize; 3] = [10, 20, 50];
-const KINDS: [&str; 4] = [tk::BACKUP_PREFIX, sp::BACKUP_PREFIX, TEMPO_BACKUP_PREFIX, "Traktor Settings.tsi.before-tempo-view-"];
+const KINDS: [&str; 5] = [tk::BACKUP_PREFIX, sp::BACKUP_PREFIX, TEMPO_BACKUP_PREFIX, "Traktor Settings.tsi.before-tempo-view-", stems::BACKUP_PREFIX];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Keep {
@@ -43,10 +43,15 @@ impl Keep {
     }
 }
 
-/// The backups the last sync's and the last copy's undo go by.
+/// The backups the last sync's, the last copy's and the last stem fix's undo go by.
 fn needed() -> Vec<PathBuf> {
-    [SYNC_LAST, COPY_LAST].iter().filter_map(|f| pyjson::loads(&std::fs::read_to_string(host::home().join(f)).ok()?).ok())
-        .filter_map(|l| sync_steps(&l)).flatten().map(|(_, b)| PathBuf::from(b)).collect()
+    let mut out: Vec<PathBuf> = [SYNC_LAST, COPY_LAST].iter().filter_map(|f| pyjson::loads(&std::fs::read_to_string(host::home().join(f)).ok()?).ok())
+        .filter_map(|l| sync_steps(&l)).flatten().map(|(_, b)| PathBuf::from(b)).collect();
+    let stem_fix = pyjson::loads(&std::fs::read_to_string(host::home().join(stems::LAST)).unwrap_or_default()).ok();
+    if let Some(Json::Str(b)) = stem_fix.as_ref().and_then(|r| field(r, "backup")) {
+        out.push(PathBuf::from(b));
+    }
+    out
 }
 
 fn spare(path: &Path, keep: Keep) -> Vec<Own> {

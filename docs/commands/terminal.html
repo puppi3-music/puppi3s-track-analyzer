@@ -27,6 +27,7 @@
   <a class="sub" href="#cli-hold">Keep a genre or colour</a>
   <a class="sub" href="#cli-cues">Cue points like mine</a>
   <a class="sub" href="#cli-grids">Fix my beat grids</a>
+  <a class="sub" href="#cli-stems">Traktor lost my stems</a>
   <a class="sub" href="#cli-genres">Give my tracks genres</a>
   <a class="sub" href="#cli-model-switch">Starter model, or my own</a>
   <a class="sub" href="#cli-hype">Find hype tracks</a>
@@ -179,6 +180,23 @@
     <div class="cmd"><pre>dj-track-analyzer grids apply</pre></div></li>
 </ol>
 <p>Undo with <code>traktor --undo</code>. Works the same with Rekordbox: grid fixes rewrite its analysis file; tracks with tempo changes are listed, not moved.</p>
+
+<h3 id="cli-stems">Traktor lost my stems</h3>
+<p class="ref-link">All options: <a href="cues-grids-sync.html#stems">Cues, grids and sync</a> reference</p>
+<p>Traktor 4 only. Links stems that are still in Traktor's stems folder back to their tracks.</p>
+<ol>
+  <li>Check: how many tracks have their stems, and the stem files no track uses:
+    <div class="cmd"><pre>dj-track-analyzer stems</pre></div></li>
+  <li><span class="stop">Traktor closed</span> Preview, then relink every stem that fits one track (and set missing stems flags):
+    <div class="cmd"><pre>dj-track-analyzer stems --fix --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer stems --fix</pre></div></li>
+  <li>A stem more than one track fits: pick the move yourself, with the stem IDs the check lists:
+    <div class="cmd"><pre>dj-track-analyzer stems --fix --only OLD=NEW</pre></div></li>
+  <li>Left-over stems no track can use: preview, then send them to the Trash (all, or <code>--only ID,ID</code>):
+    <div class="cmd"><pre>dj-track-analyzer stems --trash --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer stems --trash</pre></div></li>
+</ol>
+<p>Undo the relinking with <code>stems --undo</code> (Traktor closed). Stems sent to the Trash come back from the Trash, not with the undo.</p>
 
 <h3 id="cli-genres">Give my tracks genres</h3>
 <p class="ref-link">All options: <a href="genres.html">Genres and tags</a> reference</p>
@@ -354,6 +372,7 @@
 <tr><td><a href="cues-grids-sync.html#grids-check"><code>grids check</code></a> / <a href="cues-grids-sync.html#grids-show"><code>grids show</code></a> / <a href="cues-grids-sync.html#grids-apply"><code>grids apply</code></a></td><td>Checks that Traktor's beat grids sit on the kicks; one track's reading and its stem file; moves the grids you approved in the web page, with their cues</td><td class="changes">apply: Traktor<br><small>undo: <code>traktor --undo</code></small></td></tr>
 <tr><td><a href="genres.html#hold"><code>hold</code></a></td><td>Lists the tracks whose genre or colour the writers leave alone; <code>--genre</code> / <code>--colour "name"</code> adds, with <code>--release</code> removes</td><td>The hold list only</td></tr>
 <tr><td><a href="cues-grids-sync.html#sync"><code>sync</code></a></td><td>Everything into your DJ app in one go: tracks, genres and colours, the keys you chose, hype, approved cues and grid fixes, crates, samples (<code>--only</code> picks steps; <code>--copy</code> brings over what the other DJ app has)</td><td class="changes">Your DJ app<br><small>undo: <code>sync --undo</code></small></td></tr>
+<tr><td><a href="cues-grids-sync.html#stems"><code>stems</code></a></td><td>Checks Traktor's generated stems; <code>--fix</code> links the ones Traktor lost back to their tracks; <code>--trash</code> sends left-over ones to the Trash</td><td class="changes">--fix: Traktor and stem file names<br><small>undo: <code>stems --undo</code></small></td></tr>
 <tr><td><a href="genres.html#edit"><code>edit</code></a></td><td>One track's colour, key, genre, hype or BPM by hand (<code>--clear</code> goes back to the analysis)</td><td class="changes">App database and your DJ app (not with <code>--no-traktor</code>)</td></tr>
 <tr><td><a href="mixes.html#mixes"><code>mixes</code></a></td><td>What your analysed recorded mixes add up to: keys, moods, the shape of your sets. <code>--peaks</code> measures their highest peaks; <code>--transcode flac,mp3 --mix NAME</code> makes files to upload</td><td>Nothing; with <code>--transcode</code>: new files</td></tr>
 <tr><td><a href="mixes.html#clips"><code>clips</code></a></td><td>Previews of a mix's clip suggestions from the finished video, or the picked clips at full quality</td><td>New video files only</td></tr>

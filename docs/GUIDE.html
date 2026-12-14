@@ -31,6 +31,7 @@
     <a class="sub" href="#hold">Keep a genre or colour</a>
     <a class="sub" href="#cues">Cue points like mine</a>
     <a class="sub" href="#grids">Fix my beat grids</a>
+    <a class="sub" href="#stems">Traktor lost my stems</a>
     <a class="sub" href="#check-key">Check a key by ear</a>
     <a class="sub" href="#genres">Give my tracks genres</a>
     <a class="sub" href="#my-genres">My own genres</a>
@@ -65,6 +66,7 @@
 <div><h2>Prepare tracks</h2><ul>
   <li><a href="#cues">Cue points like mine</a></li>
   <li><a href="#grids">Fix my beat grids</a></li>
+  <li><a href="#stems">Traktor lost my stems</a></li>
   <li><a href="#check-key">Check a key by ear</a></li>
   <li><a href="#genres">Give my tracks genres</a></li>
   <li><a href="#my-genres">My own genres</a></li>
@@ -151,6 +153,7 @@
       <li>scanning</li>
       <li>learning your colours, cues and genres</li>
       <li>checking beat grids</li>
+      <li>checking stems (<b>Check and repair…</b> up to its preview)</li>
       <li>analysing a mix</li>
       <li>scanning a tempo view</li>
       <li>approving cues and grid fixes</li>
@@ -446,6 +449,31 @@
 </div></details>
 <details id="grids-undo"><summary>I changed my mind</summary><div>
   <p><b>Undo</b> right after writing puts it back.</p>
+</div></details>
+</div>
+
+<h3 id="stems" class="task">Traktor lost my stems</h3>
+<p>Link the stems Traktor 4 made back to their tracks, when Traktor shows a track without stems although you made them. Traktor only.</p>
+<p class="glance"><span><b>Needs</b> Traktor's stems folder (found by itself; the row shows only then)</span> <span><b>Undo</b> yes, until Traktor saves again</span></p>
+<ol class="do">
+  <li>On the Setup tab, press <b>Check and repair…</b> beside <b>Stem links in Traktor</b> (on the Simple page: under <b>More ways to write</b>). It says how many tracks have their stems.</li>
+  <li>Under <b>Stems to relink</b>, each stem that fits exactly one track (same artist, title and length) is ticked. Untick any you'd rather leave.</li>
+  <li>Under <b>More than one track fits</b>, pick the track, or keep <b>leave it</b>.</li>
+  <li>Quit Traktor and press <b>Preview…</b>, then <b>Write it</b>. Each stem gets the name its track has now, and the track gets Traktor's stems flag back.</li>
+  <li>Open Traktor: the tracks have their stems again.</li>
+</ol>
+<div class="folds">
+<details id="stems-why"><summary>Why Traktor loses them</summary><div>
+  <p>Traktor names a track's stem file after the track's audio fingerprint; nothing in the collection points at the file. When a file changes (new tags, or a sync tool rewriting it) and Traktor reads it again, the fingerprint changes. The stem stays in the stems folder under the old name, and Traktor no longer finds it.</p>
+</div></details>
+<details id="stems-left"><summary>Stems no track uses</summary><div>
+  <p>Stems with no track to go to, or whose track has a new stem since, are listed under <b>Stems no track uses</b>. They stay where they are. To clear them out, tick them and press <b>Send to Trash…</b>; this doesn't touch the collection.</p>
+</div></details>
+<details id="stems-safe"><summary>What it changes</summary><div>
+  <p>It renames stem files and sets the stems flag. It never deletes a stem (only the ones you send to the Trash go there) and never clears a flag. collection.nml is backed up first. A track that only lacked the flag gets it back too.</p>
+</div></details>
+<details id="stems-undo"><summary>I changed my mind</summary><div>
+  <p><b>Undo the stem repair</b> on the Setup tab gives the files their old names back and puts the collection back. Stems you sent to the Trash come back from the Trash (the Recycle Bin on Windows), not with the undo.</p>
 </div></details>
 </div>
 
@@ -896,6 +924,7 @@
 <tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo…</b> on Setup's "Undo the last change to Traktor"</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
 <tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Setup)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes, genres and keys you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
 <tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from the data folder's <code>rekordbox-backups/</code>. Loading a tempo view and switching back aren't undone this way: see the tempo view row.</td></tr>
+<tr><td>Repaired stem links in Traktor</td><td><b>Undo the stem repair</b> (Setup)</td><td><code>stems --undo</code></td><td>Gives the stem files their old names back and restores collection.nml. Traktor must be closed. Refuses if Traktor saved the file since; <code>--force</code> restores all the same and loses what Traktor saved. Stems sent to the Trash aren't part of it: put them back from the Trash.</td></tr>
 <tr><td>Wrote hype into Comment</td><td><b>Take it out…</b> (Setup)</td><td><code>hype --traktor --remove</code></td><td>Takes only the Hype part out of Comment; your own text stays.</td></tr>
 <tr><td>Changed one track with <b>✎ Edit</b></td><td><b>Undo</b> under the track, right after saving</td><td><code>edit "&lt;track&gt;" --clear colour</code> (or <code>genre</code>, <code>hype</code>, <code>bpm</code>), or <code>traktor --undo</code></td><td>The DJ app must be closed. A backup is made first; <code>--clear</code> goes back to the analysis, <code>traktor --undo</code> to the backup.</td></tr>
 <tr><td>Wrote a set or crates as playlists in a terminal</td><td>(terminal only; crates from <b>Sync everything</b> go with <b>Undo sync…</b>)</td><td><code>set --remove "&lt;name&gt;"</code> / <code>crates --remove</code></td><td>The DJ app must be closed. Takes out only those playlists, so it works while a tempo view is loaded too; the folder goes when it's empty. In Traktor, <code>traktor --undo</code> doesn't undo these.</td></tr>
@@ -907,6 +936,7 @@
   <li>change a colour you set yourself, unless you ask: <b>Recolour clear disagreements</b>, colours you mark on the Colours tab, <b>✎ Edit</b>, a copy from the other DJ app, or <code>--overwrite-colors</code> in a terminal (a tempo view only changes them until you switch back)</li>
   <li>touch cue points or beat grids you didn't approve a change to (a copy from the other DJ app only adds its hot cues into free slots), play counts or your own playlists</li>
   <li>change your own text in Comment: hype is added after it and taken out again on its own</li>
+  <li>delete a stem file: the stem repair only renames them, and only the left-over ones you tick go to the Trash</li>
   <li>write to your DJ app while it's running</li>
   <li>save a Traktor collection that wouldn't be valid XML</li>
 </ul>
@@ -955,6 +985,7 @@
 <thead><tr><th>You see</th><th>What to do</th></tr></thead>
 <tbody>
 <tr><td>Mac: "Apple could not verify …" the first time you open the app</td><td>It isn't signed with a paid Apple certificate. Press <b>Done</b>, then <b>System Settings → Privacy &amp; Security</b>, scroll down, <b>Open Anyway</b> (on macOS 14: right-click the app, <b>Open</b>). Only the first time</td></tr>
+<tr><td>Traktor shows a track without stems, although you made them</td><td>The stem is probably still on disk under its old name: see <a href="#stems">Traktor lost my stems</a></td></tr>
 <tr><td>Windows: "Windows protected your PC" when you run the setup</td><td>It isn't signed with a paid Microsoft certificate. Choose <b>More info → Run anyway</b></td></tr>
 <tr><td>The page is empty after installing, but you used 1.x</td><td>1.x kept its data in its zip folder's <code>data/</code>. Quit the analyzer, copy everything in that <code>data/</code> into the <a href="#storage">data folder</a>, and start it again (README's <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#updating">Updating</a>, "From 1.x")</td></tr>
 <tr><td>"Traktor is running. Quit Traktor first" (or Rekordbox)</td><td>Quit the DJ app fully (⌘Q on a Mac), then press <b>Check again</b> in the dialog (or run the command again)</td></tr>

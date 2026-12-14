@@ -301,6 +301,14 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   edits the log's one text node (`logEdit`), so Stop keeps its focus and a selection stays. A job that can't start: `JOB.startErr`.
   `jobResumes(j)`: whether a stopped job may say it carries on. `rerenderSetup()` keeps the focused element (by id); a field's typed text
   must live in `SF`. After a Retrain button's job: `retrained()`, never `route()` (it jumps to the top).
+- Stem links (2.1.0; `stems` command, docs/notes/core.md "Generated stems"): Setup's row (`W.stems`, under "More ways to
+  write" on Simple) shows when /api/setup's `stems` is set (Traktor's stems folder is there; `stems.undo`: the last fix
+  can be undone, its own Undo row). "Check and repair…" = `stemsDialog()` (setup.js): GET /api/stems (`stems::check_route`,
+  the check with no writes), a tick per clear move, a radio per unclear orphan with "leave it" picked, then
+  `writeDialog("stems_fix", { only: ["OLD=NEW", …] })`. jobs.rs always passes `--only=` (empty: only the flags), so no
+  tick never means every move. Left-over stems: unticked, their own `stems_trash` job, which refuses without `only`.
+  `stemsResult` (jobs-update.js) trims the check's counts from the write dialog. UNDO: stems_fix → stems_undo (in
+  SAYS_UNDONE; Recent changes offers it while stems-last.json names this collection). Test: crates/app/tests/stems.rs.
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

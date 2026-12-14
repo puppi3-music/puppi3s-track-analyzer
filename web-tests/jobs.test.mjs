@@ -104,7 +104,7 @@ async function dialog(action, options, st, answers) {
   };
   const dlg = { addEventListener() {}, querySelector: el, querySelectorAll: () => [], showModal() {}, close() {}, remove() {}, set innerHTML(h) { html = h; for (const k in on) delete on[k]; } };
   const box = vm.createContext({ document: { createElement: () => dlg, body: { appendChild() {} } }, esc: x => String(x ?? ""), forPage: String, confirm: () => true, S: {}, SETUP: st, JOB: { listeners: new Set() },
-    getSetup: async () => st, getTracks: async () => {}, DJ: () => "Traktor", nothingToDo: () => false, resultSummary: () => "", colourResult: (_, r) => r, undoTable() {}, restartApp() {},
+    getSetup: async () => st, getTracks: async () => {}, DJ: () => "Traktor", nothingToDo: () => false, resultSummary: () => "", colourResult: (_, r) => r, stemsResult: (_, r) => r, undoTable() {}, restartApp() {},
     startJob: async (a, o, dry) => { started.push([a, plain(o), dry]); return answers.shift(); }, rerenderSetup: () => again.push("setup"), recentChanges: () => again.push("changes") });
   vm.runInContext(part("jobs-update", "const TOUCHES_TRAKTOR =", "// ---------- updating the app"), box);
   vm.runInContext("writeDialog", box)(action, options);

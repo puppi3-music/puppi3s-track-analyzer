@@ -182,7 +182,8 @@ const LABELS = { would_write: "files that would get a new tag", written: "files 
   skipped_changed_since: "left alone: changed in the meantime", changed_since: "left alone: changed in the meantime", skipped_file_tags_changed: "left alone: their files' tags were edited since Traktor read them",
   get not_in_collection() { return `left out: not in ${DJ()}`; }, not_in_rekordbox: "left out: not in Rekordbox", get not_in_this_app() { return `left out: not in ${DJ()}`; }, errors: "files that couldn't be written",
   file_times_refreshed: "tracks whose file time Traktor gets again, so a deck load doesn't re-read their tags", view_values_back: "tracks given the tempo view's values back",
-  view_values_back_tracks: "given back", left_alone_file_tags_edited: "left alone: their files' tags were edited since Traktor read them", left_alone_tracks: "left alone" };
+  view_values_back_tracks: "given back", flags_set: "stems flags set", moved_back: "stem files back under their old names",
+  would_trash: "stem files that go to the Trash", trashed: "stem files sent to the Trash", left_alone_file_tags_edited: "left alone: their files' tags were edited since Traktor read them", left_alone_tracks: "left alone" };
 // the counts a table of the changes doesn't say: what was left alone, and what went wrong
 const LEFT = /^((would_)?mark(ed)?_up_to_date$|errors$|missing$|skipped|left_alone|not_in|kept_|changed_since$|colours_kept$|(genre|colour)_held$)/;
 const human = k => LABELS[k] || k.replace(/_/g, " ");
@@ -190,6 +191,14 @@ function exampleText(x) {
   return typeof x === "string" ? x : Object.entries(x).map(([k, v]) => k === "file" ? v : `${k}: ${v}`).join(" · ");
 }
 // a recolour's result without what the colour review says about the model
+// a stem repair's result without the check's counts (the dialog before it showed them): what it changes
+const STEMS_SAID = { stems_fix: ["track_changes", "relinked", "flags_set"], stems_undo: ["moved_back"], stems_trash: ["would_trash", "trashed"] };
+const stemsResult = (act, r) => {
+  if (!STEMS_SAID[act] || !r) return r;
+  const out = Object.fromEntries(Object.entries(r).filter(([k]) => STEMS_SAID[act].includes(k) || ["dry_run", "changed", "backup"].includes(k)));
+  if (r.failed?.length) out.warning = `Couldn't move ${r.failed.length === 1 ? "this one" : "these"} to the Trash: ${r.failed.join("; ")}`;
+  return out;
+};
 const colourResult = (act, r) => { if (!/^colors_(write_marked|recolour)$/.test(act) || !r) return r; const { note, accuracy, apply_threshold, always_kept, marked, ...rest } = r; return rest; };
 function resultSummary(r, depth = 0, act = "", dry = true) {
   if (!r || typeof r !== "object") return r ? `<div>${esc(r)}</div>` : "";
@@ -276,7 +285,7 @@ function nothingToDo(r) {  // as the CLI's say_if_nothing
   const counts = ["written", "would_write", "would_mark_up_to_date", "marked_up_to_date", "restored", "would_restore", "top_genre_changed"].filter(k => k in r).map(k => r[k]);
   return (flags.length && !flags.some(Boolean)) || (!flags.length && counts.length && !counts.some(Boolean));
 }
-const TOUCHES_TRAKTOR = new Set(["restamp", "names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo", "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native", "tempo_switch", "tempo_switch_undo"]);
+const TOUCHES_TRAKTOR = new Set(["restamp", "stems_fix", "stems_undo", "names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo", "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native", "tempo_switch", "tempo_switch_undo"]);
 const NAMES = new Set(["names", "names_undo"]);  // file tags, plus Traktor's stamps
 const NO_PREVIEW = new Set(["traktor_undo", "sync_undo", "copy_undo"]);
 const MULTI = new Set(["sync", "copy"]);  // several steps: the preview ticks which to write
@@ -324,9 +333,12 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
     const open = j.traktor_running && TOUCHES_TRAKTOR.has(act), nothing = nothingToDo(j.result);
     if (act === action) seen?.(j.result);
     show(`${nothing ? `<div><b>Nothing would change:</b> everything is already up to date.</div>` : `<div class="small muted">Preview, nothing written yet:</div>`}
-      ${MULTI.has(act) && !nothing ? syncSteps(j.result, st, act === "copy") : resultSummary(colourResult(act, j.result), 0, act)}${open && !nothing ? OPEN_WARN : ""}
+      ${MULTI.has(act) && !nothing ? syncSteps(j.result, st, act === "copy") : resultSummary(colourResult(act, stemsResult(act, j.result)), 0, act)}${open && !nothing ? OPEN_WARN : ""}
       ${!nothing && j.result?.from && j.result?.to ? `<div><b>${act === "update_undo" ? "Back to" : "From"} version ${esc(j.result.from)} to ${esc(j.result.to)}.</b></div>` : ""}
       ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `${act === "names" ? "Tags that already have something in them are left alone, and you can undo this here afterwards." : "Names you changed since are left alone."}${DJ() === "Traktor" ? ` Traktor's collection is backed up first.${j.result?.track_changes?.some(f => f.changes.some(c => c.in === "Traktor")) ? " The names Traktor shows change only where the table says <b>In Traktor</b>." : " The names Traktor shows stay as they are."}` : ""}`
+        : act === "stems_fix" ? "The stem files are renamed in their folder, never copied or deleted, and Traktor's collection is backed up first: you can undo both here afterwards."
+        : act === "stems_undo" ? "The stem files get their old names back and Traktor's collection goes back to before the repair. It refuses if Traktor saved the collection since."
+        : act === "stems_trash" ? "They go to the Trash, where you can drag one back out if you need it. Traktor's collection doesn't change."
         : TOUCHES_TRAKTOR.has(act) ? `A backup of ${(act === "tempo_native" && st?.tempo?.loaded_app ? st.tempo.loaded_app === "Rekordbox" : st?.dj_app?.app === "rekordbox") ? "Rekordbox's library" : "Traktor's collection"} is made first, and you can undo it here afterwards.`
         : act === "update" ? "Your data folder (scans, models, training, settings) isn't touched. The app's own files are backed up first, so you can go back to this version. The page then starts again with the new version."
         : act === "update_undo" ? "The page then starts again with that version." : "The files' original tags are saved first, so you can put them back."}</div>`}`,
@@ -348,7 +360,7 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
     busy("Writing…");
     const j = await run(act, opts, false);
     // An undo refused because Traktor saved the collection since: offer to restore anyway, losing what it saved
-    const forceable = (act === "traktor_undo" || act in ONE_UNDO) && !opts.force && /--force/.test(j.error || "");
+    const forceable = (act === "traktor_undo" || act === "stems_undo" || act in ONE_UNDO) && !opts.force && /--force/.test(j.error || "");
     if (j.error) {
       if (opts.backup) { SETUP = null; rerenderSetup(); recentChanges(); }  // another write since: the card and Setup's row show it
       show(`<div class="err">${esc(forPage(j.error))}</div>`,
@@ -363,8 +375,8 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
     // this write's own: one that made no backup left the DJ app alone, and the plain undo would take an earlier change back
     const undo = (act === "colors_write_marked" && !r.undo) || (j.undo === "traktor_undo" && !backup) ? null : j.undo;
     if (r.restart) return restartApp((html, buttons) => show(html, buttons), r);
-    show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(colourResult(act, r), 0, act, false)}
-      ${backup ? `<div class="note">Backup: <span class="mono">${esc(backup)}</span>${undo === "traktor_undo" || undo in ONE_UNDO ? (DJ() === "Rekordbox" ? "<br>Undo works until Rekordbox changes master.db again." : "<br>Undo works until Traktor saves its collection again (it does when it quits).") : ""}</div>` : ""}
+    show(`<div style="color:var(--good)"><b>✓ Done.</b></div>${resultSummary(colourResult(act, stemsResult(act, r)), 0, act, false)}
+      ${backup ? `<div class="note">Backup: <span class="mono">${esc(backup)}</span>${undo === "traktor_undo" || undo === "stems_undo" || undo in ONE_UNDO ? (DJ() === "Rekordbox" ? "<br>Undo works until Rekordbox changes master.db again." : "<br>Undo works until Traktor saves its collection again (it does when it quits).") : ""}</div>` : ""}
       ${r.restored_from ? `<div class="note">Restored from <span class="mono">${esc(r.restored_from)}</span>.</div>` : ""}`,
       undo ? `<button data-undo>${esc(label(undo))}…</button>` : "");
     dlg.querySelector("[data-undo]")?.addEventListener("click", () => preview(undo, undo === "traktor_undo" ? { backup } : opts));

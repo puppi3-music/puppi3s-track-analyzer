@@ -228,6 +228,16 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("apply: show what would be written, change nothing"));
     }
     {
+        let p = ap.add_parser("stems", Some("check Traktor's generated stems: tracks whose stem is missing or not flagged, and stem files no track names (orphans); relink orphans to their tracks"), None, None);
+        p.add(Arg::opt(&["--nml"], "nml").help("path to collection.nml"));
+        p.add(Arg::flag(&["--fix"], "fix").help("move each orphan that matches one track (artist, title, length) to that track's stem name and set the track's stems flag, also where only the flag is missing (Traktor closed; undo: --undo)"));
+        p.add(Arg::opt(&["--only"], "only").help("--fix: only these moves, OLD=NEW pairs of stem IDs (comma-separated), also ones with more than one way; --trash: only these left-over stem IDs"));
+        p.add(Arg::flag(&["--trash"], "trash").help("send left-over orphans (no track to go to, or their track has a new stem) to the Trash"));
+        p.add(Arg::flag(&["--undo"], "undo").help("move the last fix's stems back and put collection.nml back"));
+        p.add(Arg::flag(&["--force"], "force").help("with --undo: put collection.nml back even if Traktor changed it since (loses those changes)"));
+        p.add(Arg::flag(&["--dry-run"], "dry_run").help("show what would change without touching anything"));
+    }
+    {
         let _ = ap.add_parser("regenre", Some("recompute the genres of scanned tracks from the cache (after editing dj_genres.json)"), None, None);
     }
     {

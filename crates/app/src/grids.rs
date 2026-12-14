@@ -913,7 +913,7 @@ fn stems_dir() -> Result<Option<PathBuf>, Error> {
 }
 
 /// gridfix._norm: NFKD, lower case, only a-z and 0-9.
-fn norm_name(s: &str) -> String {
+pub(super) fn norm_name(s: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     s.nfkd().flat_map(char::to_lowercase).filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect()
 }
@@ -922,7 +922,7 @@ type StemIndex = (String, usize, f64, HashMap<(String, String), PathBuf>);
 static STEM_INDEX: Mutex<Option<StemIndex>> = Mutex::new(None);
 
 /// gridfix._stem_names: a stem file's MP4 artist and title.
-fn stem_names(f: &Path) -> Option<(String, String)> {
+pub(super) fn stem_names(f: &Path) -> Option<(String, String)> {
     let t = tags::TagFile::open(f, false).ok()?;
     let Some(t) = t else { return Some((String::new(), String::new())) };
     let a = t.raw_first("\u{a9}ART").ok()?.unwrap_or_default();

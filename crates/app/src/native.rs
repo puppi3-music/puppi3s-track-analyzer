@@ -71,6 +71,7 @@ pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> ExitCode {
         "sync" => sync(ns, &say_note),
         "keys" => keys(ns, &say_note),
         "grids" => grids::grids(ns),
+        "stems" => stems::stems(ns),
         "cues" => cues::cues(ns),
         "colors" => colors::colors(ns, &say_note),
         "train" => genretrain::train(ns),
@@ -2352,6 +2353,8 @@ pub(crate) mod webart;
 pub(crate) mod webguide;
 #[path = "webhistory.rs"]
 pub(crate) mod webhistory;
+#[path = "stems.rs"]
+pub(crate) mod stems;
 #[path = "tidy.rs"]
 pub(crate) mod tidy;
 #[path = "appcmds.rs"]
