@@ -112,6 +112,11 @@ pub fn library() -> Lib {
 
 /// The made-up library for a test that starts the stand-in Traktor: no other test runs meanwhile.
 pub fn library_alone() -> Lib {
+    // under cargo-nextest, such a test runs on its own (.config/nextest.toml's group "alone")
+    if std::env::var_os("NEXTEST_RUN_ID").is_some() {
+        assert_eq!(std::env::var("NEXTEST_TEST_GROUP").as_deref(), Ok("alone"),
+                   "a test that runs the stand-in Traktor goes in .config/nextest.toml's group \"alone\"");
+    }
     build(one_traktor(true))
 }
 

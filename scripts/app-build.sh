@@ -82,10 +82,13 @@ dist() {
 suite() {
   rc=0
   if cargo nextest --version >/dev/null 2>&1; then
-    cargo nextest run --cargo-profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
-    cargo nextest run --cargo-profile "$profile" --no-fail-fast --workspace --exclude app || rc=1
-    cargo test --profile "$profile" --doc --workspace --exclude app || rc=1
+    # TEST_PARTITION=count:K/N: only part K of N (tests.yml splits Windows over two runners); doctests in part 1
+    part=${TEST_PARTITION:-}
+    cargo nextest run --cargo-profile "$profile" --no-fail-fast ${part:+--partition "$part"} -p app --features tf,stand-in || rc=1
+    cargo nextest run --cargo-profile "$profile" --no-fail-fast ${part:+--partition "$part"} --workspace --exclude app || rc=1
+    case "$part" in ""|count:1/*) cargo test --profile "$profile" --doc --workspace --exclude app || rc=1 ;; esac
   else
+    [ -z "${TEST_PARTITION:-}" ] || { echo "TEST_PARTITION needs cargo-nextest" >&2; return 1; }
     cargo test --profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
     cargo test --profile "$profile" --no-fail-fast --workspace --exclude app || rc=1
   fi
