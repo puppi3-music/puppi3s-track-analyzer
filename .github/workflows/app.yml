@@ -39,7 +39,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.systems || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]') }}
+        # run as itself (a push or pull request): Linux and Windows, macOS being macos-app.yml's (its own run, with a
+        # watchdog); called by release.yml, dev.yml or a gate without systems: all three
+        include: ${{ fromJSON(inputs.systems || (github.workflow == 'app' && '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # Cargo.toml's release-test profile (release with incremental builds), except when release.yml asks for release

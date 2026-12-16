@@ -1,12 +1,13 @@
-# Runs a tests or app run's jobs again, once, when GitHub had no runner for them: "The job was not acquired by Runner
-# of type hosted even after multiple attempts" (macOS arm64 runners, at busy times, after 15 minutes in the queue).
+# Runs a run's jobs again, once, when GitHub had no runner for them: "The job was not acquired by Runner of type
+# hosted even after multiple attempts" (macOS arm64 runners at busy times, after 15 minutes in the queue), or the
+# macOS workflows' watchdog cancelled the run after 8 minutes without one (scripts/ci-runner-watchdog.sh's warning).
 # A job that failed or was cancelled for any other reason is left alone, so a real failure still fails.
 # GitHub runs workflow_run workflows from the default branch's copy only: this works once it is on main.
 name: retry
 
 on:
   workflow_run:
-    workflows: [tests, app]
+    workflows: [tests, app, macos tests, macos app]
     types: [completed]
 
 permissions:
@@ -24,6 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
         run: |
           set -eu
           # every job that didn't succeed, and whether GitHub's note on it says no runner took it
@@ -32,15 +34,16 @@ jobs:
           [ -n "$ids" ] || { echo "no failed or cancelled jobs"; exit 0; }
           other=0; norunner=0
           for id in $ids; do
-            if gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+            if gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' | grep -q 'not acquired by Runner\|no macOS runner within'; then
               norunner=$((norunner + 1))
             else
               other=$((other + 1))
             fi
           done
           echo "jobs no runner took: $norunner; other failed or cancelled jobs: $other"
-          # only when every failed job is a runner shortage (a cancelled sibling of a real failure isn't retried)
-          if [ "$norunner" -gt 0 ] && [ "$other" -eq 0 ]; then
+          # a runner shortage: every failed job says so, or the watchdog cancelled the run (its other jobs, never
+          # started, carry no note); a cancelled sibling of a real failure isn't retried
+          if [ "$norunner" -gt 0 ] && { [ "$other" -eq 0 ] || [ "$WORKFLOW" != "${WORKFLOW#macos}" ]; }; then
             gh run rerun "$RUN" --failed --repo "$REPO"
             echo "run $RUN started again (its failed and cancelled jobs)"
           fi

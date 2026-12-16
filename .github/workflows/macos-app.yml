@@ -1,0 +1,41 @@
+# app.yml's macOS build on its own, beside a watchdog (the reason: macos-tests.yml). No runner after 8 minutes: the
+# watchdog cancels the run and retry.yml starts it again once. app.yml alone builds Linux and Windows; release.yml,
+# dev.yml and the gates call app.yml, which there still builds all three.
+name: macos app
+
+on:
+  push:
+    branches: [main, rust-rewrite]
+    paths: ["crates/**", "dsp/**", "Cargo.*",
+            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
+            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml", ".github/workflows/macos-app.yml"]
+  pull_request:
+    paths: ["crates/**", "dsp/**", "Cargo.*",
+            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
+            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml", ".github/workflows/macos-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    uses: ./.github/workflows/app.yml
+    with:
+      systems: '[{"os":"macos-latest","name":"macos-arm64"}]'
+
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write  # gh run cancel
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci-runner-watchdog.sh
+          sparse-checkout-cone-mode: false
+      - name: Cancel the run if no macOS runner takes its job within 8 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-runner-watchdog.sh 8

@@ -11,13 +11,13 @@ on:
   workflow_dispatch:  # by hand, e.g. on one system: gh workflow run tests.yml --ref <branch> -f os='["windows-latest"]'
     inputs:
       os:
-        description: The systems to test on, as a JSON list (every one when left out)
+        description: The systems to test on, as a JSON list (Windows and Linux when left out; macOS is macos-tests.yml's)
         type: string
         required: false
   workflow_call:  # release.yml runs the same tests before a release
     inputs:
       os:
-        description: The systems to test on, as a JSON list (every one when left out)
+        description: The systems to test on, as a JSON list (Windows and Linux when left out; macOS is macos-tests.yml's)
         type: string
         required: false
 
@@ -29,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
+        # macOS: macos-tests.yml (its own run, with a watchdog); callers name their systems
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest"]') }}
         part: [1, 2]
         exclude:
           - { os: ubuntu-latest, part: 2 }
