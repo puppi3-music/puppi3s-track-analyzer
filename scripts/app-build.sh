@@ -101,14 +101,17 @@ ff="$root/target/ffmpeg-8.1"
 if [ ! -f "$ff/include/libavcodec/version.h" ]; then
   mkdir -p "$ff" && cd "$ff"
   # BtbN's builds (the repo is now FFmpeg-Builds/FFmpeg-Builds; BtbN/ redirects). Their `latest` release went
-  # missing on 2026-12-16 for hours: without it, the newest dated release's 8.1 build is used.
+  # missing on 2026-12-16 for hours: without it, the newest dated release's 8.1 build is used, found through the web
+  # pages (releases/latest redirects to its tag, expanded_assets lists its files), as the API refuses CI runners (403).
   ff_url() {  # $1 = linux64 | win64, $2 = tar.xz | zip
-    u="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-$1-gpl-shared-8.1.$2"
+    r=https://github.com/FFmpeg-Builds/FFmpeg-Builds
+    u="$r/releases/download/latest/ffmpeg-n8.1-latest-$1-gpl-shared-8.1.$2"
     if curl -fsIL -o /dev/null "$u"; then echo "$u"; return 0; fi
-    echo "BtbN's latest release has no FFmpeg 8.1 build just now: taking its newest dated release's" >&2
-    curl -fsSL "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases?per_page=5" |
-      grep -o "\"browser_download_url\": *\"[^\"]*/ffmpeg-n8\.1[^\"]*-$1-gpl-shared-8\.1\.$2\"" | head -1 |
-      sed 's/.*"\(https[^"]*\)"$/\1/'
+    tag=$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$r/releases/latest" | sed 's#.*/tag/##') || tag=
+    echo "BtbN's latest release has no FFmpeg 8.1 build just now: taking the one in their release $tag" >&2
+    p=$(curl -fsSL "$r/releases/expanded_assets/$tag" | grep -o "href=\"[^\"]*/ffmpeg-n8\.1[^\"]*-$1-gpl-shared-8\.1\.$2\"" |
+      head -1 | sed 's/^href="//; s/"$//') || p=
+    [ -n "$p" ] && echo "https://github.com$p" || echo "no FFmpeg 8.1 $1 build in BtbN's release $tag" >&2
     return 0
   }
   echo "fetching the FFmpeg 8.1 headers into $ff"
