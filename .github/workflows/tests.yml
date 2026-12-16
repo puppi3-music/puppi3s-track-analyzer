@@ -88,6 +88,9 @@ jobs:
           esac
       # the app's tests with the style analysis stood in for (crates/app/tests/common/mod.rs), then every other crate's,
       # in the build's environment (scripts/app-build.sh suite: nothing is rebuilt but the stand-in binary)
+      - uses: taiki-e/install-action@v2  # cargo-nextest: suite runs the test files side by side
+        with:
+          tool: cargo-nextest
       - name: Tests
         shell: bash
         run: sh scripts/app-build.sh suite

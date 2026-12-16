@@ -98,10 +98,10 @@ fn an_undo_from_an_old_list_leaves_a_later_write_alone() {
 #[test]
 fn a_write_and_setup_name_the_backup_the_undo_takes() {
     for rb in [false, true] {
+        let lib = scanned(); // first: its lock keeps the tests' stand-in DJ apps away
         if if rb { rekordbox_running() } else { traktor_running() } {
             continue;
         }
-        let lib = scanned();
         let file = if rb {
             let db = lib.master_db(&[], None, &[]);
             lib.choose_rekordbox(&db);
