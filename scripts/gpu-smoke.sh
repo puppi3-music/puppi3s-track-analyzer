@@ -8,16 +8,16 @@
 #   sh scripts/gpu-smoke.sh     after `sh scripts/app-build.sh suite` (which leaves the stand-in build in
 #                               target/<profile>/; APP_PROFILE as there, release when unset)
 # Fails when the download or a command fails, or WebGPU opens and then fails (didn't open, its check under 60 dB,
-# the plugin didn't load). WebGPU finding no adapter is a warning only (Dawn may skip software adapters): the CPU
-# was used, which is what the app does there.
+# the plugin didn't load). WebGPU finding no adapter fails on Linux (the runners offer one: 1414:0006 in PR #94) and
+# is a warning only on Windows (Dawn doesn't take WARP: the runners offer none, so the CPU was used, as the app does).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 profile=${APP_PROFILE:-release}
 out="$root/target/$profile"
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) exe=.exe ;;
+  MINGW*|MSYS*|CYGWIN*) exe=.exe; windows=1 ;;
   Darwin) echo "macOS has no WebGPU plugin (CoreML is its GPU; cargo test checks it): nothing to do"; exit 0 ;;
-  *) exe= ;;
+  *) exe=; windows= ;;
 esac
 app="$out/dj-track-analyzer$exe"
 [ -x "$app" ] || { echo "no $app: run sh scripts/app-build.sh suite first" >&2; exit 1; }
@@ -46,6 +46,7 @@ case "$line" in
   "Stems: WebGPU ("*) echo "WebGPU used: $line" ;;
   *"WebGPU not used: WebGPU found no GPU it can use"*)
     msg="WebGPU found no adapter on this machine; the CPU was used ($line)"
+    [ -n "$windows" ] || { echo "$msg: on Linux that's a failure (is mesa-vulkan-drivers installed?)" >&2; exit 1; }
     if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=GPU smoke check::$msg"; else echo "warning: $msg"; fi ;;
   *) echo "WebGPU wasn't used, for a reason other than no adapter: $line" >&2; exit 1 ;;
 esac

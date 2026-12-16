@@ -106,7 +106,8 @@ jobs:
         run: sh scripts/app-build.sh suite
       # The GPU layer on a runner without a GPU (2.1 stems): the WebGPU plugin downloaded as the app does (our release
       # asset), then Demucs's stand-in opened on WebGPU and checked against the CPU, on Mesa's software Vulkan (lavapipe)
-      # on Linux and D3D12's software adapter (WARP) on Windows. WebGPU finding no adapter is only a warning for now.
+      # on Linux and D3D12's software adapter (WARP) on Windows. WebGPU finding no adapter fails on Linux
+      # and is only a warning on Windows (its runners offer none).
       - name: GPU layer smoke check (Linux, Windows)
         if: runner.os != 'macOS' && matrix.part == 1 && !cancelled()
         shell: bash
