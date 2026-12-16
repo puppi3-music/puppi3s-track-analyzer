@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blind stem test</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#17181b);--card:light-dark(#fff,#212328);--ink:light-dark(#1d1e22,#ecebe7);--dim:light-dark(#62646c,#a0a3ad);--line:light-dark(#dddbd4,#363941);--on:light-dark(#0b6b57,#4cc9a8);--onink:light-dark(#fff,#10211c)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:20px 16px 110px}h1{font-size:22px;margin:0 0 4px}p{margin:0 0 14px;color:var(--dim)}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;min-height:38px}
+button[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}button:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}section h2{font-size:17px;margin:0}section p{font-size:14px;margin:2px 0 10px}
+.row{display:flex;align-items:center;gap:6px;margin:6px 0;flex-wrap:wrap}.row .v{min-width:64px;font-weight:600}.row .s{min-width:38px;padding:6px 0}.gap{width:14px}
+textarea{width:100%;font:inherit;font-size:14px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}
+footer{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+#pos{width:min(320px,40vw)}#now{min-width:150px;font-size:14px;color:var(--dim)}
+</style>
+<main><h1>Blind stem test</h1>
+<p>Each letter is a different model, shuffled again for every track. Pick a letter to hear it: the music keeps its place. Score from 1 (bad) to 5 (great). Skip anything you like. Space plays and pauses, the letter keys switch version.</p>
+<nav id="tracks"></nav><div id="body"></div></main>
+<footer><button id="play">Play</button><button id="orig">Original</button><input id="pos" type="range" min="0" max="1" step="any" value="0" aria-label="Position"><span id="now"></span><button id="copy">Copy my scores</button></footer>
+<script>
+/*DATA*/
+const $=q=>document.querySelector(q),S=JSON.parse(localStorage[ID]||'{}'),save=()=>{localStorage[ID]=JSON.stringify(S)};
+let ac,T=null,buf={},src=null,gain=null,at=0,t0=0,playing=false,cur='original',item=ITEMS[0][0];
+const el=(t,o={},...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e};
+const dur=()=>buf.original?.duration||1,now=()=>playing?(at+ac.currentTime-t0)%dur():at;
+window.got=async(n,d)=>{if(n!==T)return;const b={};await Promise.all(Object.entries(d).map(async([k,v])=>{b[k]=await ac.decodeAudioData(Uint8Array.from(atob(v),c=>c.charCodeAt(0)).buffer)}));if(n!==T)return;buf=b;draw()};
+function start(){stop();src=ac.createBufferSource();gain=ac.createGain();src.buffer=buf[cur];src.loop=true;src.connect(gain).connect(ac.destination);gain.gain.setValueAtTime(0,ac.currentTime);gain.gain.linearRampToValueAtTime(1,ac.currentTime+.012);t0=ac.currentTime;src.start(0,at);playing=true}
+function stop(){if(!src)return;at=now();gain.gain.cancelScheduledValues(ac.currentTime);gain.gain.setValueAtTime(1,ac.currentTime);gain.gain.linearRampToValueAtTime(0,ac.currentTime+.012);src.stop(ac.currentTime+.015);src=null;playing=false}
+function hear(k){if(!buf[k])return;ac.resume();if(k!=='original')item=k.split('-')[0];cur=k;start();draw()}
+function load(n){if(src)stop();ac??=new AudioContext();T=n;buf={};at=0;cur='original';draw();const s=el('script',{src:`data/${n}.js`});s.onload=()=>s.remove();document.body.append(s)}
+const btn=(txt,on,f,c='')=>{const b=el('button',{textContent:txt,className:c,onclick:f});b.setAttribute('aria-pressed',on);return b};
+function draw(){
+ $('#tracks').replaceChildren(...TRACKS.map(t=>{const n=Object.keys(S).filter(k=>k.startsWith(t.n+'|')&&!k.endsWith('note')).length;return btn(`${t.n}. ${t.name}${n?` (${n})`:''}`,t.n===T,()=>load(t.n))}));
+ $('#play').textContent=playing?'Pause':'Play';$('#orig').setAttribute('aria-pressed',cur==='original');
+ const t=TRACKS.find(t=>t.n===T);$('#now').textContent=!t?'':!buf.original?'Loading the audio…':cur==='original'?'Original':ITEMS.find(i=>i[0]===item)[1]+', '+cur.split('-')[1];
+ if(!t){$('#body').replaceChildren(el('p',{textContent:'Pick a track to start.'}));return}
+ $('#body').replaceChildren(...ITEMS.map(([id,name,hint])=>{const s=el('section',{},el('h2',{textContent:name}),el('p',{textContent:hint}));
+  for(const l of t.letters){const r=el('div',{className:'row'},btn(l,cur===`${id}-${l}`,()=>hear(`${id}-${l}`),'v'),el('span',{className:'gap'}));
+   for(let i=1;i<=5;i++){const k=`${t.n}|${id}|${l}`,b=btn(i,S[k]===i,()=>{S[k]===i?delete S[k]:S[k]=i;save();draw()},'s');b.setAttribute('aria-label',`${name} ${l}: ${i} of 5`);r.append(b)}s.append(r)}
+  const k=`${t.n}|${id}|note`,n=el('textarea',{rows:1,placeholder:'Notes (optional)',value:S[k]||''});n.oninput=()=>{n.value?S[k]=n.value:delete S[k];save()};s.append(n);return s}))}
+$('#play').onclick=()=>{if(!buf[cur])return;ac.resume();playing?stop():start();draw()};$('#orig').onclick=()=>hear('original');
+$('#pos').oninput=e=>{const p=playing;if(p)stop();at=e.target.value*dur();if(p)start()};
+$('#copy').onclick=async()=>{await navigator.clipboard.writeText(JSON.stringify(S,null,1));$('#copy').textContent='Copied';setTimeout(()=>$('#copy').textContent='Copy my scores',1500)};
+addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA'||e.metaKey||e.ctrlKey)return;if(e.key===' '){e.preventDefault();$('#play').click()}else if(e.key==='0')hear('original');else{const k=`${item}-${e.key.toUpperCase()}`;if(buf[k])hear(k)}});
+setInterval(()=>{if(playing)$('#pos').value=now()/dur()},100);draw();
+</script>
+</html>
