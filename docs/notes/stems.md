@@ -266,7 +266,8 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
 - **CI smoke check** (`scripts/gpu-smoke.sh`, tests.yml after the tests, Linux and Windows): `install webgpu` (our
   release asset, so plugin-webgpu-1 must be uploaded), `accel-probe devices`, then the stand-in build's `gpu --check`
   with `TRACK_ANALYZER_DEVICE=webgpu` on `demucs-probe stand-in`'s model. Linux installs `mesa-vulkan-drivers`
-  (lavapipe); Windows has WARP. Fails on a command failing or WebGPU not used for any reason but "found no GPU";
-  that one is a warning until a first run shows whether Dawn takes software adapters.
+  (lavapipe); Windows has WARP. Fails on a command failing or WebGPU not used. "Found no GPU" is a failure on
+  Linux (PR #94's runs found adapter 1414:0006, no name or vendor, so the app shows the ids:
+  `accel::adapter_name`) and only a warning on Windows (Dawn doesn't take WARP: the runners offer no adapter).
 - Not covered: loop parts reopening Demucs when the choice changes (`parts.rs` keeps one separator per device)
   needs a track with loop ideas, so it's left to a check on the page.

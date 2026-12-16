@@ -434,6 +434,17 @@ fn webgpu_device(env: &'static Environment) -> Result<ort::device::Device<'stati
     env.devices().find(|d| d.ep().is_ok_and(|n| n == PLUGIN_EP)).ok_or_else(|| format!("WebGPU found no GPU it can use{hint}"))
 }
 
+/// The name the app shows for a WebGPU adapter: ONNX Runtime's Description, else the Mac's chip, else the vendor's
+/// name, else (Linux CI's Dawn gives neither: it showed "WebGPU ( GPU)") the PCI vendor:device id, "GPU 1414:0006".
+fn adapter_name(desc: Option<&str>, vendor: &str, vendor_id: u32, device_id: u32, mac: impl FnOnce() -> String) -> String {
+    match desc.map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => d.to_string(),
+        None if vendor == "Apple" => mac(),
+        None if !vendor.trim().is_empty() => format!("{} GPU", vendor.trim()),
+        None => format!("GPU {vendor_id:04x}:{device_id:04x}"),
+    }
+}
+
 /// The adapter and fingerprint, or why there's no WebGPU here (not remembered).
 fn webgpu_probe(cfg: &Config) -> Result<(String, String), String> {
     plugin(cfg)?;
@@ -447,11 +458,8 @@ fn webgpu_probe(cfg: &Config) -> Result<(String, String), String> {
         .map(|(_, v)| v)
         .unwrap_or_default();
     let vendor = hw.vendor().unwrap_or("").to_string();
-    let adapter = match meta.iter().find(|(k, _)| k == "Description") {
-        Some((_, v)) => v.clone(),
-        None if vendor == "Apple" => mac_chip(),
-        None => format!("{vendor} GPU"),
-    };
+    let desc = meta.iter().find(|(k, _)| k == "Description").map(|(_, v)| v.as_str());
+    let adapter = adapter_name(desc, &vendor, vendor_id, hw.id(), mac_chip);
     let meta: Vec<String> = meta.iter().map(|(k, v)| format!("{k}={v}")).collect();
     let fp = format!(
         "{} | {} | plugin {plugin} | {vendor} {vendor_id:04x}:{:04x} | {}",
@@ -781,6 +789,16 @@ mod tests {
         assert_eq!(bundle_id("<key>CFBundleIdentifier</key>\n\t<string>../x</string>"), None);
         assert_eq!(bundle_id("<key>CFBundleIdentifier</key><string>a/b</string>"), None);
         assert_eq!(bundle_id("<key>CFBundleName</key><string>x</string>"), None);
+    }
+
+    #[test]
+    fn adapter_names() {
+        let mac = || "Apple M1 Pro".to_string();
+        assert_eq!(adapter_name(Some("NVIDIA RTX 4070"), "NVIDIA", 0x10de, 0x2786, mac), "NVIDIA RTX 4070");
+        assert_eq!(adapter_name(None, "Apple", 0x106b, 0, mac), "Apple M1 Pro");
+        assert_eq!(adapter_name(Some(" "), "Intel", 0x8086, 0x46a6, mac), "Intel GPU");
+        assert_eq!(adapter_name(None, "", 0x1414, 0x6, mac), "GPU 1414:0006");
+        assert_eq!(adapter_name(Some(""), " ", 0x10005, 0, mac), "GPU 10005:0000");
     }
 
     #[test]
