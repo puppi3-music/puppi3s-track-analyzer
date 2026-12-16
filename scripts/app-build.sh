@@ -8,7 +8,8 @@
 # else the data folder's download) at the first model. Windows also gets the VC++ 2015-2022 runtime
 # beside it (MSVC's redist folder: msvcp140, vcruntime140, vcruntime140_1), which Google's tensorflow.dll imports.
 # target/app-dist/ then holds what the release zip's bin/<system>/ gets: the binary and those libraries.
-# Headers: Homebrew's ffmpeg@8 bottle on a Mac, else BtbN's FFmpeg 8.1 shared build (only include/), each checked
+# Headers: Homebrew's ffmpeg@8 bottle on a Mac, else BtbN's FFmpeg 8.1 shared build (only include/; its `latest`
+# release, else its newest dated one), each checked
 # against PyAV's libavcodec major.minor.
 #   sh scripts/app-build.sh          build target/release/dj-track-analyzer[.exe]
 #   sh scripts/app-build.sh test     also cargo test -p app (app.yml: the tests that need no stand-in)
@@ -99,12 +100,22 @@ ff="$root/target/ffmpeg-8.1"
 
 if [ ! -f "$ff/include/libavcodec/version.h" ]; then
   mkdir -p "$ff" && cd "$ff"
-  base=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
+  # BtbN's builds (the repo is now FFmpeg-Builds/FFmpeg-Builds; BtbN/ redirects). Their `latest` release went
+  # missing on 2026-12-16 for hours: without it, the newest dated release's 8.1 build is used.
+  ff_url() {  # $1 = linux64 | win64, $2 = tar.xz | zip
+    u="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-$1-gpl-shared-8.1.$2"
+    if curl -fsIL -o /dev/null "$u"; then echo "$u"; return 0; fi
+    echo "BtbN's latest release has no FFmpeg 8.1 build just now: taking its newest dated release's" >&2
+    curl -fsSL "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases?per_page=5" |
+      grep -o "\"browser_download_url\": *\"[^\"]*/ffmpeg-n8\.1[^\"]*-$1-gpl-shared-8\.1\.$2\"" | head -1 |
+      sed 's/.*"\(https[^"]*\)"$/\1/'
+    return 0
+  }
   echo "fetching the FFmpeg 8.1 headers into $ff"
   if [ "$os" = linux ]; then
-    curl -fsSL "$base/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz" | tar xJ --strip-components=1 --wildcards '*/include/*'
+    curl -fsSL "$(ff_url linux64 tar.xz)" | tar xJ --strip-components=1 --wildcards '*/include/*'
   else
-    curl -fsSL -o h.zip "$base/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip"
+    curl -fsSL -o h.zip "$(ff_url win64 zip)"
     # only include/ kept;
     # an include/ already there (rust-cache restores target/ffmpeg-8.1's folders without their headers) goes first,
     # or mv would put the new one inside it
