@@ -43,9 +43,10 @@ computers that don't have it installed: the binary and TensorFlow's library use 
 | [Essentia's models](https://essentia.upf.edu/models/): EffNet-Discogs, MAEST and the style, mood and instrument heads on them, downloaded by Setup (an unchanged copy with Essentia's LICENSE is the [`models-essentia-1` release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-essentia-1); that LICENSE's title says NoDerivatives while it links BY-NC-SA, and the copy is unchanged, so it's allowed either way) | Music Technology Group, Universitat Pompeu Fabra | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): **non-commercial use only** (MTG licenses them for other uses) |
 | [TensorFlow](https://www.tensorflow.org) 2.15.0, which runs those models: on a Mac Google's `tensorflow-macos` package from PyPI, on Linux and Windows Google's own C library build | Google | Apache-2.0 |
 | [Demucs](https://github.com/facebookresearch/demucs) htdemucs weights, exported to ONNX (`dsp/demucs_export.py`) and published with this project's releases (`models-demucs-1`) | Meta Platforms, Inc. (Alexandre Défossez) | Code: MIT. **Weights: no clear licence.** [Its author says](https://github.com/adefossez/demucs#license) the MIT licence covers the code only, and that he can't grant one for the weights because of the music they were trained on |
+| Microsoft's [WebGPU plugin for ONNX Runtime](https://pypi.org/project/onnxruntime-ep-webgpu/) 0.6.0, for stems on the GPU, on Linux and Windows only, the first time a stems model would use the GPU: unchanged files from its PyPI wheels, published with this project's releases (`plugin-webgpu-1`, made by `scripts/webgpu_plugin_zips.py`). On Windows it includes the [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) (`dxcompiler.dll`) but not the wheel's `D3D12/` folder (the preview DirectX 12 Agility SDK, whose licence doesn't allow passing it on) | Microsoft | MIT (its third-party notices in the download); the shader compiler: University of Illinois/NCSA and MIT |
 
-Each download is checked against its pinned SHA-256 and kept in the data folder's `models/`, with its licence file
-where the download has one.
+Each download is checked against its pinned SHA-256 and kept in the data folder's `models/` (the WebGPU plugin in
+`plugins/`), with its licence file where the download has one.
 
 ## Used by 1.x only
 

@@ -941,6 +941,23 @@ pub fn set_dj_app(_: &Ctx, b: &Body) -> J {
     Ok(obj(vec![("app", s(now))]))
 }
 
+/// POST /api/gpu/device {device: auto|cpu|gpu}: the Setup tab's choice of where stems are made (gpu.rs), saved in
+/// settings.json; the page's loop parts open on it from their next use. Answers /api/setup's `gpu` part again.
+pub fn set_gpu_device(_: &Ctx, b: &Body) -> J {
+    let empty = s("");
+    let v = pystr(or(get(b, "device"), &empty));
+    if !["auto", "cpu", "gpu"].contains(&v.as_str()) {
+        return value_err("The device is auto, cpu or gpu.");
+    }
+    #[cfg(feature = "ffmpeg")]
+    {
+        super::gpu::save_device(&v)?;
+        Ok(super::gpu::status())
+    }
+    #[cfg(not(feature = "ffmpeg"))]
+    crate::native::not_built("decoder (FFmpeg)")
+}
+
 /// POST /api/rekordbox/database: web.set_rekordbox_database(b), as set_collection for Rekordbox's master.db.
 pub fn set_rekordbox_database(_: &Ctx, b: &Body) -> J {
     super::webjobs::refuse_busy_exit("changing Rekordbox's database")?;

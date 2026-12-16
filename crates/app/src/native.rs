@@ -85,6 +85,10 @@ pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> ExitCode {
         "analyze" => analyze_cmd(ns, &say_note),
         #[cfg(feature = "tf")]
         "scan" => scan_cmd(ns, &say_note),
+        #[cfg(feature = "ffmpeg")]
+        "gpu" => gpu::command(ns),
+        #[cfg(not(feature = "ffmpeg"))]
+        "gpu" => not_built("decoder (FFmpeg)"),
         #[cfg(not(feature = "tf"))]
         "clips-describe" | "analyze" | "scan" => not_built("TensorFlow"),
         _ => internal(), // argparse knows no other command
@@ -1408,7 +1412,7 @@ fn models_present() -> bool {
 /// (a third element: a float, the seconds that track takes; "die"; or "note: ...", its audio_note).
 /// The models then count as there and each track scanned gets that genre and colour (a name not listed: House, Red)
 /// instead of running them. A release build (`--features tf`) has none of this.
-fn stand_in_on() -> bool {
+pub(crate) fn stand_in_on() -> bool {
     cfg!(feature = "stand-in") && std::env::var_os("DJTA_STAND_IN").is_some()
 }
 
@@ -2326,6 +2330,9 @@ mod transcode;
 
 #[path = "parts.rs"]
 mod parts;
+#[cfg(feature = "ffmpeg")]
+#[path = "gpu.rs"]
+mod gpu;
 
 #[path = "cues.rs"]
 mod cues;

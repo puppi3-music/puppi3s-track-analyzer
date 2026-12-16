@@ -168,7 +168,8 @@ impl Lib {
         c.args(args).stdin(Stdio::null());
         // nothing from your own setup (your TensorFlow too: the tests never load one)
         for k in ["TRACK_ANALYZER_CONTAINER", "TRACK_ANALYZER_TRAKTOR_CLOSED", "TRACK_ANALYZER_TENSORFLOW",
-                  "PYTHONUTF8"] {
+                  "TRACK_ANALYZER_DEVICE", "TRACK_ANALYZER_DEMUCS_DEVICE", "TRACK_ANALYZER_WEBGPU_PLUGIN", "TRACK_ANALYZER_ACCEL_FAIL",
+                  "TRACK_ANALYZER_DEMUCS_MODEL", "PYTHONUTF8"] {
             c.env_remove(k);
         }
         c.env("HOME", &self.home).env("USERPROFILE", &self.home).env("TRACK_ANALYZER_HOME", &self.data)

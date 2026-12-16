@@ -89,3 +89,184 @@ the score against each item's mean, over the 55 items scored for every version:
   either. SW's lead in drums and bass matches its SDR.
 - Scorer's notes: on tracks without vocals every version leaves some sound in vocals; SC-Former puts drums in other and
   vocals, and synth in vocals.
+
+## Devices (Phase 1, 2026-12-15)
+
+ONNX Runtime 1.32 (Python), the networks only (each model's STFT stays outside), fp32, one chunk at batch 1, after the
+first run, on an Apple M1 Pro. htdemucs is `dsp/demucs_export.py`'s file (7.8 s chunk); SC-Former is
+`dsp/scformer_export.py`'s (8 s chunk), whose FFTs inside the network are matrix products, so CoreML takes the whole
+graph (1 partition, 2418 of 2418 nodes; htdemucs: 26 partitions, 1426 of 1451). SNR is against the CPU's output.
+
+| Model | CPU | WebGPU (Metal) | CoreML (CPU and GPU) | CoreML's first compile | SNR, WebGPU / CoreML |
+|---|---|---|---|---|---|
+| htdemucs | 1.27 s | 0.73 s | 0.44 s | 38 s | 73.5 / 73.3 dB |
+| SC-Former | 2.19 s | 0.73 s | 0.26 s | 10 s | 78.7 / 78.6 dB |
+
+Opening a session takes 0.35-0.46 s on every device once CoreML's cache is there; the first run after opening takes
+0.4-1 s more than later ones.
+
+A loop part separates the loop plus 4 s either side. Chunks per piece: htdemucs ceil(len / 5.85 s); SC-Former at
+twofold overlap ceil((len + 8 s) / 4 s), MSST's border padding included. Network time per piece at 126 BPM:
+
+| Loop | Piece | htdemucs CPU / WebGPU / CoreML | SC-Former CPU / WebGPU / CoreML |
+|---|---|---|---|
+| 8 bars | 23 s | 5.1 / 2.9 / 1.8 s | 17.5 / 5.8 / 2.1 s |
+| 16 bars | 38 s | 8.9 / 5.1 / 3.1 s | 26.3 / 8.8 / 3.1 s |
+| 32 bars | 69 s | 15.2 / 8.8 / 5.3 s | 43.8 / 14.6 / 5.2 s |
+
+- On CoreML the two models take the same time; on WebGPU SC-Former takes 1.7×, on the CPU 3×, because twofold
+  overlap runs every sample twice. Without overlap (ceil(len / 8 s) chunks) the CPU would take about 1.25× htdemucs.
+- CoreML is faster than WebGPU on Metal for both models: 1.7× for htdemucs, 2.8× for SC-Former.
+- GPU against CPU: 73-79 dB, well above the 60 dB the device check asks for.
+
+### The GPU layer: crate `accel` (stage 1-3, 2026-12-16)
+
+ONNX Runtime through ort 2.0.0-rc.15 (ONNX Runtime 1.31.0, pyke's static build, with CoreML on macOS) and its
+`api-22` feature, for the plugin calls. Each model asks `accel::open(Model { id, bytes, check }, Device, Config)`
+for a session and gets a `DeviceInfo` back.
+- **Order:** Auto = CoreML (macOS), WebGPU, CPU. A device asked for by name (`TRACK_ANALYZER_DEVICE`, or 2.0's
+  `TRACK_ANALYZER_DEMUCS_DEVICE`) goes first, then the same order. A device that fails to open or fails the check
+  is passed over with its reason in `DeviceInfo::fallbacks`, so work never stops because of a GPU.
+- **Check:** the first time a model meets a GPU, the model's fixed check input (Demucs: one chunk of a made-up
+  kick, bass, chord and noise) runs on that GPU and on the CPU. 60 dB is needed; htdemucs gets 89.0 dB on CoreML
+  and 89.1 dB on WebGPU (Metal).
+- **devices.json** (data folder): per model and device, ok/reason, SNR, adapter, the model's SHA-1, a fingerprint
+  (OS version, ONNX Runtime build, plugin version, GPU vendor and device ids, the driver's metadata where the OS
+  gives it: none on macOS, `Description`/driver on Windows) and the app's version. When any of them changes, the
+  device is checked again. Devices that aren't there (no plugin, not macOS) aren't remembered.
+- **During a run:** a GPU that fails is given up for that model (`accel::failed`: remembered, and skipped in that
+  process); Demucs does the chunk again on the next device.
+- **WebGPU plugin:** `TRACK_ANALYZER_WEBGPU_PLUGIN` (the file), else `<data>/plugins/webgpu-0.6.0/` (downloaded
+  there on first GPU use: "Packaging the WebGPU plugin" below). It's registered once per process, and only when
+  WebGPU is tried, so on a Mac with CoreML working it never loads. Loaded beside CoreML it prints Objective-C "class
+  implemented in both" warnings (both carry `MATStreamingSessionDelegate`); the stems were still right (89.1 dB).
+- **CoreML cache:** `~/Library/Caches/track-analyzer/coreml/<model>/<SHA-1, 16 hex>` (htdemucs 635 MB).
+- **Faked failures (tests):** `TRACK_ANALYZER_ACCEL_FAIL=<device>:<open|check|run>[,…]`.
+
+Checked on the M1 Pro against rc.11 (30 s of a track through `demucs-probe`; loop parts from `parts_numbers`, an
+ignored test in crates/app/src/parts.rs that prints one track's numbers):
+
+| | rc.11 | rc.15 |
+|---|---|---|
+| CPU: open / whole run | 0.3 / 9.1 s | 0.5 / 9.0 s |
+| CPU stems against rc.11's CPU | | 122.4 dB (max 7e-6) |
+| CoreML stems against rc.11's CoreML | | 112.1 dB |
+| Loop-part numbers, CoreML | | all 576 the same |
+| Loop-part numbers, CPU | | 575 the same, one 7.0 → 7.1 (a rounding step) |
+
+
+### Probing a machine (stage 1-4, 2026-12-16)
+
+`sh scripts/accel-probe.sh [MODEL.onnx …]` builds `accel-probe` (crates/accel/src/bin), fetches the WebGPU plugin
+for the OS from PyPI (sha256 pinned) into logs/accel-probe/plugin/, and saves to logs/accel-probe/<host>.txt:
+- `accel-probe devices`: the OS, ONNX Runtime's build, the plugin (loaded or why not), every device ONNX Runtime
+  sees (`accel::machine_report`), and each GPU's adapter and devices.json fingerprint.
+- `accel-probe check MODEL`: each device as the app opens it (`accel::open`, nothing remembered), the first run and
+  the median of 3 more. Input: fixed seeded noise (0.1 RMS) in each input's shape, so any model works; the SNR is
+  on that noise, not on music (Demucs' own check gets 89 dB, noise 75).
+
+M1 Pro (macOS 27.2.1, ONNX Runtime 1.31.0, plugin 0.6.0): ONNX Runtime lists CPU, CoreML twice (GPU and NPU) and,
+with the plugin, WebGPU (Apple 106b, no driver metadata). Warm run per chunk:
+
+| Model | CoreML | WebGPU | CPU | SNR vs CPU, CoreML / WebGPU |
+|---|---|---|---|---|
+| htdemucs | 0.46 s | 0.73 s | 1.31 s | 75.2 / 75.4 dB |
+| SC-Former | 0.26 s | 0.73 s | 2.19 s | 74.9 / 74.9 dB |
+
+Found while probing:
+- ONNX Runtime reads a relative plugin path from the binary's folder, not the working one: `plugin_path` now makes
+  it absolute.
+- macOS keeps a second CoreML compile per program, in `~/Library/Caches/<program name>/com.apple.e5rt.e5bundlecache`
+  (the app's: 798 MB; ours beside it: htdemucs 635 MB, SC-Former 218 MB). A program it hasn't seen compiles again
+  (htdemucs: 34 s open with our cache there, 3.4 s after). Disk cost to show or clean in 1-6/1-7.
+
+### Packaging the WebGPU plugin (stage 1-5, 2026-12-16)
+
+Decided: no plugin on the Mac (CoreML is faster for both models; a developer can still set
+`TRACK_ANALYZER_WEBGPU_PLUGIN`). Linux and Windows download it **the first time a stems model opens with a device
+order that tries WebGPU before the CPU** (Auto or WebGPU; a forced CPU never fetches it), at the moment Demucs
+itself is fetched: `crates/app/src/gpu.rs` (`config`, `fetch_plugin`), through `tflib::install` (curl, SHA-256,
+unpacked into `<folder>.part/` and renamed when whole). A failed download is the reason WebGPU is passed over
+(`accel::Config::plugin_missing`), the CPU is used, and the next open tries again. `setup` doesn't fetch it; 1-6
+adds its state and a button to the Setup tab. Other versions' `plugins/webgpu-*` folders are removed after an
+install.
+
+Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per system, made the same bytes every run by
+`python3 -I scripts/webgpu_plugin_zips.py` (wheels and DXC's licence SHA-256 pinned in it; the zips' in
+`library::model_files::WEBGPU_*`):
+
+| Zip | Download | Files |
+|---|---|---|
+| `webgpu-plugin-0.6.0-linux-x86_64.zip` | 7.2 MB | `libonnxruntime_providers_webgpu.so` 17.4 MB, LICENSE, ThirdPartyNotices.txt, README.txt |
+| `webgpu-plugin-0.6.0-windows-x86_64.zip` | 13.8 MB | `onnxruntime_providers_webgpu.dll` 14.0 MB, `dxcompiler.dll` 18.0 MB (DXC 1.8.2502), LICENSE, ThirdPartyNotices.txt, LICENSE-DXC.txt, README.txt |
+
+- **Left out on Windows: the wheel's `D3D12/`.** `D3D12Core.dll` is the DirectX 12 Agility SDK 1.721.3-preview,
+  under Microsoft's pre-release DirectX licence: 4e forbids sharing, publishing or distributing it or offering it
+  stand-alone, and the licence ends 30 days after the final release. (The wheel's MIT LICENSE and
+  ThirdPartyNotices cover neither it nor DXC.) Its README also says the preview only switches on in Windows
+  Developer Mode, so most users would be on Windows' own D3D12 anyway. `d3d12SDKLayers.dll` (debug layer) is out
+  too. `scripts/accel-probe.sh` on Windows probes without the folder, then again with it, to see whether it matters.
+- **Linux** needs the system's Vulkan loader (`libvulkan.so.1`, dlopened by the plugin) and a Vulkan driver; without
+  them the plugin loads and finds no GPU, and the CPU is used.
+- **Docker:** compose.yaml's dev service has the GPU pass-through (`/dev/dri` + render group, or NVIDIA's
+  `graphics` capability) and the Dockerfile's base stage `libvulkan1 mesa-vulkan-drivers`, all commented out.
+- Tests: `gpu::tests` (when it's fetched; each zip holds the file accel loads), and the ignored
+  `gpu::tests::release_zips_install`, which installs both real zips through curl (`file://`) as a download does;
+  with `WEBGPU_ZIPS=github` it downloads the release assets themselves (passed 2026-12-16, after the upload).
+- **Released** 2026-12-16 as the pre-release `plugin-webgpu-1` (on `main`, like `models-demucs-1`); GitHub's
+  digests match the pinned SHA-256s.
+
+### On the page and the command line (stage 1-6, 2026-12-16)
+
+- **The choice:** settings.json `"device"`: `cpu` or `gpu` (Auto removes the key); `gpu` = CoreML on macOS, WebGPU
+  elsewhere (`Device::gpu`). `TRACK_ANALYZER_DEVICE` (or 2.0's `_DEMUCS_DEVICE`) wins; the page then greys the picker
+  and names the variable (`gpu::device` gives the device and where it came from). Loop parts reopen Demucs when the
+  choice changes (parts.rs keeps one separator per device), so the page needn't restart.
+- **The device line** (`gpu::line`) is read from devices.json (`accel::remembered`), never by opening a model: down
+  the device order, the first GPU remembered working, else the CPU with each GPU's reason; a GPU not checked yet (or
+  checked by another app version) stops the guess: "Not used yet: …" / "Checked again after the update: …". The
+  fingerprint isn't compared there (working it out loads the plugin).
+- **Plain reasons:** a failed check says "its stems didn't match the CPU's (x dB, 60 needed), so they'd come out
+  wrong"; WebGPU with no GPU names what Linux (a Vulkan driver) or Windows (DirectX 12, a current driver) needs; on
+  macOS WebGPU says it has no plugin there. A missing curl for the plugin: `no_curl("Stems on the GPU", "Download
+  plugin on the Setup tab")` (`tflib::install` takes the words).
+- **Setup tab:** step 12 "Stems on the GPU" in Extra tools: the line, Auto / CPU only / GPU (POST /api/gpu/device),
+  the plugin's state and **Download plugin** (`install webgpu`, Linux and Windows), **Check now** (`gpu --check`),
+  and on macOS the compiled models' size with **Clear compiled models…** (`gpu --clear-cache`).
+- **macOS's CoreML copy** (e5rt, `accel::e5rt_caches`: `~/Library/Caches/<program>/…`, and the bundle id's folder when
+  run from an .app) follows the binary, not the model: after a rebuild the first open took 35.7 s (htdemucs, our
+  cache there) and macOS replaced its 833 MB copy with a new 209 MB one; the next open 0.6 s. So each app update costs
+  one ~35 s compile per model on first use. Our cache dropping an old model version clears macOS's copy as well
+  (`coreml_cache` says when it did). `cargo test` binaries leave copies under `dj_track_analyzer-<hash>/` (~200 MB
+  each, dev machines only).
+
+### Tests and the CI smoke check (stage 1-7, 2026-12-16)
+
+- **Stand-in models:** `accel::onnx::Graph` writes a small ONNX model (protobuf by hand, float32, fixed shapes,
+  opset 17). `demucs::stand_in_model()` (433 bytes) has htdemucs' inputs and outputs (`mix`, `spec` → `freq`,
+  `time`), each stem a fixed share of the mix (`STAND_IN_SHARES`), part through the spectrogram branch and part
+  through the time branch, so chunking, `spec`/`ispec` and the normalization are used and the result is known: each
+  stem within 75 dB of its share through the time branch, 41-47 dB with the spectrogram's (spec drops the top bin,
+  as Demucs does). On CoreML its output is the CPU's bit for bit (CoreML hands these nodes back to the CPU, its
+  inputs being too long a side for it), so the summary says "the same as the CPU's output" there: the stand-in tests
+  the plumbing, not CoreML's numbers.
+- **crates/accel/tests/open.rs** (one test, its own process, HOME set to a temp folder for the CoreML cache): the
+  CPU asked for; WebGPU without its plugin, with the app's download error, with a missing
+  `TRACK_ANALYZER_WEBGPU_PLUGIN`; a missing device never remembered. macOS also: CoreML checked once then
+  remembered; a remembered outcome standing until the app version changes; `coreml:check` / `coreml:open` faked
+  (reason, remembered as bad, the forced device's order); a new model under the same id (own cache folder, the old
+  removed, checked again); `failed` during a run.
+- **crates/demucs/tests/stand_in.rs:** the Separator's stems on the stand-in (shares, the same every run, cancel);
+  macOS: CoreML, then `coreml:run` faked, so the first chunk is done again on the CPU, the stems equal the CPU run's,
+  and devices.json keeps the error.
+- **crates/app/tests/gpu.rs** (stand-in build: `TRACK_ANALYZER_DEMUCS_MODEL` names the model, no pin or download,
+  only while `DJTA_STAND_IN` is set): `gpu --check` on the CPU (nothing downloaded or remembered); off macOS Auto
+  with the plugin named but missing; on macOS CoreML checked then remembered, the check and the open faked to fail
+  (the command's and the Setup tab's reasons, remembered), `--clear-cache`.
+- **CI smoke check** (`scripts/gpu-smoke.sh`, tests.yml after the tests, Linux and Windows): `install webgpu` (our
+  release asset, so plugin-webgpu-1 must be uploaded), `accel-probe devices`, then the stand-in build's `gpu --check`
+  with `TRACK_ANALYZER_DEVICE=webgpu` on `demucs-probe stand-in`'s model. Linux installs `mesa-vulkan-drivers`
+  (lavapipe); Windows has WARP. Fails on a command failing or WebGPU not used for any reason but "found no GPU";
+  that one is a warning until a first run shows whether Dawn takes software adapters.
+- Not covered: loop parts reopening Demucs when the choice changes (`parts.rs` keeps one separator per device)
+  needs a track with loop ideas, so it's left to a check on the page.

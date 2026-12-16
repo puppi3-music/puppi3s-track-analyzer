@@ -10,7 +10,7 @@ from cli_spec import spec
 # command → area page. Keep in step with docs/commands/index.html's area cards.
 AREAS = {
     "colours.html": ["colors"],
-    "library.html": ["setup", "scan", "analyze", "stats", "export", "keys", "styles"],
+    "library.html": ["setup", "scan", "analyze", "stats", "export", "keys", "styles", "gpu"],
     "genres.html": ["tag", "untag", "names", "regenre", "train", "traktor", "hold", "edit"],
     "hype-sets.html": ["hype", "set", "crates"],
     "cues-grids-sync.html": ["cues", "grids", "sync", "stems"],

@@ -31,9 +31,8 @@ pub(crate) fn missing() -> String {
              (or `dj-track-analyzer setup`)")
 }
 
-/// For `setup`: when no library is found, this system's pinned download fetched into the models folder (curl, its
-/// sha256 checked), its files unpacked into `tensorflow-2.15.0.part/`, which is renamed only once all are out, and the
-/// download deleted. Ok(false): there was one already; Err: the reason, nothing half-done left in use.
+/// For `setup`: when no library is found, this system's pinned download unpacked into the models folder's
+/// `tensorflow-2.15.0/` (`install`). Ok(false): there was one already; Err: the reason, nothing half-done left in use.
 pub(super) fn ensure(log: &dyn Fn(&str)) -> Result<bool, String> {
     if found() {
         return Ok(false);
@@ -41,28 +40,36 @@ pub(super) fn ensure(log: &dyn Fn(&str)) -> Result<bool, String> {
     let Some(src) = mf::tf_source() else {
         return Err(format!("there's no TensorFlow {TF_VERSION} download for this system"));
     };
-    let folder = models();
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let name = src.url.rsplit('/').next().unwrap_or("tensorflow");
-    let archive = folder.join(name);
-    log(&format!("  download  TensorFlow {TF_VERSION} (about {} MB, once)", src.mb));
+    install(src, &models(), TF_FOLDER, &format!("TensorFlow {TF_VERSION}"), ("Setup", "Download on the Setup tab"), log)?;
+    Ok(true)
+}
+
+/// A pinned download (`src`) fetched into `parent` (curl, its sha256 checked), its files unpacked into
+/// `<folder>.part/`, which is renamed to `folder` only once all are out, and the download deleted. `what` names it
+/// in the log and errors ("TensorFlow 2.15.0"). Err: the reason, nothing half-done left in use.
+/// `again`: appcmds::no_curl's who and button, for the error when curl is missing.
+pub(super) fn install(src: &mf::Download, parent: &Path, folder: &str, what: &str, again: (&str, &str), log: &dyn Fn(&str)) -> Result<(), String> {
+    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let name = src.url.rsplit('/').next().unwrap_or("download");
+    let archive = parent.join(name);
+    log(&format!("  download  {what} (about {} MB, once)", src.mb));
     if !mf::sha256_file(&archive).is_ok_and(|h| h == src.sha256) {
         if !super::appcmds::fetch(src.url, &archive) {
-            return Err(super::appcmds::no_curl("Setup", "Download on the Setup tab")
-                .unwrap_or_else(|| format!("couldn't download TensorFlow {TF_VERSION} from {}", src.url)));
+            return Err(super::appcmds::no_curl(again.0, again.1)
+                .unwrap_or_else(|| format!("couldn't download {what} from {}", src.url)));
         }
         let h = mf::sha256_file(&archive).map_err(|e| format!("{}: {e}", archive.display()))?;
         if h != src.sha256 {
             let _ = std::fs::remove_file(&archive);
-            return Err(format!("the TensorFlow download isn't the expected file (sha256 {h}); deleted, try again"));
+            return Err(format!("the {what} download isn't the expected file (sha256 {h}); deleted, try again"));
         }
     }
     log(&format!("  unpack    {name}"));
-    let part = folder.join(format!("{TF_FOLDER}.part"));
+    let part = parent.join(format!("{folder}.part"));
     let _ = std::fs::remove_dir_all(&part);
     std::fs::create_dir_all(&part).map_err(|e| format!("{}: {e}", part.display()))?;
     let res = unpack(src.pack, src.files, &archive, &part).and_then(|()| {
-        let dest = folder.join(TF_FOLDER);
+        let dest = parent.join(folder);
         let _ = std::fs::remove_dir_all(&dest);
         std::fs::rename(&part, &dest).map_err(|e| format!("{}: {e}", dest.display()))
     });
@@ -71,7 +78,7 @@ pub(super) fn ensure(log: &dyn Fn(&str)) -> Result<bool, String> {
     }
     res?;
     let _ = std::fs::remove_file(&archive);
-    Ok(true)
+    Ok(())
 }
 
 /// The wanted files (path in the archive → name in `into`) taken out of `archive`; every one must be there.
@@ -82,7 +89,7 @@ fn unpack(pack: Pack, files: &[(&str, &str)], archive: &Path, into: &Path) -> Re
             let zip = super::zipread::Zip::open(archive)?;
             for info in &zip.infos {
                 if let Some(i) = left.iter().position(|(from, _)| *from == info.filename) {
-                    zip.extract_to(info, &into.join(left[i].1))?;
+                    zip.extract_to(info, &parent_made(&into.join(left[i].1))?)?;
                     left.remove(i);
                 }
             }
@@ -92,7 +99,7 @@ fn unpack(pack: Pack, files: &[(&str, &str)], archive: &Path, into: &Path) -> Re
             tar_each(flate2::read::GzDecoder::new(std::io::BufReader::new(f)), &mut |name: &str, body: &mut dyn Read| {
                 match left.iter().position(|(from, _)| *from == name) {
                     Some(i) => {
-                        let dest = into.join(left[i].1);
+                        let dest = parent_made(&into.join(left[i].1))?;
                         let mut out = std::fs::File::create(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
                         std::io::copy(body, &mut out).map_err(|e| format!("{}: {e}", dest.display()))?;
                         left.remove(i);
@@ -107,6 +114,14 @@ fn unpack(pack: Pack, files: &[(&str, &str)], archive: &Path, into: &Path) -> Re
         None => Ok(()),
         Some((from, _)) => Err(format!("{from} isn't in {}", archive.display())),
     }
+}
+
+/// `p`, its folder made first (a wanted file's name may hold one: "D3D12/D3D12Core.dll").
+fn parent_made(p: &Path) -> Result<PathBuf, String> {
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    Ok(p.to_path_buf())
 }
 
 /// Each regular file of a tar stream (ustar, with GNU long names): `f(name, its body)`, a leading `./` dropped. A

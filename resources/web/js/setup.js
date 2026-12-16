@@ -453,6 +453,24 @@ async function pageSetup(main, at) {
      ${G.checked ? `Checked ${G.checked} of ${G.tracks}: <b>${G.off} off</b>${G.drift ? `, ${G.drift} with a BPM that drifts (not fixable by moving the grid)` : ""}${G.approved ? `, ${G.approved} fix${G.approved > 1 ? "es" : ""} approved, not written yet` : ""}.` : ""}`,
     jb("su-grids", G.checked ? "Update beat-grids" : "Check the beat grids", !G.checked && !!sc.tracks,
       (!sc.tracks || (G.checked && G.checked >= (G.tracks || 0))) && "disabled", !sc.tracks ? "" : "Checking again wouldn't change anything: every grid is checked already, none is new or changed"));
+  // Stems on the GPU (gpu.rs; docs/notes/stems.md): the device line from what the app remembers (nothing is opened to
+  // draw it), the choice (an environment variable wins), the GPU plugin (Linux, Windows) and the compiled models (macOS)
+  const GP = st.gpu, gpuStep = !GP ? "" : (() => {
+    const known = !!GP.device, C = GP.caches, cached = C ? C.ours + C.macos : 0;
+    const names = { auto: "Auto", cpu: "CPU only", gpu: `GPU (${esc(GP.gpu)})` };
+    const pick = Object.keys(names).map(v => `<label class="inline"><input type="radio" name="su-gpu" value="${v}" ${GP.choice === v ? "checked" : ""} ${GP.env ? "disabled" : ""}> ${names[v]}</label>`).join(" ");
+    const body = `Stems: <b>${esc(GP.line)}</b>${GP.why.map(w => `<br>${esc(w)}`).join("")}
+      <br>A track's loop parts (Tracks tab) are made from stems. Auto uses the GPU when its stems match the CPU's (checked once per model, driver and app version), else the CPU.
+      <div style="margin-top:6px">${pick}</div>
+      ${GP.env ? `<div>Set by <span class="mono">${esc(GP.env)}</span>, which wins over this choice.</div>` : ""}
+      ${GP.plugin ? `<div>GPU plugin (WebGPU ${esc(GP.plugin.version)}, ${GP.plugin.mb} MB download): ${GP.plugin.installed ? "downloaded" : "not downloaded yet. Auto downloads it the first time stems are made"}.</div>` : ""}
+      ${C ? `<div>Compiled models: ${cached ? `${mega(cached)} (ours ${mega(C.ours)}, macOS's copy ${mega(C.macos)})` : "none yet"}. CoreML compiles each model the first time it's used.</div>` : ""}
+      ${GP.model_ready ? "" : `<div>Check now downloads the Demucs model first.</div>`}
+      <div id="su-gpu-msg" class="err" hidden></div>`;
+    return step(known ? "done" : "todo", 12, "Stems on the GPU", body,
+      (GP.plugin && !GP.plugin.installed ? jb("su-gpu-plugin", "Download plugin") : "") + jb("su-gpu-check", "Check now", !known)
+      + (cached ? jb("su-gpu-clear", "Clear compiled models…") : ""));
+  })();
   // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview
   const w = (id, title, body, extra = "", disabled, fields = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div>
     <div class="act">${act(id, fields, `${extra}<button id="${id}" ${disabled || ""}>Preview…</button>`)}</div></div>`;
@@ -504,7 +522,7 @@ async function pageSetup(main, at) {
   const learnExtra = `<div class="card"><h3>Learn from your own work <span class="dim small">(optional)</span></h3><div class="steps">${colourStep}${cueStep}${genreStep}</div></div>
     <div class="card"><h3>Extra tools <span class="dim small">(optional)</span></h3><div class="steps">
       ${tool(8, "ffmpeg", "Plays loops and saves samples in a track's panel, keeps MP3 timing exact, and cuts mix clips.")}
-      ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}</div></div>`;
+      ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}${gpuStep}</div></div>`;
   const changes = `<div class="card" id="changes" hidden></div>`;
   const f = main.contains(document.activeElement) ? document.activeElement : null, had = f?.id && { id: f.id, from: f.selectionStart, to: f.selectionEnd };  // a redraw in place keeps the focus
   main.innerHTML = `<div class="page-head"><div><h2>Setup</h2><div class="muted">From a fresh install to everything in ${APP}. Each button runs the same command as in a terminal (shown as it runs), in the background: you can use the other tabs meanwhile.</div></div></div>
@@ -672,6 +690,17 @@ async function pageSetup(main, at) {
   on("su-grids", () => go("grids_check"));
   on("su-install-ffmpeg", () => go("install", { tool: "ffmpeg" }));
   on("su-install-rubberband", () => go("install", { tool: "rubberband" }));
+  on("su-gpu-plugin", () => go("install", { tool: "webgpu" }));
+  on("su-gpu-check", () => go("gpu_check", {}));
+  on("su-gpu-clear", () => {
+    const C = st.gpu.caches;
+    if (confirm(`Delete the compiled models (${mega(C.ours + C.macos)})?\n\nThe next stems made compile each model again: about 35-50 s, once.`)) go("gpu_clear", {});
+  });
+  main.querySelectorAll('input[name="su-gpu"]').forEach(r => r.onchange = async () => {
+    const msg = $("#su-gpu-msg");
+    try { await postJSON("/api/gpu/device", { device: r.value }); getSetup(true).then(route); }
+    catch (e) { msg.hidden = false; msg.textContent = forPage(e.message); }
+  });
   $("#su-bpm")?.addEventListener("input", e => {  // the button follows the BPM typed: a new view or new tracks for a scanned one
     const btn = $("#su-tempo"), have = T.views.includes(+e.target.value);
     if (!btn || btn.disabled) return;

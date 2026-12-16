@@ -246,9 +246,9 @@ pub enum Pack {
     TarGz,
 }
 
-/// Where this system's TensorFlow comes from: the file at its original source, pinned by its sha256, and the files
+/// A pinned download (TensorFlow, the WebGPU plugin): the file at its source, pinned by its sha256, and the files
 /// taken out of it (path in the download → name in the folder; the first is the library the binary opens).
-pub struct TfSource {
+pub struct Download {
     pub url: &'static str,
     pub sha256: &'static str,
     pub mb: u32,
@@ -258,7 +258,7 @@ pub struct TfSource {
 
 /// macOS arm64: the pinned tensorflow-macos wheel from PyPI (uv.lock's file and hash), the same library 1.x loads
 /// (Google publishes no C build for it). libtensorflow_cc finds the framework beside it (`@loader_path/` in its rpath).
-pub const TF_MACOS_ARM64: TfSource = TfSource {
+pub const TF_MACOS_ARM64: Download = Download {
     url: "https://files.pythonhosted.org/packages/eb/9f/0759e2fea4a3c48f070b64811c2c57036b46353ba87263afc810b8f4188a/tensorflow_macos-2.15.0-cp311-cp311-macosx_12_0_arm64.whl",
     sha256: "6933b6a298bcce3b302fa55c6943a2e2caba44601d0e5d0a86cae248fd90da8f",
     mb: 209,
@@ -271,7 +271,7 @@ pub const TF_MACOS_ARM64: TfSource = TfSource {
 /// Linux x86_64: Google's C library build of 2.15.0 (114 MB; the tensorflow wheel's libtensorflow_cc is 402 MB
 /// zipped). Its emb and deep rows are the wheel's bit for bit (15-5b's probe). The framework keeps its soname, found
 /// beside it through the library's `$ORIGIN` runpath.
-pub const TF_LINUX_X64: TfSource = TfSource {
+pub const TF_LINUX_X64: Download = Download {
     url: "https://storage.googleapis.com/tensorflow/libtensorflow/libtensorflow-cpu-linux-x86_64-2.15.0.tar.gz",
     sha256: "f0fd1eb5db9e4e0603f10aec289574d1decb54f73b675f0ce476fea1f05838c8",
     mb: 114,
@@ -284,7 +284,7 @@ pub const TF_LINUX_X64: TfSource = TfSource {
 /// Windows x64: Google's C library build of 2.15.0 (79 MB; no Python in it, unlike tensorflow-intel's .pyd, which
 /// imports python311.dll). Kept only if Windows CI shows the nets groups identical (15-5d). It needs the VC++
 /// 2015-2022 runtime (MSVCP140, VCRUNTIME140, VCRUNTIME140_1).
-pub const TF_WINDOWS_X64: TfSource = TfSource {
+pub const TF_WINDOWS_X64: Download = Download {
     url: "https://storage.googleapis.com/tensorflow/libtensorflow/libtensorflow-cpu-windows-x86_64-2.15.0.zip",
     sha256: "b0ba631308922083701d8d6b845b6647a264ad2a4a728b026932a93d52532941",
     mb: 79,
@@ -294,7 +294,7 @@ pub const TF_WINDOWS_X64: TfSource = TfSource {
 };
 
 /// This system's TensorFlow download, if it has one (Intel Macs: settled in 15-5d).
-pub fn tf_source() -> Option<&'static TfSource> {
+pub fn tf_source() -> Option<&'static Download> {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some(&TF_MACOS_ARM64)
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -310,6 +310,49 @@ pub fn tf_source() -> Option<&'static TfSource> {
 pub fn tf_library(models: &Path) -> Option<std::path::PathBuf> {
     let p = models.join(TF_FOLDER).join(tf_source()?.files[0].1);
     p.is_file().then_some(p)
+}
+
+// ---- Microsoft's WebGPU plugin for ONNX Runtime (2.1 stems, stage 1-5) ----------------------------------------------
+
+/// onnxruntime-ep-webgpu's version, also the folder it's unpacked into: `<data>/plugins/webgpu-0.6.0/`.
+pub const WEBGPU_VERSION: &str = "0.6.0";
+pub const WEBGPU_FOLDER: &str = "webgpu-0.6.0";
+pub const WEBGPU_TAG: &str = "plugin-webgpu-1";
+
+/// Linux x86_64: the plugin from the wheel (it loads Vulkan's libvulkan.so.1 itself, when it looks for a GPU) and
+/// its licences, zipped by scripts/webgpu_plugin_zips.py as release asset WEBGPU_TAG.
+pub const WEBGPU_LINUX_X64: Download = Download {
+    url: "https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/plugin-webgpu-1/webgpu-plugin-0.6.0-linux-x86_64.zip",
+    sha256: "e09234156a5352ab7a3ac29a39a7a5776143c1fe94d00804d1a6480ef43b952c",
+    mb: 8,
+    pack: Pack::Zip,
+    files: &[("libonnxruntime_providers_webgpu.so", "libonnxruntime_providers_webgpu.so"), ("LICENSE", "LICENSE"),
+             ("ThirdPartyNotices.txt", "ThirdPartyNotices.txt"), ("README.txt", "README.txt")],
+};
+
+/// Windows x64: the plugin and the shader compiler it loads (DXC), without the wheel's D3D12/ folder (the preview
+/// Agility SDK, which may not be passed on: the plugin uses Windows' own D3D12).
+pub const WEBGPU_WINDOWS_X64: Download = Download {
+    url: "https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/plugin-webgpu-1/webgpu-plugin-0.6.0-windows-x86_64.zip",
+    sha256: "d05873f9a530123718e70e0ecafac2bd618faeac158f05bc10c75bb51642c96d",
+    mb: 14,
+    pack: Pack::Zip,
+    files: &[("onnxruntime_providers_webgpu.dll", "onnxruntime_providers_webgpu.dll"),
+             ("dxcompiler.dll", "dxcompiler.dll"), ("LICENSE", "LICENSE"),
+             ("ThirdPartyNotices.txt", "ThirdPartyNotices.txt"), ("LICENSE-DXC.txt", "LICENSE-DXC.txt"),
+             ("README.txt", "README.txt")],
+};
+
+/// This system's plugin download; none on macOS (CoreML is faster there, and loading both prints Objective-C
+/// warnings: a developer can still point TRACK_ANALYZER_WEBGPU_PLUGIN at one).
+pub fn webgpu_source() -> Option<&'static Download> {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(&WEBGPU_LINUX_X64)
+    } else if cfg!(all(windows, target_arch = "x86_64")) {
+        Some(&WEBGPU_WINDOWS_X64)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

@@ -241,12 +241,13 @@ dj-track-analyzer tempo native --lexicon</pre></div>
   <li>The download is checked against its known SHA-256 before anything is installed.</li>
   <li>On a Mac or Linux it installs nothing and prints the command to run instead: <code>brew install rubberband</code>, or <code>sudo apt install rubberband-cli</code> (or your distribution's package manager).</li>
   <li>The Setup tab's <b>Extra tools</b> card does the same (on Linux it shows the command).</li>
+  <li><code>install webgpu</code> (Linux and Windows) downloads the GPU plugin stems use instead, into the data folder's <code>plugins/</code>; Auto also fetches it the first time stems are made. See <a href="library.html#gpu">gpu</a>.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
-<tr><td><code>TOOL</code></td><td>The tool to install. Only <code>rubberband</code> for now. Needed.</td><td class="def">none</td></tr>
+<tr><td><code>TOOL</code></td><td>The tool to install: <code>rubberband</code>, or <code>webgpu</code> (the GPU plugin for stems, Linux and Windows). Needed.</td><td class="def">none</td></tr>
 </tbody></table></div>
 
 <h2 id="all-options">All options</h2>

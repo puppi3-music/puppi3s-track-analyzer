@@ -1,7 +1,10 @@
 //! The gate's way into the crate (dsp/check_demucs.py), raw little-endian float32, channel after channel:
-//!   demucs-probe stems MODEL IN SR OUT [cpu|coreml|auto]   IN: 2 channels at SR; OUT: 4 stems x 2 channels at 44.1k
+//!   demucs-probe stems MODEL IN SR OUT [auto|cpu|coreml|webgpu]   IN: 2 channels at SR; OUT: 4 stems x 2 channels at
+//!                                                                  44.1k
 //!   demucs-probe resample IN OLD_SR NEW_SR OUT             IN/OUT: one channel
-//! Prints the device and the seconds taken on stderr.
+//!   demucs-probe stand-in OUT                              writes demucs::stand_in_model (scripts/gpu-smoke.sh)
+//! Prints the device (and why any before it wasn't used) and the seconds taken on stderr. Nothing is remembered, so
+//! every GPU is checked against the CPU; the WebGPU plugin is TRACK_ANALYZER_WEBGPU_PLUGIN's.
 
 use std::path::Path;
 use std::time::Instant;
@@ -19,24 +22,24 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let t0 = Instant::now();
     match a[0].as_str() {
+        "stand-in" => std::fs::write(&a[1], demucs::stand_in_model()).expect("write"),
         "resample" => {
             let r = demucs::resample::ResampleFrac::new(a[2].parse().unwrap(), a[3].parse().unwrap());
             write(&a[4], r.apply(&read(&a[1])));
         }
         "stems" => {
-            let dev = match a.get(5).map(String::as_str) {
-                Some("cpu") => demucs::Device::Cpu,
-                Some("coreml") => demucs::Device::CoreMl,
-                _ => demucs::Device::Auto,
-            };
-            let sep = demucs::Separator::open(Path::new(&a[1]), dev).unwrap_or_else(|e| panic!("{e}"));
+            let dev = a.get(5).and_then(|d| demucs::Device::parse(d)).unwrap_or(demucs::Device::Auto);
+            let cfg = demucs::Config { app_version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
+            let sep = demucs::Separator::open(Path::new(&a[1]), dev, &cfg).unwrap_or_else(|e| panic!("{e}"));
             let t1 = Instant::now();
             let x = read(&a[2]);
             let n = x.len() / 2;
             let x = [x[..n].to_vec(), x[n..].to_vec()];
             let st = sep.stems(&x, a[3].parse().unwrap(), &|| false).unwrap_or_else(|e| panic!("{e}"));
             write(&a[4], st.into_iter().flat_map(|s| s.into_iter().flatten()));
-            eprintln!("device {} load {:.1}s", sep.device, (t1 - t0).as_secs_f64());
+            let info = sep.info();
+            eprintln!("device {} load {:.1}s", info.device.name(), (t1 - t0).as_secs_f64());
+            eprintln!("{}", info.summary());
         }
         c => panic!("unknown {c}"),
     }

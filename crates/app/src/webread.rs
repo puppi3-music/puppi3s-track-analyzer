@@ -2570,6 +2570,11 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     st.push(("traktor_backup".into(), backup));
     st.push(("undo_backup".into(), opt_s(undo_backup)));
     st.push(("backups".into(), if app == "rekordbox" { Json::Null } else { super::tidy::row() }));
+    // stems' device (gpu.rs): the choice, the device line, the GPU plugin and the compiled models; null without the decoder
+    #[cfg(feature = "ffmpeg")]
+    st.push(("gpu".into(), super::gpu::status()));
+    #[cfg(not(feature = "ffmpeg"))]
+    st.push(("gpu".into(), Json::Null));
     st.push(("stems".into(), if app == "rekordbox" { Json::Null } else { tk::find_collection(None).map_or(Json::Null, |c| super::stems::row(&c)) }));
     let views = library::jobs::tempo_views(&home.display().to_string())?;
     let lx = read_state(&home.join(LEXICON_STATE))?;

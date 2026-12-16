@@ -1,0 +1,18 @@
+# The GPU layer (2.1 stems, Phase 1): ONNX Runtime sessions on the best device each machine has (CoreML on macOS,
+# Microsoft's WebGPU plugin, loaded at run time, everywhere; the CPU last), each GPU checked against the CPU once
+# and the outcome remembered in the data folder's devices.json. Model crates (demucs) take their sessions from here.
+[package]
+name = "accel"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+# api-22: plugin execution providers (register_ep_library, the environment's devices, with_devices)
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "api-22"] }
+sha1_smol = "=1.0.1"
+store = { path = "../store" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "api-22", "coreml"] }

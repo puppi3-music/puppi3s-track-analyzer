@@ -131,7 +131,6 @@ Crates offered under a choice of MIT or Apache-2.0 are used here under MIT. Made
 | [nano-gemm-f32](https://crates.io/crates/nano-gemm-f32) | 0.2.1 | MIT |
 | [nano-gemm-f64](https://crates.io/crates/nano-gemm-f64) | 0.2.1 | MIT |
 | [native-tls](https://crates.io/crates/native-tls) | 0.2.18 | MIT OR Apache-2.0 |
-| [ndarray](https://crates.io/crates/ndarray) | 0.17.2 | MIT OR Apache-2.0 |
 | [nom](https://crates.io/crates/nom) | 7.1.3 | MIT |
 | [ntapi](https://crates.io/crates/ntapi) | 0.4.3 | Apache-2.0 OR MIT |
 | [num-complex](https://crates.io/crates/num-complex) | 0.4.6 | MIT OR Apache-2.0 |
@@ -147,8 +146,8 @@ Crates offered under a choice of MIT or Apache-2.0 are used here under MIT. Made
 | [openssl-probe](https://crates.io/crates/openssl-probe) | 0.2.2 | MIT OR Apache-2.0 |
 | [openssl-src](https://crates.io/crates/openssl-src) | 300.6.1+3.6.3 | MIT/Apache-2.0 |
 | [openssl-sys](https://crates.io/crates/openssl-sys) | 0.9.118 | MIT |
-| [ort](https://crates.io/crates/ort) | 2.0.0-rc.11 | MIT OR Apache-2.0 |
-| [ort-sys](https://crates.io/crates/ort-sys) | 2.0.0-rc.11 | MIT OR Apache-2.0 |
+| [ort](https://crates.io/crates/ort) | 2.0.0-rc.15 | MIT OR Apache-2.0 |
+| [ort-sys](https://crates.io/crates/ort-sys) | 2.0.0-rc.15 | MIT OR Apache-2.0 |
 | [owo-colors](https://crates.io/crates/owo-colors) | 4.4.1 | MIT |
 | [paste](https://crates.io/crates/paste) | 1.0.15 | MIT OR Apache-2.0 |
 | [pem-rfc7468](https://crates.io/crates/pem-rfc7468) | 1.0.0 | Apache-2.0 OR MIT |
@@ -156,8 +155,6 @@ Crates offered under a choice of MIT or Apache-2.0 are used here under MIT. Made
 | [pin-project-lite](https://crates.io/crates/pin-project-lite) | 0.2.18 | Apache-2.0 OR MIT |
 | [pkg-config](https://crates.io/crates/pkg-config) | 0.3.34 | MIT OR Apache-2.0 |
 | [png](https://crates.io/crates/png) | 0.18.1 | MIT OR Apache-2.0 |
-| [portable-atomic](https://crates.io/crates/portable-atomic) | 1.15.0 | Apache-2.0 OR MIT |
-| [portable-atomic-util](https://crates.io/crates/portable-atomic-util) | 0.2.8 | Apache-2.0 OR MIT |
 | [primal-check](https://crates.io/crates/primal-check) | 0.3.4 | MIT OR Apache-2.0 |
 | [private-gemm-x86](https://crates.io/crates/private-gemm-x86) | 0.1.22 | MIT |
 | [proc-macro2](https://crates.io/crates/proc-macro2) | 1.0.107 | MIT OR Apache-2.0 |
@@ -4931,38 +4928,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## ndarray 0.17.2: LICENSE-MIT
-
-```text
-Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
-			  Jim Turner,
-			  and ndarray developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
 ## nom 7.1.3: LICENSE
 
 ```text
@@ -5505,7 +5470,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## ort 2.0.0-rc.11: LICENSE-MIT
+## ort 2.0.0-rc.15: LICENSE-MIT
 
 ```text
 MIT License
@@ -5532,7 +5497,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## ort-sys 2.0.0-rc.11: LICENSE-MIT
+## ort-sys 2.0.0-rc.15: LICENSE-MIT
 
 ```text
 MIT License
@@ -5736,62 +5701,6 @@ DEALINGS IN THE SOFTWARE.
 ```text
 Copyright (c) 2015 nwin
 
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-## portable-atomic 1.15.0: LICENSE-MIT
-
-```text
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-## portable-atomic-util 0.2.8: LICENSE-MIT
-
-```text
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the
