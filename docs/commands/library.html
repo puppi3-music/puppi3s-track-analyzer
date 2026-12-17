@@ -29,6 +29,7 @@
   <a class="sub" href="#export">export</a>
   <a class="sub" href="#keys">keys</a>
   <a class="sub" href="#styles">styles</a>
+  <a class="sub" href="#gpu">gpu</a>
   <a class="sub" href="#all-options">All options</a>
   <a href="genres.html">Genres and tags</a>
   <a href="hype-sets.html">Hype, sets and crates</a>
@@ -46,7 +47,7 @@
 <main>
 <div class="crumbs"><a href="index.html">Command reference</a> › Library and analysis</div>
 <h1>Library and analysis</h1>
-<p class="lede">The commands that get the models, analyse your tracks and show what came out: <a href="#setup">setup</a>, <a href="#scan">scan</a>, <a href="#analyze">analyze</a>, <a href="#stats">stats</a>, <a href="#export">export</a>, <a href="#keys">keys</a> and <a href="#styles">styles</a>. Every other area builds on a scan.</p>
+<p class="lede">The commands that get the models, analyse your tracks and show what came out: <a href="#setup">setup</a>, <a href="#scan">scan</a>, <a href="#analyze">analyze</a>, <a href="#stats">stats</a>, <a href="#export">export</a>, <a href="#keys">keys</a> and <a href="#styles">styles</a>, and <a href="#gpu">gpu</a>, which says where stems are made. Every other area builds on a scan.</p>
 
 <h2 id="before">Before you start</h2>
 <ul>
@@ -225,12 +226,39 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 </ul>
 <p>No options.</p>
 
+<h2 id="gpu"><code>gpu</code></h2>
+<p>Says which device stems are made on (a track's loop parts come from them) and why not the GPU when it isn't used, and lets you choose: Auto, the CPU only, or the GPU.</p>
+<ul class="facts">
+  <li class="ok"><b>Fine with your DJ app open</b></li>
+  <li><b>Changes:</b> <code>--use</code>: <code>settings.json</code>; <code>--check</code>: <code>devices.json</code> (and downloads); <code>--clear-cache</code>: deletes compiled models</li>
+  <li><b>Needs:</b> nothing; <code>--check</code> downloads the Demucs model (174 MB) and, on Linux and Windows, the GPU plugin, the first time</li>
+</ul>
+<div class="cmd"><pre>dj-track-analyzer gpu</pre></div>
+<div class="cmd"><pre>dj-track-analyzer gpu --use cpu</pre></div>
+<ul>
+  <li><b>Auto</b> (the default) tries the GPU first: CoreML on a Mac, WebGPU on Linux and Windows (through a plugin downloaded the first time, about 7 MB on Linux, 14 MB on Windows). The first time a model meets a GPU, its stems are compared with the CPU's on a fixed test sound; the GPU is used only when they match (60 dB or better), and the result is remembered in <code>devices.json</code> until the driver or the app's version changes. Otherwise the CPU makes them, and <code>gpu</code> says why.</li>
+  <li>The line comes from what was remembered: nothing is opened to show it. Before stems were ever made it says what the first use will do; <code>--check</code> does that now.</li>
+  <li>On a Mac, CoreML compiles each model the first time it's used (about 35-50 s), and again after each app update. The compiled models stay in <code>~/Library/Caches/track-analyzer/coreml/</code>, and macOS keeps a copy of its own in <code>~/Library/Caches/dj-track-analyzer/</code>; <code>gpu</code> shows their size.</li>
+  <li>The environment variable <code>TRACK_ANALYZER_DEVICE</code> (<code>auto</code>, <code>cpu</code>, <code>gpu</code>, <code>coreml</code> or <code>webgpu</code>) wins over the saved choice while it's set.</li>
+  <li>The Setup tab's <b>Stems on the GPU</b> step (under <b>Extra tools</b>) shows the same, with the choice and its buttons.</li>
+</ul>
+<h3>Options</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><code>--use auto|cpu|gpu</code></td><td>Saves the choice.</td><td class="def">auto</td></tr>
+<tr><td><code>--check</code></td><td>Opens Demucs as stems would, downloading what's missing, and checks the GPU against the CPU if that isn't known yet.</td><td class="def">off</td></tr>
+<tr><td><code>--clear-cache</code></td><td>macOS: deletes the compiled models (ours and macOS's copy). The next stems compile again.</td><td class="def">off</td></tr>
+</tbody></table></div>
+
 <h2 id="all-options">All options</h2>
 <p>Every option of these commands and the commands it works with.</p>
 <input class="filter" data-table="opt-table" type="search" placeholder="Filter options…" aria-label="Filter options">
 <div class="table-wrap"><table id="opt-table">
 <thead><tr><th>Option</th><th>Commands</th><th>Default</th></tr></thead>
 <tbody>
+<tr><td><code>--check</code></td><td>gpu</td><td class="def">off</td></tr>
+<tr><td><code>--clear-cache</code></td><td>gpu</td><td class="def">off</td></tr>
 <tr><td><code>--csv PATH</code></td><td>scan</td><td class="def"><code>collection.csv</code> in the data folder</td></tr>
 <tr><td><code>--exclude FOLDER</code></td><td>scan</td><td class="def">none</td></tr>
 <tr><td><code>--include-recordings</code></td><td>scan</td><td class="def">off</td></tr>
@@ -245,6 +273,7 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <tr><td><code>--segments SECONDS</code></td><td>analyze</td><td class="def">none; 120 for a mix</td></tr>
 <tr><td><code>--show N</code></td><td>keys</td><td class="def">20</td></tr>
 <tr><td><code>--traktor</code></td><td>scan</td><td class="def">off</td></tr>
+<tr><td><code>--use auto|cpu|gpu</code></td><td>gpu</td><td class="def">auto</td></tr>
 <tr><td><code>--workers N</code></td><td>scan (half the cores, at most 5), keys (all cores but two)</td><td class="def">see commands</td></tr>
 <tr><td><code>--write-tags FIELDS</code></td><td>scan</td><td class="def">off</td></tr>
 </tbody></table></div>

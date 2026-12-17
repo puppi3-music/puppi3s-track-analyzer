@@ -27,3 +27,11 @@ services:
     stdin_open: true
     tty: true
     command: bash
+    # Stems on the GPU (WebGPU over Vulkan, crates/accel) on a Linux host: uncomment the Vulkan line in the Dockerfile's
+    # base stage, rebuild, then pass the GPU in. Not on a Mac (Docker Desktop has no GPU for Linux containers).
+    # Intel or AMD (Mesa):
+    # devices: ["/dev/dri:/dev/dri"]
+    # group_add: ["109"]   # the host's render group id (/dev/dri/renderD128 is root:render): getent group render
+    # NVIDIA (needs the NVIDIA Container Toolkit; "graphics" brings its Vulkan driver into the container):
+    # deploy: {resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu, graphics]}]}}}
+    # environment: {NVIDIA_DRIVER_CAPABILITIES: "compute,graphics,utility"}

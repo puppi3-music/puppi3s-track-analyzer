@@ -1,0 +1,37 @@
+# tests.yml's macOS job on its own, beside a watchdog: GitHub's macOS arm64 runners are often all busy (a job then
+# waits 15 minutes and fails, "not acquired by Runner"), and only a whole run can be cancelled, so the macOS job has
+# this run to itself. No runner after 8 minutes: the watchdog cancels the run and retry.yml starts it again once.
+# tests.yml alone runs Windows and Linux; release.yml calls tests.yml for macOS itself.
+name: macos tests
+
+on:
+  push:
+    branches: [main, windows-port]
+    paths: ["**", "!docs/**", "!.github/**", ".github/workflows/tests.yml", ".github/workflows/macos-tests.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      os: '["macos-latest"]'
+
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write  # gh run cancel
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci-runner-watchdog.sh
+          sparse-checkout-cone-mode: false
+      - name: Cancel the run if no macOS runner takes its job within 8 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-runner-watchdog.sh 8

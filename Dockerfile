@@ -33,6 +33,10 @@ FROM --platform=linux/amd64 python:3.11.13-slim-trixie AS base
 # setup's downloads
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg rubberband-cli curl \
     && rm -rf /var/lib/apt/lists/* && mkdir -p /home/dj
+# Stems on the GPU (compose.yaml's dev service): the Vulkan loader the WebGPU plugin opens, and Mesa's Vulkan drivers
+# (Intel, AMD; lavapipe on the CPU when there's no GPU). NVIDIA's driver comes from the host instead.
+# RUN apt-get update && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
+#     && rm -rf /var/lib/apt/lists/*
 # TRACK_ANALYZER_CONTAINER: Traktor writes ask whether Traktor is closed (pgrep can't see it from here)
 ENV TRACK_ANALYZER_HOME=/data TRACK_ANALYZER_CONTAINER=1 HOME=/home/dj
 

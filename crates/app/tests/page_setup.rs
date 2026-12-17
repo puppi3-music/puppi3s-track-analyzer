@@ -233,3 +233,64 @@ fn next_step() {
     job(&web, "sync_undo", Json::Object(vec![]), false);
     assert_eq!(step(&web, "synced"), Json::Bool(true));
 }
+
+/// Stems on the GPU (gpu.rs, stage 1-6): the Setup tab's Auto / CPU / GPU saved in settings.json and read by the
+/// `gpu` command; an environment variable wins; the device line comes from devices.json without opening a model;
+/// the buttons' jobs are on the page.
+#[test]
+fn stems_device() {
+    let lib = library();
+    let web = lib.web();
+    let saved = || {
+        let t = std::fs::read_to_string(lib.data.join("settings.json")).unwrap_or_else(|_| "{}".into());
+        get(&store::pyjson::loads(&t).unwrap(), "device").cloned()
+    };
+    let st = web.get("/api/setup");
+    let gpu = at(&st, "gpu");
+    assert_eq!(get(gpu, "choice"), Some(&Json::Str("auto".into())));
+    assert_eq!(get(gpu, "env"), Some(&Json::Null));
+    assert_eq!(get(gpu, "device"), Some(&Json::Null), "nothing remembered: the first use tells");
+    assert!(matches!(get(gpu, "line"), Some(Json::Str(l)) if l.starts_with("Not used yet: ")), "{gpu:?}");
+    if cfg!(target_os = "macos") {
+        assert_eq!(get(gpu, "plugin"), Some(&Json::Null));
+        assert_eq!(get(at(gpu, "caches"), "ours"), Some(&Json::Int(0)), "HOME is the test's: no compiled models");
+    } else {
+        assert_eq!(get(at(gpu, "plugin"), "installed"), Some(&Json::Bool(false)));
+        assert_eq!(get(gpu, "caches"), Some(&Json::Null));
+    }
+
+    // the page's picker
+    let (code, r) = web.post("/api/gpu/device", &body(vec![("device", Json::Str("cpu".into()))]));
+    assert_eq!(code, 200, "{r:?}");
+    assert_eq!((get(&r, "choice"), get(&r, "line")), (Some(&Json::Str("cpu".into())), Some(&Json::Str("CPU".into()))));
+    assert_eq!(saved(), Some(Json::Str("cpu".into())));
+    let (code, _) = web.post("/api/gpu/device", &body(vec![("device", Json::Str("npu".into()))]));
+    assert_ne!(code, 200);
+    assert_eq!(saved(), Some(Json::Str("cpu".into())), "a bad value changes nothing");
+
+    // the command line reads and saves the same choice; Auto removes it
+    let out = lib.cli(&["gpu"]).out;
+    assert!(out.contains("Stems: CPU") && out.contains("Device: cpu."), "{out}");
+    lib.cli(&["gpu", "--use", "gpu"]);
+    assert_eq!(saved(), Some(Json::Str("gpu".into())));
+    lib.cli(&["gpu", "--use", "auto"]);
+    assert_eq!(saved(), None);
+    // an environment variable wins, and is named
+    let r = lib.command(&["gpu"]).env("TRACK_ANALYZER_DEVICE", "cpu").output().unwrap();
+    let out = String::from_utf8_lossy(&r.stdout);
+    assert!(out.contains("Stems: CPU") && out.contains("(from TRACK_ANALYZER_DEVICE=cpu)"), "{out}");
+
+    // a device remembered by another app version is checked again on the next use
+    let gpu_name = if cfg!(target_os = "macos") { "coreml" } else { "webgpu" };
+    std::fs::write(lib.data.join("devices.json"), format!(r#"{{"htdemucs": {{"{gpu_name}": {{"ok": true, "snr_db": 89.0, "reason": "", "adapter": "Some GPU", "sha": "x", "fingerprint": "y", "app": "0.0.1"}}}}}}"#)).unwrap();
+    if cfg!(target_os = "macos") {
+        let out = lib.cli(&["gpu", "--use", "gpu"]).out;
+        assert!(out.contains("Stems: Checked again after the update: "), "{out}");
+        lib.cli(&["gpu", "--use", "auto"]);
+    }
+
+    let (_, page) = web.request("GET", "/", None);
+    for js in [r#"go("install", { tool: "webgpu" })"#, r#"go("gpu_check", {})"#, r#"go("gpu_clear", {})"#, r#"postJSON("/api/gpu/device""#] {
+        assert!(page.contains(js), "{js}");
+    }
+}

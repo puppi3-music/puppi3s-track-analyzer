@@ -25,6 +25,9 @@ pub(super) fn parts_available() -> bool {
     if !cfg!(feature = "ffmpeg") {
         return false;
     }
+    if stand_in_model().is_some() {
+        return true;
+    }
     type Stamp = (u64, Option<std::time::SystemTime>);
     static SEEN: Mutex<Option<(Stamp, bool)>> = Mutex::new(None);
     let Ok(md) = std::fs::metadata(models().join(DEMUCS_FILE)) else { return false };
@@ -37,6 +40,24 @@ pub(super) fn parts_available() -> bool {
             *s = Some((stamp, ok));
             ok
         }
+    }
+}
+
+/// The app's tests' Demucs: in a stand-in build (native.rs `stand_in`) only, TRACK_ANALYZER_DEMUCS_MODEL names a file
+/// taken as it is, no pin and no download (demucs::stand_in_model, a few hundred bytes, for the 175 MB model).
+fn stand_in_model() -> Option<PathBuf> {
+    if !super::stand_in_on() {
+        return None;
+    }
+    std::env::var_os("TRACK_ANALYZER_DEMUCS_MODEL").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// The Demucs model's file: the models folder's, fetched first if it isn't there (or the tests' stand-in).
+pub(super) fn demucs_model(log: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    match stand_in_model() {
+        Some(p) => Ok(p),
+        None if parts_available() => Ok(models().join(DEMUCS_FILE)),
+        None => library::model_files::demucs_fetch(&models(), log),
     }
 }
 
@@ -112,20 +133,26 @@ fn sosfilt(x: &[f32]) -> Vec<f64> {
         .collect()
 }
 
-/// The loaded separator, opened once per process; the model fetched first if it isn't there.
+/// The loaded separator, opened once per process and device (the Setup tab's choice, gpu::device: a new choice
+/// opens it again on the next use, so the page needn't restart); the model fetched first if it isn't there, and the
+/// WebGPU plugin when it would be tried (gpu::config). Its device line goes to the log.
 #[cfg(feature = "ffmpeg")]
-fn separator() -> Result<&'static demucs::Separator, PyErr> {
-    static SEP: std::sync::OnceLock<Result<demucs::Separator, String>> = std::sync::OnceLock::new();
-    SEP.get_or_init(|| {
-        let p = if parts_available() {
-            models().join(DEMUCS_FILE)
-        } else {
-            library::model_files::demucs_fetch(&models(), &|m| eprintln!("{m}"))?
+fn separator() -> Result<std::sync::Arc<demucs::Separator>, PyErr> {
+    type Opened = (demucs::Device, Result<std::sync::Arc<demucs::Separator>, String>);
+    static SEP: Mutex<Option<Opened>> = Mutex::new(None);
+    let device = super::gpu::device().0;
+    let mut g = SEP.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_ref().is_none_or(|(d, _)| *d != device) {
+        let open = || -> Result<std::sync::Arc<demucs::Separator>, String> {
+            let p = demucs_model(&|m| eprintln!("{m}"))?;
+            let cfg = super::gpu::config(device, &|m| eprintln!("{m}"));
+            let sep = demucs::Separator::open(&p, device, &cfg)?;
+            eprintln!("Stems: {}", sep.info().summary());
+            Ok(std::sync::Arc::new(sep))
         };
-        demucs::Separator::open(&p, demucs::Device::from_env())
-    })
-    .as_ref()
-    .map_err(|e| format!("RuntimeError: {e}"))
+        *g = Some((device, open()));
+    }
+    g.as_ref().map(|(_, r)| r.clone()).unwrap_or_else(|| Err("not opened".into())).map_err(|e| format!("RuntimeError: {e}"))
 }
 
 /// analysis.decode(p): the stereo samples ([left, right]) at the file's own rate.
@@ -254,6 +281,28 @@ mod tests {
         x[0] = 1.0;
         let y = sosfilt(&x);
         assert_eq!(y[0], 5.222889454946034e-09);
+    }
+
+    /// Prints one track's loop-part numbers (an 8-bar and a 16-bar loop at 126 BPM), to compare before and after a
+    /// change to the separator, ONNX Runtime or the device (TRACK_ANALYZER_DEVICE):
+    /// TRACK_ANALYZER_HOME=<folder with models/htdemucs.onnx> PARTS_TRACK=<audio file>
+    /// cargo test -p app --features tf parts_numbers -- --ignored --nocapture
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    #[ignore = "needs the Demucs model and a track"]
+    fn parts_numbers() {
+        let p = std::env::var("PARTS_TRACK").expect("PARTS_TRACK");
+        let mut out = vec![];
+        let todo = [(30000.0, 8.0 * 4.0 * 60000.0 / 126.0), (90000.0, 16.0 * 4.0 * 60000.0 / 126.0)];
+        separate_parts(&p, &todo, 126.0, &|| false, &mut |_, j| {
+            out.push(j);
+            Ok(())
+        })
+        .unwrap();
+        for j in out {
+            println!("PARTS {}", store::pyjson::dumps(&j));
+        }
+        println!("DEVICE {}", separator().unwrap().info().summary());
     }
 }
 

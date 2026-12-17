@@ -26,8 +26,10 @@ details go there, never in this file.
 - Tests: `cargo test` (each crate's unit tests; `crates/app/tests/` runs the binary end to end on a made-up library
   and Traktor collection in a temp home, with a stand-in analysis behind the `stand-in` feature: scan, tag, Traktor
   and Rekordbox writes/undo, the page's API, update and Windows path rules are real). `sh scripts/app-build.sh suite`
-  runs them all as CI does (`.github/workflows/tests.yml`: Ubuntu, macOS, Windows, and each launcher started until
-  the page answers). `node --test web-tests/*.test.mjs`: the page's pure scripts (Linux in CI). docs/RUST-tests.md maps 1.x's `tests/*.py` to the Rust tests that replaced them.
+  runs them all as CI does (with cargo-nextest installed, the test files side by side) (`.github/workflows/tests.yml`: Ubuntu,
+  Windows in two halves, and each launcher started until the page answers; macOS in `macos-tests.yml`, cancelled after 8
+  minutes without a runner and rerun once by `retry.yml`). `node --test web-tests/*.test.mjs`: the page's pure scripts (Linux in CI). `scripts/gpu-smoke.sh`
+  (CI, Linux and Windows): a stand-in Demucs on the WebGPU plugin (docs/notes/stems.md). docs/RUST-tests.md maps 1.x's `tests/*.py` to the Rust tests that replaced them.
 
 ## Files
 Code is the Cargo workspace (`Cargo.toml`): `crates/*` and `dsp/`. `sh scripts/app-build.sh` builds
@@ -52,6 +54,7 @@ that ports one names it in its doc comment, so `grep -rn resolve_audio crates/` 
 | Jobs, setup, update | `app/webjobs.rs`, `appcmds.rs` (`setup`, `update`), `zipread.rs`; `library/jobs.rs`, `model_files.rs` | docs/notes/web.md |
 | Rekordbox, sync | `library/rekordbox.rs`, `rbwrite.rs`, `anlz.rs`, `plans.rs`; `app/rbsync.rs` | docs/notes/rekordbox.md, cues-grids.md |
 | Cues, grids | `app/cues.rs`, `cuetrain.rs`, `cuebars.rs`, `grids.rs`, `parts.rs`; `library/cues.rs`; `demucs` | docs/notes/cues-grids.md |
+| Stems, GPU | `accel` (ONNX Runtime sessions: CoreML, WebGPU plugin, CPU; devices.json); `demucs`; `app/gpu.rs` (plugin download, device choice, `gpu` command) | docs/notes/stems.md |
 | Keys, genres | `features/keycnn.rs`; `library/keys.rs`, `mygenres.rs`; `app/genretrain.rs`, `keypicks.rs` (keys chosen by ear); `resources/dj_genres.json` | docs/notes/keys-genres.md |
 | Tags | `tags` (mutagen's layouts byte for byte) | docs/notes/bugs.md |
 

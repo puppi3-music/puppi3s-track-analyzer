@@ -8,7 +8,8 @@
 # else the data folder's download) at the first model. Windows also gets the VC++ 2015-2022 runtime
 # beside it (MSVC's redist folder: msvcp140, vcruntime140, vcruntime140_1), which Google's tensorflow.dll imports.
 # target/app-dist/ then holds what the release zip's bin/<system>/ gets: the binary and those libraries.
-# Headers: Homebrew's ffmpeg@8 bottle on a Mac, else BtbN's FFmpeg 8.1 shared build (only include/), each checked
+# Headers: Homebrew's ffmpeg@8 bottle on a Mac, else BtbN's FFmpeg 8.1 shared build (only include/; its `latest`
+# release, else its newest dated one), each checked
 # against PyAV's libavcodec major.minor.
 #   sh scripts/app-build.sh          build target/release/dj-track-analyzer[.exe]
 #   sh scripts/app-build.sh test     also cargo test -p app (app.yml: the tests that need no stand-in)
@@ -76,10 +77,21 @@ dist() {
 # is rebuilt for it). The stand-in build replaces target/<profile>/'s binary (it acts only while DJTA_STAND_IN is set);
 # target/app-dist/ keeps the plain one.
 # Every test file and both runs, even after a failure (so one CI run shows every failing test); fails if either did.
+# With cargo-nextest installed (CI installs it) the test files run side by side, each test in its own process, where
+# cargo test runs the files one after another: the same tests (nextest skips doctests, so those run after it).
 suite() {
   rc=0
-  cargo test --profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
-  cargo test --profile "$profile" --no-fail-fast --workspace --exclude app || rc=1
+  if cargo nextest --version >/dev/null 2>&1; then
+    # TEST_PARTITION=count:K/N: only part K of N (tests.yml splits Windows over two runners); doctests in part 1
+    part=${TEST_PARTITION:-}
+    cargo nextest run --cargo-profile "$profile" --no-fail-fast ${part:+--partition "$part"} -p app --features tf,stand-in || rc=1
+    cargo nextest run --cargo-profile "$profile" --no-fail-fast ${part:+--partition "$part"} --workspace --exclude app || rc=1
+    case "$part" in ""|count:1/*) cargo test --profile "$profile" --doc --workspace --exclude app || rc=1 ;; esac
+  else
+    [ -z "${TEST_PARTITION:-}" ] || { echo "TEST_PARTITION needs cargo-nextest" >&2; return 1; }
+    cargo test --profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
+    cargo test --profile "$profile" --no-fail-fast --workspace --exclude app || rc=1
+  fi
   return $rc
 }
 vcrt=
@@ -99,12 +111,25 @@ ff="$root/target/ffmpeg-8.1"
 
 if [ ! -f "$ff/include/libavcodec/version.h" ]; then
   mkdir -p "$ff" && cd "$ff"
-  base=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
+  # BtbN's builds (the repo is now FFmpeg-Builds/FFmpeg-Builds; BtbN/ redirects). Their `latest` release went
+  # missing on 2026-12-16 for hours: without it, the newest dated release's 8.1 build is used, found through the web
+  # pages (releases/latest redirects to its tag, expanded_assets lists its files), as the API refuses CI runners (403).
+  ff_url() {  # $1 = linux64 | win64, $2 = tar.xz | zip
+    r=https://github.com/FFmpeg-Builds/FFmpeg-Builds
+    u="$r/releases/download/latest/ffmpeg-n8.1-latest-$1-gpl-shared-8.1.$2"
+    if curl -fsIL -o /dev/null "$u"; then echo "$u"; return 0; fi
+    tag=$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$r/releases/latest" | sed 's#.*/tag/##') || tag=
+    echo "BtbN's latest release has no FFmpeg 8.1 build just now: taking the one in their release $tag" >&2
+    p=$(curl -fsSL "$r/releases/expanded_assets/$tag" | grep -o "href=\"[^\"]*/ffmpeg-n8\.1[^\"]*-$1-gpl-shared-8\.1\.$2\"" |
+      head -1 | sed 's/^href="//; s/"$//') || p=
+    [ -n "$p" ] && echo "https://github.com$p" || echo "no FFmpeg 8.1 $1 build in BtbN's release $tag" >&2
+    return 0
+  }
   echo "fetching the FFmpeg 8.1 headers into $ff"
   if [ "$os" = linux ]; then
-    curl -fsSL "$base/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz" | tar xJ --strip-components=1 --wildcards '*/include/*'
+    curl -fsSL "$(ff_url linux64 tar.xz)" | tar xJ --strip-components=1 --wildcards '*/include/*'
   else
-    curl -fsSL -o h.zip "$base/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip"
+    curl -fsSL -o h.zip "$(ff_url win64 zip)"
     # only include/ kept;
     # an include/ already there (rust-cache restores target/ffmpeg-8.1's folders without their headers) goes first,
     # or mv would put the new one inside it

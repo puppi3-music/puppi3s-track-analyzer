@@ -363,6 +363,16 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   folder; 20 piled up in three days (12 GB). The folder is named by the model's SHA-1 now, the model is loaded from
   memory so the path plays no part, and folders of any other model are removed on open (`demucs::coreml_session`).
   Checked with `demucs-probe` from two paths: one compile, one folder, stems byte-identical to before.
+  Since 2.1 (`accel::coreml_cache`) the cache is `~/Library/Caches/track-analyzer/coreml/<model>/<SHA-1, 16 hex>`:
+  macOS clears the temp folder after three days unused (a 38 s recompile on the next loop part), and each model
+  removes only its own older folders. The old temp folder is removed on first use.
+- **ort 2.0.0-rc.15's `api-22` feature ran every "CPU" session on the Neural Engine** (found 2026-12-16 in 2.1's
+  GPU layer, before any release): with `api-22` on, ort's `SessionBuilder::new` sets ONNX Runtime's device policy to
+  MaxEfficiency, which on a Mac picks CoreML's fp16-only Neural Engine. htdemucs then took 19 s to open and gave
+  all NaN. Adding the CPU provider by hand doesn't undo the policy; choosing the device does (`with_devices` with
+  the environment's CPU device, or `with_auto_device(PreferCPU)`). Every accel session names its device
+  (`accel::open_cpu`, CoreML's explicit provider, WebGPU's device). After the fix, CPU stems on rc.15 match rc.11 to
+  122 dB and the loop-part numbers match (one of 576 values a rounding step apart).
 - Rust rewrite stage 14-3c-3c: `rekordbox.histories` set each play's length before leaving out the rows without a
   start time (`created_at`), so a play whose next row had none got 0 seconds (and the play before a last row without
   one never got its 420 s): `analyze --tracklist` with Rekordbox chosen never placed it. The plays without a start are

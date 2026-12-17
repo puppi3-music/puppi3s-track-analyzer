@@ -4,6 +4,7 @@
 //! DJTA_PARSE_ONLY=1) and the checks made before any work, in data folders with no tempo view, loaded ones, a path
 //! with a trailing slash and one under ~. Each runs here through the binary, which must answer the same.
 //! The temp folder was written "{tmp}" and the home folder "{~}"; this test's own are put back.
+//! A new command or option: GOLDENS_DIFF (below) lists what it changed, to check and merge.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -93,7 +94,8 @@ fn folders(worker: usize) -> Folders {
 }
 
 /// The case run through the binary in these folders: what differs from Python's answer, if anything.
-fn differs(case: &Json, f: &Folders, root: &Path) -> Option<String> {
+/// A case the binary answers differently: what to show, and the case with the binary's answer (GOLDENS_DIFF).
+fn differs(case: &Json, f: &Folders, root: &Path) -> Option<(String, Json)> {
     let argv: Vec<&str> = match field(case, "argv") {
         Json::List(v) => v.iter().map(text).collect(),
         j => panic!("argv {j:?}"),
@@ -119,7 +121,13 @@ fn differs(case: &Json, f: &Folders, root: &Path) -> Option<String> {
     let got = (r.status.code().unwrap_or(-1) as i64, norm(&r.stdout), norm(&r.stderr));
     let want = (match field(case, "code") { Json::Int(n) => *n, j => panic!("code {j:?}") },
                 text(field(case, "out")).to_string(), text(field(case, "err")).to_string());
-    (got != want).then(|| format!("{argv:?} at {columns} columns, {}:\n  python {want:?}\n  rust   {got:?}", text(field(case, "home"))))
+    (got != want).then(|| {
+        let Json::Object(mut now) = case.clone() else { unreachable!() };
+        for (k, v) in [("code", Json::Int(got.0)), ("out", Json::Str(got.1.clone())), ("err", Json::Str(got.2.clone()))] {
+            now.iter_mut().find(|e| e.0 == k).expect("a golden's field").1 = v;
+        }
+        (format!("{argv:?} at {columns} columns, {}:\n  python {want:?}\n  rust   {got:?}", text(field(case, "home"))), Json::Object(now))
+    })
 }
 
 #[test]
@@ -137,12 +145,12 @@ fn cli_answers_are_pythons() {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let workers = library::memory::fit_workers_of(cores, CASE_BYTES);
     let next = AtomicUsize::new(0);
-    let bad: Vec<String> = std::thread::scope(|sc| {
+    let bad: Vec<(String, Json)> = std::thread::scope(|sc| {
         let pool: Vec<_> = (0..workers).map(|w| {
             let (run, parse, next, root) = (&run, &parse, &next, &root);
             sc.spawn(move || {
                 let f = folders(w);
-                let mut bad: Vec<String> = if w == 0 { run.iter().filter_map(|c| differs(c, &f, root)).collect() } else { vec![] };
+                let mut bad: Vec<(String, Json)> = if w == 0 { run.iter().filter_map(|c| differs(c, &f, root)).collect() } else { vec![] };
                 while let Some(c) = parse.get(next.fetch_add(1, Ordering::Relaxed)) {
                     bad.extend(differs(c, &f, root));
                 }
@@ -153,7 +161,12 @@ fn cli_answers_are_pythons() {
         pool.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
     for b in bad.iter().take(20) {
-        eprintln!("{b}");
+        eprintln!("{}", b.0);
+    }
+    // GOLDENS_DIFF=<file>: every case answered differently, with the binary's answer, one JSON per line. A new command
+    // or option changes the usage lines and choices that name them all: check each, then put them in cli.json.gz.
+    if let Some(out) = std::env::var_os("GOLDENS_DIFF") {
+        std::fs::write(out, bad.iter().map(|b| store::pyjson::dumps(&b.1) + "\n").collect::<String>()).unwrap();
     }
     assert_eq!(bad.len(), 0, "{} of {} cases differ from Python's", bad.len(), cases.len());
 }

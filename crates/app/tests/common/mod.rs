@@ -14,7 +14,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub use store::pyjson::Json;
@@ -41,12 +41,17 @@ pub fn app() -> PathBuf {
 }
 
 /// The stand-in Traktor is a real process every test can see: while a test runs one (`alone`), no other test runs,
-/// or its write would be refused with "Traktor is running". Cargo runs the test binaries one at a time.
-static ONE_TRAKTOR: RwLock<()> = RwLock::new(());
+/// or its write would be refused with "Traktor is running". A lock on a file in the temp folder, so it holds between
+/// test binaries run side by side and between processes (cargo-nextest runs each test in its own), as well as
+/// between one binary's threads; released when the file closes.
+struct Guard(#[allow(dead_code)] std::fs::File);
 
-enum Guard {
-    Shared(RwLockReadGuard<'static, ()>),
-    Alone(RwLockWriteGuard<'static, ()>),
+fn one_traktor(alone: bool) -> Guard {
+    let path = std::env::temp_dir().join("djta-tests-one-traktor.lock");
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    if alone { f.lock() } else { f.lock_shared() }.unwrap_or_else(|e| panic!("locking {}: {e}", path.display()));
+    Guard(f)
 }
 
 static N: AtomicUsize = AtomicUsize::new(0);
@@ -102,12 +107,17 @@ pub struct Lib {
 
 /// The made-up library, for a test that doesn't run the stand-in Traktor.
 pub fn library() -> Lib {
-    build(Guard::Shared(ONE_TRAKTOR.read().unwrap_or_else(|e| e.into_inner())))
+    build(one_traktor(false))
 }
 
 /// The made-up library for a test that starts the stand-in Traktor: no other test runs meanwhile.
 pub fn library_alone() -> Lib {
-    build(Guard::Alone(ONE_TRAKTOR.write().unwrap_or_else(|e| e.into_inner())))
+    // under cargo-nextest, such a test runs on its own (.config/nextest.toml's group "alone")
+    if std::env::var_os("NEXTEST_RUN_ID").is_some() {
+        assert_eq!(std::env::var("NEXTEST_TEST_GROUP").as_deref(), Ok("alone"),
+                   "a test that runs the stand-in Traktor goes in .config/nextest.toml's group \"alone\"");
+    }
+    build(one_traktor(true))
 }
 
 fn build(guard: Guard) -> Lib {
@@ -168,7 +178,8 @@ impl Lib {
         c.args(args).stdin(Stdio::null());
         // nothing from your own setup (your TensorFlow too: the tests never load one)
         for k in ["TRACK_ANALYZER_CONTAINER", "TRACK_ANALYZER_TRAKTOR_CLOSED", "TRACK_ANALYZER_TENSORFLOW",
-                  "PYTHONUTF8"] {
+                  "TRACK_ANALYZER_DEVICE", "TRACK_ANALYZER_DEMUCS_DEVICE", "TRACK_ANALYZER_WEBGPU_PLUGIN", "TRACK_ANALYZER_ACCEL_FAIL",
+                  "TRACK_ANALYZER_DEMUCS_MODEL", "PYTHONUTF8"] {
             c.env_remove(k);
         }
         c.env("HOME", &self.home).env("USERPROFILE", &self.home).env("TRACK_ANALYZER_HOME", &self.data)

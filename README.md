@@ -166,6 +166,7 @@ The download holds the app. The rest comes from where it's published, the first 
 | Essentia's models: EffNet-Discogs, MAEST and the style, mood and instrument heads on them | **Download** on the Setup tab, or `dj-track-analyzer setup` | [a copy on GitHub](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-essentia-1), else [essentia.upf.edu](https://essentia.upf.edu/models/); each file checked by SHA-256 | about 360 MB, mostly MAEST (`--no-maest` skips it: smaller, EffNet-only genres) |
 | TensorFlow 2.15, which runs them | the same step | Mac: Google's `tensorflow-macos` package on PyPI; Linux and Windows: Google's own TensorFlow library | 209 MB (Mac), 114 MB (Linux), 79 MB (Windows) |
 | Demucs, which tells which parts play in a loop idea | the first time a track's loop ideas are opened | this project's [releases](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-demucs-1) | 174 MB |
+| Linux and Windows: the GPU plugin (Microsoft's WebGPU plugin for ONNX Runtime) that runs Demucs on the GPU | with Demucs, unless the Setup tab's **Stems on the GPU** says CPU only; or **Download plugin** there | this project's [releases](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/plugin-webgpu-1), into `plugins/` | 7 MB (Linux), 14 MB (Windows) |
 
 Each file is checked against its pinned SHA-256 before it's used. Nothing else is downloaded, and the analysis runs offline after that.
 
@@ -206,7 +207,7 @@ Under `genre_basis` it should say `"models": "EffNet + MAEST"`. If it says only 
   - Windows 10 or 11 on x64 (see below)
   - Linux on x86_64 with glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; see below)
 - **How it measures.** The analyzer is one program written in Rust. Its signal processing (loudness, resampling, the models' mel input, key, BPM) is Essentia's, ported so that it gives the same results on every platform: Essentia's, or a millionth or less off where its maths is more exact. Audio is decoded with FFmpeg 8.1 (PyAV's build, shipped beside the program) and the models run on TensorFlow 2.15, the version Essentia used.
-- **Vocals and synths in loop ideas.** Demucs separates each loop idea into drums, bass, synths and vocals, so the loop buttons say "vocals", "vocal bits", "synth", "no bass" or "drums + bass only". Whether a loop has a kick comes from the drum stem, with no bassline in the way, so it hears quiet and filtered kicks the full-mix measurement misses. It runs only on the loops, when you open a track (a few seconds, then cached). Male / female isn't detected: no model tried could tell them apart in club tracks.
+- **Vocals and synths in loop ideas.** Demucs separates each loop idea into drums, bass, synths and vocals, so the loop buttons say "vocals", "vocal bits", "synth", "no bass" or "drums + bass only". Whether a loop has a kick comes from the drum stem, with no bassline in the way, so it hears quiet and filtered kicks the full-mix measurement misses. It runs only on the loops, when you open a track (a few seconds, then cached), on the GPU when its stems match the CPU's (CoreML on a Mac, WebGPU on Linux and Windows), else on the CPU: the Setup tab's **Stems on the GPU** says which and why, and lets you choose (`dj-track-analyzer gpu`). Male / female isn't detected: no model tried could tell them apart in club tracks.
 
 ### Build from source
 
@@ -1223,6 +1224,8 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `edit [TRACK] [--colour C] [--key K] [--genre G] [--hype N] [--bpm N] [--clear FIELD] [--no-traktor] [--dry-run]` | Set a track's values by hand, or list the tracks edited by hand; `--clear colour`, `--clear genre`, `--clear hype` or `--clear bpm` goes back to the analysis (the panel's ✎ Edit does the same) | collection.nml (colour, key, genre, Hype in Comment; backup) + app database |
 | `sync [--dry-run] [--only STEPS] [--undo [--force]]` | Everything into the DJ app chosen on the Setup tab in one go: tracks, colours, genres, genre_picks, keys, hype, cues, grids, crates, samples (see [Sync everything](#sync-everything-into-your-dj-app)) | **Traktor or Rekordbox** (undo: `sync --undo`) |
 | `sync --copy [--dry-run] [--only STEPS] [--undo]` | The other DJ app's tracks, genres, colours, hot cues, grids, playlists and samples into the chosen one | **Traktor or Rekordbox** (undo: `sync --copy --undo`) |
+| `gpu [--use auto\|cpu\|gpu] [--check] [--clear-cache]` | Which device stems are made on (CoreML, WebGPU or the CPU) and why not the GPU; `--use` saves the choice (Setup tab: **Stems on the GPU**), `--check` opens Demucs and checks the GPU now, `--clear-cache` deletes the compiled CoreML models (Mac) | nothing; `--use`: settings.json |
+| `install rubberband` / `install webgpu` | Windows: Rubber Band's own build; Linux and Windows: `webgpu`, the GPU plugin for stems | the data folder's `tools/` or `plugins/` |
 | `stems [--fix \| --trash \| --undo [--force]] [--only IDS] [--dry-run]` | Check Traktor's generated stems; `--fix` relinks the ones Traktor lost (renames them, sets the stems flag), `--trash` sends left-over ones to the Trash (see [Stems Traktor lost track of](#stems-traktor-lost-track-of)) | check: nothing; `--fix`: **Traktor** and stem file names (undo: `stems --undo`); `--trash`: stem files |
 
 ## Settings
@@ -1235,6 +1238,7 @@ Environment variables, set in your shell:
 | `TRACK_ANALYZER_TENSORFLOW` | the download in the data folder's `models/` | A TensorFlow 2.15 library of your own to run the models with (`libtensorflow.so.2`, `tensorflow.dll`, or the Mac package's `libtensorflow_cc.2.dylib`) |
 | `TRACK_ANALYZER_BPM_MIN` / `_MAX` | `85` / `220` | Window detected BPMs are folded into. Raise `_MAX` for speedcore |
 | `TRACK_ANALYZER_MIX_THRESHOLD` | `720` | Seconds above which a file counts as a DJ mix |
+| `TRACK_ANALYZER_DEVICE` | the Setup tab's choice, else `auto` | Where stems are made: `auto`, `cpu`, `gpu`, `coreml` or `webgpu`; wins over **Stems on the GPU** while set |
 | `TRACK_ANALYZER_MAEST` | `1` | `0` skips MAEST (faster, slightly less accurate genres) |
 | `TRACK_ANALYZER_MAEST_BLOCKS` | `3` | How many of the loudest 30-second blocks MAEST hears |
 | `TRACK_ANALYZER_MAIN_SECTION_DB` | `6` | How much quieter than the loud parts a stretch may be and still count toward genre |
@@ -1280,7 +1284,7 @@ puppi3s-track-analyzer/
   - The models it downloads (EffNet, MAEST and the heads on top of them) are by the Music Technology Group of Universitat Pompeu Fabra, from [Essentia's models](https://essentia.upf.edu/models/) (Setup downloads an unchanged copy from [this repo's `models-essentia-1` release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-essentia-1) first), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use only (MTG licenses them for other uses). Personal use is fine.
   - `dsp/` re-implements parts of Essentia (AGPL), FFTW (GPL) and libsamplerate (BSD) so that it gives their results. Each is credited, with its licence, in [`dsp/NOTICE.md`](dsp/NOTICE.md).
   - The key model (`crates/features`' KeyNet and its weights `resources/starter/keynet.npz`) is from [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN), Copyright (c) 2025 Alexander Sommer, MIT License (full text in [`resources/starter/keynet.LICENSE`](resources/starter/keynet.LICENSE)). It's taken via the fork [MusicalKeyCNN-CKA](https://github.com/a1ex90/MusicalKeyCNN); its design is KeyNet by Korzeniowski & Widmer (ISMIR 2018).
-  - Demucs and its weights are MIT, © Meta Platforms; ONNX Runtime, which runs it, is MIT, © Microsoft. TensorFlow is Apache-2.0, © Google; FFmpeg is LGPL-3.0 or later, and the x264 and x265 it's built with are GPL-2.0 or later, used as GPL-3.0.
+  - Demucs' code is MIT, © Meta Platforms, but its weights have no clear licence (see [THIRD-PARTY.md](THIRD-PARTY.md)); ONNX Runtime, which runs it, is MIT, © Microsoft. TensorFlow is Apache-2.0, © Google; FFmpeg is LGPL-3.0 or later, and the x264 and x265 it's built with are GPL-2.0 or later, used as GPL-3.0.
 
   Every third-party project, package and licence is listed in [`THIRD-PARTY.md`](THIRD-PARTY.md).
 - **Uninstall.** Remove the app as its [Install](#1-install-one-time) section says (the zip: delete its folder). Your scans and training stay in the [data folder](#where-your-data-is): delete it too to remove everything.

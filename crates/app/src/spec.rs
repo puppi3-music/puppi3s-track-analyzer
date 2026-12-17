@@ -13,8 +13,14 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--no-maest"], "no_maest").help("skip the larger MAEST genre model"));
     }
     {
-        let p = ap.add_parser("install", Some("install a tool the analyzer needs (Windows: Rubber Band's own build)"), None, None);
-        p.add(Arg::pos("tool").choices(&["rubberband"]));
+        let p = ap.add_parser("install", Some("install a tool the analyzer needs (Windows: Rubber Band's own build; Linux and Windows: webgpu, the GPU plugin for stems)"), None, None);
+        p.add(Arg::pos("tool").choices(&["rubberband", "webgpu"]));
+    }
+    {
+        let p = ap.add_parser("gpu", Some("the device stems are made on: say which, and why not the GPU; choose Auto, the CPU or the GPU"), None, None);
+        p.add(Arg::opt(&["--use"], "use").choices(&["auto", "cpu", "gpu"]).help("save the choice (an environment variable TRACK_ANALYZER_DEVICE still wins)"));
+        p.add(Arg::flag(&["--check"], "check").help("open Demucs as stems would (downloading it, and the GPU plugin, if missing) and check the GPU against the CPU if that isn't known yet"));
+        p.add(Arg::flag(&["--clear-cache"], "clear_cache").help("macOS: delete the compiled CoreML models (ours and macOS's copy); the next stems compile again"));
     }
     {
         let p = ap.add_parser("update", Some("install the newest release (keeps data/), or go back with --undo"), None, None);

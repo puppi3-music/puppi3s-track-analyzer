@@ -86,7 +86,8 @@ when it looks done. Written just so: the release workflow refuses `2.0.0-rc1` an
 1. On the branch to release, set `version = "2.0.0b1"` in `pyproject.toml` and head the changelog's section
    `## 2.0.0b1 (YYYY-MM-DD)`. Start that section with what a tester needs: how to try it without losing the release
    they have, and how to go back.
-2. Push the branch and run the checks on it: `gh workflow run tests.yml --ref <branch>`.
+2. Push the branch and run the checks on it: `gh workflow run tests.yml --ref <branch>` (Windows and Linux) and
+   `gh workflow run macos-tests.yml --ref <branch>`.
 3. Tag it: `git tag v2.0.0b1 && git push origin v2.0.0b1`. The release workflow publishes it like any other, but as a
    **prerelease**, so it's never **Latest**.
 

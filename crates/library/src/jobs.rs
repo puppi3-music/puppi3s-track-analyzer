@@ -427,9 +427,12 @@ fn clips_describe(o: &[(String, Json)]) -> Result<Vec<String>> {
 
 fn tool_install(o: &[(String, Json)], ctx: &Ctx) -> Result<Vec<String>> {
     let tool = match get(o, "tool") {
-        Json::Str(s) if s == "ffmpeg" || s == "rubberband" => s.clone(),
+        Json::Str(s) if s == "ffmpeg" || s == "rubberband" || s == "webgpu" => s.clone(),
         _ => return value_err("unknown tool".into()),
     };
+    if tool == "webgpu" {
+        return Ok(s(&["install", "webgpu"])); // our own download (the GPU plugin for stems), never a package manager
+    }
     if let Some(b) = &ctx.brew {
         return Ok(vec![b.clone(), "install".into(), tool]);
     }
@@ -494,6 +497,8 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("mix_transcode", "Transcode a mix", false),
     ("clips_describe", "Describe your editor's clips", false),
     ("install", "Install a tool", false),
+    ("gpu_check", "Check the GPU for stems", false),
+    ("gpu_clear", "Clear the compiled models", false),
     ("tag", "Write genres into your files' tags", true),
     ("untag", "Put your files' original tags back", true),
     ("traktor", "Genres, colours and Smartlists into Traktor", true),
@@ -562,6 +567,8 @@ pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
         "mix_transcode" => mix_transcode(o)?,
         "clips_describe" => clips_describe(o)?,
         "install" => tool_install(o, ctx)?,
+        "gpu_check" => s(&["gpu", "--check"]),
+        "gpu_clear" => s(&["gpu", "--clear-cache"]),
         "tag" => [s(&["tag"]), if get_true(o, "multi") { s(&["--multi"]) } else { vec![] }].concat(),
         "untag" => s(&["untag"]),
         "traktor" => [s(&["traktor"]), if get_true(o, "colours") { vec![] } else { s(&["--no-colors"]) },
@@ -808,6 +815,14 @@ mod tests {
             assert_eq!(tool_install(&tool("rubberband"), &ctx(None, None)).unwrap(), ["install", "rubberband"]);
         }
         assert!(tool_install(&tool("ffmpeg"), &ctx(None, None)).is_err()); // no winget / Linux without Homebrew
+        // the GPU plugin for stems: our own download, never Homebrew's or winget's
+        for (brew, winget) in [(Some("brew"), None), (None, Some("winget.exe")), (None, None)] {
+            assert_eq!(tool_install(&tool("webgpu"), &ctx(brew, winget)).unwrap(), ["install", "webgpu"]);
+        }
+        let none = Json::Object(vec![]);
+        assert_eq!(build("gpu_check", &none, &ctx(None, None)).unwrap(), ["gpu", "--check"]);
+        assert_eq!(build("gpu_clear", &none, &ctx(None, None)).unwrap(), ["gpu", "--clear-cache"]);
+        assert!(["gpu_check", "gpu_clear"].iter().all(|a| ACTIONS.iter().any(|(x, _, writes)| x == a && !writes)));
     }
 
     #[test]

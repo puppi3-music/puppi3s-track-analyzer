@@ -2183,6 +2183,8 @@ Settled when the stage started (user, 2026-12-05):
   - `ort` 2.0.0-rc.15 (ONNX Runtime 1.31.0) was tried first: on an M1 its CPU path gave NaN for every output at
     every graph optimization level and took 20 s to load, while Python's onnxruntime 1.23.2 ran the same file
     cleanly (0.3 s). rc.15 also needs macOS 13.4 (clang's `__isPlatformVersionAtLeast`); rc.11 links for 11.0.
+    (Cause found 2026-12-16, 2.1's GPU layer: rc.15's `api-22`, on by default through `api-31`, sets every session's
+    device policy to MaxEfficiency, i.e. the fp16 Neural Engine; docs/notes/bugs.md. 2.1 is on rc.15.)
   - Gate `dsp/check_demucs.py` (made-up music only; `plant` scales the bass's first second by 1.05): a 5 s loop,
     exactly one chunk, 20 s over three chunks, 48 kHz and 22.05 kHz input, a mono file, each on cpu and coreml,
     against Python's `cues.demucs_stems` on the CPU. 17 of 17 pass: stem SNR 65-92 dB on the CPU, 95-124 dB

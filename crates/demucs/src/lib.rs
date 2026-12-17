@@ -10,118 +10,153 @@
 pub mod resample;
 pub mod spec;
 
-use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use ort::session::Session;
-use ort::value::Tensor;
+pub use accel::{self, Config, Device, DeviceInfo, PLUGIN_FILE};
+use accel::ort::session::Session;
+use accel::ort::value::Tensor;
 
 pub const SAMPLERATE: u32 = 44100;
 /// int(model.segment * samplerate): Fraction(39, 5) s
 pub const SEGMENT: usize = 343980;
 pub const SOURCES: [&str; 4] = ["drums", "bass", "other", "vocals"];
 pub const N_STEMS: usize = 4;
+/// The model's name in accel (its CoreML cache folder and devices.json entry)
+pub const MODEL_ID: &str = "htdemucs";
 
-/// Where the core runs. `Auto`: CoreML (fp32, CPU and GPU, never the fp16-only Neural Engine) on macOS, else the CPU.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Device {
-    Auto,
-    Cpu,
-    CoreMl,
+/// The stand-in's share of the mix in each stem (drums, bass, other, vocals): (through the spectrogram branch, through
+/// the time branch). They add up to 1, so the stand-in's stems add up to the mix.
+pub const STAND_IN_SHARES: [(f32, f32); 4] = [(0.0, 0.4), (0.3, 0.0), (0.1, 0.1), (0.05, 0.05)];
+
+/// A stand-in for htdemucs.onnx (tests, the CI smoke check, the app's `stand-in` build): its inputs and outputs, a few
+/// hundred bytes, and each stem a fixed share of the mix (STAND_IN_SHARES), so `spec`, `ispec`, the chunks and the
+/// devices are all used and the result is known.
+pub fn stand_in_model() -> Vec<u8> {
+    let frames = SEGMENT.div_ceil(spec::HOP);
+    let (freq, time): (Vec<f32>, Vec<f32>) = STAND_IN_SHARES.iter().copied().unzip();
+    let mut g = accel::onnx::Graph::default();
+    g.input("mix", &[1, 2, SEGMENT])
+        .input("spec", &[1, 4, spec::BINS, frames])
+        .constant_i64("axis1", &[1])
+        .constant("time_share", &[1, N_STEMS, 1, 1], &time)
+        .constant("freq_share", &[1, N_STEMS, 1, 1, 1], &freq)
+        .node("Unsqueeze", &["mix", "axis1"], &["mix1"])
+        .node("Mul", &["mix1", "time_share"], &["time"])
+        .node("Unsqueeze", &["spec", "axis1"], &["spec1"])
+        .node("Mul", &["spec1", "freq_share"], &["freq"])
+        .output("freq", &[1, N_STEMS, 4, spec::BINS, frames])
+        .output("time", &[1, N_STEMS, 2, SEGMENT]);
+    g.model()
 }
 
-impl Device {
-    /// TRACK_ANALYZER_DEMUCS_DEVICE = cpu | coreml (unset or anything else: auto)
-    pub fn from_env() -> Device {
-        match std::env::var("TRACK_ANALYZER_DEMUCS_DEVICE").as_deref() {
-            Ok("cpu") => Device::Cpu,
-            Ok("coreml") => Device::CoreMl,
-            _ => Device::Auto,
-        }
-    }
-}
-
-/// The loaded core; one chunk at a time (the session is behind a lock, as Python's model is).
+/// The loaded core; one chunk at a time (the session is behind a lock, as Python's model is). A GPU that fails during
+/// a run is given up for the next device (accel::failed) and the chunk is done again there.
 pub struct Separator {
-    session: Mutex<Session>,
-    pub device: &'static str,
+    session: Mutex<(Session, DeviceInfo)>,
+    model: PathBuf,
+    want: Device,
+    cfg: Config,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     format!("demucs: {e}")
 }
 
-/// The session on CoreML, its compiled model cached in temp/track-analyzer-demucs-coreml/<model's SHA-1, 16 hex>.
-/// ONNX Runtime names its cache after the model file's path, so every other path (each temp data folder of a test,
-/// probe or gate run) compiled the same model again (~45 s) into a new 625 MB folder that nothing removed. Here the
-/// folder is named by the model's bytes and the model is loaded from memory (no path, so ONNX Runtime's own name is
-/// the same wherever the file is); folders of any other model are removed.
-#[cfg(target_os = "macos")]
-fn coreml_session(b: ort::session::builder::SessionBuilder, model: &Path) -> Result<Session, String> {
-    use ort::ep::coreml::{ComputeUnits, ModelFormat};
-    let bytes = std::fs::read(model).map_err(|e| err(format!("{}: {e}", model.display())))?;
-    let root = std::env::temp_dir().join("track-analyzer-demucs-coreml");
-    let key = &sha1_smol::Sha1::from(&bytes).digest().to_string()[..16];
-    for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-        if e.file_name() != key {
-            let _ = std::fs::remove_dir_all(e.path());
-        }
-    }
-    let ep = ort::ep::CoreML::default()
-        .with_model_format(ModelFormat::MLProgram)
-        .with_compute_units(ComputeUnits::CPUAndGPU)
-        .with_static_input_shapes(true)
-        .with_model_cache_dir(root.join(key).display())
-        .build()
-        .error_on_failure();
-    b.with_execution_providers([ep]).map_err(err)?.commit_from_memory(&bytes).map_err(err)
+/// The GPU check's input: one chunk (normalized, as `apply` hands the core) of something like a track: a kick every
+/// 0.47 s, a bass line, a chord and noise, from a fixed seed.
+fn check_chunk() -> [Vec<f32>; 2] {
+    use std::f32::consts::TAU;
+    let sr = SAMPLERATE as f32;
+    let mut seed = 1u64;
+    let mut noise = move || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+    };
+    let ch: [Vec<f32>; 2] = std::array::from_fn(|c| {
+        (0..SEGMENT)
+            .map(|i| {
+                let t = i as f32 / sr;
+                let beat = t % 0.47;
+                let kick = (TAU * 55.0 * beat).sin() * (-beat * 12.0).exp();
+                let bass = (TAU * [55.0, 65.4, 49.0, 73.4][(t / 1.88) as usize % 4] * t).sin() * 0.4;
+                let chord: f32 = [220.0, 277.2, 329.6].iter().map(|f| (TAU * f * (t + 0.001 * c as f32)).sin()).sum::<f32>() * 0.15;
+                kick + bass + chord + noise() * 0.2
+            })
+            .collect()
+    });
+    let n = (2 * SEGMENT) as f64;
+    let mean = ch.iter().flatten().map(|&v| v as f64).sum::<f64>() / n;
+    let sd = (ch.iter().flatten().map(|&v| (v as f64 - mean).powi(2)).sum::<f64>() / n).sqrt();
+    ch.map(|v| v.into_iter().map(|x| ((x as f64 - mean) / sd) as f32).collect())
 }
 
-#[cfg(not(target_os = "macos"))]
-fn coreml_session(_: ort::session::builder::SessionBuilder, _: &Path) -> Result<Session, String> {
-    Err("demucs: CoreML is only on macOS".into())
+/// accel's check: the core on `check_chunk`, every stem's samples in a row.
+fn check(s: &mut Session) -> Result<Vec<f32>, String> {
+    Ok(run(s, &check_chunk())?.into_iter().flatten().flatten().collect())
+}
+
+/// The model's session on `device` or the next one that works (accel::open).
+fn open_on(model: &Path, device: Device, cfg: &Config) -> Result<(Session, DeviceInfo), String> {
+    let bytes = std::fs::read(model).map_err(|e| err(format!("{}: {e}", model.display())))?;
+    accel::open(&accel::Model { id: MODEL_ID, bytes: &bytes, check: &check }, device, cfg).map_err(err)
+}
+
+/// HTDemucs.forward on one chunk of SEGMENT samples (already normalized): the stems, [stem][channel][sample].
+fn run(s: &mut Session, chunk: &[Vec<f32>; 2]) -> Result<Vec<[Vec<f32>; 2]>, String> {
+    let (packed, frames) = spec::spec(chunk);
+    let mut mix = Vec::with_capacity(2 * SEGMENT);
+    mix.extend_from_slice(&chunk[0]);
+    mix.extend_from_slice(&chunk[1]);
+    let mix = Tensor::from_array(([1usize, 2, SEGMENT], mix.into_boxed_slice())).map_err(err)?;
+    let sp = Tensor::from_array(([1usize, 4, spec::BINS, frames], packed.into_boxed_slice())).map_err(err)?;
+    let out = s.run(accel::ort::inputs!["mix" => mix, "spec" => sp]).map_err(err)?;
+    let (fs, freq) = out["freq"].try_extract_tensor::<f32>().map_err(err)?;
+    let (ts, time) = out["time"].try_extract_tensor::<f32>().map_err(err)?;
+    assert_eq!(&fs[..], &[1, N_STEMS as i64, 4, spec::BINS as i64, frames as i64]);
+    assert_eq!(&ts[..], &[1, N_STEMS as i64, 2, SEGMENT as i64]);
+    let per = 4 * spec::BINS * frames;
+    let mut stems = Vec::with_capacity(N_STEMS);
+    for k in 0..N_STEMS {
+        let f = spec::ispec(&freq[k * per..(k + 1) * per], frames, SEGMENT);
+        let st: [Vec<f32>; 2] = std::array::from_fn(|c| {
+            let t = &time[(k * 2 + c) * SEGMENT..(k * 2 + c + 1) * SEGMENT];
+            t.iter().zip(&f[c]).map(|(a, b)| a + b).collect()
+        });
+        stems.push(st);
+    }
+    Ok(stems)
 }
 
 impl Separator {
-    pub fn open(model: &Path, device: Device) -> Result<Separator, String> {
-        // one environment per process, no telemetry
-        static ENV: OnceLock<bool> = OnceLock::new();
-        ENV.get_or_init(|| ort::init().with_name("demucs").with_telemetry(false).commit());
-        let b = Session::builder().map_err(err)?;
-        let coreml = match device {
-            Device::Cpu => false,
-            Device::CoreMl => true,
-            Device::Auto => cfg!(target_os = "macos"),
-        };
-        let session = if coreml { coreml_session(b, model)? } else { b.commit_from_file(model).map_err(err)? };
-        Ok(Separator { session: Mutex::new(session), device: if coreml { "coreml" } else { "cpu" } })
+    /// The model on `device`, or the next device that works (CoreML, WebGPU, the CPU; accel::Device::order).
+    pub fn open(model: &Path, device: Device, cfg: &Config) -> Result<Separator, String> {
+        let s = open_on(model, device, cfg)?;
+        Ok(Separator { session: Mutex::new(s), model: model.into(), want: device, cfg: cfg.clone() })
     }
 
-    /// HTDemucs.forward on one chunk of SEGMENT samples (already normalized): the stems, [stem][channel][sample].
+    /// The device in use, and why the ones before it weren't.
+    pub fn info(&self) -> DeviceInfo {
+        self.session.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+    }
+
+    /// `run` on the session's device; on a GPU that fails, again on the next device.
     fn core(&self, chunk: &[Vec<f32>; 2]) -> Result<Vec<[Vec<f32>; 2]>, String> {
-        let (packed, frames) = spec::spec(chunk);
-        let mut mix = Vec::with_capacity(2 * SEGMENT);
-        mix.extend_from_slice(&chunk[0]);
-        mix.extend_from_slice(&chunk[1]);
-        let mix = Tensor::from_array(([1usize, 2, SEGMENT], mix.into_boxed_slice())).map_err(err)?;
-        let sp = Tensor::from_array(([1usize, 4, spec::BINS, frames], packed.into_boxed_slice())).map_err(err)?;
-        let mut s = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        let out = s.run(ort::inputs!["mix" => mix, "spec" => sp]).map_err(err)?;
-        let (fs, freq) = out["freq"].try_extract_tensor::<f32>().map_err(err)?;
-        let (ts, time) = out["time"].try_extract_tensor::<f32>().map_err(err)?;
-        assert_eq!(&fs[..], &[1, N_STEMS as i64, 4, spec::BINS as i64, frames as i64]);
-        assert_eq!(&ts[..], &[1, N_STEMS as i64, 2, SEGMENT as i64]);
-        let per = 4 * spec::BINS * frames;
-        let mut stems = Vec::with_capacity(N_STEMS);
-        for k in 0..N_STEMS {
-            let f = spec::ispec(&freq[k * per..(k + 1) * per], frames, SEGMENT);
-            let st: [Vec<f32>; 2] = std::array::from_fn(|c| {
-                let t = &time[(k * 2 + c) * SEGMENT..(k * 2 + c + 1) * SEGMENT];
-                t.iter().zip(&f[c]).map(|(a, b)| a + b).collect()
-            });
-            stems.push(st);
+        let mut g = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let r = if accel::fake_failure(g.1.device, "run") {
+                Err(err("faked failure (TRACK_ANALYZER_ACCEL_FAIL)"))
+            } else {
+                run(&mut g.0, chunk)
+            };
+            match r {
+                Err(e) if g.1.device != Device::Cpu => {
+                    accel::failed(&g.1, &e, &self.cfg);
+                    *g = open_on(&self.model, self.want, &self.cfg)?;
+                }
+                r => return r,
+            }
         }
-        Ok(stems)
     }
 
     /// apply_model(model, mix[None], shifts=0, split=True, overlap=0.25)[0] on a normalized mix at 44.1 kHz.
@@ -217,7 +252,7 @@ mod tests {
     #[ignore = "needs the model: TRACK_ANALYZER_DEMUCS_MODEL=<htdemucs.onnx> cargo test -p demucs -- --ignored"]
     fn same_stems_every_run() {
         let model = std::env::var("TRACK_ANALYZER_DEMUCS_MODEL").expect("TRACK_ANALYZER_DEMUCS_MODEL");
-        let sep = Separator::open(Path::new(&model), Device::Cpu).unwrap();
+        let sep = Separator::open(Path::new(&model), Device::Cpu, &Config::default()).unwrap();
         let n = 3 * 44100;
         let mut seed = 1u64;
         let ch: Vec<f32> = (0..n)

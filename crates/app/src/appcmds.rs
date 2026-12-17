@@ -262,7 +262,10 @@ pub(super) fn setup(ns: &Namespace) -> R {
 
 /// cli.main's `install`: analysis.install_rubberband() (Windows: Rubber Band's own build into data/tools/rubberband;
 /// elsewhere the package manager has it).
-pub(super) fn install(_ns: &Namespace) -> R {
+pub(super) fn install(ns: &Namespace) -> R {
+    if text(ns, "tool") == "webgpu" {
+        return install_webgpu();
+    }
     finish((|| {
         if !cfg!(windows) {
             return tk::exit(format!("Install Rubber Band with: {}", library::clipcore::install_hint("rubberband")));
@@ -286,6 +289,22 @@ pub(super) fn install(_ns: &Namespace) -> R {
         print_json(&obj(vec![("installed", s(exe))]));
         Ok(Done::Code(ExitCode::SUCCESS))
     })())
+}
+
+/// `install webgpu`: the GPU plugin stems use on Linux and Windows (gpu.rs; otherwise fetched on first GPU use).
+fn install_webgpu() -> R {
+    #[cfg(feature = "ffmpeg")]
+    {
+        if library::model_files::webgpu_source().is_none() {
+            return tk::exit("There's no GPU plugin to install here: on macOS stems use CoreML, which needs none.");
+        }
+        super::gpu::fetch_plugin(&|m| host::log(m)).or_else(tk::exit)?;
+        host::log(&format!("The GPU plugin is installed: {}", super::gpu::plugin_dir().display()));
+        print_json(&obj(vec![("installed", s(super::gpu::plugin_dir().display().to_string()))]));
+        Ok(Done::Code(ExitCode::SUCCESS))
+    }
+    #[cfg(not(feature = "ffmpeg"))]
+    not_built("decoder (FFmpeg)")
 }
 
 /// The downloaded Rubber Band zip `z` into `dest`, once its SHA-256 is `sha`; a wrong file leaves `dest` as it was.
