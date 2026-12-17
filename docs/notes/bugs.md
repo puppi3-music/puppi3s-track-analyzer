@@ -373,6 +373,13 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   the environment's CPU device, or `with_auto_device(PreferCPU)`). Every accel session names its device
   (`accel::open_cpu`, CoreML's explicit provider, WebGPU's device). After the fix, CPU stems on rc.15 match rc.11 to
   122 dB and the loop-part numbers match (one of 576 values a rounding step apart).
+- **The `gpu` jobs' log was empty on the page** (fixed 2026-12-17, 2.1 stems, before any release): a page job's stdout is
+  read for a JSON result only, and Check now, Download, Clear compiled models, Check SW… and the rest `println!`ed what
+  they had to say, so a 4-minute check showed nothing. They go through `gpu.rs`'s `say!` now: stdout in a terminal,
+  stderr (the job's log) in a job. A command a page button runs must write its lines with `host::log` or `say!`.
+  Test: page_setup.rs `own_stems_model`.
+- **A test that looks for an upload's copy right after its job** (2026-12-17, test only): the job is shown as ended
+  just before `after_job` deletes the copy, so wait for it to go (`copy_gone` in `own_stems_model`).
 - Rust rewrite stage 14-3c-3c: `rekordbox.histories` set each play's length before leaving out the rows without a
   start time (`created_at`), so a play whose next row had none got 0 seconds (and the play before a last row without
   one never got its 420 s): `analyze --tracklist` with Rekordbox chosen never placed it. The plays without a start are

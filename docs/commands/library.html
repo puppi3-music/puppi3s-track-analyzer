@@ -227,18 +227,23 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <p>No options.</p>
 
 <h2 id="gpu"><code>gpu</code></h2>
-<p>Says which device stems are made on (a track's loop parts come from them) and why not the GPU when it isn't used, and lets you choose: Auto, the CPU only, or the GPU.</p>
+<p>Says which device stems are made on (a track's loop parts come from them) and why not the GPU when it isn't used, and lets you choose: Auto, the CPU only, or the GPU. It also downloads the stems models, and adds one from your own file.</p>
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b></li>
-  <li><b>Changes:</b> <code>--use</code>: <code>settings.json</code>; <code>--check</code>: <code>devices.json</code> (and downloads); <code>--clear-cache</code>: deletes compiled models</li>
-  <li><b>Needs:</b> nothing; <code>--check</code> downloads the Demucs model (174 MB) and, on Linux and Windows, the GPU plugin, the first time</li>
+  <li><b>Changes:</b> <code>--download</code>: the data folder's <code>models/</code>; <code>--use</code>: <code>settings.json</code>; <code>--check</code>: <code>devices.json</code> (and, on Linux and Windows, the GPU plugin's download); <code>--clear-cache</code>: deletes compiled models; <code>--own-model</code>, <code>--remove-own</code>: that model in <code>models/</code> (your own file is only read)</li>
+  <li><b>Needs:</b> nothing; <code>--check</code> needs a stems model downloaded first, <code>--own-model</code> your own file</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer gpu</pre></div>
 <div class="cmd"><pre>dj-track-analyzer gpu --use cpu</pre></div>
+<div class="cmd"><pre>dj-track-analyzer gpu --download scformer</pre></div>
+<div class="cmd"><pre>dj-track-analyzer gpu --own-model ~/Downloads/BS-Rofo-SW-Fixed.ckpt</pre></div>
 <ul>
+  <li><b>Stems models</b> are downloaded only when you ask: <b>Download SC-Former</b> on the Setup tab, or <code>--download scformer</code>. SC-Former makes the loop parts: a 50 MB download, and on a Mac CoreML keeps a compiled copy of about 230 MB. Its licence is MIT (trained on MUSDB18-HQ and MoisesDB, datasets with non-commercial terms). Each download is checked against its SHA-256 and unpacked into <code>models/scformer-1/</code>, with the author's licence beside it. Until it's there, loop parts use Demucs if a 2.0 version downloaded it, and otherwise don't say what plays. <code>--download subroformer</code> (234 MB, about 1.6 GB compiled for CoreML, MIT) is for the best stems, which come in a later version.</li>
+  <li><b>Your own stems model:</b> BS-RoFormer SW has no licence, so the app can't download it. If you have its file, <code>BS-Rofo-SW-Fixed.ckpt</code> (699 MB), <b>Add your SW file…</b> on the Setup tab or <code>--own-model</code> makes the app's model from it, in <code>models/sw-own-1/</code> (700 MB). Only that exact file works: its size and SHA-256 are checked first. It isn't changed, and you can delete it afterwards. Nothing uses this model yet: it's for the best stems, which come in a later version.</li>
+  <li><b>Checking that model:</b> <code>--check</code> leaves it out, because CoreML needs about 4 minutes, up to 11 GB of memory and 2.6 GB on disk to compile it the first time on a Mac. <code>--check-own</code> (<b>Check SW…</b>) does it when you choose. <code>--remove-own</code> (<b>Remove SW…</b>) deletes the model and its compiled copy.</li>
   <li><b>Auto</b> (the default) tries the GPU first: CoreML on a Mac, WebGPU on Linux and Windows (through a plugin downloaded the first time, about 7 MB on Linux, 14 MB on Windows). The first time a model meets a GPU, its stems are compared with the CPU's on a fixed test sound; the GPU is used only when they match (60 dB or better), and the result is remembered in <code>devices.json</code> until the driver or the app's version changes. Otherwise the CPU makes them, and <code>gpu</code> says why.</li>
   <li>The line comes from what was remembered: nothing is opened to show it. Before stems were ever made it says what the first use will do; <code>--check</code> does that now.</li>
-  <li>On a Mac, CoreML compiles each model the first time it's used (about 35-50 s), and again after each app update. The compiled models stay in <code>~/Library/Caches/track-analyzer/coreml/</code>, and macOS keeps a copy of its own in <code>~/Library/Caches/dj-track-analyzer/</code>; <code>gpu</code> shows their size.</li>
+  <li>On a Mac, CoreML compiles each model the first time it's used (about 35-50 s; BS-RoFormer SW about 4 minutes), and again after each app update. The compiled models stay in <code>~/Library/Caches/track-analyzer/coreml/</code>, and macOS keeps a copy of its own in <code>~/Library/Caches/dj-track-analyzer/</code>; <code>gpu</code> shows their size.</li>
   <li>The environment variable <code>TRACK_ANALYZER_DEVICE</code> (<code>auto</code>, <code>cpu</code>, <code>gpu</code>, <code>coreml</code> or <code>webgpu</code>) wins over the saved choice while it's set.</li>
   <li>The Setup tab's <b>Stems on the GPU</b> step (under <b>Extra tools</b>) shows the same, with the choice and its buttons.</li>
 </ul>
@@ -247,8 +252,12 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>--use auto|cpu|gpu</code></td><td>Saves the choice.</td><td class="def">auto</td></tr>
-<tr><td><code>--check</code></td><td>Opens Demucs as stems would, downloading what's missing, and checks the GPU against the CPU if that isn't known yet.</td><td class="def">off</td></tr>
+<tr><td><code>--download scformer|subroformer</code></td><td>Downloads a stems model, after saying its size, the compiled copy CoreML keeps and its licence.</td><td class="def">none</td></tr>
+<tr><td><code>--check</code></td><td>Opens each stems model already downloaded as stems would (downloading the GPU plugin on Linux and Windows if it's missing, never a model) and checks the GPU against the CPU if that isn't known yet.</td><td class="def">off</td></tr>
 <tr><td><code>--clear-cache</code></td><td>macOS: deletes the compiled models (ours and macOS's copy). The next stems compile again.</td><td class="def">off</td></tr>
+<tr><td><code>--own-model FILE</code></td><td>Adds BS-RoFormer SW from your own <code>BS-Rofo-SW-Fixed.ckpt</code>, read where it is. Stopping it leaves nothing half-done.</td><td class="def">none</td></tr>
+<tr><td><code>--check-own</code></td><td>Opens that model as stems would, which compiles it the first time on a Mac, and checks the GPU against the CPU.</td><td class="def">off</td></tr>
+<tr><td><code>--remove-own</code></td><td>Deletes that model and its compiled copy. Your own file isn't touched.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
 <h2 id="all-options">All options</h2>
@@ -258,8 +267,10 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <thead><tr><th>Option</th><th>Commands</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>--check</code></td><td>gpu</td><td class="def">off</td></tr>
+<tr><td><code>--check-own</code></td><td>gpu</td><td class="def">off</td></tr>
 <tr><td><code>--clear-cache</code></td><td>gpu</td><td class="def">off</td></tr>
 <tr><td><code>--csv PATH</code></td><td>scan</td><td class="def"><code>collection.csv</code> in the data folder</td></tr>
+<tr><td><code>--download scformer|subroformer</code></td><td>gpu</td><td class="def">none</td></tr>
 <tr><td><code>--exclude FOLDER</code></td><td>scan</td><td class="def">none</td></tr>
 <tr><td><code>--include-recordings</code></td><td>scan</td><td class="def">off</td></tr>
 <tr><td><code>--json</code></td><td>keys</td><td class="def">off</td></tr>
@@ -269,6 +280,8 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <tr><td><code>--nml PATH</code></td><td>scan</td><td class="def">found</td></tr>
 <tr><td><code>--no-maest</code></td><td>setup</td><td class="def">off</td></tr>
 <tr><td><code>--out FILE.json</code></td><td>analyze</td><td class="def">printed</td></tr>
+<tr><td><code>--own-model FILE</code></td><td>gpu</td><td class="def">none</td></tr>
+<tr><td><code>--remove-own</code></td><td>gpu</td><td class="def">off</td></tr>
 <tr><td><code>--rescan</code></td><td>scan, keys</td><td class="def">off</td></tr>
 <tr><td><code>--segments SECONDS</code></td><td>analyze</td><td class="def">none; 120 for a mix</td></tr>
 <tr><td><code>--show N</code></td><td>keys</td><td class="def">20</td></tr>
