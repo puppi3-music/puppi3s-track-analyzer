@@ -66,6 +66,7 @@ fn devices_fallbacks_and_memory() {
         plugin_dir: Some(tmp.join("plugins")),
         plugin_missing: None,
         app_version: app.into(),
+        say: None,
     };
     let half = model(0.5);
     let m = Model { id: "accel-test", bytes: &half, check: &check };

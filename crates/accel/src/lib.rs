@@ -123,6 +123,9 @@ pub struct Config {
     pub plugin_missing: Option<String>,
     /// The app's version: a new version checks every GPU again
     pub app_version: String,
+    /// Where a line goes before a slow step that needs explaining (macOS deleted its compiled copy, so CoreML compiles
+    /// the model again): the app's job log. None: not said.
+    pub say: Option<fn(&str)>,
 }
 
 /// A model to open.
@@ -216,10 +219,16 @@ pub fn snr_db(reference: &[f32], test: &[f32]) -> f64 {
 /// A session on the CPU, named as the environment's device. With api-22, ort sets every new session's device policy
 /// to MaxEfficiency, which on a Mac is the fp16-only Neural Engine (all NaN for htdemucs, after a 19 s compile);
 /// adding the CPU provider by hand doesn't undo that, choosing the device does.
+///
+/// Memory pattern planning is off: it nearly doubled the peak (one minute on the CPU, 2026-12-17: SC-Former 4.2 ->
+/// 2.3 GB, htdemucs 5.0 -> 2.9 GB) for the same time and byte-for-byte the same stems. The CPU arena made no difference
+/// either way (logs/stems21/tools/mem22.sh). For SW's 9.7 GB no session option helped (2026-12-17: no arena, no
+/// prepacking, lower optimization levels: as much memory or more, or other bytes; an arena growing by exactly what is
+/// asked: a slower first chunk); splitting its time attention by band in the graph did (dsp/sw_own_graph.py).
 fn open_cpu(bytes: &[u8]) -> Result<Session, String> {
     let env = env()?;
     let cpu: Vec<_> = env.devices().filter(|d| d.ep().is_ok_and(|n| n == "CPUExecutionProvider")).collect();
-    let b = Session::builder(env).map_err(s)?;
+    let b = Session::builder(env).map_err(s)?.with_memory_pattern(false).map_err(s)?;
     let mut b = if cpu.is_empty() {
         b.with_auto_device(ort::session::builder::AutoDevicePolicy::PreferCPU).map_err(s)?
     } else {
@@ -357,7 +366,7 @@ fn coreml_probe() -> Result<(String, String), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn coreml_open(model: &Model, sha: &str) -> Result<Session, String> {
+fn coreml_open(model: &Model, sha: &str, cfg: &Config) -> Result<Session, String> {
     use ort::ep::coreml::{ComputeUnits, ModelFormat};
     // 2.0's cache, in the temp folder, one model only
     static OLD: OnceLock<()> = OnceLock::new();
@@ -370,6 +379,12 @@ fn coreml_open(model: &Model, sha: &str) -> Result<Session, String> {
             let _ = std::fs::remove_dir_all(e5);
         }
     }
+    let record = dir.join(format!("e5rt-{}.txt", program()));
+    if let (Some(say), Some(line)) = (cfg.say, e5rt_gone(&record)) {
+        say(&line);
+    }
+    let since = std::time::SystemTime::now();
+    let t = std::time::Instant::now();
     let ep = ort::ep::CoreML::default()
         .with_model_format(ModelFormat::MLProgram)
         .with_compute_units(ComputeUnits::CPUAndGPU)
@@ -377,17 +392,93 @@ fn coreml_open(model: &Model, sha: &str) -> Result<Session, String> {
         .with_model_cache_dir(dir.display())
         .build()
         .error_on_failure();
-    Session::builder(env()?)
+    let session = Session::builder(env()?)
         .map_err(s)?
         .with_execution_providers([ep])
         .map_err(s)?
         .commit_from_memory(model.bytes)
-        .map_err(s)
+        .map_err(s)?;
+    e5rt_record(&record, since, t.elapsed().as_secs_f64(), &e5rt_caches());
+    Ok(session)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn coreml_open(_: &Model, _: &str) -> Result<Session, String> {
+fn coreml_open(_: &Model, _: &str, _: &Config) -> Result<Session, String> {
     Err("CoreML is only on macOS".into())
+}
+
+/// The running program's file name: macOS files its e5rt copy under it (`e5rt_cache`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn program() -> String {
+    std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default()
+}
+
+/// macOS's compiled bundles under the e5rt folders `roots` (`<root>/<OS build>/<hash>/<hash>.bundle`; a `.tmp.` one
+/// is still being written), each with its `.e5` file's time when it's whole. CoreML reuses a bundle only while its
+/// `<chip>.bundle/<chip>.e5` is there (M1: H13S): macOS marks the bundle's files purgeable and deletes them when the
+/// disk is nearly full, leaving the folders, and the next open then deletes the bundle and compiles again
+/// (docs/notes/stems.md, 2026-12-17).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn e5rt_bundles(roots: &[PathBuf]) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
+    let dirs = |p: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()
+    };
+    let mut out = vec![];
+    for build in roots.iter().flat_map(|r| dirs(r)) {
+        for b in dirs(&build).iter().flat_map(|h| dirs(h)) {
+            let name = b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if name.ends_with(".bundle") && !name.contains(".tmp.") {
+                out.push((b.clone(), e5_time(&b)));
+            }
+        }
+    }
+    out
+}
+
+/// The time of the `.e5` file in one of `bundle`'s `*.bundle` folders: None when there's none (deleted by macOS).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn e5_time(bundle: &Path) -> Option<std::time::SystemTime> {
+    let inner = std::fs::read_dir(bundle).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bundle"));
+    inner
+        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x == "e5"))
+        .and_then(|p| p.metadata().ok()?.modified().ok())
+}
+
+/// After a CoreML open: the bundles macOS finished during it (`.e5` written since `since`) and how long the open took,
+/// for `e5rt_gone` on the next open. An open that wrote none (it reused macOS's copy) leaves the record as it was.
+/// Another program's or model's open at the same moment could add its bundles too: harmless, macOS deletes them all.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn e5rt_record(record: &Path, since: std::time::SystemTime, secs: f64, roots: &[PathBuf]) {
+    let new: Vec<PathBuf> =
+        e5rt_bundles(roots).into_iter().filter(|(_, t)| t.is_some_and(|t| t >= since)).map(|(p, _)| p).collect();
+    if !new.is_empty() {
+        let mut text = format!("secs {secs:.0}\n");
+        for p in new {
+            text += &format!("{}\n", p.display());
+        }
+        let _ = std::fs::write(record, text);
+    }
+}
+
+/// One line for the log when a bundle `record` names isn't whole any more, so CoreML is about to compile the model
+/// again (as long as the open that wrote them took); None while they all are (macOS's copy loads in seconds) or
+/// nothing was recorded.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn e5rt_gone(record: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(record).ok()?;
+    let secs = text.lines().find_map(|l| l.strip_prefix("secs ")?.trim().parse::<f64>().ok()).unwrap_or(0.0);
+    let bundles: Vec<&Path> = text.lines().filter(|l| !l.starts_with("secs ") && !l.trim().is_empty()).map(Path::new).collect();
+    let why = if bundles.iter().any(|b| b.is_dir() && e5_time(b).is_none()) {
+        "macOS deleted its compiled copy of this model (it does that when the disk is nearly full)"
+    } else if bundles.iter().any(|b| !b.is_dir()) {
+        "macOS's compiled copy of this model isn't there any more (a macOS update or a cleaned Caches folder does that)"
+    } else {
+        return None;
+    };
+    let takes = if secs >= 90.0 { format!("about {} minutes", (secs / 60.0).round()) } else { format!("about {} s", ((secs / 5.0).round() * 5.0).max(5.0)) };
+    Some(format!("  CoreML: {why}, so it compiles the model again: {takes}, once."))
 }
 
 // ---------------------------------------------------------------- WebGPU
@@ -654,7 +745,7 @@ fn try_gpu(model: &Model, dev: Device, sha: &str, cfg: &Config, cpu_ref: &mut Op
     let opened = if fake_failure(dev, "open") {
         Err("faked failure (TRACK_ANALYZER_ACCEL_FAIL)".to_string())
     } else if dev == Device::CoreMl {
-        coreml_open(model, sha)
+        coreml_open(model, sha, cfg)
     } else {
         webgpu_open(model)
     };
@@ -779,6 +870,43 @@ mod tests {
         assert_eq!(dir_bytes(&root), 0, "folders only");
         std::fs::write(b1.join("x"), b"12345").unwrap();
         assert_eq!(dir_bytes(&root), 5);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// macOS's copy as seen on 2026-12-17: an open that compiled is recorded; deleting the bundle's files (macOS's
+    /// purge at low disk) or the whole bundle makes the next open say why it compiles again; a reuse says nothing.
+    #[test]
+    fn e5rt_purge_is_said() {
+        let root = temp("e5rt");
+        let e5 = root.join("26B131/A0603/8DB1E6.bundle/H13S.bundle");
+        let whole = |p: &Path| {
+            std::fs::create_dir_all(p.join("main/main_mps_graph.mpsgraphpackage")).unwrap();
+            std::fs::write(p.join("H13S.e5"), b"e5").unwrap();
+            std::fs::write(p.join("main/main_mps_graph.mpsgraphpackage/resources.bin"), b"w").unwrap();
+        };
+        let since = std::time::SystemTime::now() - std::time::Duration::from_secs(2);
+        whole(&e5);
+        // one being written by another open: never recorded
+        std::fs::create_dir_all(root.join("26B131/A0603/77AA.tmp.123_456.bundle/H13S.bundle")).unwrap();
+        let record = root.join("e5rt-app.txt");
+        assert_eq!(e5rt_gone(&record), None, "nothing recorded yet");
+        e5rt_record(&record, since, 236.4, std::slice::from_ref(&root));
+        let text = std::fs::read_to_string(&record).unwrap();
+        assert!(text.starts_with("secs 236\n") && text.contains("8DB1E6.bundle") && !text.contains(".tmp."), "{text}");
+        assert_eq!(e5rt_gone(&record), None, "whole: reused");
+        // a later open that reused it (no .e5 newer than its start) keeps the record
+        e5rt_record(&record, std::time::SystemTime::now() + std::time::Duration::from_secs(60), 3.0, std::slice::from_ref(&root));
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), text);
+        // macOS's purge: the files go, the folders stay
+        std::fs::remove_file(e5.join("H13S.e5")).unwrap();
+        std::fs::remove_file(e5.join("main/main_mps_graph.mpsgraphpackage/resources.bin")).unwrap();
+        let said = e5rt_gone(&record).unwrap();
+        assert!(said.contains("deleted its compiled copy") && said.contains("about 4 minutes"), "{said}");
+        // gone altogether (a macOS update makes a new build folder)
+        std::fs::remove_dir_all(root.join("26B131")).unwrap();
+        assert!(e5rt_gone(&record).unwrap().contains("isn't there any more"));
+        std::fs::write(&record, format!("secs 34\n{}\n", e5.parent().unwrap().display())).unwrap();
+        assert!(e5rt_gone(&record).unwrap().contains("about 35 s"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
