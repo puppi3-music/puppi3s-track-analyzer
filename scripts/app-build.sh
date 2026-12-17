@@ -15,6 +15,7 @@
 #   sh scripts/app-build.sh test     also cargo test -p app (app.yml: the tests that need no stand-in)
 #   sh scripts/app-build.sh suite    also the whole suite (tests.yml): crates/app's with the `stand-in` feature, then
 #                                    every other crate's (crates/nets' need TRACK_ANALYZER_TENSORFLOW: setup's download)
+#   sh scripts/app-build.sh probe    also target/release/roformer-probe (scripts/roformer-probe.sh), not in target/app-dist/
 #   sh scripts/app-build.sh avlibs   only download and unpack PyAV's libraries; print their folder
 # APP_PROFILE=<Cargo profile> builds and tests with that profile, into target/<profile>/ (release when unset: what
 # release.yml ships). CI sets release-test (Cargo.toml: release with incremental builds; both use every core:
@@ -98,6 +99,9 @@ vcrt=
 if [ "$os" = macos ]; then
   AV_DYLIBS="$avlibs" APP_PROFILE="$profile" sh "$root/scripts/dsp-rust-mac.sh" app
   dist
+  if [ "${1:-}" = probe ]; then
+    cd "$root" && FFMPEG_DIR="$root/target/ffmpeg-8.1" cargo build --profile "$profile" -p app --bin roformer-probe --features tf,probe
+  fi
   if [ "${1:-}" = test ]; then
     cd "$root" && FFMPEG_DIR="$root/target/ffmpeg-8.1" DYLD_LIBRARY_PATH="$avlibs" \
       cargo test --profile "$profile" -p app --features tf
@@ -216,6 +220,7 @@ if [ "$os" = windows ]; then  # DirectML.dll only delay-loaded (crates/app/build
          awk '/following dependencies/ {on=1; next} /delay load dependencies|Summary/ {on=0} on && NF == 1 {print}')
   if echo "$deps" | grep -qix 'directml.dll'; then echo "dj-track-analyzer.exe loads DirectML.dll at start" >&2; exit 1; fi
 fi
+[ "${1:-}" = probe ] && cargo build --profile "$profile" -p app --bin roformer-probe --features tf,probe
 [ "${1:-}" = test ] && cargo test --profile "$profile" -p app --features tf
 [ "${1:-}" = suite ] && suite
 echo "dj-track-analyzer built with FFmpeg's libraries beside it (from $avlibs), in target/app-dist/ too"

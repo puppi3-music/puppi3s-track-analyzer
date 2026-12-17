@@ -1,12 +1,15 @@
-//! What plays in a loop (cues.py's separate_parts, parts_available) and standalone.separate, on Demucs htdemucs as
-//! ONNX (crates/demucs, docs/RUST.md stage 14-3c-3b). The model is loaded once per process (CoreML takes ~11 s to
-//! load on macOS), fetched on first use from its pinned release asset (library::model_files::demucs_fetch).
+//! What plays in a loop (cues.py's separate_parts, parts_available) and standalone.separate. Loop parts: SC-Former
+//! without overlap (crates/separate; docs/notes/stems.md, stage 2-4) once it's downloaded (stage 2-5: the Setup tab's
+//! Download button, gpu.rs), else Demucs.
+//! standalone.separate: Demucs htdemucs as ONNX (crates/demucs, docs/RUST.md stage 14-3c-3b), fetched on first use from
+//! its pinned release asset (library::model_files::demucs_fetch). Each model is loaded once per process (CoreML takes
+//! ~11 s to load Demucs on macOS).
 //! Numbers as numpy and scipy give them: the levels' means in float32 (numpy's pairwise sums), the kick band's
 //! butter(4, [30, 150]) sosfilt in float64, every value rounded as numpy's float64 round does (rint(x * 10) / 10).
 //! A child of native.rs.
 
 use super::*;
-use library::model_files::{DEMUCS_FILE, demucs_ok};
+use library::model_files::{DEMUCS_FILE, SCFORMER, StemModel, demucs_ok};
 use analysis::np;
 use std::sync::Mutex;
 
@@ -41,6 +44,45 @@ pub(super) fn parts_available() -> bool {
             ok
         }
     }
+}
+
+/// The model that separates the loop ideas. Its numbers are cached and judged apart from the other's (cues.rs).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum LoopModel {
+    ScFormer,
+    Demucs,
+}
+
+/// A stems model's pinned files are all in the models folder and right (library::model_files::StemModel, downloaded
+/// by the Setup tab's Download button): their bytes read once per process for each set of sizes and times.
+pub(super) fn stem_model_ok(m: &'static StemModel) -> bool {
+    type Stamp = Vec<(u64, Option<std::time::SystemTime>)>;
+    static SEEN: Mutex<Vec<(&str, Stamp, bool)>> = Mutex::new(Vec::new());
+    let dir = models().join(m.folder);
+    let mut stamp = vec![];
+    for (n, _) in m.files_sha256 {
+        let Ok(md) = std::fs::metadata(dir.join(n)) else { return false };
+        stamp.push((md.len(), md.modified().ok()));
+    }
+    let mut s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(e) = s.iter().find(|e| e.0 == m.key && e.1 == stamp) {
+        return e.2;
+    }
+    let ok = m.ok(&models());
+    s.retain(|e| e.0 != m.key);
+    s.push((m.key, stamp, ok));
+    ok
+}
+
+/// SC-Former once it's downloaded (its pinned files in the models folder), else Demucs: 2.0's users keep Demucs's
+/// loop parts until they press Download on the Setup tab.
+pub(super) fn loop_model() -> LoopModel {
+    if cfg!(feature = "ffmpeg") && stand_in_model().is_none() && stem_model_ok(&SCFORMER) { LoopModel::ScFormer } else { LoopModel::Demucs }
+}
+
+/// Whether loop ideas can be separated: the model for them is there.
+pub(super) fn loop_parts_available() -> bool {
+    loop_model() == LoopModel::ScFormer || parts_available()
 }
 
 /// The app's tests' Demucs: in a stand-in build (native.rs `stand_in`) only, TRACK_ANALYZER_DEMUCS_MODEL names a file
@@ -155,6 +197,56 @@ fn separator() -> Result<std::sync::Arc<demucs::Separator>, PyErr> {
     g.as_ref().map(|(_, r)| r.clone()).unwrap_or_else(|| Err("not opened".into())).map_err(|e| format!("RuntimeError: {e}"))
 }
 
+/// The loop ideas' separator, opened once per process, model and device, as `separator`.
+#[cfg(feature = "ffmpeg")]
+enum LoopSeparator {
+    ScFormer(separate::Separator),
+    Demucs(std::sync::Arc<demucs::Separator>),
+}
+
+#[cfg(feature = "ffmpeg")]
+impl LoopSeparator {
+    /// A piece's stems at 44.1 kHz, in demucs::SOURCES' order.
+    fn stems(&self, x: &[Vec<f32>; 2], sr: u32, cancel: &dyn Fn() -> bool) -> Result<Vec<[Vec<f32>; 2]>, String> {
+        match self {
+            LoopSeparator::Demucs(s) => s.stems(x, sr, cancel),
+            LoopSeparator::ScFormer(s) => {
+                // no overlap: twice as fast, and the labels came out the same; no add-up step: they didn't need it
+                let opt = separate::Options { add_up: false, overlap: Some(1) };
+                let at = demucs::SAMPLERATE;
+                if sr == at {
+                    return s.stems(x, at, &demucs::SOURCES, &opt, cancel);
+                }
+                let r = demucs::resample::ResampleFrac::new(sr, at);
+                s.stems(&[r.apply(&x[0]), r.apply(&x[1])], at, &demucs::SOURCES, &opt, cancel)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "ffmpeg")]
+fn loop_separator() -> Result<std::sync::Arc<LoopSeparator>, PyErr> {
+    use std::sync::Arc;
+    type Opened = (demucs::Device, Arc<LoopSeparator>);
+    static SEP: Mutex<Option<Opened>> = Mutex::new(None);
+    if loop_model() == LoopModel::Demucs {
+        return Ok(Arc::new(LoopSeparator::Demucs(separator()?)));
+    }
+    let device = super::gpu::device().0;
+    let mut g = SEP.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((d, s)) = g.as_ref()
+        && *d == device
+    {
+        return Ok(s.clone());
+    }
+    let cfg = super::gpu::config(device, &|m| eprintln!("{m}"));
+    let sep = separate::Separator::open(&SCFORMER.path(&models()), device, &cfg).map_err(|e| format!("RuntimeError: {e}"))?;
+    eprintln!("Loop parts: {}", sep.info().summary());
+    let sep = Arc::new(LoopSeparator::ScFormer(sep));
+    *g = Some((device, sep.clone()));
+    Ok(sep)
+}
+
 /// analysis.decode(p): the stereo samples ([left, right]) at the file's own rate.
 #[cfg(feature = "ffmpeg")]
 fn decode(p: &str) -> Result<([Vec<f32>; 2], u32), PyErr> {
@@ -166,14 +258,18 @@ fn decode(p: &str) -> Result<([Vec<f32>; 2], u32), PyErr> {
     Ok(([l, r], d.sample_rate))
 }
 
+/// A separator's stems (44.1 kHz) of a piece at its own rate.
+#[cfg(feature = "ffmpeg")]
+type Split<'a> = dyn Fn(&[Vec<f32>; 2], u32) -> Result<Vec<[Vec<f32>; 2]>, String> + 'a;
+
 /// cues.demucs_stems over x[:, int(a0 * sr):int(b0 * sr)], then each stem's mono mix (the channels' mean) over
 /// [int(from * 44100):][:int(secs * 44100)] at the model's 44.1 kHz.
 #[cfg(feature = "ffmpeg")]
-fn stems_cut(x: &[Vec<f32>; 2], sr: u32, a0: f64, b0: f64, from: f64, secs: f64, cancel: &dyn Fn() -> bool) -> Result<Vec<Vec<f32>>, PyErr> {
+fn stems_cut(split: &Split, x: &[Vec<f32>; 2], sr: u32, a0: f64, b0: f64, from: f64, secs: f64) -> Result<Vec<Vec<f32>>, PyErr> {
     let srf = sr as f64;
     let (i, j) = pyslice(x[0].len(), (a0 * srf) as i64, (b0 * srf) as i64);
     let seg = [x[0][i..j].to_vec(), x[1][i..j].to_vec()];
-    let st = separator()?.stems(&seg, sr, cancel).map_err(|e| format!("RuntimeError: {e}"))?;
+    let st = split(&seg, sr).map_err(|e| format!("RuntimeError: {e}"))?;
     let msr = demucs::SAMPLERATE as f64;
     let k0 = (from * msr) as i64;
     let k1 = k0 + (secs * msr) as i64;
@@ -183,6 +279,41 @@ fn stems_cut(x: &[Vec<f32>; 2], sr: u32, a0: f64, b0: f64, from: f64, secs: f64,
             s[0][i..j].iter().zip(&s[1][i..j]).map(|(l, r)| (l + r) / 2.0).collect()
         })
         .collect())
+}
+
+/// cues.separate_parts' numbers for one piece: its stems (PARTS' order, mono at 44.1 kHz) over `nb` beats.
+#[cfg(feature = "ffmpeg")]
+fn levels(st: &[Vec<f32>], nb: usize) -> Json {
+    let msr = demucs::SAMPLERATE as f64;
+    let len = st[0].len();
+    let mut mix = st[0].clone();
+    for s in &st[1..] {
+        for (m, v) in mix.iter_mut().zip(s) {
+            *m += v;
+        }
+    }
+    let hop = len / nb;
+    let mixb: Vec<f64> = (0..nb).map(|k| db32(&mix[k * hop..(k + 1) * hop])).collect();
+    let mut dbs = vec![];
+    for (j, s) in st.iter().enumerate() {
+        let v = (0..nb).map(|k| Json::Float(round1(db32(&s[k * hop..(k + 1) * hop]) - mixb[k]))).collect();
+        dbs.push((PARTS[j].to_string(), Json::List(v)));
+    }
+    let low = sosfilt(&st[0]);
+    let hit = (0.06 * msr) as usize; // the kick's first 60 ms, against the middle of the beat
+    let cut = |i: usize, j: usize| &low[i.min(len)..j.min(len).max(i.min(len))];
+    let kick_db = (0..nb).map(|k| Json::Float(round1(db64(cut(k * hop, k * hop + hit)) - mixb[k]))).collect();
+    let pulse = (0..nb)
+        .map(|k| {
+            let mid = cut(k * hop + (0.3 * hop as f64) as usize, k * hop + (0.75 * hop as f64) as usize);
+            Json::Float(round1(db64(cut(k * hop, k * hop + hit)) - db64(mid)))
+        })
+        .collect();
+    Json::Object(vec![
+        ("db".into(), Json::Object(dbs)),
+        ("kick_db".into(), Json::List(kick_db)),
+        ("kick_pulse".into(), Json::List(pulse)),
+    ])
 }
 
 /// cues.separate_parts(p, todo, bpm): each idea's ((ms, len_ms) on Traktor's timeline) per-beat measurements, handed
@@ -196,49 +327,19 @@ pub(super) fn separate_parts(p: &str, todo: &[(f64, f64)], bpm: f64, cancel: &dy
         return Ok(());
     }
     check_cancel(cancel)?;
-    separator().map_err(Error::Py)?;
+    let sep = loop_separator().map_err(Error::Py)?;
     let (x, sr) = decode(p).map_err(Error::Py)?;
     let off = super::grids::audio_offset(p).map_err(Error::Py)? as f64 / sr as f64; // Traktor time = decoded time + off
-    let msr = demucs::SAMPLERATE as f64;
     for (n, &(ms, len_ms)) in todo.iter().enumerate() {
         check_cancel(cancel)?;
         let a = ms / 1000.0 - off;
         let b = a + len_ms / 1000.0;
         let (a0, b0) = ((a - 4.0).max(0.0), (x[0].len() as f64 / sr as f64).min(b + 4.0)); // 4 s of context either side
-        let st = match stems_cut(&x, sr, a0, b0, a - a0, b - a, cancel) {
+        let st = match stems_cut(&|x, sr| sep.stems(x, sr, cancel), &x, sr, a0, b0, a - a0, b - a) {
             Err(_) if cancel() => return Err(Error::Py(crate::web::CANCELLED.into())),
             r => r.map_err(Error::Py)?,
         };
-        let len = st[0].len();
-        let mut mix = st[0].clone();
-        for s in &st[1..] {
-            for (m, v) in mix.iter_mut().zip(s) {
-                *m += v;
-            }
-        }
-        let nb = np::py_round_int((b - a) * bpm / 60.0).max(1) as usize;
-        let hop = len / nb;
-        let mixb: Vec<f64> = (0..nb).map(|k| db32(&mix[k * hop..(k + 1) * hop])).collect();
-        let mut dbs = vec![];
-        for (j, s) in st.iter().enumerate() {
-            let v = (0..nb).map(|k| Json::Float(round1(db32(&s[k * hop..(k + 1) * hop]) - mixb[k]))).collect();
-            dbs.push((PARTS[j].to_string(), Json::List(v)));
-        }
-        let low = sosfilt(&st[0]);
-        let hit = (0.06 * msr) as usize; // the kick's first 60 ms, against the middle of the beat
-        let cut = |i: usize, j: usize| &low[i.min(len)..j.min(len).max(i.min(len))];
-        let kick_db = (0..nb).map(|k| Json::Float(round1(db64(cut(k * hop, k * hop + hit)) - mixb[k]))).collect();
-        let pulse = (0..nb)
-            .map(|k| {
-                let mid = cut(k * hop + (0.3 * hop as f64) as usize, k * hop + (0.75 * hop as f64) as usize);
-                Json::Float(round1(db64(cut(k * hop, k * hop + hit)) - db64(mid)))
-            })
-            .collect();
-        let m = Json::Object(vec![
-            ("db".into(), Json::Object(dbs)),
-            ("kick_db".into(), Json::List(kick_db)),
-            ("kick_pulse".into(), Json::List(pulse)),
-        ]);
+        let m = levels(&st, np::py_round_int((b - a) * bpm / 60.0).max(1) as usize);
         done(n, m)?;
     }
     Ok(())
@@ -254,11 +355,11 @@ pub(super) fn separate_parts(_p: &str, todo: &[(f64, f64)], _bpm: f64, _cancel: 
 /// mono 44.1 kHz from max(0, t0), with 4 s of context each side as the loop parts use.
 #[cfg(feature = "ffmpeg")]
 pub(super) fn separate(path: &str, t0: f64, t1: f64) -> Result<Vec<Vec<f32>>, PyErr> {
-    separator()?;
+    let sep = separator()?;
     let (x, sr) = decode(path)?;
     let a = t0.max(0.0);
     let (a0, b0) = ((t0 - 4.0).max(0.0), (x[0].len() as f64 / sr as f64).min(t1 + 4.0));
-    stems_cut(&x, sr, a0, b0, a - a0, t1 - a, &|| false)
+    stems_cut(&|x, sr| sep.stems(x, sr, &|| false), &x, sr, a0, b0, a - a0, t1 - a)
 }
 
 #[cfg(test)]
@@ -283,6 +384,71 @@ mod tests {
         assert_eq!(y[0], 5.222889454946034e-09);
     }
 
+    /// Loop parts by Demucs and by SC-Former (without overlap and at MSST's 2, the add-up step off and on) on real loop
+    /// ideas, one JSON line per idea and way: seconds taken, the numbers and the page's label.
+    /// PARTS_IDEAS=<JSON lines [path, {bpm, loop_ideas}]> SCFORMER=<scformer.onnx> PARTS_OUT=<file> PARTS_WAYS=dem,sc1,sc2
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    #[ignore = "needs the models and tracks"]
+    fn parts_compare() {
+        use std::io::Write;
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
+        let ways = env("PARTS_WAYS");
+        let device = super::super::gpu::device().0;
+        let cfg = demucs::Config::default();
+        let sc = separate::Separator::open(Path::new(&env("SCFORMER")), device, &cfg).unwrap();
+        let dem = ways.split(',').any(|w| w == "dem").then(|| separator().unwrap());
+        println!("scformer on {}", sc.info().summary());
+        let mut out = std::fs::OpenOptions::new().create(true).append(true).open(env("PARTS_OUT")).unwrap();
+        for line in std::fs::read_to_string(env("PARTS_IDEAS")).unwrap().lines() {
+            let j = crate::fail::loads(line).unwrap();
+            let Json::List(l) = &j else { panic!() };
+            let Json::Str(p) = &l[0] else { panic!() };
+            let bpm = jkey(&l[1], "bpm").and_then(jnum).unwrap();
+            let Some(Json::List(ideas)) = jkey(&l[1], "loop_ideas") else { panic!() };
+            let (x, sr) = decode(p).unwrap();
+            let off = super::super::grids::audio_offset(p).unwrap() as f64 / sr as f64;
+            for o in ideas {
+                let (ms, len_ms) = (jkey(o, "ms").and_then(jnum).unwrap(), jkey(o, "len_ms").and_then(jnum).unwrap());
+                let a = ms / 1000.0 - off;
+                let b = a + len_ms / 1000.0;
+                let (a0, b0) = ((a - 4.0).max(0.0), (x[0].len() as f64 / sr as f64).min(b + 4.0));
+                let nb = np::py_round_int((b - a) * bpm / 60.0).max(1) as usize;
+                let (i, j) = pyslice(x[0].len(), (a0 * sr as f64) as i64, (b0 * sr as f64) as i64);
+                let seg: [Vec<f32>; 2] = std::array::from_fn(|c| if sr == 44100 { x[c][i..j].to_vec() } else { demucs::resample::ResampleFrac::new(sr, 44100).apply(&x[c][i..j]) });
+                let cut = |st: &[[Vec<f32>; 2]]| -> Vec<Vec<f32>> {
+                    let k0 = ((a - a0) * 44100.0) as i64;
+                    st.iter().map(|s| {
+                        let (i, j) = pyslice(s[0].len(), k0, k0 + ((b - a) * 44100.0) as i64);
+                        s[0][i..j].iter().zip(&s[1][i..j]).map(|(l, r)| (l + r) / 2.0).collect()
+                    }).collect()
+                };
+                let mut write = |way: &str, secs: f64, st: &[[Vec<f32>; 2]]| {
+                    let m = levels(&cut(st), nb);
+                    let label = super::super::cues::parts_of(&m, super::super::cues::PartLevels::of(if way == "dem" { LoopModel::Demucs } else { LoopModel::ScFormer })).map(|l| pyjson::dumps(&l)).unwrap_or_default();
+                    writeln!(out, "{{\"track\": {}, \"ms\": {ms}, \"piece\": {:.2}, \"way\": \"{way}\", \"secs\": {secs:.2}, \"m\": {}, \"parts\": {label}}}",
+                             pyjson::dumps(&Json::Str(p.clone())), b0 - a0, pyjson::dumps(&m)).unwrap();
+                };
+                for w in ways.split(',') {
+                    let t = std::time::Instant::now();
+                    if w == "dem" {
+                        let st = dem.as_ref().unwrap().stems(&seg, 44100, &|| false).unwrap();
+                        write("dem", t.elapsed().as_secs_f64(), &st);
+                        continue;
+                    }
+                    let overlap = w.strip_prefix("sc").unwrap().parse().ok();
+                    let opt = separate::Options { add_up: false, overlap };
+                    let raw = sc.stems(&seg, 44100, &demucs::SOURCES, &opt, &|| false).unwrap();
+                    let secs = t.elapsed().as_secs_f64();
+                    let sum = separate::addup::AddUp::new(&seg, 4).push(raw.clone());
+                    write(w, secs, &raw);
+                    write(&format!("{w}+"), t.elapsed().as_secs_f64(), &sum);
+                }
+            }
+            println!("done {}", p.rsplit('/').next().unwrap());
+        }
+    }
+
     /// Prints one track's loop-part numbers (an 8-bar and a 16-bar loop at 126 BPM), to compare before and after a
     /// change to the separator, ONNX Runtime or the device (TRACK_ANALYZER_DEVICE):
     /// TRACK_ANALYZER_HOME=<folder with models/htdemucs.onnx> PARTS_TRACK=<audio file>
@@ -302,7 +468,7 @@ mod tests {
         for j in out {
             println!("PARTS {}", store::pyjson::dumps(&j));
         }
-        println!("DEVICE {}", separator().unwrap().info().summary());
+        println!("MODEL {:?}", loop_model());
     }
 }
 

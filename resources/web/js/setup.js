@@ -183,6 +183,60 @@ async function stemsDialog() {
   go?.addEventListener("click", () => { const only = picks(); dlg.close(); writeDialog("stems_fix", { only }, reload); });
   bin?.addEventListener("click", () => { const only = trash(); dlg.close(); writeDialog("stems_trash", { only }); });
 }
+// The user's own stems model (gpu.rs, BS-RoFormer SW: no licence, so the app can't download it): the one file it
+// takes, dropped or chosen, copied to the server and built into a model there by a job, which deletes the copy
+function ownModelDialog(O) {
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
+  const mb = n => `${Math.round(n / 1e6)} MB`;
+  dlg.innerHTML = `<h3>Add ${esc(O.name)}</h3>
+    <div>This model has no licence, so the app can't download it for you. If you have its file, add it here:</div>
+    <div style="margin:8px 0"><b class="mono">${esc(O.ckpt)}</b> <span class="small muted">(${mb(O.ckpt_size)})</span>
+      <div class="small muted" style="overflow-wrap:anywhere">SHA-256 <span class="mono">${esc(O.ckpt_sha256)}</span></div></div>
+    <div class="small muted">Only this exact file works. The app makes its own copy of the model from it: ${mb(O.bytes)} on disk${O.coreml_mb ? `, and ${mega(O.coreml_mb * 1e6)} more once CoreML compiles it` : ""}. Your file isn't changed, and you can delete it afterwards.</div>
+    <div class="drop" style="margin-top:10px;padding:12px"></div><input type="file" accept=".ckpt" hidden>
+    <div class="filters" style="margin-top:12px"><button class="primary" data-go disabled>Add</button><button data-close>Close</button><span class="small" data-msg role="status"></span></div>`;
+  const q = s => dlg.querySelector(s), zone = q(".drop"), input = q("input"), go = q("[data-go]"), msg = q("[data-msg]");
+  const fail = m => { msg.innerHTML = `<span class="err">${esc(forPage(m))}</span>`; };
+  // Closed while it's copied over: stop. `copied`: where a copy is that no job has taken yet, deleted again
+  let file = null, copied = "";
+  const stop = new AbortController(), dropCopy = () => { if (copied) postJSON("/api/mix-upload/discard", { path: copied }).catch(() => {}); copied = ""; };
+  dlg.addEventListener("close", () => { stop.abort(); dropCopy(); dlg.remove(); });
+  q("[data-close]").onclick = () => dlg.close();
+  const draw = () => {
+    zone.innerHTML = file ? `✓ <b>${esc(file.name)}</b> <span class="dim small">${mb(file.size)}</span> · <a href="#">choose another</a>` : `Drop the file here, or <a href="#">choose it</a>`;
+    zone.querySelector("a").onclick = e => { e.preventDefault(); input.click(); };
+    go.disabled = !file;
+  };
+  const choose = f => {
+    if (!f || stop.signal.aborted) return;
+    const wrong = ownFileWrong(O, f);
+    file = wrong ? null : f; msg.textContent = ""; draw();
+    if (wrong) fail(wrong);
+  };
+  input.onchange = () => { choose(input.files[0]); input.value = ""; };
+  let busy = false;
+  zone.ondragover = e => { e.preventDefault(); zone.classList.add("over"); };
+  zone.ondragleave = () => zone.classList.remove("over");
+  zone.ondrop = e => { e.preventDefault(); zone.classList.remove("over"); if (!busy) choose(e.dataTransfer.files[0]); };
+  go.onclick = async () => {
+    const still = on => { busy = on; go.disabled = on || !file; zone.style.pointerEvents = on ? "none" : ""; };
+    still(true); msg.textContent = "Copying it over…";
+    try { copied = await uploadFile("/api/own-model-upload", file, pct => { msg.textContent = `Copying it over… ${pct}%`; }, stop.signal); }
+    catch (e) { still(false); return fail(e.message); }
+    if (!dlg.open) return dropCopy();  // closed meanwhile
+    msg.textContent = "Starting…";
+    const ran = closeOnRun(dlg);
+    let j;
+    try { j = await startJob("own_model", { file: copied }, false, id => { copied = ""; ran(id); }); }
+    catch (e) { still(false); return fail(e.message); }
+    if (j.error) { still(false); return fail(j.error); }  // shown here if it failed at once
+    dlg.close();  // one that was done before it was seen running
+  };
+  draw(); dlg.showModal();
+}
+// Why a chosen file can't be the own model's (its size; the bytes are checked on the server), "" when it may be
+const ownFileWrong = (O, f) => f.size === O.ckpt_size ? ""
+  : `${f.name} isn't the ${O.ckpt} this app accepts: it has ${f.size} bytes, not ${O.ckpt_size}`;
 // what training your own model again would learn that it hasn't: {added, changed, removed} since it was trained
 function learnNew(n, what) {
   if (!n) return { text: "", any: false, none: false };  // unknown (a starter or an older model): the button stays on
@@ -270,9 +324,9 @@ const DO = {  // what a Setup button does, from any tab
   sync: () => writeDialog("sync", {}, () => getSetup(true).then(route)),
 };
 // The rows another tab's "do it in Setup" link opens (#setup/<name>): an element of the row, by id
-const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain", colours: "su-at-colours" };
+const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain", colours: "su-at-colours", stems: "su-gpu-check" };
 // the button that row is about: it flashes on arrival, so the link isn't taken for the "Scan" at the top
-const SETUP_FLASH = { tempo: "su-tempo", genres: "su-gtrain", colours: "su-colours" };
+const SETUP_FLASH = { tempo: "su-tempo", genres: "su-gtrain", colours: "su-colours", stems: "su-gpu-dl-scformer" };
 // the tempo row's button names its BPM: "Scan new tracks" alone reads like the library's scan
 const tempoBtn = (have, bpm) => have ? `Scan new tracks at ${bpm} BPM` : `Scan ${bpm} BPM view`;
 async function pageSetup(main, at) {
@@ -454,9 +508,17 @@ async function pageSetup(main, at) {
     jb("su-grids", G.checked ? "Update beat-grids" : "Check the beat grids", !G.checked && !!sc.tracks,
       (!sc.tracks || (G.checked && G.checked >= (G.tracks || 0))) && "disabled", !sc.tracks ? "" : "Checking again wouldn't change anything: every grid is checked already, none is new or changed"));
   // Stems on the GPU (gpu.rs; docs/notes/stems.md): the device line from what the app remembers (nothing is opened to
-  // draw it), the choice (an environment variable wins), the GPU plugin (Linux, Windows) and the compiled models (macOS)
+  // draw it), the choice (an environment variable wins), the stems models (download, CoreML's copy and licence said
+  // before the Download button; nothing else downloads them), the user's own model (its own check: CoreML's first compile
+  // of it takes minutes), the GPU plugin (Linux, Windows) and the compiled models (macOS)
   const GP = st.gpu, gpuStep = !GP ? "" : (() => {
     const known = !!GP.device, C = GP.caches, cached = C ? C.ours + C.macos : 0;
+    const M = GP.models || [], missing = M.filter(m => !m.ready);
+    const modelRows = M.map(m => `<div>${esc(m.name)} (${esc(m.used_for)}): ${m.ready ? "downloaded."
+      : `not downloaded yet: a ${m.mb} MB download${m.coreml_mb ? `, then CoreML compiles a copy of about ${mega(m.coreml_mb * 1e6)} the first time it's used` : ""}.
+         Licence: <a href="${esc(m.licence_url)}" target="_blank" rel="noopener">${esc(m.licence)}</a>.`}</div>`).join("");
+    const O = GP.own, ownRow = !O ? "" : `<div>${esc(O.name)} (your own file): ${O.ready ? `added, ${mega(O.bytes)}; nothing uses it yet. ${O.device ? `Device: ${esc(O.line)}.` : "Not checked on this computer yet: <b>Check SW…</b> does that."}${O.why.map(w => `<br>${esc(w)}`).join("")}`
+      : "not added. It has no licence, so the app can't download it for you. Nothing uses it yet."}</div>`;
     const names = { auto: "Auto", cpu: "CPU only", gpu: `GPU (${esc(GP.gpu)})` };
     const pick = Object.keys(names).map(v => `<label class="inline"><input type="radio" name="su-gpu" value="${v}" ${GP.choice === v ? "checked" : ""} ${GP.env ? "disabled" : ""}> ${names[v]}</label>`).join(" ");
     const body = `Stems: <b>${esc(GP.line)}</b>${GP.why.map(w => `<br>${esc(w)}`).join("")}
@@ -465,10 +527,14 @@ async function pageSetup(main, at) {
       ${GP.env ? `<div>Set by <span class="mono">${esc(GP.env)}</span>, which wins over this choice.</div>` : ""}
       ${GP.plugin ? `<div>GPU plugin (WebGPU ${esc(GP.plugin.version)}, ${GP.plugin.mb} MB download): ${GP.plugin.installed ? "downloaded" : "not downloaded yet. Auto downloads it the first time stems are made"}.</div>` : ""}
       ${C ? `<div>Compiled models: ${cached ? `${mega(cached)} (ours ${mega(C.ours)}, macOS's copy ${mega(C.macos)})` : "none yet"}. CoreML compiles each model the first time it's used.</div>` : ""}
-      ${GP.model_ready ? "" : `<div>Check now downloads the Demucs model first.</div>`}
+      ${modelRows}${ownRow}
+      ${GP.loop_model === "Demucs" && missing.some(m => m.key === "scformer") ? `<div>Loop parts use Demucs until you download SC-Former.</div>` : ""}
       <div id="su-gpu-msg" class="err" hidden></div>`;
     return step(known ? "done" : "todo", 12, "Stems on the GPU", body,
-      (GP.plugin && !GP.plugin.installed ? jb("su-gpu-plugin", "Download plugin") : "") + jb("su-gpu-check", "Check now", !known)
+      missing.map(m => jb(`su-gpu-dl-${m.key}`, `Download ${esc(m.name)}`, !GP.model_ready)).join("")
+      + (GP.plugin && !GP.plugin.installed ? jb("su-gpu-plugin", "Download plugin") : "")
+      + jb("su-gpu-check", "Check now", !known && GP.model_ready, !GP.model_ready && "disabled", "Download SC-Former first")
+      + (!O ? "" : O.ready ? jb("su-own-check", "Check SW…") + jb("su-own-remove", "Remove SW…") : jb("su-own-add", "Add your SW file…"))
       + (cached ? jb("su-gpu-clear", "Clear compiled models…") : ""));
   })();
   // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview
@@ -692,6 +758,18 @@ async function pageSetup(main, at) {
   on("su-install-rubberband", () => go("install", { tool: "rubberband" }));
   on("su-gpu-plugin", () => go("install", { tool: "webgpu" }));
   on("su-gpu-check", () => go("gpu_check", {}));
+  (st.gpu?.models || []).forEach(m => on(`su-gpu-dl-${m.key}`, () => go("gpu_download", { model: m.key })));
+  on("su-own-add", () => ownModelDialog(st.gpu.own));
+  on("su-own-check", () => {
+    const O = st.gpu.own;
+    if (O.device === "CPU" || confirm(O.coreml_mb  // on the CPU it opens in seconds
+      ? `Open ${O.name} on this Mac?\n\nThe first time, CoreML compiles it: about 4 minutes, up to 11 GB of memory, and ${mega(O.coreml_mb * 1e6)} on disk. After that it opens in seconds.`
+      : `Open ${O.name} on this computer?\n\nChecking the GPU against the CPU takes up to 11 GB of memory, and a minute or more.`)) go("own_check", {});
+  });
+  on("su-own-remove", () => {
+    const O = st.gpu.own;
+    if (confirm(`Remove ${O.name}?\n\nThis deletes the model the app made from your file (${mega(O.bytes)})${O.coreml_mb ? " and its compiled copy" : ""}. Your own file isn't touched. To use the model again, add the file again.`)) go("own_remove", {});
+  });
   on("su-gpu-clear", () => {
     const C = st.gpu.caches;
     if (confirm(`Delete the compiled models (${mega(C.ours + C.macos)})?\n\nThe next stems made compile each model again: about 35-50 s, once.`)) go("gpu_clear", {});

@@ -714,16 +714,32 @@ fn uploads() -> PathBuf {
 }
 
 /// web.upload_name(name): where a dropped file goes (the folder emptied first); not while a job runs.
-pub fn upload_name(name: &str) -> Result<PathBuf, Error> {
+pub fn upload_name(name: &str, _length: Option<u64>) -> Result<PathBuf, Error> {
     let name = library::pathpy::name(name, cfg!(windows))?;
     let suf = wr::path_suffix(&name).to_lowercase();
     if name.is_empty() || name.starts_with('.') || !crate::media::AUDIO_EXTS.contains(&suf.as_str()) {
         return value_err(format!("{} isn't an audio file this tool reads", if name.is_empty() { "That" } else { &name }));
     }
+    upload_to(&name)
+}
+
+fn upload_to(name: &str) -> Result<PathBuf, Error> {
     super::webjobs::refuse_busy("Wait for it or stop it first.")?;
     clear_uploads();
     std::fs::create_dir_all(uploads())?;
     Ok(uploads().join(name))
+}
+
+/// POST /api/own-model-upload: the same for the checkpoint of the user's own stems model (gpu.rs, stage 2-6). One
+/// exact file is accepted, so another size is refused before a byte is copied; the build checks the rest.
+pub fn own_upload_name(name: &str, length: Option<u64>) -> Result<PathBuf, Error> {
+    let name = library::pathpy::name(name, cfg!(windows))?;
+    let (want, size) = super::gpu::own_ckpt();
+    if length != Some(size) {
+        let has = length.map_or(String::new(), |n| format!(": it has {n} bytes, not {size}"));
+        return value_err(format!("{} isn't the {want} this app accepts{has}", if name.is_empty() { "That" } else { &name }));
+    }
+    upload_to(if name.is_empty() || name.starts_with('.') { want } else { &name })
 }
 
 /// Whether a recording was a file dropped on the page, whose copy there goes when it's analysed.
@@ -731,10 +747,10 @@ pub(super) fn was_dropped(recording: &str) -> bool {
     Path::new(recording).parent() == Some(uploads().as_path())
 }
 
-/// POST /api/mix-upload/discard {path}: a dropped mix's copy that no job took (its dialog was closed).
+/// POST /api/mix-upload/discard {path}: an upload's copy that no job took (its dialog was closed).
 pub fn discard_upload(_: &Ctx, b: &Body) -> J {
     let p = PathBuf::from(pystr(body(b, "path")?));
-    let gone = p.parent() == Some(uploads().as_path()) && super::webjobs::refuse_busy("").is_ok() && std::fs::remove_file(&p).is_ok();
+    let gone = p.parent() == Some(uploads().as_path()) && !super::webjobs::job_takes(&p) && std::fs::remove_file(&p).is_ok();
     let _ = std::fs::remove_dir(uploads()); // only when it's empty
     Ok(obj(vec![("discarded", Json::Bool(gone))]))
 }

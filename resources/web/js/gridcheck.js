@@ -427,14 +427,15 @@ function bindEdit(t) {
   box.querySelector("#ed-undo")?.addEventListener("click", () => send({ ...S.editMsg.undo, undo: true }, "Undone"));
 }
 
-// The loop-idea buttons, in track order; each says what plays in it once Demucs has listened (parts: vocals, synth, drums + bass only)
+// The loop-idea buttons, in track order; each says what plays in it once the stems model has listened (parts: vocals,
+// synth, drums + bass only); with no stems model downloaded, a link to Setup's Download button instead
 const bestLoop = c => c.starter ? "best match" : "most like yours";  // the starter model learned from another DJ's loops
 function loopPads(c) {
   if (!(c.loop_ideas || []).length) return "";
   const parts = l => l.parts ? ` · drums ${Math.round(l.parts.drums * 100)}%, bass ${Math.round(l.parts.bass * 100)}%, synth ${Math.round(l.parts.synth * 100)}%, vocals ${Math.round(l.parts.vocals * 100)}% of its beats` : "";
   const wait = c.parts_pending && !SNAP;
   return `<div class="padrow"><span class="small muted">Loop ideas</span><div class="pads${wait ? " listening" : ""}" id="loop-pads">${CUELIST.loops(c.loop_ideas).map(({ l, id, best }) =>
-    `<button class="lp${best ? " best" : ""}" data-t="${l.ms / 1000}" data-loop="${l.len_ms / 1000}" data-tip="${id}: ${esc(l.kind)} · ${l.bars} bars from bar ${barLabel(c, l.bar).n} · ${best ? bestLoop(c) : esc(l.why)}${parts(l)}. Plays looped, gapless.">${id} ${esc(CUELIST.short(l))}</button>`).join("")}${wait ? `<span class="small dim parts-wait" id="parts-wait" data-tip="Separating each loop into drums, bass, synths and vocals: about 8 seconds, once per track">Listening for vocals, synths and kicks…</span>` : ""}</div></div>`;
+    `<button class="lp${best ? " best" : ""}" data-t="${l.ms / 1000}" data-loop="${l.len_ms / 1000}" data-tip="${id}: ${esc(l.kind)} · ${l.bars} bars from bar ${barLabel(c, l.bar).n} · ${best ? bestLoop(c) : esc(l.why)}${parts(l)}. Plays looped, gapless.">${id} ${esc(CUELIST.short(l))}</button>`).join("")}${wait ? `<span class="small dim parts-wait" id="parts-wait" data-tip="Separating each loop into drums, bass, synths and vocals: about 8 seconds, once per track">Listening for vocals, synths and kicks…</span>` : ""}${c.parts_model === false && !SNAP ? `<span class="small dim">What plays in each loop: <a href="#setup/stems">download SC-Former on Setup</a></span>` : ""}</div></div>`;
 }
 // what the approve list says about a loop idea
 const loopWhy = (c, l, best) => `${best ? `<span class="chip good">${bestLoop(c)}</span> ` : ""}${esc(CUELIST.short(l))}${best ? " · slot 8 when free" : ` · ${esc(l.why)}`}`;
