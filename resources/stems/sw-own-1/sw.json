@@ -1,0 +1,51 @@
+{
+ "model": "sw",
+ "msst_type": "bs_roformer",
+ "checkpoint": "BS-Rofo-SW-Fixed.ckpt",
+ "sample_rate": 44100,
+ "chunk": 588800,
+ "overlap": 2,
+ "config_overlap": 2,
+ "demix": "MSST generic: reflect-pad the track by chunk - step on both sides (if longer than twice that), step = chunk / overlap, last chunk padded (reflect if over half a chunk, else zeros), linear fades of chunk / 10 (none at the track ends), sum / weights",
+ "stems": [
+  "bass",
+  "drums",
+  "other",
+  "vocals",
+  "guitar",
+  "piano"
+ ],
+ "precision": "float32",
+ "front_end": "stft",
+ "stft": {
+  "n_fft": 2048,
+  "hop": 512,
+  "win_length": 2048,
+  "window": "hann, periodic",
+  "center": true,
+  "pad_mode": "reflect",
+  "normalized": false,
+  "onesided": true
+ },
+ "mask": "complex product with the STFT, bin 0 zeroed",
+ "zero_dc": true,
+ "input": {
+  "name": "spec",
+  "shape": [
+   1,
+   1151,
+   4100
+  ],
+  "layout": "b t (f s ri)"
+ },
+ "output": {
+  "name": "mask",
+  "shape": [
+   1,
+   6,
+   1151,
+   4100
+  ],
+  "layout": "b n t (f s ri)"
+ }
+}

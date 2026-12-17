@@ -282,6 +282,15 @@ fn genres_train(o: &[(String, Json)]) -> Result<Vec<String>> {
     Ok(a)
 }
 
+/// The user's checkpoint, as the page's upload gave it (the build checks that it's the one file it accepts).
+fn own_model(o: &[(String, Json)]) -> Result<Vec<String>> {
+    let p = str_or_empty(o, "file")?;
+    if !is_abs(&p) || !pp::is_file(&p)? {
+        return value_err(if p.is_empty() { "Choose your file first".into() } else { format!("No such file: {p} (give the full path)") });
+    }
+    Ok(vec!["gpu".into(), "--own-model".into(), p])
+}
+
 fn analyze_mix(o: &[(String, Json)], ctx: &Ctx) -> Result<Vec<String>> {
     if py::strip(&str_or_empty(o, "file")?).is_empty() {
         return value_err("Pick a recording".into());
@@ -498,7 +507,11 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("clips_describe", "Describe your editor's clips", false),
     ("install", "Install a tool", false),
     ("gpu_check", "Check the GPU for stems", false),
+    ("gpu_download", "Download a stems model", false),
     ("gpu_clear", "Clear the compiled models", false),
+    ("own_model", "Add BS-RoFormer SW", false),
+    ("own_check", "Check BS-RoFormer SW", false),
+    ("own_remove", "Remove BS-RoFormer SW", false),
     ("tag", "Write genres into your files' tags", true),
     ("untag", "Put your files' original tags back", true),
     ("traktor", "Genres, colours and Smartlists into Traktor", true),
@@ -568,7 +581,14 @@ pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
         "clips_describe" => clips_describe(o)?,
         "install" => tool_install(o, ctx)?,
         "gpu_check" => s(&["gpu", "--check"]),
+        "gpu_download" => match get(o, "model") {
+            Json::Str(m) if m == "scformer" => s(&["gpu", "--download", "scformer"]),
+            _ => return value_err("unknown model".into()),
+        },
         "gpu_clear" => s(&["gpu", "--clear-cache"]),
+        "own_model" => own_model(o)?,
+        "own_check" => s(&["gpu", "--check-own"]),
+        "own_remove" => s(&["gpu", "--remove-own"]),
         "tag" => [s(&["tag"]), if get_true(o, "multi") { s(&["--multi"]) } else { vec![] }].concat(),
         "untag" => s(&["untag"]),
         "traktor" => [s(&["traktor"]), if get_true(o, "colours") { vec![] } else { s(&["--no-colors"]) },
@@ -822,7 +842,18 @@ mod tests {
         let none = Json::Object(vec![]);
         assert_eq!(build("gpu_check", &none, &ctx(None, None)).unwrap(), ["gpu", "--check"]);
         assert_eq!(build("gpu_clear", &none, &ctx(None, None)).unwrap(), ["gpu", "--clear-cache"]);
-        assert!(["gpu_check", "gpu_clear"].iter().all(|a| ACTIONS.iter().any(|(x, _, writes)| x == a && !writes)));
+        let model = |m: &str| Json::Object(vec![("model".to_string(), Json::Str(m.into()))]);
+        assert_eq!(build("gpu_download", &model("scformer"), &ctx(None, None)).unwrap(), ["gpu", "--download", "scformer"]);
+        assert!(build("gpu_download", &model("subroformer"), &ctx(None, None)).is_err(), "the page doesn't offer it yet");
+        assert!(build("gpu_download", &none, &ctx(None, None)).is_err());
+        let file = |p: &str| Json::Object(vec![("file".to_string(), Json::Str(p.into()))]);
+        let me = std::env::current_exe().unwrap().display().to_string();
+        assert_eq!(build("own_model", &file(&me), &ctx(None, None)).unwrap(), ["gpu", "--own-model", me.as_str()]);
+        assert!(build("own_model", &file("--use"), &ctx(None, None)).is_err(), "only a full path to a file");
+        assert!(build("own_model", &none, &ctx(None, None)).is_err());
+        assert_eq!(build("own_check", &none, &ctx(None, None)).unwrap(), ["gpu", "--check-own"]);
+        assert_eq!(build("own_remove", &none, &ctx(None, None)).unwrap(), ["gpu", "--remove-own"]);
+        assert!(["gpu_check", "gpu_clear", "gpu_download", "own_model", "own_check", "own_remove"].iter().all(|a| ACTIONS.iter().any(|(x, _, writes)| x == a && !writes)));
     }
 
     #[test]
