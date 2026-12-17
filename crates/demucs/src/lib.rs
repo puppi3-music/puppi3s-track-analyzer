@@ -7,7 +7,7 @@
 //!
 //! Stems come in model.sources order: drums, bass, other, vocals.
 
-pub mod resample;
+pub use ::resample;
 pub mod spec;
 
 use std::path::{Path, PathBuf};

@@ -1,0 +1,8 @@
+# julius.resample_frac (julius 0.2.7) in Rust: Demucs's resampling (files not at 44.1 kHz), shared with crates/separate
+# (SubRoformer runs at 48 kHz). Whole signals, or streamed block by block with the same result.
+[package]
+name = "resample"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false

@@ -11,4 +11,5 @@ publish = false
 [dependencies]
 realfft = "=3.5.0"
 accel = { path = "../accel" }
+resample = { path = "../resample" }
 
