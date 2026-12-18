@@ -26,7 +26,7 @@
   <a class="sub" href="#tracks-columns">Sort, and choose the columns</a>
   <a class="sub" href="#tracks-many">Change many tracks at once</a>
   <a class="h" href="#tab-panel">A track's panel</a>
-  <a class="sub" href="#panel-cues">Cues and phrases</a>
+  <a class="sub" href="#panel-cues">Player, cues and stems</a>
   <a class="h" href="#tab-hype">Hype</a>
   <a class="sub" href="#hype-columns">The Hype list's filters and columns</a>
   <a class="h" href="#tab-colours">Colours</a>
@@ -141,7 +141,7 @@
 <ul>
   <li><b>Set colour</b></li>
   <li><b>Accept suggestions</b>: each track's suggested colour, new cues, or both; or <b>Genres</b>: the genre the table shows goes into your DJ app, and your files' tags stay as they are</li>
-  <li><b>Copy as text</b>, <b>Export CSV</b>, <b>Reanalyse</b>, <b>Make stems…</b> (<a href="../GUIDE.html#make-stems">splits them into stems and keeps them</a>: the quality, the time and disk first), <b>Hold</b></li>
+  <li><b>Copy as text</b>, <b>Export CSV</b>, <b>Reanalyse</b>, <b>Make stems…</b> (<a href="../GUIDE.html#make-stems">splits them into stems and keeps them</a>: the quality, the time and disk first), <b>Export stems…</b> (<a href="../GUIDE.html#export-stems">writes them as files</a>: for Ableton, for any DJ app, or four stems), <b>Hold</b></li>
 </ul>
 <p>Colours, genres and cues wait in the bar at the bottom until you press <b>Review &amp; write…</b> there.</p>
 
@@ -165,17 +165,17 @@
   <li><b>‹ ›</b> The track before and after it in the list.</li>
   <li><b>✎ Edit</b> changes BPM, key, colour, genre or hype by hand. Colour, key and genre go into Traktor too (Rekordbox: colour and genre).</li>
   <li><b>⇤ Wide</b> and <b>⇥ Narrow</b>. The <b>?</b> beside Edit lists the keyboard keys.</li>
-  <li><b>The facts.</b> Traktor's BPM and key next to the analyzer's, the colour with what the model says, genre, hype, loudness and length. <b>Reanalyse</b> listens to the track again; what you set by hand stays.</li>
+  <li><b>The facts.</b> Traktor's BPM and key next to the analyzer's, the colour with what the model says, genre, hype, loudness and length. <b>Reanalyse</b> listens to the track again; what you set by hand stays. <b>Stems</b>: <b>Make…</b> and <b>Export…</b> for this track's stems.</li>
   <li><b>Keys that mix with it.</b></li>
   <li><b>Genre and style.</b> How strongly each genre and Discogs style is heard, and the genre tag in your file.</li>
   <li><b>Mood and instruments.</b> Compare tracks with each other; the instruments aren't absolute amounts.</li>
   <li><b>Colour scale.</b> Your colour, and where the model places the track between Red (hardest) and Magenta (prettiest).</li>
 </ol>
 <p><b>⇤ Wide</b> gives the waveform more room. On a wide window, <b>Dock</b> keeps the panel beside the list, so you can go through your tracks with it open: <b>‹ ›</b> (or <kbd>J</kbd> <kbd>K</kbd>) step through them, and dragging its edge resizes it. A page refresh keeps your filters, sort, scroll position and the open track.</p>
-<p>Further down are <b>Mixes well with</b> (<a href="../GUIDE.html#understand-next">find what mixes with a track</a>), <b>Cues and phrases</b> (below), <b>Hold genre or colour</b> (<a href="../GUIDE.html#hold">keep a genre or colour</a>) and <b>File</b>, with the album and where the file is.</p>
+<p>Further down are <b>Mixes well with</b> (<a href="../GUIDE.html#understand-next">find what mixes with a track</a>), <b>Player, cues and stems</b> (below), <b>Hold genre or colour</b> (<a href="../GUIDE.html#hold">keep a genre or colour</a>) and <b>File</b>, with the album and where the file is.</p>
 
-<h3 id="panel-cues">Cues and phrases</h3>
-<p>In the panel, under the facts: the waveform, your cue points and the suggested ones, and whether the beat grid fits.</p>
+<h3 id="panel-cues">Player, cues and stems</h3>
+<p>In the panel, under the facts: the track's player, your cue points and the suggested ones, its stems, the waveform, and whether the beat grid fits.</p>
 <figure class="shot pinned"><div class="pins">
   <div class="cut" style="aspect-ratio:2200/1201"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="../img/cues-dark.png">
@@ -191,10 +191,10 @@
   <span class="pad" style="left:0.0%;top:50.1%" aria-hidden="true">8</span>
   <span class="pad" style="left:0.0%;top:77%" aria-hidden="true">9</span>
   <span class="pad" style="left:0.0%;top:90.4%" aria-hidden="true">10</span>
-</div><figcaption>Cues and phrases, in a track's panel: one track with its own cues and the suggested ones. (Track names in these pictures are made up.)</figcaption></figure>
+</div><figcaption>Player, cues and stems, in a track's panel: one track with its own cues and the suggested ones. (Track names in these pictures are made up.)</figcaption></figure>
 <ol class="pinlist">
   <li><b>▶ Play</b>, with the time.</li>
-  <li><b>How it plays:</b> the volume; <b>at 145 BPM</b> plays it as a tempo view hears it; <b>follow when zoomed</b> keeps the playhead in sight; <b>click on the beat</b> adds a click on every beat of the grid, to hear whether it lands on the kick.</li>
+  <li><b>How it plays:</b> the volume; <b>at 145 BPM</b> plays it as a tempo view hears it; <b>follow when zoomed</b> keeps the playhead in sight; <b>click on the beat</b> adds a click on every beat of the grid, to hear whether it lands on the kick. Once the track has stems, <b>play stems</b> and a button per stem: a click mutes it, <b>S</b> plays it alone, in loops too, and at 145 BPM too (stretched as they play: a few seconds to start). Under them, who made the stems and when, and <b>Remake…</b> to make them again with this app's models; when Traktor has lost its link to the stem file, <b>Check and repair…</b> goes to Setup's <b>Stem links in Traktor</b>.</li>
   <li><b>+ Cue</b> adds one where it plays. <b>Rescan track</b> measures the track again and reads its grid and cues from Traktor again.</li>
   <li><b>Yours.</b> A pad for each of your hot cues; a loop's is orange.</li>
   <li><b>Suggested.</b> Where the model would put cues you don't have yet, with the bar.</li>
@@ -358,7 +358,7 @@
 <p>A checklist from a fresh install to everything in your DJ app. Each step says whether it's done and has its button; they run in the background, so you can use the other tabs meanwhile.</p>
 <ul>
   <li><b>Get started:</b> the models, your DJ app, the scan and the hype scores.</li>
-  <li><b>Learn from your own work</b> and <b>Extra tools</b>, both optional: your colour scale, cue points and genres; ffmpeg, Rubber Band, the tempo view, the check of your beat grids, <b>Stems on the GPU</b> (the stems models, SC-Former for loop parts and Fast stems and SubRoformer for Best stems, each with its download size, compiled size and licence before its <b>Download</b> button; <b>Add your SW file…</b> for BS-RoFormer SW, a model you need your own file for, then <b>Check SW…</b> and <b>Remove SW…</b>; which device stems are made on, Auto / CPU only / GPU; the GPU plugin on Linux and Windows; and the compiled models on a Mac), and <b>Stems cache</b> (what it holds and where, the quality stems are made at, the most it keeps, the minutes on battery before it asks (Full), <b>Resume</b> for a stopped batch, <b>Make for all scanned tracks…</b>, <b>Move folder…</b>, <b>Clear…</b>). On Simple they're under <b>More</b>, at the end.</li>
+  <li><b>Learn from your own work</b> and <b>Extra tools</b>, both optional: your colour scale, cue points and genres; ffmpeg, Rubber Band, the tempo view, the check of your beat grids, <b>Stems on the GPU</b> (the stems models, SC-Former for loop parts and Fast stems and SubRoformer for Best stems, each with its download size, compiled size and licence before its <b>Download</b> button; <b>Download SW…</b> for BS-RoFormer SW, Best+ stems (no licence given: from its uploader's page; <b>Have the file already? Add it instead</b> builds it from a copy you have), then <b>Check SW…</b> and <b>Remove SW…</b>; which device stems are made on, Auto / CPU only / GPU; the GPU plugin on Linux and Windows; and the compiled models on a Mac), and <b>Stems cache</b> (what it holds and where, the quality stems are made at, the most it keeps, the minutes on battery before it asks (Full), <b>Resume</b> for a stopped batch, <b>Make for all scanned tracks…</b>, <b>Move folder…</b>, <b>Clear…</b>; where exported stems go, with <b>Change…</b> and <b>Back to Music</b>, and the last export with <b>Undo it…</b>). On Simple they're under <b>More</b>, at the end.</li>
   <li><b>Into your files and Traktor:</b> everything that writes, each with a preview first. Once old backups pile up in Traktor's folder, <b>Old backups of Traktor's collection</b> lets you choose how many to keep.</li>
   <li><b>Recent changes:</b> what was written and when, with <b>Undo…</b> on the newest one.</li>
   <li>At the bottom, your data folder and <b>Quit the analyzer</b>.</li>

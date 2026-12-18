@@ -3,6 +3,54 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## Unreleased
+
+**Stems.** Split your tracks into stems once, keep them, hear them in a track's player, and export them for Ableton
+or any DJ app. Everything new is optional, and nothing is downloaded until you ask.
+
+- **Stems models, on the GPU where it gives the same stems.** On the Setup tab, **Stems on the GPU** downloads
+  SC-Former (Fast, 50 MB) and SubRoformer (Best, 234 MB), each checked against its SHA-256. **Download SW…** fetches
+  BS-RoFormer SW (699 MB, from its uploader's page; it comes with no licence) and makes Best+ (6 stems: guitar and
+  piano too) from it; **Have the file already? Add it instead** does the same from a copy you have. Stems are made on
+  CoreML on a Mac and WebGPU on Linux and Windows, and on the CPU wherever the GPU's stems don't match the CPU's; the
+  step says which and why (`dj-track-analyzer gpu`). **Check now** says in plain words whether each model runs on the
+  GPU (and why not), and how long it takes here; the step then
+  shows that speed next to each model, and a GPU that isn't used ends the check with a warning.
+- **Loop ideas:** once downloaded, SC-Former separates each loop idea instead of Demucs, or the track's cached stems are
+  used when it has them.
+- **A stems cache.** **Make stems…** (Tracks tab) or **Make for all scanned tracks…** (Setup tab, **Stems cache**) splits
+  each track once and keeps the stems losslessly: they add up to the track exactly. The dialog says the time and disk
+  first. A batch waits while your DJ app is open, asks first on battery, and can be stopped and resumed. The cache keeps
+  up to 50 GB, in a folder you can move (`stems-cache`). **Traktor's** in the dialog uses the stems Traktor already
+  has (its own, or NUO Stems') instead: lined up with each track and read where they are, nothing copied; opening a
+  track in its panel lines up its own the first time, by itself (a second or two). A track
+  with several kinds of stems uses Best+, then Best, then Traktor's, then Fast.
+- **Stems in the track's player:** mute a stem or hear it alone, in loops too, at the track's own tempo or a tempo
+  view's (stretched with key lock as they play, a few seconds to start). A line says who made them and when (this
+  app's quality and model; for Traktor's, NUO Stems with its version, or Traktor), **Remake…** makes them again with
+  this app's models, and the player says why a track has none, or when Traktor has lost its link to the stem file.
+- **Export stems…** writes each track's stems as files: four stems, every stem, a folder per track for Ableton Live, or
+  DJ tools (an instrumental, an acapella, drums + bass and a drumless version). FLAC, WAV or AIFF add up to the track
+  exactly; ALAC, AAC, MP3 and Opus are there on the Full page. The files are named and tagged with the track's BPM and
+  key, and go in `Music/Track Analyzer Stems`. **Undo last export** deletes them again, and a file the app didn't write
+  is never replaced (`stems-export`). Stems Traktor already has (its own, or NUO Stems') can be exported too:
+  **Traktor's** in the dialog, lined up with each track, no stems model needed (`--quality traktor`).
+- With no stems model downloaded yet, **Make stems…** and **Export stems…** say so and take you to the Download
+  buttons on the Setup tab.
+- **DJ tools into your DJ app:** Sync everything has a new **Stems** step. It adds the DJ tools to Traktor or Rekordbox
+  in a "Track Analyzer stems" playlist, with their track's BPM and key, and in Traktor its beat grid, locked. As with
+  every sync, there's a preview, a backup and one undo.
+- **Stems Traktor lost track of:** on the Setup tab, **Stem links in Traktor → Check and repair…** links Traktor 4's
+  generated stems back to their tracks after it lost them, with a preview, a backup and an undo (`stems --fix`).
+- A scan leaves out the folders exported stems go in.
+- Downloads on the Setup tab show a moving bar with the time left (the bar stood still and showed curl's raw output).
+- `mixes --transcode` takes a recording that isn't analysed yet: `--recording` and its name in Traktor's Recordings folder,
+  or its path. Once it's analysed, the files show with the mix.
+- Fixed: a loop at the very start of an MP3 (within its first 50 ms) was cut up to 51 ms late, in the player and in a
+  saved loop. It starts where your DJ app starts it now.
+- Fixed: with a tempo view loaded, **Colour new and uncoloured tracks** (`colors apply`) refused only after scanning for
+  new and changed files, which can take minutes. It says so at once.
+
 ## 2.0.0b2 (2026-12-11)
 
 **This is the second beta of 2.0.** Copies on 2.0.0b1 are offered it on the Setup tab; 1.x isn't: download it below.

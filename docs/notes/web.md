@@ -52,7 +52,15 @@ top-level name declared twice.
   the queue; Stop clears it; `state()` lists it as `job.queued`, and the last jobs that ended as `job.ended` (a queued mix starts
   the moment the one before ends, so the page's poll may never see that one end: `jobPoll` ends them from this list, `JOB.failed`). Log = stderr lines (`[n/total ~eta left] what` or `[n/total] what` → progress with `what`; the page's bar falls back to
   `job.last`, the latest log line, so every action says what it's doing; `\r`
-  segments → `live`, curl's meter); result = the JSON on stdout. Routes /api/setup, /api/jobs?since=, /api/jobs/start,
+  segments → `live`). Downloads in a job (`appcmds::curl_in_job`, from `fetch_or_unreachable` when `host::job_mode`)
+  read curl's meter from its stderr: marks in MB of the whole file (a resumed download's `.part` counted in: curl's
+  `-C -` meter counts only the rest), one per MB, and a `[done/total MB  ~left left] downloading <file>` line first and
+  every 10 %; a transfer under 1 MB (a redirect's body: Hugging Face's 302) shows nothing; 100 % only once curl
+  succeeded; curl's "Resuming transfer" line said in words. The pattern takes a unit after the total (`progress.unit`).
+  The page's bar and label (`jobCounter`, jobs-update.js) follow the counter (`done`/`total`/`eta_s`) where it's
+  ahead of the lines' count, so a download moves every MB; a scan's counter (tracks done) trails its line (the
+  track under way), so there the line's number stays. (Before 2026-12-18 curl's columns went to `live` raw and the
+  bar never moved; then a redirect froze it at "100 of 100"; then a resume started it again from 0.) Result = the JSON on stdout. Routes /api/setup, /api/jobs?since=, /api/jobs/start,
   /api/jobs/stop; /api/saved-file/delete (`web.delete_saved`: moves a listed saved file to its folder's deleted/, which
   `saved_files` doesn't read); `write_cues`/`undo_write` refuse while a job runs. `Start Puppi3's Track Analyzer.command` (repo folder):
   stops on an Intel Mac (keep 1.5) or Linux not on x86_64, then loops `bin/<system>/dj-track-analyzer web` (a checkout:
@@ -324,3 +332,36 @@ top-level name declared twice.
   viewport. A change of width redraws Tracks or Hype. `closeDrawer()` returns the focus to the row.
   The track panel's head is one line there (title and artist cut with …, Edit as ✎); `headCut()` (gridcheck.js) shows
   `.drawer-name`, the two written out under it, only when one is cut. It's `aria-hidden`: the head's `h2` has the full text.
+- Stems on the page (2.1, Phases 3-4; docs/notes/stems.md "The stems cache", "Exports"): **Export stems…**
+  = `exportStemsDialog(tracks)` (jobs-update.js; from the Tracks selection bar's `data-export` and the panel's
+  `#dr-export`): profile radios with a line on what it's for (`pnote`: the DJ tools worded for the DJ app at hand),
+  formats (Simple: the profile's and its `smaller`; Full: every one, a lossy one's kbps, the rate, the template, Elsewhere…
+  via POST /api/stems/pick-folder `{for: "exports"}`), the quality, and "Traktor's" (`TQ`, a quality-like choice:
+  POST /api/stems/traktor-stems `{paths}` → `{have, total, folder}` before the dialog opens, with app-running; enabled
+  when `have` > 0, picked first when it was last time or no model is ready; also in Make stems, where its button is
+  **Use Traktor's stems**: job `stems_make` with quality traktor lines them up, nothing copied, and the estimate leaves
+  the disk and the cache's limit out); no model downloaded: `noModelLine` with "Go to Stems on the GPU"
+  (`#setup/stems`), also in Make stems. Setup's SW row: **Download SW…** (a confirm naming the source and that it has no
+  licence, then job `gpu_download` model `sw`) and a linkish "Have the file already? Add it instead" (`ownModelDialog`); POST /api/stems/export-plan (`ww::stems_export_plan`:
+  the first track's names, the bytes, stems still to make, files there, `no_traktor`, the drive's free space) redraws the plan, the
+  template debounced. Choices kept in localStorage `ta-export`. Job `stems_export`; `stems_export_undo`. Setup's Stems
+  cache step: `st.stems_exports` (`stemexport::status`, Null without the decoder): where exports go (POST
+  /api/stems/settings `export_folder`, "" = the default; a relative path is 400), the last export with Undo it….
+  **Playing stems** (deck.js, `STEMS`): GET /api/stems/info?path= (`wm::stems_info`: {stems, model} or {stems: null,
+  traktor, unfit}: Traktor's stem file to line up (POST /api/stems/lineup), or why it can't be, said at once);
+  /api/loop's `stem=NAME` cuts that cached stem (`stemcache::stem_wav`, 32-bit float WAV, Traktor's time: the decoded
+  time + `audio_offset`; with a tempo `bpm`, `wm::stem_stretched`, below). `deckRun` plays each stem's 30 s cut through
+  its own GainNode (`stemGain`; mute and solo set the gains, `stemsMix`), loops cut per stem too (LOOP_CLIPS key
+  path|a|b|stem|bpm, and for a stem the model and when its stems were made: made again, they're cut again). Touching a stem turns "play stems" on. **Stems at a tempo view's BPM** (2026-12-18): stretched as they play, not whole. `stem_stretched` makes the stretch
+  `deck_stretched` would make of the stem whole (the same STRETCH_CHUNK pieces from frame 0 at the stem's rate, Rubber
+  Band R3 with STRETCH_PRE/POST margins, Traktor's offset in front scaled), but only the pieces a cut needs, at once,
+  and keeps the last 16 (STEM_PIECES, ~5 MB each: a cut's last piece is the next one's first; keyed by the
+  stems' `Found::version` too, so stems made again aren't played from the old pieces). `place_piece` is
+  stretch_parallel's placement, shared, so a window equals that stretch's frames exactly (unit test
+  `a_window_of_pieces_is_the_whole_stretch_there`). Measured on an M1 Pro: one 20 s piece 2.0 s, twelve at once (a 30 s
+  cut of four stems) 4.1 s; the whole track's stretch (8 min) 18.3 s. The player asks `/api/deck/ratio` (the ratio
+  alone) instead of `/api/deck/stretch` for stems, and `deckPrefetch` skips the track's stretch while stems play
+  (stemsLoad asks again when the track has none, `stemsSwitch(false)` too), so the cores go to the stems. The
+  "Stretching to 145 BPM…" note shows while the first cut is made. A solo on a stem the next track lacks (SW's guitar) is dropped. `jobEnded` reloads the info after stems_make/resume/clear/folder.
+  The sync's `stems` step is labelled in SYNC_STEPS. Tests: crates/app/tests/stems_export.rs (page part: setup, plan,
+  job, info, stem cuts adding up to the track, the sync preview's rows).
