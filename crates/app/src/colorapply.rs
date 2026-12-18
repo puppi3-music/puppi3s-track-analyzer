@@ -1,7 +1,8 @@
 //! colors.py's `colors apply` (docs/RUST.md stage 14-3b-4): the scan of new tracks (collection.scan with no folders
 //! and the DJ apps' tracks, through crates/library's scan loop with its hooks answered here), read_traktor_colors,
 //! extract_deep of the uncoloured tracks (colordeep.rs), refresh_predictions and library.sync with colours only.
-//! Everything the scan reads is read first, so a SystemExit there comes before anything is written. A child of
+//! Everything the scan reads is read first, so a SystemExit there comes before anything is written, and before the
+//! scan's work (a tempo view loaded: the refusal came after it, minutes later with many changed files). A child of
 //! colors.rs.
 
 use super::*;
@@ -57,7 +58,15 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     }
     let workers = workers(ns)?;
     let (info, info_log) = scanhost::traktor_info(&mut con, nml)?;
-    let colours = kept(read_traktor_colors(nml))?;
+    // what the sync at the end would refuse (a tempo view is loaded: its colours aren't yours) is said now, not after
+    // the scan's work: minutes when many files have a new date
+    let colours = match kept(read_traktor_colors(nml))? {
+        Ok(c) => c,
+        Err(e) => {
+            note();
+            return Err(e);
+        }
+    };
     let mut cache = Cache::normal();
     note();
     crate::workers::catch_ctrl_c();
@@ -83,7 +92,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
         let scan = with_cx(|cx| scanloop::scan(unsafe { &mut *cp }, cx, &mut h, &o));
         crate::workers::release_ctrl_c(); // the scan's `except KeyboardInterrupt` ends with it
         let scan = scan?;
-        let (_, colours, _) = colours?;
+        let (_, colours, _) = colours;
         // tracks without a colour that were scanned earlier (e.g. before training) may still lack the deep features
         let todo = uncoloured(&mut con, &colours)?;
         if !todo.is_empty() {
