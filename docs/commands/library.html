@@ -30,6 +30,7 @@
   <a class="sub" href="#keys">keys</a>
   <a class="sub" href="#styles">styles</a>
   <a class="sub" href="#gpu">gpu</a>
+  <a class="sub" href="#stems-cache">stems-cache</a>
   <a class="sub" href="#all-options">All options</a>
   <a href="genres.html">Genres and tags</a>
   <a href="hype-sets.html">Hype, sets and crates</a>
@@ -47,7 +48,7 @@
 <main>
 <div class="crumbs"><a href="index.html">Command reference</a> › Library and analysis</div>
 <h1>Library and analysis</h1>
-<p class="lede">The commands that get the models, analyse your tracks and show what came out: <a href="#setup">setup</a>, <a href="#scan">scan</a>, <a href="#analyze">analyze</a>, <a href="#stats">stats</a>, <a href="#export">export</a>, <a href="#keys">keys</a> and <a href="#styles">styles</a>, and <a href="#gpu">gpu</a>, which says where stems are made. Every other area builds on a scan.</p>
+<p class="lede">The commands that get the models, analyse your tracks and show what came out: <a href="#setup">setup</a>, <a href="#scan">scan</a>, <a href="#analyze">analyze</a>, <a href="#stats">stats</a>, <a href="#export">export</a>, <a href="#keys">keys</a> and <a href="#styles">styles</a>, <a href="#gpu">gpu</a>, which says where stems are made, and <a href="#stems-cache">stems-cache</a>, which makes them and keeps them. Every other area builds on a scan.</p>
 
 <h2 id="before">Before you start</h2>
 <ul>
@@ -238,11 +239,11 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <div class="cmd"><pre>dj-track-analyzer gpu --download scformer</pre></div>
 <div class="cmd"><pre>dj-track-analyzer gpu --own-model ~/Downloads/BS-Rofo-SW-Fixed.ckpt</pre></div>
 <ul>
-  <li><b>Stems models</b> are downloaded only when you ask: <b>Download SC-Former</b> on the Setup tab, or <code>--download scformer</code>. SC-Former makes the loop parts: a 50 MB download, and on a Mac CoreML keeps a compiled copy of about 230 MB. Its licence is MIT (trained on MUSDB18-HQ and MoisesDB, datasets with non-commercial terms). Each download is checked against its SHA-256 and unpacked into <code>models/scformer-1/</code>, with the author's licence beside it. Until it's there, loop parts use Demucs if a 2.0 version downloaded it, and otherwise don't say what plays. <code>--download subroformer</code> (234 MB, about 1.6 GB compiled for CoreML, MIT) is for the best stems, which come in a later version.</li>
-  <li><b>Your own stems model:</b> BS-RoFormer SW has no licence, so the app can't download it. If you have its file, <code>BS-Rofo-SW-Fixed.ckpt</code> (699 MB), <b>Add your SW file…</b> on the Setup tab or <code>--own-model</code> makes the app's model from it, in <code>models/sw-own-1/</code> (700 MB). Only that exact file works: its size and SHA-256 are checked first. It isn't changed, and you can delete it afterwards. Nothing uses this model yet: it's for the best stems, which come in a later version.</li>
+  <li><b>Stems models</b> are downloaded only when you ask: <b>Download SC-Former</b> on the Setup tab, or <code>--download scformer</code>. SC-Former makes the loop parts: a 50 MB download, and on a Mac CoreML keeps a compiled copy of about 230 MB. Its licence is MIT (trained on MUSDB18-HQ and MoisesDB, datasets with non-commercial terms). Each download is checked against its SHA-256 and unpacked into <code>models/scformer-1/</code>, with the author's licence beside it. Until it's there, loop parts use Demucs if a 2.0 version downloaded it, and otherwise don't say what plays. <code>--download subroformer</code> (234 MB, about 1.6 GB compiled for CoreML, MIT; <b>Download SubRoformer</b> on the Setup tab) makes the Best stems of <a href="#stems-cache">stems-cache</a>.</li>
+  <li><b>Your own stems model:</b> BS-RoFormer SW has no licence, so the app can't download it. If you have its file, <code>BS-Rofo-SW-Fixed.ckpt</code> (699 MB), <b>Add your SW file…</b> on the Setup tab or <code>--own-model</code> makes the app's model from it, in <code>models/sw-own-1/</code> (700 MB). Only that exact file works: its size and SHA-256 are checked first. It isn't changed, and you can delete it afterwards. <a href="#stems-cache">stems-cache</a>'s Best+ stems use it.</li>
   <li><b>Checking that model:</b> <code>--check</code> leaves it out, because CoreML needs about 4 minutes, up to 11 GB of memory and 2.6 GB on disk to compile it the first time on a Mac. <code>--check-own</code> (<b>Check SW…</b>) does it when you choose. <code>--remove-own</code> (<b>Remove SW…</b>) deletes the model and its compiled copy.</li>
   <li><b>Auto</b> (the default) tries the GPU first: CoreML on a Mac, WebGPU on Linux and Windows (through a plugin downloaded the first time, about 7 MB on Linux, 14 MB on Windows). The first time a model meets a GPU, its stems are compared with the CPU's on a fixed test sound; the GPU is used only when they match (60 dB or better), and the result is remembered in <code>devices.json</code> until the driver or the app's version changes. Otherwise the CPU makes them, and <code>gpu</code> says why.</li>
-  <li>The line comes from what was remembered: nothing is opened to show it. Before stems were ever made it says what the first use will do; <code>--check</code> does that now.</li>
+  <li>The line comes from what was remembered: nothing is opened to show it. Before stems were ever made it says what the first use will do; <code>--check</code> does that now, and times each model on 20 s of audio (10 s on the CPU) so <a href="#stems-cache">stems-cache</a> can say how long a batch takes on this computer.</li>
   <li>On a Mac, CoreML compiles each model the first time it's used (about 35-50 s; BS-RoFormer SW about 4 minutes), and again after each app update. The compiled models stay in <code>~/Library/Caches/track-analyzer/coreml/</code>, and macOS keeps a copy of its own in <code>~/Library/Caches/dj-track-analyzer/</code>; <code>gpu</code> shows their size.</li>
   <li>The environment variable <code>TRACK_ANALYZER_DEVICE</code> (<code>auto</code>, <code>cpu</code>, <code>gpu</code>, <code>coreml</code> or <code>webgpu</code>) wins over the saved choice while it's set.</li>
   <li>The Setup tab's <b>Stems on the GPU</b> step (under <b>Extra tools</b>) shows the same, with the choice and its buttons.</li>
@@ -260,29 +261,81 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
 <tr><td><code>--remove-own</code></td><td>Deletes that model and its compiled copy. Your own file isn't touched.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
+<h2 id="stems-cache"><code>stems-cache</code></h2>
+<p>Makes each track's stems once and keeps them, losslessly, in the stems cache: they add up to the track exactly and sit at its exact time. Loop parts use them; stem files for the DJ apps come next. With no option it says what the cache holds.</p>
+<ul class="facts">
+  <li class="ok"><b>Fine with your DJ app open</b> (it waits before each track while it's open, unless <code>--run-anyway</code>)</li>
+  <li><b>Changes:</b> the stems cache (the data folder's <code>stems/</code>, or the folder chosen), <code>stems-queue.json</code> while a batch is stopped, <code>stems-speed.json</code>; <code>--limit</code>, <code>--folder</code>, <code>--quality</code> alone: <code>settings.json</code></li>
+  <li><b>Needs:</b> a stems model (<a href="#gpu">gpu</a> <code>--download</code>, or your own SW file for Best+)</li>
+</ul>
+<div class="cmd"><pre>dj-track-analyzer stems-cache --make --playlist "Friday" --quality best</pre></div>
+<div class="cmd"><pre>dj-track-analyzer stems-cache --make ~/Music/track.flac --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer stems-cache --resume</pre></div>
+<ul>
+  <li><b>Quality:</b> <code>fast</code> is SC-Former (about 7 s per minute of audio on an M1 Pro's GPU), <code>best</code> SubRoformer (about 45 s), <code>best+</code> BS-RoFormer SW from your own file (6 stems: guitar and piano too). Without <code>--quality</code>: the one saved, else Best when SubRoformer is downloaded, else Fast.</li>
+  <li><b>Before it starts</b> it says the tracks, their minutes, the time and the disk (about 11 MB per stem and minute of audio); tracks that have their stems already are skipped. It refuses a batch bigger than the cache's limit (its first tracks' stems would be deleted for its last), and one that would leave the drive with less than 15 GB free: below about 12 GB a Mac starts deleting files it may, CoreML's compiled models among them. <code>--dry-run</code> stops there.</li>
+  <li><b>While it runs:</b> a line per track with the time left. Before each track it waits while Traktor or Rekordbox is open, so a set isn't slowed down. On battery, a batch longer than the set minutes (10, Setup tab) needs <code>--on-battery</code>. Ctrl-C (or <b>Stop</b> on the page) stops after the chunk being made; the rest is kept for <code>--resume</code>, which never starts by itself. A track that fails is said and skipped.</li>
+  <li><b>The cache</b> keeps up to <code>--limit</code> GB (50): after each track, the stems of the tracks used least recently go until it fits. <code>--folder</code> moves it, entry by entry, to an empty folder (another drive), and keeps it there. <code>--clear</code> empties it. A track is known by its audio, so moving a file or changing its tags keeps its stems; a new model file or other settings make new ones.</li>
+  <li>The Setup tab's <b>Stems cache</b> step (under <b>Extra tools</b>) shows the same, with the quality, the limit and its buttons; the Tracks tab's <b>Make stems…</b> makes them for the tracks ticked.</li>
+</ul>
+<h3>Options</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><code>--make [FILE…]</code></td><td>Makes stems for these files, <code>--playlist</code>'s tracks or <code>--all</code>.</td><td class="def">off</td></tr>
+<tr><td><code>--playlist NAME</code></td><td>With <code>--make</code>: the tracks of this Traktor or Rekordbox playlist.</td><td class="def">none</td></tr>
+<tr><td><code>--all</code></td><td>With <code>--make</code>: every scanned track.</td><td class="def">off</td></tr>
+<tr><td><code>--quality fast|best|best+</code></td><td>The model that makes them; alone, saved as the default.</td><td class="def">saved, else best when downloaded, else fast</td></tr>
+<tr><td><code>--overlap N</code></td><td>Chunks per window (1 to 8): more is slower and a little smoother.</td><td class="def">2</td></tr>
+<tr><td><code>--no-add-up</code></td><td>Keeps the stems as the model gives them, not made to add up to the track.</td><td class="def">off</td></tr>
+<tr><td><code>--resume</code></td><td>Goes on with the batch that was stopped.</td><td class="def">off</td></tr>
+<tr><td><code>--forget</code></td><td>Forgets the stopped batch.</td><td class="def">off</td></tr>
+<tr><td><code>--run-anyway</code></td><td>Doesn't wait while Traktor or Rekordbox is open.</td><td class="def">off</td></tr>
+<tr><td><code>--on-battery</code></td><td>Goes on on battery, however long it takes.</td><td class="def">off</td></tr>
+<tr><td><code>--nml PATH</code></td><td>With <code>--playlist</code>: Traktor's collection.nml.</td><td class="def">found</td></tr>
+<tr><td><code>--dry-run</code></td><td>Says what it would take; makes nothing.</td><td class="def">off</td></tr>
+<tr><td><code>--limit GB</code></td><td>The most the cache keeps.</td><td class="def">50</td></tr>
+<tr><td><code>--folder PATH</code></td><td>Moves the cache to this empty folder and keeps it there.</td><td class="def">the data folder's <code>stems/</code></td></tr>
+<tr><td><code>--clear</code></td><td>Deletes every track's stems.</td><td class="def">off</td></tr>
+</tbody></table></div>
+
 <h2 id="all-options">All options</h2>
 <p>Every option of these commands and the commands it works with.</p>
 <input class="filter" data-table="opt-table" type="search" placeholder="Filter options…" aria-label="Filter options">
 <div class="table-wrap"><table id="opt-table">
 <thead><tr><th>Option</th><th>Commands</th><th>Default</th></tr></thead>
 <tbody>
+<tr><td><code>--all</code></td><td>stems-cache</td><td class="def">off</td></tr>
 <tr><td><code>--check</code></td><td>gpu</td><td class="def">off</td></tr>
 <tr><td><code>--check-own</code></td><td>gpu</td><td class="def">off</td></tr>
+<tr><td><code>--clear</code></td><td>stems-cache</td><td class="def">off</td></tr>
 <tr><td><code>--clear-cache</code></td><td>gpu</td><td class="def">off</td></tr>
 <tr><td><code>--csv PATH</code></td><td>scan</td><td class="def"><code>collection.csv</code> in the data folder</td></tr>
 <tr><td><code>--download scformer|subroformer</code></td><td>gpu</td><td class="def">none</td></tr>
+<tr><td><code>--dry-run</code></td><td>stems-cache</td><td class="def">off</td></tr>
 <tr><td><code>--exclude FOLDER</code></td><td>scan</td><td class="def">none</td></tr>
+<tr><td><code>--folder PATH</code></td><td>stems-cache</td><td class="def"><code>stems/</code> in the data folder</td></tr>
+<tr><td><code>--forget</code></td><td>stems-cache</td><td class="def">off</td></tr>
 <tr><td><code>--include-recordings</code></td><td>scan</td><td class="def">off</td></tr>
 <tr><td><code>--json</code></td><td>keys</td><td class="def">off</td></tr>
 <tr><td><code>--json-only</code></td><td>analyze</td><td class="def">off</td></tr>
-<tr><td><code>--no-grid-check</code></td><td>scan</td><td class="def">off</td></tr>
+<tr><td><code>--limit GB</code></td><td>stems-cache</td><td class="def">50</td></tr>
+<tr><td><code>--make [FILE…]</code></td><td>stems-cache</td><td class="def">off</td></tr>
 <tr><td><code>--native</code></td><td>stats, export</td><td class="def">off</td></tr>
-<tr><td><code>--nml PATH</code></td><td>scan</td><td class="def">found</td></tr>
+<tr><td><code>--nml PATH</code></td><td>scan, stems-cache</td><td class="def">found</td></tr>
+<tr><td><code>--no-add-up</code></td><td>stems-cache</td><td class="def">off</td></tr>
+<tr><td><code>--no-grid-check</code></td><td>scan</td><td class="def">off</td></tr>
 <tr><td><code>--no-maest</code></td><td>setup</td><td class="def">off</td></tr>
+<tr><td><code>--on-battery</code></td><td>stems-cache</td><td class="def">off</td></tr>
 <tr><td><code>--out FILE.json</code></td><td>analyze</td><td class="def">printed</td></tr>
+<tr><td><code>--overlap N</code></td><td>stems-cache</td><td class="def">2</td></tr>
 <tr><td><code>--own-model FILE</code></td><td>gpu</td><td class="def">none</td></tr>
+<tr><td><code>--playlist NAME</code></td><td>stems-cache</td><td class="def">none</td></tr>
+<tr><td><code>--quality fast|best|best+</code></td><td>stems-cache</td><td class="def">see the command</td></tr>
 <tr><td><code>--remove-own</code></td><td>gpu</td><td class="def">off</td></tr>
 <tr><td><code>--rescan</code></td><td>scan, keys</td><td class="def">off</td></tr>
+<tr><td><code>--resume</code></td><td>stems-cache</td><td class="def">off</td></tr>
+<tr><td><code>--run-anyway</code></td><td>stems-cache</td><td class="def">off</td></tr>
 <tr><td><code>--segments SECONDS</code></td><td>analyze</td><td class="def">none; 120 for a mix</td></tr>
 <tr><td><code>--show N</code></td><td>keys</td><td class="def">20</td></tr>
 <tr><td><code>--traktor</code></td><td>scan</td><td class="def">off</td></tr>

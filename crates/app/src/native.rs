@@ -87,8 +87,10 @@ pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> ExitCode {
         "scan" => scan_cmd(ns, &say_note),
         #[cfg(feature = "ffmpeg")]
         "gpu" => gpu::command(ns),
+        #[cfg(feature = "ffmpeg")]
+        "stems-cache" => stemcache::command(ns),
         #[cfg(not(feature = "ffmpeg"))]
-        "gpu" => not_built("decoder (FFmpeg)"),
+        "gpu" | "stems-cache" => not_built("decoder (FFmpeg)"),
         #[cfg(not(feature = "tf"))]
         "clips-describe" | "analyze" | "scan" => not_built("TensorFlow"),
         _ => internal(), // argparse knows no other command
@@ -2333,6 +2335,9 @@ mod parts;
 #[cfg(feature = "ffmpeg")]
 #[path = "gpu.rs"]
 mod gpu;
+#[cfg(feature = "ffmpeg")]
+#[path = "stemcache.rs"]
+mod stemcache;
 
 #[path = "cues.rs"]
 mod cues;

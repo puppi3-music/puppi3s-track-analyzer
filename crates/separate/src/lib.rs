@@ -8,6 +8,7 @@
 //! - `addup`: the add-up step, so the stems sum to the mix (on or off)
 //! - `measure`: the null test and the SDR against another set of stems (roformer-probe)
 //! - `StemFiles`: each stem written to disk as it is finished, so memory stays flat on an hour-long mix
+//! - `stand_in`: the tests' small networks of each family, whose stems are known
 //!
 //! A track at another rate than the model's (SubRoformer: 48 kHz) is resampled with julius's resample_frac (crates/
 //! resample) on the way in, and its stems on the way back; the add-up step then runs at the track's rate against the
@@ -18,6 +19,7 @@ pub mod demix;
 pub mod measure;
 pub mod scformer;
 pub mod sidecar;
+pub mod stand_in;
 pub mod stft;
 pub mod subband;
 

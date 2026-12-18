@@ -958,6 +958,59 @@ pub fn set_gpu_device(_: &Ctx, b: &Body) -> J {
     crate::native::not_built("decoder (FFmpeg)")
 }
 
+/// POST /api/stems/settings {quality?, limit_gb?, battery_minutes?}: the Setup tab's stems cache choices
+/// (stemcache.rs), saved in settings.json; a lower limit deletes the least recently used tracks' stems at once to fit
+/// (the page asks first). Answers /api/setup's `stems_cache` part again, with `removed`: how many tracks' stems went.
+pub fn set_stems_cache(_: &Ctx, b: &Body) -> J {
+    let num = |k: &str| -> Result<Option<f64>, Error> {
+        match get(b, k) {
+            None | Some(Json::Null) => Ok(None),
+            Some(Json::Int(i)) => Ok(Some(*i as f64)),
+            Some(Json::Float(f)) => Ok(Some(*f)),
+            Some(_) => value_err(format!("{k} must be a number")),
+        }
+    };
+    let q = match get(b, "quality") {
+        None | Some(Json::Null) => None,
+        Some(v) => Some(pystr(v)),
+    };
+    let (lim, bat) = (num("limit_gb")?, num("battery_minutes")?);
+    if q.as_deref().is_some_and(|q| !["fast", "best", "best+"].contains(&q)) {
+        return value_err("The quality is fast, best or best+.");
+    }
+    if lim.is_some_and(|v| !(1.0..=100_000.0).contains(&v)) {
+        return value_err("The limit is 1 to 100000 GB.");
+    }
+    if bat.is_some_and(|v| !(0.0..=1440.0).contains(&v)) {
+        return value_err("The minutes on battery are 0 to 1440.");
+    }
+    #[cfg(feature = "ffmpeg")]
+    {
+        if lim.is_some() {
+            super::webjobs::refuse_busy_exit("changing the stems cache's limit")?;
+        }
+        let gone = super::stemcache::save_settings(q.as_deref(), lim, bat)?;
+        let Json::Object(mut v) = super::stemcache::status() else { return crate::fail::internal() };
+        v.push(("removed".into(), Json::Int(gone as i64)));
+        Ok(Json::Object(v))
+    }
+    #[cfg(not(feature = "ffmpeg"))]
+    {
+        let _ = (q, lim, bat);
+        crate::native::not_built("decoder (FFmpeg)")
+    }
+}
+
+/// POST /api/stems/pick-folder: the system's folder dialog for the stems cache's new folder: {path} or {cancelled}
+/// (the page then moves the cache with the job stems_folder).
+pub fn pick_stems_folder(_: &Ctx, _: &Body) -> J {
+    let start = host::user_home().unwrap_or_else(host::home);
+    match pick_folder(start, "Choose the folder for the stems cache (an empty one, e.g. on another drive)")? {
+        Some(p) => Ok(obj(vec![("path", s(p))])),
+        None => Ok(obj(vec![("cancelled", Json::Bool(true))])),
+    }
+}
+
 /// POST /api/rekordbox/database: web.set_rekordbox_database(b), as set_collection for Rekordbox's master.db.
 pub fn set_rekordbox_database(_: &Ctx, b: &Body) -> J {
     super::webjobs::refuse_busy_exit("changing Rekordbox's database")?;

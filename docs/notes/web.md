@@ -10,6 +10,9 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
 `core.js` (constants, helpers), `library-overview.js` (library, router, Overview), `tracks.js` (Tracks, drawer),
 `gridcheck.js` (the track panel, its cues and beat grid check), `deck.js` (deck player), `hype-colours-tempo.js`, `jobs-update.js`, `setup.js`,
 `mixes.js`, `files-init.js` (Files tab, `init()`). A new file needs an include line in index.html.
+One scope means a top-level function declared in two files isn't an error: the later file's wins, silently (2026-12-17:
+a second `stemsDialog` made Setup's stem-links button open Make stems). web-tests/globals.test.mjs fails on any
+top-level name declared twice.
 
 - `web.py` + `web/index.html`: `web` command, Starlette/uvicorn (direct deps) on 127.0.0.1:8766, one
   vanilla-JS page (no CDN). Reads through the CLI's own functions (`collection.summary/mix_suggestions`,

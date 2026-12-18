@@ -428,8 +428,66 @@ builds the model from the user's `BS-Rofo-SW-Fixed.ckpt` (`library::own_model`).
   while another job runs, unless that job was given this very file (`webjobs::job_takes`).
 - **Check now and `--check` leave SW out** (its compile takes minutes); **Check SW…** asks first, saying the time, memory and disk.
   The device line has SW's own devices.json entry (`sw`).
-- **Nothing uses it yet** (the row says so): Phase 3's Best stems will, and the row's text changes then.
+- **Best+ stems use it** (Phase 3, the stems cache); before Phase 3 nothing did.
 - **Tests:** `own_stems_model` in page_setup.rs runs the page's and the command line's whole flow on a made-up checkpoint
   and a stand-in network with SW's sizes and shipped sidecar (`TRACK_ANALYZER_OWN_GRAPH`, stand-in builds only): the build
   (= `accel::onnx`'s own encoding), Check SW… on CoreML, then a faked bad check (the CPU and why), a damaged model, removal. The real file: `SW_CKPT=… cargo test -p library --release
   own_model -- --ignored`.
+
+## The stems cache (Phase 3, 2026-12-17)
+
+Each track's stems made once and kept, losslessly; loop parts use them, and Phases 4-5's stem files and exports will.
+Crate `stems` keeps the files; `app/stemcache.rs` runs it (`stems-cache`, the page's jobs and Setup step).
+
+- **One folder per entry**, `<cache>/<id[..2]>/<id>/`: each stem as float WavPack at the track's own rate
+  (`audio::WavPack`, streamed: blocks of any size give the same bytes as one go), `entry.json` (what made it, the rate,
+  the length, the bytes, when) and `used` (its time is the last read). Written into `<id>.part-<pid>-<n>` and renamed, so
+  nothing half-written is ever found; an old `.part` folder (a day) is removed when the cache is listed.
+- **Key** (`stems::Key::id`, SHA-1 of "stems-1|…"): the audio payload's SHA-1 (`audio::audio_bytes`: the same after a
+  tag edit or a move), the model, the model file's pinned sha256, the overlap, the add-up step. The audio id is
+  remembered by path, size and modification time (`audio-ids.json` in the cache): a file is read once for it.
+- **Exact sum**: the stems are put on the 2^-23 grid and the last takes what the others leave, so a source on that grid
+  (16/24-bit PCM, FLAC, and FFmpeg's fixed-point MP3 decoder) is their sum to the bit. **Time**: sample i of a stem is
+  sample i of `audio::decode`'s output (Traktor's time = that + `grids::audio_offset`); a mono file is separated as both
+  channels. Memory holds the track, not its stems (they're written as the chunks finish).
+- **Real files** (check33, SC-Former on CoreML, M1 Pro): MP3 44.1 kHz 201 s → 24.9 s, 125 MB; FLAC 335 s → 40.8 s, 234 MB;
+  MP3 48 kHz 294 s → 55.0 s (resampled there and back), 204 MB. Sums exact on all three, every stem at lag 0 (bass -1 once:
+  a broad peak). Peak 2.8 GB. About 10.5 MB per stem and minute (4 stems ~42 MB/min); WavPack adds little to the time.
+- **Quality**: Fast = SC-Former, Best = SubRoformer (now on the Setup tab with Download), Best+ = SW from the user's file.
+  Default: the saved choice, else Best when SubRoformer is there, else Fast. A missing model's error points to the Setup
+  tab's button.
+- **Before a batch**: the tracks that have stems are skipped; the rest's minutes (their headers, `audio::stated_seconds`)
+  give the disk (11 MB per stem-minute) and the time (this computer's speed, below). Refused when it's more than the
+  cache's limit (the batch's first tracks would be deleted for its last) or would leave the drive under 15 GB free
+  (macOS purges below ~12 GB, CoreML's compiled models first: see "Opening on CoreML" above). `--dry-run` stops there.
+- **Limit** (default 50 GB): after each entry the least recently used others go until it fits; a lower limit deletes at
+  once (the page asks first). **Folder**: moved entry by entry (renamed, or copied and checked by size, then removed), the
+  audio ids with them; the setting saved. **Clear** keeps the audio ids.
+- **Batch**: a counter line per track (`[i/n  ~t left]`, the page's progress), Stop between chunks (the track's
+  half-made entry goes), the rest kept in `stems-queue.json`: Resume goes on, nothing starts by itself; Forget drops it.
+  A track that fails is said and skipped. **Don't disturb a set**: before each track it waits while Traktor or Rekordbox
+  is open (`--run-anyway` doesn't); on battery, a batch longer than the set minutes (10) is refused unless
+  `--on-battery` (the dialog asks).
+- **Speed**: `stems-speed.json` {model: {device: seconds per minute of audio}}: Check now times 20 s of tones (10 on the
+  CPU) per downloaded model, and every track of a minute or more updates it (a running average). The M1 Pro's numbers
+  until then.
+- **Loop parts** use the track's cached stems when it has some made with the defaults (SW first, then SubRoformer, then
+  SC-Former): each idea's window cut from each stem, one stem in memory at a time (other = other + guitar + piano),
+  resampled to 44.1 kHz. They're stored under their own version per model (`parts-cache-<model>-1`), apart from parts
+  separated on the fly. SC-Former's cached stems keep SC-Former's levels; **SubRoformer's and SW's start from Demucs's
+  levels, not measured on them yet** (a `parts_compare` run on them would set `synth_bg`). Finding them never reads the
+  audio: a track whose stems were never made has no remembered audio id.
+- **Page**: Tracks tab, a selection's **Make stems…** (Simple: Fast and Best; Full: Best+, the overlap and the add-up step
+  too), with the estimate, the DJ app's state and the battery. Setup tab, **Stems cache** (step 13): what it holds, the
+  quality, the limit, the battery minutes (Full), Resume / Forget, Make for all scanned tracks, Move folder, Clear.
+  POST /api/stems/settings and /api/stems/pick-folder; jobs `stems_make`, `stems_resume`, `stems_forget`, `stems_clear`,
+  `stems_folder`.
+- **Tests**: crate `stems` (the store, the grid, LRU, move; `tests/make.rs` on `separate::stand_in`'s networks: sums, lags,
+  resampling, mono, cancel, the tag-proof id; `real_files`, ignored, takes STEMS_MODEL and STEMS_FILES); `app/tests/
+  stems_cache.rs` (the command and the page through TRACK_ANALYZER_STEMS_MODEL, stand-in builds only; waiting for the
+  stand-in Traktor in nextest's group "alone"); `parts_from_cached_stems` in parts.rs.
+- **Building**: `cargo check -p stems` (or `-p audio`) needs FFMPEG_DIR. Without it ffmpeg-sys-next binds Homebrew's
+  FFmpeg, and its build script then keeps that output when FFMPEG_DIR is set later: delete
+  `target/<profile>/build/ffmpeg-sys-next/<hash>` to make it run again. A build without the decoder (no `ffmpeg` feature)
+  compiles again (the own-model upload had broken it).
+

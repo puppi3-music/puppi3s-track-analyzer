@@ -19,7 +19,7 @@
 use super::webread::{obj, s};
 use super::*;
 use demucs::{Device, accel};
-use library::model_files::{self as mf, SCFORMER, StemModel, WEBGPU_FOLDER, WEBGPU_VERSION};
+use library::model_files::{self as mf, SCFORMER, SUBROFORMER_P, StemModel, WEBGPU_FOLDER, WEBGPU_VERSION};
 use library::own_model::{self as own, OwnModel};
 
 /// A line of the answer: on stdout, or in a page's job in its log (a job's stdout is only read for a JSON result).
@@ -146,8 +146,8 @@ pub(super) fn coreml_caches() -> Vec<(PathBuf, u64)> {
     out
 }
 
-/// The stems models the Setup tab offers, with Download: SC-Former only (SubRoformer comes with the stems that use it).
-const PAGE_MODELS: [&StemModel; 1] = [&SCFORMER];
+/// The stems models the Setup tab offers, with Download: SC-Former (loop parts, Fast stems) and SubRoformer (Best stems).
+const PAGE_MODELS: [&StemModel; 2] = [&SCFORMER, &SUBROFORMER_P];
 
 /// The model loop parts use now (SC-Former once downloaded, else Demucs when it's there), for the device line.
 fn loop_model() -> Option<(&'static str, &'static str)> {
@@ -181,7 +181,7 @@ fn any_model() -> bool {
 
 /// The model the user can add from their own checkpoint (SW), and the folder its graph ships in. The app's tests give
 /// a made-up one of a few hundred bytes (TRACK_ANALYZER_OWN_GRAPH, a stand-in build only).
-fn own_model() -> (&'static OwnModel, PathBuf) {
+pub(super) fn own_model() -> (&'static OwnModel, PathBuf) {
     static STAND_IN: std::sync::OnceLock<Option<(OwnModel, PathBuf)>> = std::sync::OnceLock::new();
     let made_up = STAND_IN.get_or_init(|| {
         let d = std::env::var_os("TRACK_ANALYZER_OWN_GRAPH").filter(|_| super::stand_in_on()).map(PathBuf::from)?;
@@ -374,6 +374,9 @@ fn check() -> Result<(), Error> {
         let t = std::time::Instant::now();
         let sep = separate::Separator::open(&m.path(&models), want, &config(want, &log)).map_err(fail)?;
         say!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
+        // how long a minute of audio takes here, for the stems cache's estimates (stemcache.rs)
+        let per = super::stemcache::time_it(&sep).map_err(fail)?;
+        say!("  {}: about {:.0} s per minute of audio on {}.", m.name, per, sep.info().device.label());
         opened += 1;
     }
     if super::parts::parts_available() {

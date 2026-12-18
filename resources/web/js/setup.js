@@ -517,8 +517,8 @@ async function pageSetup(main, at) {
     const modelRows = M.map(m => `<div>${esc(m.name)} (${esc(m.used_for)}): ${m.ready ? "downloaded."
       : `not downloaded yet: a ${m.mb} MB download${m.coreml_mb ? `, then CoreML compiles a copy of about ${mega(m.coreml_mb * 1e6)} the first time it's used` : ""}.
          Licence: <a href="${esc(m.licence_url)}" target="_blank" rel="noopener">${esc(m.licence)}</a>.`}</div>`).join("");
-    const O = GP.own, ownRow = !O ? "" : `<div>${esc(O.name)} (your own file): ${O.ready ? `added, ${mega(O.bytes)}; nothing uses it yet. ${O.device ? `Device: ${esc(O.line)}.` : "Not checked on this computer yet: <b>Check SW…</b> does that."}${O.why.map(w => `<br>${esc(w)}`).join("")}`
-      : "not added. It has no licence, so the app can't download it for you. Nothing uses it yet."}</div>`;
+    const O = GP.own, ownRow = !O ? "" : `<div>${esc(O.name)} (your own file): ${O.ready ? `added, ${mega(O.bytes)}; Best+ stems use it (Stems cache, below). ${O.device ? `Device: ${esc(O.line)}.` : "Not checked on this computer yet: <b>Check SW…</b> does that."}${O.why.map(w => `<br>${esc(w)}`).join("")}`
+      : "not added. It has no licence, so the app can't download it for you. Best+ stems use it once it's added."}</div>`;
     const names = { auto: "Auto", cpu: "CPU only", gpu: `GPU (${esc(GP.gpu)})` };
     const pick = Object.keys(names).map(v => `<label class="inline"><input type="radio" name="su-gpu" value="${v}" ${GP.choice === v ? "checked" : ""} ${GP.env ? "disabled" : ""}> ${names[v]}</label>`).join(" ");
     const body = `Stems: <b>${esc(GP.line)}</b>${GP.why.map(w => `<br>${esc(w)}`).join("")}
@@ -536,6 +536,27 @@ async function pageSetup(main, at) {
       + jb("su-gpu-check", "Check now", !known && GP.model_ready, !GP.model_ready && "disabled", "Download SC-Former first")
       + (!O ? "" : O.ready ? jb("su-own-check", "Check SW…") + jb("su-own-remove", "Remove SW…") : jb("su-own-add", "Add your SW file…"))
       + (cached ? jb("su-gpu-clear", "Clear compiled models…") : ""));
+  })();
+  // The stems cache (stemcache.rs; docs/notes/stems.md): each track's stems made once and kept. What it holds, its
+  // folder (moving it is a job), its limit (lower: the least recently used tracks' stems go, asked first), the quality
+  // stems are made at, a batch that was stopped (Resume never starts by itself), Clear. Stems are made from the Tracks
+  // tab's selection, or here for every scanned track
+  const SC = st.stems_cache, cacheStep = !SC ? "" : (() => {
+    const Q = SC.qualities || [], ready = Q.filter(q => q.ready), q0 = Q.find(q => q.key === SC.quality);
+    const qPick = Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="su-sq" value="${esc(q.key)}" ${q.key === SC.quality ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="muted">(${q.ready ? `${esc(q.model)}, ${q.stems} stems` : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ");
+    const QUEUE = SC.queue, free = SC.free != null ? `; ${mega(SC.free)} free on the drive` : "";
+    const body = `Each track's stems, made once and kept, losslessly: loop parts use them, and later stem files and exports.
+      ${SC.tracks ? `<b>${plural(SC.tracks, "track")}</b>, ${mega(SC.bytes)}` : "Empty"} of ${mega(SC.limit_gb * 1e9)}${free}. <span class="mono">${esc(SC.folder)}</span>
+      <div style="margin-top:6px">Quality: ${qPick}</div>
+      ${ready.length ? "" : `<div>Download SC-Former or SubRoformer (Stems on the GPU, above) first.</div>`}
+      <div style="margin-top:6px"><label class="inline small">Keep up to <input type="number" id="su-sc-limit" value="${esc(String(SC.limit_gb))}" min="1" max="100000" step="1" style="width:6em"> GB</label>
+        ${simple ? "" : `<label class="inline small" style="margin-left:1.5em" data-tip="On battery, a batch that would take longer asks first">Ask on battery after <input type="number" id="su-sc-batt" value="${esc(String(SC.battery_minutes))}" min="0" max="1440" style="width:4em"> min</label>`}</div>
+      ${QUEUE ? `<div><b>Stopped with ${plural(QUEUE.left, "track")} of ${QUEUE.total} left</b> (${esc(QUEUE.quality)}). Resume goes on with them; nothing starts by itself.</div>` : ""}
+      <div id="su-sc-msg" class="small" hidden></div>`;
+    return step(SC.tracks ? "done" : "todo", 13, "Stems cache", body,
+      (QUEUE ? jb("su-sc-resume", "Resume", true) + jb("su-sc-forget", "Forget them…") : "")
+      + jb("su-sc-all", "Make for all scanned tracks…", false, (!q0?.ready || !sc.tracks) && "disabled", "Download a stems model and scan your music first")
+      + jb("su-sc-move", "Move folder…") + (SC.tracks ? jb("su-sc-clear", "Clear…") : ""));
   })();
   // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview
   const w = (id, title, body, extra = "", disabled, fields = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div>
@@ -588,7 +609,7 @@ async function pageSetup(main, at) {
   const learnExtra = `<div class="card"><h3>Learn from your own work <span class="dim small">(optional)</span></h3><div class="steps">${colourStep}${cueStep}${genreStep}</div></div>
     <div class="card"><h3>Extra tools <span class="dim small">(optional)</span></h3><div class="steps">
       ${tool(8, "ffmpeg", "Plays loops and saves samples in a track's panel, keeps MP3 timing exact, and cuts mix clips.")}
-      ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}${gpuStep}</div></div>`;
+      ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}${gpuStep}${cacheStep}</div></div>`;
   const changes = `<div class="card" id="changes" hidden></div>`;
   const f = main.contains(document.activeElement) ? document.activeElement : null, had = f?.id && { id: f.id, from: f.selectionStart, to: f.selectionEnd };  // a redraw in place keeps the focus
   main.innerHTML = `<div class="page-head"><div><h2>Setup</h2><div class="muted">From a fresh install to everything in ${APP}. Each button runs the same command as in a terminal (shown as it runs), in the background: you can use the other tabs meanwhile.</div></div></div>
@@ -769,6 +790,28 @@ async function pageSetup(main, at) {
   on("su-own-remove", () => {
     const O = st.gpu.own;
     if (confirm(`Remove ${O.name}?\n\nThis deletes the model the app made from your file (${mega(O.bytes)})${O.coreml_mb ? " and its compiled copy" : ""}. Your own file isn't touched. To use the model again, add the file again.`)) go("own_remove", {});
+  });
+  // the stems cache's choices: saved as they change; a lower limit than what it holds asks first
+  const SCn = st.stems_cache, scMsg = t => { const m = $("#su-sc-msg"); if (m) { m.textContent = t; m.hidden = !t; } };
+  const scSave = async body => { try { const r = await postJSON("/api/stems/settings", body); getSetup(true).then(route); if (r.removed) toast(`${plural(r.removed, "track")}' stems deleted to fit the limit.`); } catch (e) { scMsg(e.message); } };
+  main.querySelectorAll('input[name="su-sq"]').forEach(r => r.onchange = () => scSave({ quality: r.value }));
+  const lim = $("#su-sc-limit");
+  if (lim) lim.onchange = () => {
+    const v = +lim.value;
+    if (!(v >= 1)) return scMsg("The limit is 1 GB or more.");
+    if (v * 1e9 < SCn.bytes && !confirm(`The cache holds ${mega(SCn.bytes)}. Keep up to ${v} GB?\n\nThe least recently used tracks' stems are deleted now to fit; they're made again when asked for.`)) { lim.value = SCn.limit_gb; return; }
+    scSave({ limit_gb: v });
+  };
+  const batt = $("#su-sc-batt");
+  if (batt) batt.onchange = () => scSave({ battery_minutes: +batt.value });
+  on("su-sc-resume", () => stemsGo("stems_resume", {}));
+  on("su-sc-forget", () => { if (confirm(`Forget the ${plural(SCn.queue.left, "track")} left? Their stems aren't made; the ones made stay.`)) go("stems_forget", {}); });
+  on("su-sc-all", () => makeStemsDialog({ all: true }, sc.tracks));
+  on("su-sc-clear", () => { if (confirm(`Delete every track's stems (${mega(SCn.bytes)})?\n\nThey're made again when asked for.`)) go("stems_clear", {}); });
+  on("su-sc-move", async () => {
+    let r; try { r = await postJSON("/api/stems/pick-folder", {}); } catch (e) { return scMsg(e.message); }
+    if (r.cancelled) return;
+    if (confirm(`Move the stems cache (${mega(SCn.bytes)}) to ${r.path}?\n\nAn empty folder, e.g. on another drive. The stems go with it.`)) go("stems_folder", { path: r.path });
   });
   on("su-gpu-clear", () => {
     const C = st.gpu.caches;

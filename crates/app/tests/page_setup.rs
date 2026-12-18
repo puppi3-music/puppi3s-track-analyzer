@@ -261,7 +261,10 @@ fn stems_device() {
     // stage 2-5: SC-Former offered with its download, CoreML's copy (macOS) and licence; nothing there to check yet
     assert_eq!((get(gpu, "model_ready"), get(gpu, "loop_model")), (Some(&Json::Bool(false)), Some(&Json::Null)));
     let models = list(at(gpu, "models"));
-    assert_eq!(models.len(), 1, "SubRoformer isn't offered until a feature uses it");
+    assert_eq!(models.len(), 2, "SC-Former, and SubRoformer for Best stems (stems cache)");
+    let sub = &models[1];
+    assert_eq!((str_of(at(sub, "key")), get(sub, "ready")), ("subroformer", Some(&Json::Bool(false))));
+    assert!(str_of(at(sub, "licence_url")).starts_with("https://"), "{sub:?}");
     let m = &models[0];
     assert_eq!((str_of(at(m, "key")), get(m, "ready")), ("scformer", Some(&Json::Bool(false))));
     assert!(str_of(at(m, "licence")).starts_with("MIT") && str_of(at(m, "licence_url")).starts_with("https://"), "{m:?}");

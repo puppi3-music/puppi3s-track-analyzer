@@ -30,6 +30,9 @@ nets = { path = "../nets", optional = true }
 demucs = { path = "../demucs", optional = true }
 # SC-Former and SubRoformer (2.1 stems)
 separate = { path = "../separate", optional = true }
+# the stems cache (2.1 stems, Phase 3); its stems at another rate than 44.1 kHz are resampled for the loop parts
+stems = { path = "../stems", optional = true }
+resample = { path = "../resample", optional = true }
 flate2 = "=1.1.11"
 regex = "=1.13.2"
 realfft = "=3.5.0"
@@ -47,7 +50,7 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 [features]
 # the decoder (crates/audio, FFmpeg 8.1 through FFMPEG_DIR): scripts/dsp-rust-mac.sh builds the binary with it.
 # Without it the commands that listen to tracks (keys, ...) say this build can't (fail::not_built).
-ffmpeg = ["dep:audio", "dep:demucs", "dep:separate"]
+ffmpeg = ["dep:audio", "dep:demucs", "dep:separate", "dep:stems", "dep:resample"]
 # builds roformer-probe
 probe = ["ffmpeg"]
 # the model graphs on TensorFlow C (crates/nets, the library opened at run time) and the analysis pipeline: `scan` and
@@ -152,6 +155,10 @@ required-features = ["stand-in"]
 
 [[test]]
 name = "gpu"
+required-features = ["stand-in"]
+
+[[test]]
+name = "stems_cache"
 required-features = ["stand-in"]
 
 [[test]]

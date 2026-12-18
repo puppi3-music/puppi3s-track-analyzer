@@ -732,6 +732,7 @@ fn upload_to(name: &str) -> Result<PathBuf, Error> {
 
 /// POST /api/own-model-upload: the same for the checkpoint of the user's own stems model (gpu.rs, stage 2-6). One
 /// exact file is accepted, so another size is refused before a byte is copied; the build checks the rest.
+#[cfg(feature = "ffmpeg")]
 pub fn own_upload_name(name: &str, length: Option<u64>) -> Result<PathBuf, Error> {
     let name = library::pathpy::name(name, cfg!(windows))?;
     let (want, size) = super::gpu::own_ckpt();
@@ -740,6 +741,12 @@ pub fn own_upload_name(name: &str, length: Option<u64>) -> Result<PathBuf, Error
         return value_err(format!("{} isn't the {want} this app accepts{has}", if name.is_empty() { "That" } else { &name }));
     }
     upload_to(if name.is_empty() || name.starts_with('.') { want } else { &name })
+}
+
+/// Without the decoder there are no stems, so no model to add.
+#[cfg(not(feature = "ffmpeg"))]
+pub fn own_upload_name(_: &str, _: Option<u64>) -> Result<PathBuf, Error> {
+    crate::native::not_built("decoder (FFmpeg)")
 }
 
 /// Whether a recording was a file dropped on the page, whose copy there goes when it's analysed.
