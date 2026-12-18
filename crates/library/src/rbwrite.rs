@@ -648,7 +648,7 @@ const CONTENT_COLS: [&str; 78] = ["ID", "FolderPath", "FileNameL", "FileNameS", 
 /// pyrekordbox's FileType names (an IntEnum, looked up by the suffix in capitals).
 const FILE_TYPES: [(&str, i64); 11] = [("INVALID", 0), ("MP3", 1), ("MP4", 3), ("M4A", 4), ("AAC", 4), ("FLAC", 5),
     ("ALAC", 6), ("WAV", 11), ("AIFF", 12), ("AIF", 12), ("VIDEO", 16)];
-const CONTENT_SET: [&str; 6] = ["ColorID", "Commnt", "BPM", "FolderPath", "OrgFolderPath", "FileNameL"];
+const CONTENT_SET: [&str; 7] = ["ColorID", "Commnt", "BPM", "KeyID", "FolderPath", "OrgFolderPath", "FileNameL"];
 
 /// str(Path(p)) with pyrekordbox's to_posix_path around it: forward slashes, empty and "." parts dropped, a
 /// trailing slash dropped, exactly two leading slashes kept (PurePosixPath's rules; Windows' drive rules aren't
@@ -806,6 +806,12 @@ impl Session {
                          |r| Ok((Val::from_sql(r.get_ref(0)?), Val::from_sql(r.get_ref(1)?)))).map_err(sq)
     }
 
+    /// A content row's (BPM, KeyID): what a stem made from the track takes (the sync's Stems step).
+    pub fn content_bpm_key(&self, id: &str) -> WRes<(Val, Val)> {
+        self.c.query_row("SELECT BPM, KeyID FROM djmdContent WHERE ID = ?1", [id],
+                         |r| Ok((Val::from_sql(r.get_ref(0)?), Val::from_sql(r.get_ref(1)?)))).map_err(sq)
+    }
+
     /// `get_content(ID=id)`: (FolderPath, OrgFolderPath); pyrekordbox's .one() raises when there's no such row.
     pub fn content_paths(&self, id: &str) -> WRes<(Val, Val)> {
         self.c.query_row("SELECT FolderPath, OrgFolderPath FROM djmdContent WHERE ID = ?1", [id],
@@ -863,7 +869,7 @@ impl Session {
         Ok(id)
     }
 
-    /// `c.ColorID = v` / `c.Commnt = v` / `c.BPM = v` / the path columns: one step.
+    /// `c.ColorID = v` / `c.Commnt = v` / `c.BPM = v` / `c.KeyID = v` / the path columns: one step.
     pub fn set_content(&mut self, id: &str, col: &str, v: &Val) -> WRes<()> {
         if !CONTENT_SET.contains(&col) {
             return Err(un(format!("setting {col}")));

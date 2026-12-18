@@ -230,6 +230,11 @@ fn tag_attr(entry: &str, name: &str, key: &str) -> Option<String> {
     tr::get(&tr::attrs(&entry[a..b]), key).map(str::to_string)
 }
 
+/// The stem file's (shard folder, ID) Traktor gives a collection entry, from its AUDIO_ID.
+pub fn entry_stem(entry: &str) -> Option<(String, String)> {
+    tag_attr(entry, "ENTRY", "AUDIO_ID").and_then(|a| stem_id(&a))
+}
+
 /// The INFO FLAGS of an entry (0 without one, or one that isn't a number).
 pub fn entry_flags(entry: &str) -> i64 {
     tag_attr(entry, "INFO", "FLAGS").and_then(|f| f.trim().parse().ok()).unwrap_or(0)

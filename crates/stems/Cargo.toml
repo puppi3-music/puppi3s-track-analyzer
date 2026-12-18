@@ -9,6 +9,10 @@ publish = false
 # Encodes and decodes through crates/audio (FFmpeg: FFMPEG_DIR), so like audio it's built only when asked for.
 [dependencies]
 audio = { path = "../audio" }
+resample = { path = "../resample" }
 separate = { path = "../separate" }
 sha1_smol = "=1.0.1"
 store = { path = "../store" }
+tags = { path = "../tags" }
+
+[dev-dependencies]

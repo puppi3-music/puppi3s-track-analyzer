@@ -107,7 +107,7 @@ impl Row {
     }
 
     /// `a or b or ...`: the first true value, else the last.
-    fn or(&self, ks: &[&str]) -> Value {
+    pub fn or(&self, ks: &[&str]) -> Value {
         let mut v = Value::Null;
         for k in ks {
             v = self.get(k);
@@ -117,6 +117,11 @@ impl Row {
         }
         v
     }
+}
+
+/// The tracks table's row of `path` (None: not scanned), by column name.
+pub fn track_row(sql: &mut dyn Sql, path: &str) -> Result<Option<Row>> {
+    Ok(select_all(sql, "tracks", "WHERE path = ?", &[Value::Text(path.to_string())])?.into_iter().next())
 }
 
 /// `SELECT * FROM table ...` as rows by name.
