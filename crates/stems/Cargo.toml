@@ -1,0 +1,14 @@
+[package]
+name = "stems"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# The stems cache (2.1, Phase 3): each track's stems kept as lossless float WavPack, made once and read by every export.
+# Encodes and decodes through crates/audio (FFmpeg: FFMPEG_DIR), so like audio it's built only when asked for.
+[dependencies]
+audio = { path = "../audio" }
+separate = { path = "../separate" }
+sha1_smol = "=1.0.1"
+store = { path = "../store" }
