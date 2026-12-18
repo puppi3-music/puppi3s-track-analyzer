@@ -79,7 +79,7 @@ fn stems_cache_command_and_page() {
     lib.scan();
     let out = ok(&lib, &m, &["--make", "--all", "--quality", "fast", "--dry-run"]);
     let more = lib.files.len() - 2;
-    assert!(out.contains(&format!(": {more} tracks, ")) && out.contains("Dry run: nothing made."), "{out}");
+    assert!(out.contains(&format!(": {more} track{}, ", if more == 1 { "" } else { "s" })) && out.contains("Dry run: nothing made."), "{out}");
     assert_eq!(entries(&cache), 2);
     assert!(!lib.data.join("stems-queue.json").exists(), "a dry run keeps no queue");
 
@@ -94,7 +94,7 @@ fn stems_cache_command_and_page() {
     q(&[f[2]]);
     assert!(ok(&lib, &m, &[]).contains("A stopped batch has 1 of 2 tracks left"));
     let out = ok(&lib, &m, &["--resume"]);
-    assert!(out.contains("Resuming: 1 of 2 tracks left, at Fast quality.") && out.contains("Made stems for 1 tracks"), "{out}");
+    assert!(out.contains("Resuming: 1 of 2 tracks left, at Fast quality.") && out.contains("Made stems for 1 track "), "{out}");
     assert!(!lib.data.join("stems-queue.json").exists());
     assert_eq!(entries(&cache), 3);
     q(&[f[2]]);
@@ -121,7 +121,7 @@ fn stems_cache_command_and_page() {
     assert!(!r.status.success() && out.contains("Best stems need SubRoformer: press Download next to it on the Setup tab"), "{out}");
     let r = lib.command(&["stems-cache", "--make", f[0], "--quality", "best+"]).output().unwrap();
     let out = String::from_utf8_lossy(&r.stderr).into_owned();
-    assert!(!r.status.success() && out.contains("Best+ stems need BS-RoFormer SW built from your own"), "{out}");
+    assert!(!r.status.success() && out.contains("Best+ stems need BS-RoFormer SW built from BS-Rofo-SW-Fixed.ckpt: Download SW on the Setup tab"), "{out}");
 
     // the page: the Setup tab's numbers, its choices saved, the job made from picked tracks
     let web = lib.web_with(&[], &[("TRACK_ANALYZER_STEMS_MODEL", m.as_os_str()), ("TRACK_ANALYZER_DEVICE", std::ffi::OsStr::new("cpu"))]);
@@ -138,7 +138,7 @@ fn stems_cache_command_and_page() {
     let opts = Json::Object(vec![("paths".into(), Json::List(vec![Json::Str(f[0].into())])), ("quality".into(), Json::Str("fast".into()))]);
     let j = job(&web, "stems_make", opts, false);
     let log = list(at(&j, "lines")).iter().map(|l| str_of(l).to_string()).collect::<Vec<_>>().join("\n");
-    assert!(log.contains("Made stems for 1 tracks"), "{j:?}");
+    assert!(log.contains("Made stems for 1 track "), "{j:?}");
     assert_eq!(entries(&to), 1);
     drop(web);
 }
@@ -170,7 +170,7 @@ fn waits_while_traktor_is_open() {
     assert!(lib.data.join("stems-queue.json").exists(), "stopped while waiting: the batch stays");
     assert_eq!(entries(&lib.data.join("stems")), 0);
     let out = ok(&lib, &m, &["--resume", "--run-anyway"]);
-    assert!(out.contains("Made stems for 1 tracks") && !out.contains("waiting"), "{out}");
+    assert!(out.contains("Made stems for 1 track ") && !out.contains("waiting"), "{out}");
     tk.stop();
     assert_eq!(entries(&lib.data.join("stems")), 1);
 }

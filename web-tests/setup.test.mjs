@@ -178,3 +178,55 @@ test("the own stems model takes one file, told by its size", () => {
   assert.equal(run(`ownFileWrong(${O}, { name: "renamed.ckpt", size: 100 })`), "");
   assert.equal(run(`ownFileWrong(${O}, { name: "a.ckpt", size: 99 })`), "a.ckpt isn't the SW.ckpt this app accepts: it has 99 bytes, not 100");
 });
+test("a check that worked with something to know says it: the panel's box and the toast (gpu --check: a GPU passed over)", () => {
+  const p = page(), warning = "SC-Former doesn't use the GPU (CoreML): it didn't open. It runs on the CPU, which is slower.";
+  poll(p, job({ running: false, action: "gpu_check", label: "Check the GPU for stems", result: { warning } }), []);
+  const h = jp(p, "status").html;
+  assert.match(h, /class="warnbox">SC-Former doesn't use the GPU/);
+  assert.match(h, /Finished/);
+  p.box.HISTORY = { see: () => null };
+  p.run("endToast(JOB.job)");
+  assert.equal(p.calls.at(-1), `⚠ <b>Check the GPU for stems</b>: ${warning}`);
+  poll(p, job({ id: 2, running: false, action: "gpu_check", label: "Check the GPU for stems", result: null }), []);
+  assert.doesNotMatch(jp(p, "status").html, /warnbox/);
+  p.run("endToast(JOB.job)");
+  assert.equal(p.calls.at(-1), "✓ <b>Check the GPU for stems</b> finished.");
+});
+test("a time in words, as gpu.rs says it", () => {
+  const box = vm.createContext({});
+  vm.runInContext(part("core", "const aboutSecs", "\n"), box);
+  const words = vm.runInContext("aboutSecs", box);
+  assert.deepEqual([2, 23, 49, 58, 89, 270, 600].map(words), ["about 5 s", "about 25 s", "about 50 s", "about a minute", "about a minute", "about 5 minutes", "about 10 minutes"]);
+  const rs = fs.readFileSync(new URL("../crates/app/src/gpu.rs", import.meta.url), "utf8");
+  assert.match(rs, /if x < 50\.0 \{[\s\S]*?\} else if x < 90\.0 \{\s*"about a minute"/);
+});
+
+// The player's Remake… (jobs-update.js stemPicks): only a quality whose stems would take the place of the track's
+// can be picked (the player uses Best+, then Best, then Traktor's, then Fast: stemcache.rs for_parts)
+test("Remake… offers only stems that would take the place of the track's", () => {
+  const box = vm.createContext({});
+  vm.runInContext(part("jobs-update", "const STEM_RANK", "async function makeStemsDialog"), box);
+  const Q = [{ key: "fast", label: "Fast", ready: true }, { key: "best", label: "Best", ready: true }, { key: "best+", label: "Best+", ready: false, why: "needs SW" }];
+  const SC = { quality: "fast", qualities: Q }, TQ = { key: "traktor", ready: true };
+  const picks = now => { box.a = [SC, Q, TQ, now]; return vm.runInContext("stemPicks(...a)", box); };
+  const all = picks(undefined);  // Make stems: as before, the saved quality
+  assert.equal(all.first, "fast"); assert.ok(all.tk && all.ok(Q[0]) && !all.ok(Q[2]));
+  const tk = picks("traktor");  // Traktor's now: Fast stays behind them, Best takes over
+  assert.equal(tk.first, "best"); assert.ok(!tk.tk && !tk.ok(Q[0]));
+  assert.equal(tk.why(Q[0]), "Wouldn't take their place: Traktor's stems come first in the player");
+  assert.equal(tk.why(Q[2]), "needs SW");
+  const best = picks("best");  // Best now, Best+ not downloaded: nothing to pick
+  assert.equal(best.first, undefined); assert.equal(best.why(Q[1]), "The stems it has now");
+  Q[1].ready = false;
+  assert.equal(picks("fast").first, "traktor");  // Fast now, Best not there: Traktor's take over
+});
+test("the player says who made a track's stems", () => {
+  const box = vm.createContext({ esc: x => String(x ?? "") });
+  vm.runInContext(part("deck", "function stemsMade", "\n}\n") + "\n}", box);
+  box.m = { here: false, by: "NUO Stems 4.0.0 (mel_vocals_bs_others)", when: "2026-02-20T15:16:09.127Z" };
+  assert.match(vm.runInContext("stemsMade(m)", box), /^Traktor's stems · made by NUO Stems 4\.0\.0 \(mel_vocals_bs_others\), .*2026$/);
+  box.m = { here: true, by: "Best (SubRoformer)", when: 1797638400 };
+  assert.match(vm.runInContext("stemsMade(m)", box), /^Made here · Best \(SubRoformer\), .*2026$/);
+  box.m = { here: false, by: "Traktor (no maker recorded)", when: null };
+  assert.equal(vm.runInContext("stemsMade(m)", box), "Traktor's stems · made by Traktor (no maker recorded)");
+});

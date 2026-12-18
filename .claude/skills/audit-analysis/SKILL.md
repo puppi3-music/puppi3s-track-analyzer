@@ -23,6 +23,10 @@ Baselines (2026-10-22, 471 tracks; all checks re-run 2026-10-25 after the window
 Re-run 2026-12-10 on the Rust binary (509 tracks): rules, heads and calibration unchanged (top score 0.558 vs 0.417), cache: nothing
 missing, timing: 8.7 s for one track in all (`analyze`, 10.1 s wall); the script has no `bpm` check since 2.0. Genres worked out again
 from the cache = the stored ones on 509/509, colours recalculated on a copy = the stored ones on 508/508.
+Re-run 2026-12-18 (517 tracks, 509 checked): rules, heads and calibration unchanged (top score 0.561 vs 0.417); timing 8.9 s
+(10.2 s wall; 10.8 s with other checks running). cache: "EffNet cache under the file's old key: 415" after a file-sync tool gave
+440 files a new mtime with the same bytes: a data state, not a finding (the next scan checks each one's sound and moves the
+row; made stems are found again by `remembered_audio_id`). A count like that with no such mtime change is a finding.
 - rules: all valid; MAEST-only: Neo Trance, Hard Beat, Doomcore, J-Core, UK Funky, Footwork.
 - calibration: MAEST runs ~1.3x EffNet (top score 0.55 vs 0.42); MAEST-only styles are scaled by the per-track ratio (fixed 2026-10-22).
 - bpm: BPM input → 145 moves the colour by −0.15 on average (sd 0.19, −1.48 … +0.22) with the model trained 2026-10-22 14:39 (the older model: −0.30, sd 0.10). This is the model's sensitivity; since 2026-10-22 the view feeds it the native BPM, so this number should no longer show up in view shifts.

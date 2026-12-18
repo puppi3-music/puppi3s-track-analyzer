@@ -237,6 +237,24 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
 - **Setup tab:** step 12 "Stems on the GPU" in Extra tools: the line, Auto / CPU only / GPU (POST /api/gpu/device),
   the plugin's state and **Download plugin** (`install webgpu`, Linux and Windows), **Check now** (`gpu --check`),
   and on macOS the compiled models' size with **Clear compiled models…** (`gpu --clear-cache`).
+- **What a check says** (`gpu.rs` `checking`, `report`; 2026-12-18, after the user asked whether Check now gave the
+  feedback it should): first what a check does ("This check makes sure stems come out right on the GPU: …"); per
+  model "Checking X on Auto…" (". First, macOS compiles it for this Mac's GPU (about 35-50 s / 4 minutes, up to 11 GB
+  of memory, once)" when `accel::coreml_seen` finds no `e5rt-<program>.txt` record for it: our folder alone misled, SW
+  had been compiled by a test build, so the app's first open compiled for 3:38 unannounced; the record is now written
+  on a program's first open even without macOS's bundles), accel's step lines ("Comparing its stems on the GPU with
+  the CPU's…" when not remembered, "Compiled for this Mac's GPU in m:ss" after 10 s or more), "Timing it on 20 s of
+  test sound…", a clock on the terminal (`with_clock`; the page has its own), then a verdict in words: "✓ X runs on the GPU (CoreML, Apple M1 Pro):
+  its stems match the CPU's", "X runs on the CPU only, as chosen", or "✗ X doesn't use the GPU (CoreML): <the first
+  device's reason>. It runs on the CPU, which is slower"; the speed ("about 10 s per minute of audio (a 6-minute track:
+  about a minute)"; Demucs isn't timed); "Details:" with the dB and the open time; and "Not checked here:" for models
+  not downloaded and SW (with the page's buttons in a job, the commands on the command line). A job's stdout is read
+  for a JSON result only, so in a job `print_status` is skipped and a GPU passed over is printed as `{"warning": …}`:
+  the Setup tab's panel shows it in a warning box and the toast says it instead of "✓ finished". The device line
+  (`line`) is worded the same way ("on the GPU (…): its stems match the CPU's", "on the CPU (slower): the GPU isn't
+  used"), the dB moved to `db` (the page's tooltip); /api/setup's models and own carry `speed` (`stemcache::measured`
+  on the device that model's line names), shown next to each model. Check SW… times SW too. Each button of the step
+  says what it does on hover or tap (`jb`'s `tip`, a data-tip), and Check SW…'s dialog says what the check is for.
 - **macOS's CoreML copy** (e5rt, `accel::e5rt_caches`: `~/Library/Caches/<program>/…`, and the bundle id's folder when
   run from an .app) follows the binary, not the model: after a rebuild the first open took 35.7 s (htdemucs, our
   cache there) and macOS replaced its 833 MB copy with a new 209 MB one; the next open 0.6 s. So each app update costs
@@ -371,8 +389,9 @@ SHA-256 and every model file's once unpacked.
   folder), then other versions' folders (`scformer-<n>`) removed. `parts::stem_model_ok` hashes the files once per process
   for each set of sizes and times.
 - **Before it's there:** loop parts use Demucs when 2.0 downloaded it, else don't run; the track panel links to
-  `#setup/stems`. Check now / `gpu --check` open only the models already there (downloaded ones, then Demucs) and download
-  none: with none, the button is disabled ("Download SC-Former first") and the command says so. The device line follows the
+  `#setup/stems`. Check now / `gpu --check` open only the models already there (downloaded ones; Demucs only while loop
+  parts use it, i.e. SC-Former isn't there) and download none: with none, the button is disabled ("Download SC-Former
+  first") and the command says so. The device line follows the
   model loop parts use (SC-Former's devices.json entry when none is there).
 - **SubRoformer** has its pins and `gpu --download subroformer`, but no page row until the Best stems use it.
 - **Demucs** stays for `--standalone-separate` (unmeasured with SC-Former) and for 2.0's users until they download.
@@ -382,7 +401,13 @@ SHA-256 and every model file's once unpacked.
 
 ## The user's own file: BS-RoFormer SW (stage 2-6, 2026-12-17)
 
-SW has no licence: the app never hosts, downloads or ships its weights. It ships the graph without them
+SW has no licence: the app never hosts or ships its weights. Since 2026-12-18 the user's **Download SW…** (`gpu --download
+sw`) fetches the checkpoint from its uploader's Hugging Face page (`OwnModel::url`: enerjazzer/BS-ROFO-SW-Fixed, pinned to
+commit a443a298; not gated; the same file is also on Acapellas/BS-RoFormer-SW-6stem-ckpt and Noshibest/BS-Roformer-SW) into
+`models/BS-Rofo-SW-Fixed.ckpt` (`.part` while it comes, resumed by curl's `-C -`), builds as below, and deletes it, built
+or not (a wrong file is refused by its SHA-256). It needs ckpt + model + 0.5 GB free first. The page says the source and
+that there's no licence before it starts; the job log says "Step 1 of 2" (the download's own bar) and "Step 2 of 2" (the
+build's). It ships the graph without them
 (`resources/stems/sw-own-1/`, made by `dsp/sw_own_graph.py`: `sw.graph.onnx` 1.7 MB, `sw.map.tsv`, the sidecar `sw.json`) and
 builds the model from the user's `BS-Rofo-SW-Fixed.ckpt` (`library::own_model`).
 
@@ -419,9 +444,10 @@ builds the model from the user's `BS-Rofo-SW-Fixed.ckpt` (`library::own_model`).
   deletes macOS's whole folder for the app, empty bundle folders included. ORT keeps most of SW's weights inline (its `model.mil`:
   2.0 GB of text, weight.bin 53 MB, from 926 MatMuls with constant weights; which ORT step does it is not settled), so our
   copy takes 2.6 GB.
-- **Command line:** `gpu --own-model FILE` (reads the file where it is), `--check-own`, `--remove-own` (its own files only: a
+- **Command line:** `gpu --download sw`, `gpu --own-model FILE` (reads the file where it is), `--check-own`, `--remove-own` (its own files only: a
   checkpoint someone put in that folder stays; our compiled copy goes, macOS's goes with Clear compiled models).
-- **Setup tab:** **Add your SW file…** opens a dialog with the file's name, size, SHA-256 and the disk it takes. The browser can't
+- **Setup tab:** **Download SW…** asks first (the size, the source, no licence), then runs job `gpu_download` with model `sw`.
+  **Have the file already? Add it instead** (a link under the row) opens a dialog with the file's name, size, SHA-256 and the disk it takes. The browser can't
   give a path, so the file is copied over: POST /api/own-model-upload streams it to `uploads/`, refusing any other
   Content-Length first. Job `own_model` builds from the copy, and the copy goes when the job ends, however it ends (`after_job`).
   Upload, check and build took 7.9 s. A dialog closed before a job took its copy discards it (/api/mix-upload/discard), also
@@ -436,7 +462,7 @@ builds the model from the user's `BS-Rofo-SW-Fixed.ckpt` (`library::own_model`).
 
 ## The stems cache (Phase 3, 2026-12-17)
 
-Each track's stems made once and kept, losslessly; loop parts use them, and Phases 4-5's stem files and exports will.
+Each track's stems made once and kept, losslessly; loop parts and exports use them, and Phase 5's stem files will.
 Crate `stems` keeps the files; `app/stemcache.rs` runs it (`stems-cache`, the page's jobs and Setup step).
 
 - **One folder per entry**, `<cache>/<id[..2]>/<id>/`: each stem as float WavPack at the track's own rate
@@ -445,7 +471,10 @@ Crate `stems` keeps the files; `app/stemcache.rs` runs it (`stems-cache`, the pa
   nothing half-written is ever found; an old `.part` folder (a day) is removed when the cache is listed.
 - **Key** (`stems::Key::id`, SHA-1 of "stems-1|…"): the audio payload's SHA-1 (`audio::audio_bytes`: the same after a
   tag edit or a move), the model, the model file's pinned sha256, the overlap, the add-up step. The audio id is
-  remembered by path, size and modification time (`audio-ids.json` in the cache): a file is read once for it.
+  remembered by path, size and modification time (`audio-ids.json` in the cache): a file is read once for it. Readers
+  that only look (the player, loop parts, the export's plan) ask `remembered_audio_id`: a file whose path had an id and
+  whose date or size changed since (a tag written, a sync tool's touch) is read once more, so its stems are still
+  found; a path never seen isn't read (until 2026-12-18 such stems looked missing until Make stems ran again).
 - **Exact sum**: the stems are put on the 2^-23 grid and the last takes what the others leave, so a source on that grid
   (16/24-bit PCM, FLAC, and FFmpeg's fixed-point MP3 decoder) is their sum to the bit. **Time**: sample i of a stem is
   sample i of `audio::decode`'s output (Traktor's time = that + `grids::audio_offset`); a mono file is separated as both
@@ -468,9 +497,10 @@ Crate `stems` keeps the files; `app/stemcache.rs` runs it (`stems-cache`, the pa
   A track that fails is said and skipped. **Don't disturb a set**: before each track it waits while Traktor or Rekordbox
   is open (`--run-anyway` doesn't); on battery, a batch longer than the set minutes (10) is refused unless
   `--on-battery` (the dialog asks).
-- **Speed**: `stems-speed.json` {model: {device: seconds per minute of audio}}: Check now times 20 s of tones (10 on the
-  CPU) per downloaded model, and every track of a minute or more updates it (a running average). The M1 Pro's numbers
-  until then.
+- **Speed**: `stems-speed.json` {model: {device: seconds per minute of audio}}: Check now and Check SW… time 20 s of
+  tones (10 on the CPU) per downloaded model, and every track of a minute or more updates it (a running average). The M1 Pro's numbers
+  until then. The page's estimates multiply it by minutes of audio (`need_minutes` is in minutes: the Export dialog
+  once multiplied by 60 again). Written through a temporary file and a rename.
 - **Loop parts** use the track's cached stems when it has some made with the defaults (SW first, then SubRoformer, then
   SC-Former): each idea's window cut from each stem, one stem in memory at a time (other = other + guitar + piano),
   resampled to 44.1 kHz. They're stored under their own version per model (`parts-cache-<model>-1`), apart from parts
@@ -491,3 +521,128 @@ Crate `stems` keeps the files; `app/stemcache.rs` runs it (`stems-cache`, the pa
   `target/<profile>/build/ffmpeg-sys-next/<hash>` to make it run again. A build without the decoder (no `ffmpeg` feature)
   compiles again (the own-model upload had broken it).
 
+## Exports (Phase 4, 2026-12-18)
+
+Tracks' stems as files: `stems::export` (crate `stems`) writes them, `app/stemexport.rs` runs it (`stems-export`, the
+page's **Export stems…**, the Setup tab's exports folder), `native.rs` `sync_stems` / `rbsync.rs` `stems_step` put the
+DJ tools in the DJ app.
+
+- **Profiles** (`export::PROFILES`): four (Drums, Bass, Music = the rest, Vocals; flac24), full (each stem; flac24),
+  ableton (each stem, a folder per track; wav32f), dj-tools (Instrumental, Acapella, Drums + Bass, Drumless; aiff24:
+  older Pioneer players, the XDJ-1000 among them, don't play FLAC). A file is the sum of its stems in f64 at the cache's
+  rate, resampled after when the rate is 44.1 kHz (`resample`). Formats: WAV/AIFF 16/24, WAV 32f, FLAC/ALAC 16/24 and
+  AAC, MP3, Opus (Full only on the page). Float formats get the sums as they are; fixed-point and lossy ones one gain
+  for all of the track's files when any would clip (16-bit: room for the dither; lossy: 1 dB for the encoder's
+  overshoot), in 0.01 dB steps, written as `TRACK_ANALYZER_STEM_GAIN`, so the files add up to the gain times the
+  track. 16-bit gets TPDF dither (seeded by the track and the file: the same every run); 24-bit is rounded (the cache's
+  stems are on its grid, so 24-bit at gain 1 is exact). Each file is written as `<name>.part` and renamed; Stop leaves
+  nothing under a final name.
+- **Exact**: lossless files at the source rate add up to the track (the null test, `export::residual`: −130 dB or
+  below for FLAC 24, about −85 dB for WAV 16 with its dither, WAV 32f to the bit). Lossy files only approximately.
+  `decode_delay`: what the decoder keeps in front of a file's audio (AAC's 1024-sample lead-in, Opus's
+  312 pre-skip; LAME's is taken off by the decoder from its header).
+- **Names and tags**: the template (default `{artist} - {title} - {bpm} - {camelot} - {stem}`, empty parts dropped,
+  made safe for any drive). BPM and key are the collection's as the list shows them (Traktor's first),
+  artist and title the file's; the file gets those, the genre, the cover, and `TRACK_ANALYZER_STEM` = the stem's name.
+  A file there already is replaced only when it carries that tag; a track whose name another file has is skipped.
+- **Where**: the exports folder (`stems_export_folder` in settings.json; default `~/Music/Track Analyzer Stems`), a
+  subfolder per profile, or `--to`. The scan leaves out those subfolders and every folder an export wrote into
+  (`stemexport::scan_skips`), so exports never become tracks: `stems-exports.json`'s `folders` keeps them all, also
+  after their runs are dropped from the 20 (before 2026-12-18 only the kept runs' folders were left out).
+- **Undo**: `stems-exports.json` keeps the last 20 runs (each file's path, bytes and mtime, the folders it made), saved
+  after every track. `--undo` deletes the last run's files that still have their bytes and mtime, then its folders once
+  empty, and drops the run. A track's files are written as `.part` and renamed at the end; if one rename fails, the
+  ones renamed before it are deleted too, so no file is left that the run doesn't list. Two tracks of one run whose
+  files would have the same names (compared ignoring case: macOS and Windows drives do) — the second is skipped and
+  said. Stems the export has to make first: the tracks that have theirs are marked used before, so the cache's limit
+  doesn't delete them to make room; that making isn't Make stems' queue (`Batch::for_export`: a stopped Make stems
+  batch keeps its Resume, and a stop says to export again). The same file's `dj_tools` lists the DJ-tools files with their track and grid shift.
+- **The sync's `stems` step**: every DJ-tools file still on disk that the DJ app lacks, into a root playlist "Track
+  Analyzer stems". Traktor (`library::tracks`: `entry_at`, `copied`, `lock_attrs`, `into_playlist`): the track's
+  INFO KEY, TEMPO, MUSICAL_KEY and type-4 CUE_V2 grid markers, the markers moved by the grid shift (whole beats later if
+  that puts one before 0), and `LOCK="1" LOCK_MODIFICATION_TIME` when there's a tempo and a grid; cues aren't copied.
+  Rekordbox: the track's row's BPM and KeyID copied (no key names guessed); it analyses the grid itself (the preview
+  says to check acapellas). The sync's backup and one undo, as every step.
+- **Grid shift** (`stemexport::grid_shift`, worked out at export): Traktor's time of a file is the decoder's time plus
+  `grids::audio_offset`. The stems are in the track's decoded time, so the track's offset comes off; the file's offset
+  goes on, plus its `decode_delay`. The click set (an ignored unit test, `stemexport::tests::click_set`, `CLICK_SET=dir`;
+  120 BPM, first click at 1.000 s) gave: WAV and FLAC decoded at 1000 ms, Traktor (predicted) 1000; MP3 320 decoded at
+  1000, offset +51.2 ms, Traktor 1051.2; AAC 256 decoded at 1023.2 (the lead-in kept), offset −23.2, Traktor 1000. So
+  an MP3 stem's grid moves 51.2 ms and an AAC one's doesn't. **Not yet checked in the apps**: the set waits for the
+  user's readings in Traktor, Live and Rekordbox (logs/stems21/click-set/README.txt).
+- **Other DJ apps** (searched 2026-12-18): Rekordbox (STEMS mode, 3 or 4 stems, from 7.2.8; earlier "Track
+  Separation"), Serato DJ Pro (Serato Stems, from 3.0) and Engine DJ (4.2: stems rendered by Engine DJ Desktop, played
+  on its hardware) all make their own stems; none of them is documented to read separate stem files or a `.stem.mp4`'s
+  parts, which play as an ordinary MP4 (the full mix) where MP4 is read. So for them the DJ tools are tracks of their
+  own, which is what the dialog's line says. Sources: rekordbox.com's 7.2.8 release notes; Serato's supported file
+  types page; enginedj.com's 4.2 announcement and its stems FAQ; the Engine DJ community's "NI STEMS support" thread.
+- **Traktor's stem files as the source** (`--quality traktor`, the dialog's **Traktor's**; 2026-12-18): the stems
+  Traktor already has (its own, or NUO Stems' "native-traktor-pro-4" ones) written out, nothing made, no model needed.
+  Found by the entry's AUDIO_ID (`library::stems::entry_stem`, the name Traktor gives; docs/notes/core.md "Generated
+  stems"), else the one orphan (a file no entry's ID names) with the track's artist, title and length (±1 s): the
+  stem check's match. Only orphans are read for tags: reading all of a 512-file folder's tags took 6.7 s, the orphans
+  60 ms. Streams 1 to 4 are drums, bass, other, vocals (NI's layout; NUO names them so in its `stem` JSON), read by
+  `audio::Reader::open_nth`. **Lined up** each time (`stemexport::line_up`): the file's mix (stream 0) against the track
+  as the app decodes it, best lag of a cross-correlation at 30 % and 60 % (6 s windows, ±0.25 s), the two within 2
+  samples and correlation ≥ 0.7, else the track is skipped with why; then `export::Source::StemFile` drops `lead`
+  samples (or puts silence first) and cuts or fills to the track's length, so the files match our own stems' timeline
+  (and the DJ-tools grid shift holds; a 48 kHz track's are made at the stem file's 44.1 kHz). Not taken from the decoders'
+  offsets: NUO left an MP3's lead-in out of some stems (docs/notes/cues-grids.md, "Stems"). Measured on a 482 s MP3
+  of the test collection: lag 0 after the line-up, identical length, the four FLACs null the track by 37.7 dB (AAC 320
+  stems), 11 s for the track. On the test collection 508 of 509 scanned tracks have one.
+- **Read in place** (`stems-cache --make --quality traktor`, Make stems' **Traktor's**; 2026-12-18): nothing is
+  copied. `stemexport::lined_up` lines each track up (as above) and keeps it in `traktor-stems.json` (data folder: the
+  stem file with its size and mtime in ns, lead, rate, samples, and the track's audio id, the stems cache's hash of its
+  audio without tags). The stem file changed (Traktor made it again) or the track's audio changed: forgotten, no
+  Traktor stems until it's lined up again. A tag write or a touched date (Syncthing) isn't a change: the audio id is
+  hashed again once and memoized. An export of Traktor's keeps its line-ups too. The Setup count only checks the stem
+  files (no hashing). **The player lines one up when it's opened** (2026-12-18, the user found a track with Traktor
+  stems showing none: nothing had been lined up in the real data folder): `/api/stems/info` adds `traktor: true` when
+  it has no stems but Traktor has a stem file (`stemexport::traktor_stem`, a TkStems kept while the NML's size and
+  mtime stay, since loading it reads the whole collection), and deck.js then POSTs `/api/stems/lineup`
+  (`stemcache::line_up_one`: `lined_up`, 1.7 s for an 8-minute MP3), saying "Lining up Traktor's stems for this track
+  (a second or two, once)…" meanwhile. An orphan stem (no ID link) is matched by artist and title, so a retagged track
+  loses that match. **A stem file that doesn't fit** (another version of the track, too short, drifting) is kept the
+  same way with `unfit` (why), so `/api/stems/info` gives `unfit` instead of `traktor: true` and the player says why
+  at once rather than measuring it each time it opens the track; Make stems and exports skip it. A change to either file
+  measures it again. `/api/stems/lineup` answers the reason as a 400 (the files, not a bug).
+- **What the player says about its stems** (2026-12-18, the user asked whether a stem that exists but isn't linked
+  shows up): `/api/stems/info` gives `quality` (`traktor` for Traktor's), `made` (`here`, `by`, `when`) and `lost`; with
+  no stems, `several` and `gone` too. `TkStems::find_how` says how it found the file: `Linked` (the AUDIO_ID names it),
+  `Lost` (the one orphan with the track's artist, title and length), `Several` (more than one fits: Check and repair…
+  asks which), `Gone` (the entry has HAS_STEMS and nothing is named or fits), `None`. `lost` is set when the stems
+  playing are Traktor's and Traktor's own link doesn't name that file (a retagged track that no longer matches by name
+  counts too). Who made Traktor's file (`stemexport::stem_maker`) comes from its encoder tag (`©too`): NUO Stems writes
+  JSON with `nuoStemsVersion`, `algorithm` and `datetime`; FFmpeg writes `Lavf…`; Traktor's own separation writes the
+  file with macOS's Core Media and no tags, so a file with no tag is taken as Traktor's ("no maker recorded"). In a test
+  collection's 512 stem files: 509 NUO Stems (4.0.0-beta.61 to 4.2.0, all `mel_vocals_bs_others`), 3 with no tag. For
+  ours: the quality, the model and the cache entry's `made` time. **Remake…** opens Make stems with `now` (deck.js), and
+  `stemPicks` (jobs-update.js) offers only qualities that rank above it in `for_parts`'s order (Best+, Best, Traktor's,
+  Fast), since the job skips only stems of the same model and a lower-ranked one would never play. The kept TkStems
+  reloads when the collection file changes, not when the stems folder does: a new orphan shows up after the next
+  collection write.
+  `stemcache::for_parts` returns a `Found` (made stems in the cache, or Traktor's file through
+  `stems::export::StemFileReader`, which starts at any sample of the track's timeline), read by the player
+  (`stem_wav`), loop parts (`parts::cached_parts`, levels as SC-Former's) and `/api/stems/info` (model "traktor").
+  The track's offset (`grids::audio_offset`, in the track file's samples) is turned into seconds at the track's rate
+  (`Found::track_rate`), not the stem file's: a 48 kHz track's Traktor stems are 44.1 kHz.
+  **Seeking** (`audio::Reader::seek`, 2026-12-18): the player's stretches and loop parts start reading at their
+  sample, not at the file's start: the container's seek to 0.5 s before it (AAC frames overlap, so the one before is
+  needed), then decoding with each frame's time saying where its samples are; under 5 s ahead it reads on. The same
+  samples as reading from the start, bit for bit (`audio` tests: the cache's WavPack, FLAC, a five-stream AAC stem
+  file; the ignored `seek_is_exact_on_real_stem_files` on six of the test collection's NUO stem files, every stream,
+  eight places each). A second near the end of a stem: 200–370 ms read from the start, 3–13 ms seeking. The one
+  exception: AAC's noise substitution (PNS) is random noise by the format and its generator is elsewhere after a seek,
+  so a file that uses it gives other noise there (FFmpeg's own AAC encoder uses it on noise-like stereo; NI's and
+  NUO's 320 kbps files don't).
+  **Order** when a track has several: SW, SubRoformer, Traktor's, SC-Former (the user: Fast is lower quality than
+  Traktor's, so making Fast must not push Traktor's aside). Traktor's files are only read, never written. (A first
+  version, also 2026-12-18 and never released, copied them into the cache under model "traktor": ~42 MB per minute
+  of audio, ~125 GB for the test collection's 509 tracks, so it went.) `--quality traktor` without `--make` is
+  refused. The page's /api/stems/traktor-stems says how many of the chosen tracks have one, for the dialog's choice.
+- **Page**: docs/notes/web.md "Stems on the page". **Tests**: crate `stems` (`tests/export.rs`: profiles, sums, gain,
+  dither, names, tags, replace rules, cancel); `app/tests/stems_export.rs` (the command, undo run by run, the page, the
+  stems in the player, the sync's step on Traktor and Rekordbox with MP3 and AAC grid shifts, the scan skip, Traktor's
+  stem files: a 5-stream ALAC file made by `audio::mux`, one late by its AUDIO_ID, one early found as an orphan, checked
+  sample for sample);
+  `library::tracks` unit tests (the copied entry, the lock, the playlist).

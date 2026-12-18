@@ -262,8 +262,18 @@ fn decode(p: &str) -> Result<([Vec<f32>; 2], u32), PyErr> {
 #[cfg(feature = "ffmpeg")]
 type Split<'a> = dyn Fn(&[Vec<f32>; 2], u32) -> Result<Vec<[Vec<f32>; 2]>, String> + 'a;
 
+/// The samples [a, b) of a signal `n` long that starts at 0: (the silence before it, for a window that starts before
+/// the signal does, then its samples i..j). A loop at the very start of an MP3 starts in its lead-in (Traktor's time
+/// is the decoded time + the offset): read as a Python slice, its negative start counted from the end and the
+/// window came out empty.
+fn window(n: usize, a: i64, b: i64) -> (usize, usize, usize) {
+    let lead = (-a).clamp(0, (b - a).max(0)) as usize;
+    let (i, j) = pyslice(n, a.max(0), b.max(0));
+    (lead, i, j)
+}
+
 /// cues.demucs_stems over x[:, int(a0 * sr):int(b0 * sr)], then each stem's mono mix (the channels' mean) over
-/// [int(from * 44100):][:int(secs * 44100)] at the model's 44.1 kHz.
+/// [int(from * 44100):][:int(secs * 44100)] at the model's 44.1 kHz (silence first when `from` is before the piece).
 #[cfg(feature = "ffmpeg")]
 fn stems_cut(split: &Split, x: &[Vec<f32>; 2], sr: u32, a0: f64, b0: f64, from: f64, secs: f64) -> Result<Vec<Vec<f32>>, PyErr> {
     let srf = sr as f64;
@@ -275,8 +285,8 @@ fn stems_cut(split: &Split, x: &[Vec<f32>; 2], sr: u32, a0: f64, b0: f64, from: 
     let k1 = k0 + (secs * msr) as i64;
     Ok(st.iter()
         .map(|s| {
-            let (i, j) = pyslice(s[0].len(), k0, k1);
-            s[0][i..j].iter().zip(&s[1][i..j]).map(|(l, r)| (l + r) / 2.0).collect()
+            let (lead, i, j) = window(s[0].len(), k0, k1);
+            std::iter::repeat_n(0.0, lead).chain(s[0][i..j].iter().zip(&s[1][i..j]).map(|(l, r)| (l + r) / 2.0)).collect()
         })
         .collect())
 }
@@ -355,21 +365,20 @@ pub(super) fn separate_parts(_p: &str, todo: &[(f64, f64)], _bpm: f64, _cached: 
     if todo.is_empty() { Ok(()) } else { Err(Error::Py("RuntimeError: built without the decoder".into())) }
 }
 
-/// A track's stems in the stems cache that loop parts use (stemcache::for_parts): which model made them, and where.
+/// A track's stems that loop parts use (stemcache::for_parts: made ones in the cache, or Traktor's): which model
+/// made them, and where.
 pub(super) struct Cached {
-    /// The model's id ("sw", "subroformer-p", "scformer"): its parts are measured and stored apart (cues.rs)
+    /// The model's id ("sw", "subroformer-p", "scformer", "traktor"): its parts are measured and stored apart (cues.rs)
     pub model: &'static str,
     #[cfg(feature = "ffmpeg")]
-    entry: ::stems::Entry,
-    #[cfg(feature = "ffmpeg")]
-    cache: ::stems::Cache,
+    found: super::stemcache::Found,
 }
 
-/// The stems the stems cache has for `p` (the best made with the defaults), None when it has none.
+/// The stems `p` has (the best: stemcache::for_parts), None when it has none.
 #[cfg(feature = "ffmpeg")]
 pub(super) fn cached(p: &str) -> Option<Cached> {
-    let (model, entry, cache) = super::stemcache::for_parts(Path::new(p))?;
-    Some(Cached { model, entry, cache })
+    let found = super::stemcache::for_parts(Path::new(p))?;
+    Some(Cached { model: found.model, found })
 }
 
 #[cfg(not(feature = "ffmpeg"))]
@@ -383,29 +392,30 @@ pub(super) fn cached(_p: &str) -> Option<Cached> {
 #[cfg(feature = "ffmpeg")]
 fn cached_parts(c: &Cached, p: &str, todo: &[(f64, f64)], bpm: f64, cancel: &dyn Fn() -> bool,
                 done: &mut dyn FnMut(usize, Json) -> Result<(), Error>) -> Result<(), Error> {
-    let (e, sr) = (&c.entry, c.entry.rate);
-    let off = super::grids::audio_offset(p).map_err(Error::Py)? as f64 / sr as f64; // Traktor time = decoded time + off
-    let wins: Vec<(usize, usize, f64)> = todo.iter().map(|&(ms, len_ms)| {
+    let (f, sr) = (&c.found, c.found.rate);
+    // Traktor time = decoded time + off (in the track's samples: Traktor's stem file can be at another rate)
+    let off = super::grids::audio_offset(p).map_err(Error::Py)? as f64 / f64::from(f.track_rate.max(1));
+    // (silence first when the idea starts before the audio does, the stems' samples i..j, its seconds)
+    let wins: Vec<(usize, usize, usize, f64)> = todo.iter().map(|&(ms, len_ms)| {
         let a = ms / 1000.0 - off;
         let b = a + len_ms / 1000.0;
-        let (i, j) = pyslice(e.samples, (a * sr as f64) as i64, (b * sr as f64) as i64);
-        (i, j, b - a)
+        let (lead, i, j) = window(f.samples, (a * sr as f64) as i64, (b * sr as f64) as i64);
+        (lead, i, j, b - a)
     }).collect();
-    let mut parts: Vec<Vec<Vec<f32>>> = wins.iter().map(|(i, j, _)| vec![vec![0.0f32; j - i]; PARTS.len()]).collect();
-    for stem in &e.stems {
+    let mut parts: Vec<Vec<Vec<f32>>> = wins.iter().map(|(lead, i, j, _)| vec![vec![0.0f32; lead + j - i]; PARTS.len()]).collect();
+    for stem in &f.stems {
         check_cancel(cancel)?;
         let slot = PARTS.iter().position(|p| *p == stem.as_str()).unwrap_or(2); // other, guitar, piano: the synth part
-        let d = audio::decode(&c.cache.stem_file(e, stem)).map_err(|x| Error::Py(format!("RuntimeError: the cached {stem} stem: {x}")))?;
-        for ((i, j, _), part) in wins.iter().zip(parts.iter_mut()) {
-            let lr = d.stereo.get(2 * i..2 * j).unwrap_or(&[]);
-            for (k, v) in lr.chunks_exact(2).enumerate() {
-                part[slot][k] += (v[0] + v[1]) / 2.0;
+        let [l, r] = f.whole(stem).map_err(|x| Error::Py(format!("RuntimeError: {x}")))?;
+        for ((lead, i, j, _), part) in wins.iter().zip(parts.iter_mut()) {
+            for (k, t) in (*i..(*j).min(l.len())).enumerate() {
+                part[slot][lead + k] += (l[t] + r[t]) / 2.0;
             }
         }
     }
-    c.cache.mark_used(e);
+    f.mark_used();
     let back = (sr != demucs::SAMPLERATE).then(|| resample::ResampleFrac::new(sr, demucs::SAMPLERATE));
-    for (n, (st, (_, _, secs))) in parts.into_iter().zip(&wins).enumerate() {
+    for (n, (st, (_, _, _, secs))) in parts.into_iter().zip(&wins).enumerate() {
         check_cancel(cancel)?;
         let st: Vec<Vec<f32>> = match &back {
             Some(r) => st.iter().map(|v| r.apply(v)).collect(),
@@ -438,6 +448,11 @@ mod tests {
         assert_eq!(pyslice(10, 2, 5), (2, 5));
         assert_eq!(pyslice(10, -3, 20), (7, 10));
         assert_eq!(pyslice(10, 6, 3), (6, 6));
+        // a loop idea's window: one that starts before the audio does gets silence there, never the track's end
+        assert_eq!(window(10, 2, 5), (0, 2, 5));
+        assert_eq!(window(10, -3, 4), (3, 0, 4));
+        assert_eq!(window(10, -3, -1), (2, 0, 0));
+        assert_eq!(window(10, 8, 20), (0, 8, 10));
     }
 
     /// Loop parts from cached stems: each idea's window cut from each stem (mono), SW's guitar and piano counted with
@@ -461,17 +476,21 @@ mod tests {
             let cache = ::stems::Cache::new(dir.join("cache"));
             let key = ::stems::Key { audio: format!("a{sr}"), model: "sw".into(), model_sha: "x".into(), overlap: 2, add_up: true };
             let entry = cache.put(&key, &names.map(String::from), &stems, sr, None).unwrap();
-            let c = Cached { model: "sw", entry, cache };
+            let c = Cached { model: "sw", found: super::super::stemcache::Found::cached("sw", entry, cache) };
             let off = super::super::grids::audio_offset(track.to_str().unwrap()).unwrap() as f64 / sr as f64;
-            let todo = [(2000.0 + off * 1000.0, 1875.0), (6000.0 + off * 1000.0, 3750.0)];
+            // the third starts 40 ms before the audio does, as a loop at the very start of an MP3 (in its lead-in)
+            let todo = [(2000.0 + off * 1000.0, 1875.0), (6000.0 + off * 1000.0, 3750.0), (-40.0 + off * 1000.0, 1875.0)];
             let mut got = vec![];
             cached_parts(&c, track.to_str().unwrap(), &todo, 128.0, &|| false, &mut |_, j| { got.push(j); Ok(()) }).unwrap();
             // by hand: PARTS' order (drums, bass, synth = other + guitar + piano, vocals), mono, at 44.1 kHz
             let by_hand = |a: f64, secs: f64| -> Json {
-                let (i, j) = ((a * sr as f64) as usize, ((a + secs) * sr as f64) as usize);
-                let m = |k: usize| -> Vec<f32> { (i..j).map(|t| (stems[k][0][t] + stems[k][1][t]) / 2.0).collect() };
+                let (ia, j) = ((a * sr as f64) as i64, ((a + secs) * sr as f64) as usize);
+                let (lead, i) = ((-ia).max(0) as usize, ia.max(0) as usize);
+                let m = |k: usize| -> Vec<f32> {
+                    std::iter::repeat_n(0.0, lead).chain((i..j).map(|t| (stems[k][0][t] + stems[k][1][t]) / 2.0)).collect()
+                };
                 let (o, g, p) = (m(2), m(4), m(5));
-                let synth: Vec<f32> = (0..j - i).map(|t| o[t] + g[t] + p[t]).collect();
+                let synth: Vec<f32> = (0..o.len()).map(|t| o[t] + g[t] + p[t]).collect();
                 let mut st = vec![m(1), m(0), synth, m(3)];
                 if sr != 44_100 {
                     let r = resample::ResampleFrac::new(sr, 44_100);
@@ -479,9 +498,13 @@ mod tests {
                 }
                 levels(&st, np::py_round_int(secs * 128.0 / 60.0).max(1) as usize)
             };
-            assert_eq!(got.len(), 2);
+            assert_eq!(got.len(), 3);
             assert_eq!(store::pyjson::dumps(&got[0]), store::pyjson::dumps(&by_hand(2.0, 1.875)), "{sr} Hz, first idea");
             assert_eq!(store::pyjson::dumps(&got[1]), store::pyjson::dumps(&by_hand(6.0, 3.75)), "{sr} Hz, second idea");
+            // silence, then the stems from their start (its window was empty: every level NaN)
+            let early = store::pyjson::dumps(&got[2]);
+            assert_eq!(early, store::pyjson::dumps(&by_hand(-0.04, 1.875)), "{sr} Hz, an idea from before the audio");
+            assert!(!early.contains("NaN"), "{early}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

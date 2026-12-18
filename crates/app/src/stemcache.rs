@@ -44,19 +44,19 @@ const QUEUE: &str = "stems-queue.json";
 const SPEED: &str = "stems-speed.json";
 const GB: f64 = 1e9;
 
-fn fail(m: impl std::fmt::Display) -> Error {
+pub(super) fn fail(m: impl std::fmt::Display) -> Error {
     Error::Py(format!("SystemExit: {m}"))
 }
 
-fn setting(k: &str) -> Option<Json> {
+pub(super) fn setting(k: &str) -> Option<Json> {
     store::settings::get(&tk::settings(), k).ok().flatten()
 }
 
-fn save(k: &str, v: Option<Json>) -> Result<(), Error> {
+pub(super) fn save(k: &str, v: Option<Json>) -> Result<(), Error> {
     store::settings::save(&tk::settings(), k, v).map_err(|e| Error::Py(format!("OSError: settings.json: {e:?}")))
 }
 
-fn number(j: &Json) -> Option<f64> {
+pub(super) fn number(j: &Json) -> Option<f64> {
     match j {
         Json::Int(i) => Some(*i as f64),
         Json::Float(f) => Some(*f),
@@ -89,7 +89,7 @@ pub(super) fn cache() -> ::stems::Cache {
     ::stems::Cache::new(folder())
 }
 
-fn gb(b: u64) -> String {
+pub(super) fn gb(b: u64) -> String {
     let g = b as f64 / GB;
     if g >= 10.0 { format!("{g:.0} GB") } else if g >= 0.1 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1e6) }
 }
@@ -122,11 +122,24 @@ impl Quality {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Quality::Fast => "Fast",
             Quality::Best => "Best",
             Quality::BestPlus => "Best+",
+        }
+    }
+
+    /// The quality whose model is `model` (a Found's model id)
+    fn of(model: &str) -> Option<Quality> {
+        QUALITIES.into_iter().find(|q| q.model_id() == model)
+    }
+
+    fn model_id(self) -> &'static str {
+        match self {
+            Quality::Fast => SCFORMER.id,
+            Quality::Best => SUBROFORMER_P.id,
+            Quality::BestPlus => super::gpu::own_model().0.key,
         }
     }
 
@@ -150,12 +163,12 @@ impl Quality {
 }
 
 /// A quality's model, ready to open.
-struct Picked {
-    name: &'static str,
+pub(super) struct Picked {
+    pub(super) name: &'static str,
     onnx: PathBuf,
     /// names the file's bytes in the cache key
-    sha: String,
-    sidecar: separate::Sidecar,
+    pub(super) sha: String,
+    pub(super) sidecar: separate::Sidecar,
 }
 
 fn models() -> PathBuf {
@@ -176,7 +189,7 @@ fn pinned_sha(m: &StemModel) -> String {
 }
 
 /// The model for `q`, or why it isn't there, in words that point to the Setup tab.
-fn pick(q: Quality) -> Result<Picked, String> {
+pub(super) fn pick(q: Quality) -> Result<Picked, String> {
     let (name, onnx, sha) = if let Some(p) = stand_in() {
         ("stand-in", p, "stand-in".to_string())
     } else {
@@ -192,7 +205,7 @@ fn pick(q: Quality) -> Result<Picked, String> {
             Quality::BestPlus => {
                 let m = super::gpu::own_model().0;
                 let Some(p) = own::built(m, &models()) else {
-                    return Err(format!("Best+ stems need {} built from your own {}: Add it on the Setup tab, under \"Stems on the GPU\".",
+                    return Err(format!("Best+ stems need {} built from {}: Download SW on the Setup tab, under \"Stems on the GPU\" (or gpu --download sw).",
                                        m.name, m.ckpt_name));
                 };
                 (m.name, p, m.onnx_sha256.to_string())
@@ -204,7 +217,7 @@ fn pick(q: Quality) -> Result<Picked, String> {
 }
 
 /// The quality asked for, else the saved one, else Best when SubRoformer is there, else Fast.
-fn quality(asked: &str) -> Result<Quality, Error> {
+pub(super) fn quality(asked: &str) -> Result<Quality, Error> {
     if !asked.is_empty() {
         return Quality::parse(asked).ok_or_else(|| fail(format!("--quality takes fast, best or best+, not {asked:?}")));
     }
@@ -216,36 +229,244 @@ fn quality(asked: &str) -> Result<Quality, Error> {
     Ok(if pick(Quality::Best).is_ok() { Quality::Best } else { Quality::Fast })
 }
 
-/// The stems loop parts use for `path`: the best this track has in the cache, made with the defaults (overlap 2, added
-/// up): BS-RoFormer SW, then SubRoformer, then SC-Former. The model's id, the entry and the cache. Nothing is read when
-/// the track's stems were never made (its audio id isn't remembered).
-pub(super) fn for_parts(path: &Path) -> Option<(&'static str, ::stems::Entry, ::stems::Cache)> {
-    let c = cache();
-    let audio = c.known_audio_id(path)?;
-    let sw = super::gpu::own_model().0;
-    let mut models: Vec<(&'static str, String)> = vec![(sw.key, sw.onnx_sha256.to_string()), (SUBROFORMER_P.id, pinned_sha(&SUBROFORMER_P)),
-                                                       (SCFORMER.id, pinned_sha(&SCFORMER))];
-    if stand_in().is_some() {
-        models.insert(0, (SCFORMER.id, "stand-in".into())); // the tests' stand-in is an SC-Former
+/// `--quality`'s value, and the model id, for the stem files Traktor already has (stemexport.rs's TkStems).
+pub(super) const TRAKTOR: &str = "traktor";
+
+/// A track's stems as the player, loop parts and exports read them: made ones in the cache, or Traktor's stem file
+/// read where it is, nothing copied (stemexport.rs's remembered line-up).
+pub(super) struct Found {
+    /// The model's id ("sw", "subroformer-p", "scformer"), or TRAKTOR
+    pub(super) model: &'static str,
+    pub(super) stems: Vec<String>,
+    pub(super) rate: u32,
+    pub(super) samples: usize,
+    /// the track file's rate (its offset, grids::audio_offset, is in its samples): `rate` for made stems; Traktor's
+    /// stem file can be at another
+    pub(super) track_rate: u32,
+    held: Held,
+}
+
+enum Held {
+    Cache(::stems::Entry, ::stems::Cache),
+    /// the stem file and its lead (stems::export::Source::StemFile's)
+    Traktor(PathBuf, i64),
+}
+
+impl Found {
+    pub(super) fn cached(model: &'static str, e: ::stems::Entry, c: ::stems::Cache) -> Found {
+        Found { model, stems: e.stems.clone(), rate: e.rate, samples: e.samples, track_rate: e.rate, held: Held::Cache(e, c) }
     }
-    models.into_iter().find_map(|(model, sha)| {
-        let key = ::stems::Key { audio: audio.clone(), model: model.into(), model_sha: sha, overlap: 2, add_up: true };
-        c.has(&key).map(|e| (model, e, c.clone()))
-    })
+
+    /// Who made these stems and when, for the player's "made by" line: a quality of ours, its model and the time it
+    /// made them (seconds since 1970); Traktor's stem file's maker (stemexport::stem_maker).
+    pub(super) fn made_by(&self) -> (String, Json) {
+        match &self.held {
+            Held::Cache(e, _) => (Quality::of(self.model).map_or_else(|| self.model.to_string(), |q| format!("{} ({})", q.label(), q.model())),
+                                  Json::Int(e.made as i64)),
+            Held::Traktor(f, _) => super::stemexport::stem_maker(f),
+        }
+    }
+
+    /// What tells these stems from the ones the track had before (made again with the same model, or Traktor's stem
+    /// file written again): the cache entry and when it was made, or the stem file's size, date and lead. For what's
+    /// kept of them in memory (webmedia.rs's stretched pieces).
+    pub(super) fn version(&self) -> String {
+        match &self.held {
+            Held::Cache(e, _) => format!("{}@{}", e.id, e.made),
+            Held::Traktor(f, lead) => {
+                let m = std::fs::metadata(f).ok();
+                let date = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                format!("{}@{date}+{lead}", m.map_or(0, |m| m.len()))
+            }
+        }
+    }
+
+    /// `n` samples of `stem` from the track's sample `from` (fewer at its end), left and right.
+    pub(super) fn read(&self, stem: &str, from: usize, n: usize) -> Result<[Vec<f32>; 2], String> {
+        match &self.held {
+            Held::Cache(e, c) => {
+                let mut r = audio::Reader::open(&c.stem_file(e, stem)).map_err(|x| format!("the cached {stem} stem: {x}"))?;
+                r.seek(from).map_err(|x| x.to_string())?;
+                r.read(n).map_err(|x| x.to_string())
+            }
+            Held::Traktor(f, lead) => ::stems::export::StemFileReader::open(f, stem, *lead, self.samples, from)
+                .and_then(|mut r| r.read(n)).map_err(|x| format!("Traktor's {stem} stem ({}): {x}", f.display())),
+        }
+    }
+
+    /// The whole of `stem`, left and right.
+    pub(super) fn whole(&self, stem: &str) -> Result<[Vec<f32>; 2], String> {
+        match &self.held {
+            Held::Cache(e, c) => {
+                let d = audio::decode(&c.stem_file(e, stem)).map_err(|x| format!("the cached {stem} stem: {x}"))?;
+                Ok([d.stereo.iter().step_by(2).copied().collect(), d.stereo.iter().skip(1).step_by(2).copied().collect()])
+            }
+            Held::Traktor(..) => self.read(stem, 0, self.samples),
+        }
+    }
+
+    /// Kept longer by the cache's limit (made stems only: Traktor's aren't the cache's).
+    pub(super) fn mark_used(&self) {
+        if let Held::Cache(e, c) = &self.held {
+            c.mark_used(e);
+        }
+    }
+}
+
+/// The stems the player, loop parts and exports use for `path`, the best it has: made with the defaults (overlap 2,
+/// added up) by BS-RoFormer SW, then SubRoformer; then Traktor's, lined up (Make stems' Traktor's); then SC-Former's
+/// (Fast: below Traktor's, so making Fast stems never pushes Traktor's aside). Nothing is read when the track's stems
+/// were never made or lined up; a file changed since they were made (a tag written, a date touched) is read once for
+/// its audio id, so its stems are found again.
+pub(super) fn for_parts(path: &Path) -> Option<Found> {
+    let c = cache();
+    let made = |models: Vec<(&'static str, String)>| {
+        let audio = c.remembered_audio_id(path)?;
+        models.into_iter().find_map(|(model, sha)| {
+            let key = ::stems::Key { audio: audio.clone(), model: model.into(), model_sha: sha, overlap: 2, add_up: true };
+            c.has(&key).map(|e| Found::cached(model, e, c.clone()))
+        })
+    };
+    let sw = super::gpu::own_model().0;
+    let mut fast = vec![(SCFORMER.id, pinned_sha(&SCFORMER))];
+    if stand_in().is_some() {
+        fast.insert(0, (SCFORMER.id, "stand-in".into())); // the tests' stand-in is an SC-Former
+    }
+    made(vec![(sw.key, sw.onnx_sha256.to_string()), (SUBROFORMER_P.id, pinned_sha(&SUBROFORMER_P))])
+        .or_else(|| traktors(path))
+        .or_else(|| made(fast))
+}
+
+/// Traktor's stems for `path`, read where they are, when its line-up is remembered and both files are as they were.
+fn traktors(path: &Path) -> Option<Found> {
+    let l = super::stemexport::lined(&path.to_string_lossy())?;
+    Some(Found { model: TRAKTOR, stems: ::stems::export::STEM_FILE_STEMS.iter().map(|s| s.to_string()).collect(),
+                 rate: l.at.rate, samples: l.at.samples, track_rate: l.at.track_rate, held: Held::Traktor(l.stem, l.at.lead) })
+}
+
+/// The panel's player (/api/stems/info): the stems the track has (for_parts's), their model and quality
+/// (`traktor` for Traktor's), who `made` them and when (`here`: made by a model of ours), and `lost` when they're
+/// Traktor's from a stem file Traktor itself no longer links to the track (its AUDIO_ID names another or none: the
+/// file was rewritten; Setup's Check and repair… links it back when its artist, title and length still match). `stems` null when it has none yet, with `traktor` true when Traktor has a stem file for it
+/// that isn't lined up yet (the player then asks `line_up_one`), or `unfit` why it can't be (found before; neither file
+/// changed), `several` the number of Traktor's stem files that could be its (Check and repair… asks which), or `gone`
+/// when Traktor flags it as having stems and there's no file for it.
+pub(super) fn stems_info(path: &str) -> Json {
+    use super::stemexport::TkFound;
+    match for_parts(Path::new(path)) {
+        Some(f) => {
+            let (by, when) = f.made_by();
+            let lost = match &f.held {
+                Held::Traktor(stem, _) => !matches!(super::stemexport::traktor_stem_how(path), TkFound::Linked(l) if l == *stem),
+                Held::Cache(..) => false,
+            };
+            let quality = if f.model == TRAKTOR { TRAKTOR } else { Quality::of(f.model).map_or("", |q| q.key()) };
+            obj(vec![("stems", Json::List(f.stems.iter().map(|n| s(n.as_str())).collect())), ("model", s(f.model)),
+                     ("quality", s(quality)),
+                     ("made", obj(vec![("here", Json::Bool(f.model != TRAKTOR)), ("by", s(by)), ("when", when)])),
+                     ("lost", Json::Bool(lost))])
+        }
+        None => {
+            let how = super::stemexport::traktor_stem_how(path);
+            let tk = match &how { TkFound::Linked(f) | TkFound::Lost(f) => Some(f.as_path()), _ => None };
+            let unfit = tk.and_then(|f| super::stemexport::unfit(path, f));
+            obj(vec![("stems", Json::Null), ("traktor", Json::Bool(tk.is_some() && unfit.is_none())),
+                     ("unfit", unfit.map_or(Json::Null, s)),
+                     ("several", if let TkFound::Several(n) = how { Json::Int(n as i64) } else { Json::Null }),
+                     ("gone", Json::Bool(matches!(how, TkFound::Gone)))])
+        }
+    }
+}
+
+/// POST /api/stems/lineup: Traktor's stems for the track at `path` lined up with it and remembered (a second or two,
+/// once; read where they are, nothing copied), as Make stems' Traktor's does for many; then `stems_info`.
+pub(super) fn line_up_one(path: &str) -> Result<Json, Error> {
+    let Some(f) = super::stemexport::traktor_stem(path) else {
+        return Err(Error::Py("ValueError: Traktor has no stem file for this track.".into()));
+    };
+    // the reason as the player says it ("Traktor's stems couldn't be used: ..."): the files, not a bug
+    super::stemexport::lined_up(path, &f).map_err(|e| Error::Py(format!("ValueError: {e}")))?;
+    Ok(stems_info(path))
+}
+
+/// A stretch of one of the track's stems for the panel's player (/api/loop's `stem`): `start` and `len` in the DJ
+/// app's time (the app's decode + the track's offset, as /api/loop cuts the track), 32-bit float WAV at the stem's
+/// rate, silence where it runs past either end; a stem at a time, read up to the stretch (no more held).
+pub(super) fn stem_wav(path: &str, stem: &str, start: f64, len: f64) -> Result<Vec<u8>, Error> {
+    let Some(f) = for_parts(Path::new(path)) else {
+        return Err(Error::Py("ValueError: This track has no stems yet: Make stems in its panel first.".into()));
+    };
+    if !f.stems.iter().any(|n| n == stem) {
+        return Err(Error::Py(format!("ValueError: no stem {stem:?} (it has {})", f.stems.join(", "))));
+    }
+    let sr = f.rate as f64;
+    // the track's offset is in its own samples: at the stem's rate (Traktor's stem file can be at another)
+    let off = (super::grids::audio_offset(path).map_err(Error::Py)? as f64 * sr / f64::from(f.track_rate.max(1))).round() as i64;
+    let a = (start * sr).round() as i64 - off;  // the first sample in the stem
+    let n = (len * sr).round().max(0.0) as usize;
+    let lead = (-a).clamp(0, n as i64) as usize;
+    let [l, rr] = f.read(stem, a.max(0) as usize, n - lead).map_err(|x| Error::Py(format!("RuntimeError: {x}")))?;
+    f.mark_used();
+    let mut data = Vec::with_capacity(n * 8);
+    for i in 0..n {
+        let k = i.wrapping_sub(lead);
+        let (x, y) = if i >= lead && k < l.len() { (l[k], rr[k]) } else { (0.0, 0.0) };
+        data.extend_from_slice(&x.to_le_bytes());
+        data.extend_from_slice(&y.to_le_bytes());
+    }
+    Ok(float_wav(f.rate, &data))
+}
+
+/// A stereo 32-bit float WAV (format 3, with the fact chunk) around interleaved little-endian samples.
+pub(super) fn float_wav(rate: u32, data: &[u8]) -> Vec<u8> {
+    let mut w = Vec::with_capacity(data.len() + 58);
+    let n = data.len() as u32;
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(50 + n).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&18u32.to_le_bytes());
+    w.extend_from_slice(&3u16.to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&rate.to_le_bytes());
+    w.extend_from_slice(&(rate * 8).to_le_bytes());
+    w.extend_from_slice(&8u16.to_le_bytes());
+    w.extend_from_slice(&32u16.to_le_bytes());
+    w.extend_from_slice(&0u16.to_le_bytes());
+    w.extend_from_slice(b"fact");
+    w.extend_from_slice(&4u32.to_le_bytes());
+    w.extend_from_slice(&(n / 8).to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&n.to_le_bytes());
+    w.extend_from_slice(data);
+    w
 }
 
 /// How a batch runs, as the queue keeps it.
 #[derive(Clone, Debug, PartialEq)]
-struct Batch {
-    quality: Quality,
-    overlap: Option<usize>,
-    add_up: bool,
+pub(super) struct Batch {
+    pub(super) quality: Quality,
+    pub(super) overlap: Option<usize>,
+    pub(super) add_up: bool,
     total: usize,
     /// still to make, in order
-    paths: Vec<String>,
+    pub(super) paths: Vec<String>,
     /// made or found already
     done: usize,
     failed: Vec<(String, String)>,
+    /// kept as the stopped batch for Resume: Make stems' batches; an export's making of its tracks' stems isn't (it
+    /// leaves a stopped Make stems batch as it was, and exporting again goes on with it)
+    queued: bool,
+}
+
+impl Batch {
+    /// An export's making of the stems `lacking` of its tracks (the others have theirs): not queued.
+    pub(super) fn for_export(mut self, lacking: Vec<String>) -> Batch {
+        self.done = self.total.saturating_sub(lacking.len());
+        self.paths = lacking;
+        self.queued = false;
+        self
+    }
 }
 
 fn queue_path() -> PathBuf {
@@ -283,10 +504,21 @@ fn load_queue() -> Option<Batch> {
             Json::List(v) if v.len() == 2 => Some((text(&v[0])?, text(&v[1])?)),
             _ => None,
         }).collect(),
+        queued: true,
     })
 }
 
+/// The stopped batch done with (a queued one: an export's leaves Make stems' as it was).
+fn forget_queue(b: &Batch) {
+    if b.queued {
+        let _ = std::fs::remove_file(queue_path());
+    }
+}
+
 fn save_queue(b: &Batch) {
+    if !b.queued {
+        return;
+    }
     let p = queue_path();
     let tmp = p.with_extension("json.part");
     if std::fs::write(&tmp, store::pyjson::dumps(&queue_json(b))).and_then(|_| std::fs::rename(&tmp, &p)).is_err() {
@@ -343,14 +575,14 @@ fn on_battery() -> Option<bool> {
 }
 
 /// The scanned tracks (collection.db's tracks that analysed), sorted.
-fn scanned() -> Result<Vec<String>, Error> {
+pub(super) fn scanned() -> Result<Vec<String>, Error> {
     let mut con = super::db()?;
     let rows = con.query("SELECT path FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%') ORDER BY path", &[]).map_err(sql)?;
     Ok(rows.into_iter().filter_map(|mut r| match r.pop() { Some(Value::Text(p)) => Some(p), _ => None }).collect())
 }
 
 /// The tracks asked for: files, a playlist of the DJ app, or every scanned track; each once, in order, on disk.
-fn selection(ns: &Namespace) -> Result<(Vec<String>, usize), Error> {
+pub(super) fn selection(ns: &Namespace) -> Result<(Vec<String>, usize), Error> {
     let mut want: Vec<String> = vec![];
     if let Json::List(l) = get(ns, "files") {
         want.extend(l.iter().filter_map(|v| if let Json::Str(p) = v { Some(crate::py_path(p)) } else { None }));
@@ -371,7 +603,7 @@ fn selection(ns: &Namespace) -> Result<(Vec<String>, usize), Error> {
 }
 
 /// The seconds of audio in each file, as its header says (0 when it doesn't).
-fn minutes(paths: &[String]) -> f64 {
+pub(super) fn minutes(paths: &[String]) -> f64 {
     paths.iter().map(|p| audio::stated_seconds(Path::new(p)).ok().flatten().unwrap_or(0.0)).sum::<f64>() / 60.0
 }
 
@@ -384,7 +616,7 @@ fn speeds() -> Vec<(String, Json)> {
 
 /// The seconds a minute of audio took `model` (a sidecar's id) on this computer: on the CPU, or on its GPU (the one
 /// measured last); None before Check now or a batch measured it.
-fn measured(model: &str, gpu: bool) -> Option<f64> {
+pub(super) fn measured(model: &str, gpu: bool) -> Option<f64> {
     let all = speeds();
     let Some((_, Json::Object(devs))) = all.iter().find(|(k, _)| k == model) else { return None };
     devs.iter().rev().find(|(d, _)| (d != "CPU") == gpu).and_then(|(_, v)| number(v))
@@ -414,8 +646,13 @@ pub(super) fn remember_speed(model: &str, device: &str, secs_per_minute: f64) {
         devs.remove(i);
     }
     devs.push((device.into(), Json::Float((v * 10.0).round() / 10.0))); // the last measured last
+    // whole or not at all: the page reads it while a batch writes it (a half-written file read as empty would lose
+    // the other models' speeds at the next write)
     let p = host::home().join(SPEED);
-    let _ = std::fs::write(&p, store::pyjson::dumps(&Json::Object(all)));
+    let tmp = p.with_extension("json.part");
+    if std::fs::write(&tmp, store::pyjson::dumps(&Json::Object(all))).and_then(|_| std::fs::rename(&tmp, &p)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// How long a minute of audio takes `sep` here, timed on 20 s of tones at 44.1 kHz (10 s on the CPU), and kept.
@@ -467,6 +704,14 @@ pub(super) fn command(ns: &Namespace) -> R {
     let make = truthy(ns, "make");
     let resume = truthy(ns, "resume");
     let q = text(ns, "quality");
+    if q == TRAKTOR {
+        if !make || resume {
+            return Err(fail("--quality traktor goes with --make: it lines up the stems Traktor already has, for the player, loop parts and exports."));
+        }
+        line_up_traktor(ns)?;
+        print_status(&status());
+        return Ok(Done::Code(ExitCode::SUCCESS));
+    }
     if !q.is_empty() && !make && !resume {
         let q = quality(q)?;
         save(QUALITY, Some(s(q.key())))?;
@@ -549,7 +794,7 @@ fn same_drive(a: &Path, b: &Path) -> bool {
 
 /// A batch: started (`--make`) or resumed (`--resume`), checked first, then track by track.
 fn batch(ns: &Namespace, resume: bool) -> Result<(), Error> {
-    let mut b = if resume {
+    let b = if resume {
         let Some(b) = load_queue() else { return Err(fail("No stopped batch to resume: pick tracks and press Make stems.")) };
         say!("Resuming: {} of {} tracks left, at {} quality.", b.paths.len(), b.total, b.quality.label());
         b
@@ -561,14 +806,99 @@ fn batch(ns: &Namespace, resume: bool) -> Result<(), Error> {
         if paths.is_empty() {
             return Err(fail("No tracks to make stems for: pick tracks in the list, or a playlist."));
         }
-        let ov = get(ns, "overlap");
-        let overlap = match number(ov) {
-            Some(n) if (1.0..=8.0).contains(&n) => Some(n as usize),
-            Some(n) => return Err(fail(format!("--overlap takes 1 to 8, not {n}"))),
-            None => None,
-        };
-        Batch { quality: quality(text(ns, "quality"))?, overlap, add_up: !truthy(ns, "no_add_up"), total: paths.len(), paths, done: 0, failed: vec![] }
+        new_batch(ns, paths)?
     };
+    make(ns, b)
+}
+
+/// `--make --quality traktor`: the stem files Traktor already has (its own or NUO Stems') lined up with their tracks
+/// (stemexport.rs's `lined_up`, remembered in traktor-stems.json), so the player, loop parts and exports read them
+/// where they are: nothing is copied, no model, no disk. Tracks lined up already, or without a stem file in Traktor,
+/// are left out and counted.
+fn line_up_traktor(ns: &Namespace) -> Result<(), Error> {
+    let (paths, missing) = selection(ns)?;
+    if missing > 0 {
+        say!("{missing} of the tracks asked for aren't on disk; left out.");
+    }
+    if paths.is_empty() {
+        return Err(fail("No tracks to make stems for: pick tracks in the list, or a playlist."));
+    }
+    let tk = super::stemexport::TkStems::load();
+    let (mut todo, mut have, mut none) = (vec![], 0usize, vec![]);
+    for p in &paths {
+        match tk.find(p) {
+            None => none.push(library::write::path_name(p).to_string()),
+            Some(f) if super::stemexport::lined(p).is_some_and(|l| l.stem == f) => have += 1,
+            Some(f) => todo.push((p.clone(), f)),
+        }
+    }
+    say!("Traktor's stems, read where they are (nothing copied): {} track{} to line up{}{}.", todo.len(), if todo.len() == 1 { "" } else { "s" },
+         if have > 0 { format!(" ({have} more lined up already)") } else { String::new() },
+         if none.is_empty() { String::new() } else { format!("; {} without a stem file in Traktor (Fast or Best makes theirs)", none.len()) });
+    for n in &none {
+        host::log(&format!("  no stem file in Traktor: {n}"));
+    }
+    if todo.is_empty() {
+        say!("{}", if have > 0 { "Nothing to line up: every track that has stems in Traktor is lined up already." } else { "Nothing to line up." });
+        return Ok(());
+    }
+    if truthy(ns, "dry_run") {
+        say!("Dry run: nothing lined up.");
+        return Ok(());
+    }
+    crate::workers::STOP.store(false, Ordering::SeqCst);
+    crate::workers::catch_ctrl_c();
+    let started = std::time::Instant::now();
+    let (mut done, mut failed) = (0usize, vec![]);
+    for (i, (p, f)) in todo.iter().enumerate() {
+        if crate::workers::stopped() {
+            break;
+        }
+        let name = library::write::path_name(p);
+        let left = if i > 0 { started.elapsed().as_secs_f64() / i as f64 * (todo.len() - i) as f64 } else { 0.0 };
+        host::progress(i, todo.len(), left);
+        host::log(&format!("[{}/{}] {name}", i + 1, todo.len()));
+        match super::stemexport::lined_up(p, f) {
+            Ok(_) => done += 1,
+            Err(e) => {
+                host::log(&format!("  couldn't line it up: {e}"));
+                failed.push((name.to_string(), e));
+            }
+        }
+    }
+    for (n, why) in &failed {
+        say!("Skipped {n}: {why}");
+    }
+    if crate::workers::stopped() {
+        say!("Stopped: {done} of {} tracks lined up (kept: Make stems goes on with the rest).", todo.len());
+        host::exit_interrupted();
+    }
+    if done == 0 {
+        let (n, why) = &failed[0];
+        return Err(fail(format!("No stems were lined up: {} of {} tracks couldn't be (the first, {n}: {why}).", failed.len(), todo.len())));
+    }
+    host::progress(todo.len(), todo.len(), 0.0);
+    say!("Lined up Traktor's stems for {done} track{} in {}: the player, loop parts and exports read them where they are{}.",
+         if done == 1 { "" } else { "s" }, analysis::fmt_time(started.elapsed().as_secs_f64()),
+         if failed.is_empty() { String::new() } else { format!("; {} skipped: see above", failed.len()) });
+    Ok(())
+}
+
+/// A batch of `paths` at the command's quality, overlap and add-up (stems-export has neither of the last two: the
+/// defaults).
+pub(super) fn new_batch(ns: &Namespace, paths: Vec<String>) -> Result<Batch, Error> {
+    let overlap = match number(get(ns, "overlap")) {
+        Some(n) if (1.0..=8.0).contains(&n) => Some(n as usize),
+        Some(n) => return Err(fail(format!("--overlap takes 1 to 8, not {n}"))),
+        None => None,
+    };
+    Ok(Batch { quality: quality(text(ns, "quality"))?, overlap, add_up: !truthy(ns, "no_add_up"), total: paths.len(), paths, done: 0, failed: vec![],
+                queued: true })
+}
+
+/// A batch's checks (its model there, what it takes against the cache's limit and the drive, the battery), then each of
+/// its tracks that has no stems yet; the dry run stops after the checks.
+pub(super) fn make(ns: &Namespace, mut b: Batch) -> Result<(), Error> {
     let picked = pick(b.quality).map_err(fail)?;
     let opt = separate::Options { add_up: b.add_up, overlap: b.overlap };
     let c = cache();
@@ -592,15 +922,15 @@ fn batch(ns: &Namespace, resume: bool) -> Result<(), Error> {
     let used = c.bytes();
     let lim = limit();
     let free = host::free_bytes(&c.root);
-    say!("Stems at {} quality ({}, {} stems{}): {} tracks, {} of audio{}.", b.quality.label(), picked.name, picked.sidecar.stems.len(),
-         if b.add_up { "" } else { ", not added up" }, todo.len(), fmt_minutes(mins * 60.0),
+    say!("Stems at {} quality ({}, {} stems{}): {} track{}, {} of audio{}.", b.quality.label(), picked.name, picked.sidecar.stems.len(),
+         if b.add_up { "" } else { ", not added up" }, todo.len(), if todo.len() == 1 { "" } else { "s" }, fmt_minutes(mins * 60.0),
          if have > 0 { format!(" ({have} more have them already)") } else { String::new() });
     say!("About {} on disk and {} to make{}; the cache holds {} of {}, the drive has {} free.", gb(need), fmt_minutes(secs),
          if gpu { "" } else { " on the CPU" }, gb(used), gb(lim), free.map_or("an unknown amount".into(), gb));
     if todo.is_empty() {
         b.done += b.paths.len();
         b.paths.clear();
-        let _ = std::fs::remove_file(queue_path());
+        forget_queue(&b);
         say!("Nothing to make: every track has its stems.");
         return Ok(());
     }
@@ -701,17 +1031,23 @@ fn run(b: &mut Batch, picked: &Picked, opt: &separate::Options, c: &::stems::Cac
         save_queue(b);
     }
     if stopped() {
-        say!("Stopped: {} of {} tracks have their stems; Resume on the page (or stems-cache --resume) goes on with the {} left.",
-             b.done, b.total, b.paths.len());
+        let have = b.done.saturating_sub(b.failed.len());  // `done` counts the ones that couldn't be made too
+        if b.queued {
+            say!("Stopped: {have} of {} tracks have their stems; Resume on the page (or stems-cache --resume) goes on with the {} left.",
+                 b.total, b.paths.len());
+        } else {
+            say!("Stopped: {have} of {} tracks have their stems (kept); nothing exported. Export again to go on: the stems made \
+                  aren't made again.", b.total);
+        }
         host::exit_interrupted();
     }
-    let _ = std::fs::remove_file(queue_path());
+    forget_queue(b);
     if made == 0 && !b.failed.is_empty() {
         let (p, e) = &b.failed[0];
         return Err(fail(format!("No stems were made: {} of {} tracks couldn't be (the first, {}: {e}).",
                                 b.failed.len(), b.total, library::write::path_name(p))));
     }
-    say!("Made stems for {made} tracks in {}{}; the cache holds {} of {}.", analysis::fmt_time(started.elapsed().as_secs_f64()),
+    say!("Made stems for {made} track{} in {}{}; the cache holds {} of {}.", if made == 1 { "" } else { "s" }, analysis::fmt_time(started.elapsed().as_secs_f64()),
          if b.failed.is_empty() { String::new() } else { format!(" ({} couldn't be made: see above)", b.failed.len()) },
          gb(c.bytes()), gb(lim));
     Ok(())
@@ -728,6 +1064,7 @@ pub(super) fn status() -> Json {
         ("default_folder", Json::Bool(c.root == default_folder())),
         ("bytes", Json::Int(entries.iter().map(|l| l.bytes as i64).sum())),
         ("tracks", Json::Int(entries.len() as i64)),
+        ("traktor", Json::Int(super::stemexport::lined_count() as i64)),
         ("limit_gb", Json::Float(limit() as f64 / GB)),
         ("free", host::free_bytes(&c.root).map_or(Json::Null, |f| Json::Int(f as i64))),
         ("quality", s(quality("").map(|q| q.key()).unwrap_or("fast"))),
@@ -758,8 +1095,13 @@ fn print_status(st: &Json) {
     };
     let int = |k: &str| number(&f(k)).unwrap_or(0.0);
     let folder = if let Json::Str(p) = f("folder") { p } else { String::new() };
-    say!("Stems cache: {} tracks, {} of {} ({folder}){}.", int("tracks") as i64, gb(int("bytes") as u64), gb((int("limit_gb") * GB) as u64),
+    let n = int("tracks") as i64;
+    say!("Stems cache: {n} track{}, {} of {} ({folder}){}.", if n == 1 { "" } else { "s" }, gb(int("bytes") as u64), gb((int("limit_gb") * GB) as u64),
          match f("free") { Json::Int(n) => format!("; {} free on the drive", gb(n as u64)), _ => String::new() });
+    let tk = int("traktor") as i64;
+    if tk > 0 {
+        say!("Traktor's stems in use for {tk} track{}, read where they are (nothing copied).", if tk == 1 { "" } else { "s" });
+    }
     if let Json::Object(q) = f("queue") {
         let g = |k: &str| q.iter().find(|(n, _)| n == k).and_then(|(_, v)| number(v)).unwrap_or(0.0);
         say!("A stopped batch has {} of {} tracks left: stems-cache --resume goes on with it.", g("left") as i64, g("total") as i64);

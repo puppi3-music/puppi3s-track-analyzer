@@ -368,12 +368,83 @@ pub fn decode(path: &Path) -> Result<Decoded> {
     Ok(Decoded { stereo: out, sample_rate: sr, channels: nch.min(2), skipped, stated })
 }
 
-/// Stereo float32 at `rate` as a WavPack file (FFmpeg's encoder, float, lossless: `decode` gives back the same
-/// bits), written as it comes: `push` blocks of any length, then `finish`. Written to `path` as it is: the caller
-/// writes a `.part` name and renames it. The stems cache (crates/stems) stores each stem this way.
-pub struct WavPack {
+/// How an encoded file stores its audio: the codec, its sample format and, for the lossy ones, the bit rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    /// PCM, for WAV (little-endian) and AIFF (`big_endian`): 16 or 24-bit integers, or 32-bit float
+    Pcm { bits: u32, float: bool, big_endian: bool },
+    /// FLAC, 16 or 24-bit
+    Flac { bits: u32 },
+    /// Apple Lossless (in .m4a), 16 or 24-bit
+    Alac { bits: u32 },
+    /// FFmpeg's own AAC encoder (in .m4a): the same file on every platform
+    Aac { kbps: u32 },
+    /// LAME, constant bit rate
+    Mp3 { kbps: u32 },
+    /// libopus, at 48 kHz only
+    Opus { kbps: u32 },
+    /// WavPack, 32-bit float: lossless
+    WavPackFloat,
+}
+
+impl Codec {
+    /// The bits of an integer format, else None (float and lossy).
+    pub fn int_bits(self) -> Option<u32> {
+        match self {
+            Codec::Pcm { bits, float: false, .. } | Codec::Flac { bits } | Codec::Alac { bits } => Some(bits),
+            _ => None,
+        }
+    }
+
+    pub fn lossy(self) -> bool {
+        matches!(self, Codec::Aac { .. } | Codec::Mp3 { .. } | Codec::Opus { .. })
+    }
+
+    /// The encoder, its sample format (planar or not) and the bits it stores.
+    fn setup(self) -> Result<(ff::Codec, Sample, Option<u32>, Option<u32>)> {
+        use ff::codec::Id;
+        use ff::format::sample::Type::{Packed, Planar};
+        let by_id = |id: Id| ff::encoder::find(id).ok_or_else(|| other(&format!("no {id:?} encoder")));
+        let by_name = |n: &str| ff::encoder::find_by_name(n).ok_or_else(|| other(&format!("no {n} encoder")));
+        let bits_of = |bits: u32| match bits {
+            16 | 24 => Ok(bits),
+            _ => Err(other("16 or 24 bits")),
+        };
+        Ok(match self {
+            Codec::Pcm { bits: 32, float: true, big_endian } =>
+                (by_id(if big_endian { Id::PCM_F32BE } else { Id::PCM_F32LE })?, Sample::F32(Packed), None, None),
+            Codec::Pcm { bits, float: false, big_endian } => match (bits_of(bits)?, big_endian) {
+                (16, false) => (by_id(Id::PCM_S16LE)?, Sample::I16(Packed), Some(16), None),
+                (16, true) => (by_id(Id::PCM_S16BE)?, Sample::I16(Packed), Some(16), None),
+                (_, false) => (by_id(Id::PCM_S24LE)?, Sample::I32(Packed), Some(24), None),
+                (_, true) => (by_id(Id::PCM_S24BE)?, Sample::I32(Packed), Some(24), None),
+            },
+            Codec::Pcm { .. } => return Err(other("float PCM is 32-bit")),
+            Codec::Flac { bits } => match bits_of(bits)? {
+                16 => (by_id(Id::FLAC)?, Sample::I16(Packed), Some(16), None),
+                _ => (by_id(Id::FLAC)?, Sample::I32(Packed), Some(24), None),
+            },
+            Codec::Alac { bits } => match bits_of(bits)? {
+                16 => (by_id(Id::ALAC)?, Sample::I16(Planar), Some(16), None),
+                _ => (by_id(Id::ALAC)?, Sample::I32(Planar), Some(24), None),
+            },
+            Codec::Aac { kbps } => (by_name("aac")?, Sample::F32(Planar), None, Some(kbps)),
+            Codec::Mp3 { kbps } => (by_name("libmp3lame")?, Sample::F32(Planar), None, Some(kbps)),
+            Codec::Opus { kbps } => (by_name("libopus")?, Sample::F32(Packed), None, Some(kbps)),
+            Codec::WavPackFloat => (by_id(Id::WAVPACK)?, Sample::F32(Planar), None, None),
+        })
+    }
+}
+
+/// Stereo float32 at `rate` encoded into a file (FFmpeg's encoder and muxer), written as it comes: `push` blocks of
+/// any length, then `finish`. Integer formats take samples already on their grid (k / 2^(bits-1), the caller's gain,
+/// dither and rounding), which are stored exactly; float formats store them as they are. Written to `path` as it is:
+/// the caller writes a `.part` name and renames it.
+pub struct Encoder {
     octx: ff::format::context::Output,
     enc: ff::encoder::Audio,
+    sample: Sample,
+    bits: Option<u32>,
     rate: u32,
     tb: ff::Rational,
     stb: ff::Rational,
@@ -384,28 +455,49 @@ pub struct WavPack {
     at: i64,
 }
 
-impl WavPack {
-    pub fn create(path: &Path, rate: u32) -> Result<WavPack> {
+impl Encoder {
+    /// `muxer`: FFmpeg's name for the container ("wav", "aiff", "flac", "ipod" for .m4a, "mp3", "opus", "wv").
+    pub fn create(path: &Path, muxer: &str, codec: Codec, rate: u32) -> Result<Encoder> {
         init();
-        let codec = ff::encoder::find(ff::codec::Id::WAVPACK).ok_or(other("no WavPack encoder"))?;
-        let mut octx = ff::format::output_as(&path, "wv").map_err(err("avformat_alloc_output_context2"))?;
-        let mut ctx = ff::codec::Context::new_with_codec(codec);
+        if matches!(codec, Codec::Opus { .. }) && rate != 48_000 {
+            return Err(other("Opus is encoded at 48 kHz"));
+        }
+        let (c, sample, bits, kbps) = codec.setup()?;
+        let mut octx = ff::format::output_as(&path, muxer).map_err(err("avformat_alloc_output_context2"))?;
+        let global = octx.format().flags().contains(ff::format::Flags::GLOBAL_HEADER);
+        let mut ctx = ff::codec::Context::new_with_codec(c);
         ctx.set_time_base((1, rate as i32));
+        unsafe {
+            let p = ctx.as_mut_ptr();
+            if let Some(b) = bits {
+                (*p).bits_per_raw_sample = b as i32;
+            }
+            if global {
+                (*p).flags |= ffi::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
+            }
+        }
         let mut enc = ctx.encoder().audio().map_err(err("encoder"))?;
         enc.set_rate(rate as i32);
         enc.set_channel_layout(ff::ChannelLayout::STEREO);
-        enc.set_format(Sample::F32(ff::format::sample::Type::Planar));
-        let enc = enc.open_as(codec).map_err(err("avcodec_open2"))?;
+        enc.set_format(sample);
+        if let Some(k) = kbps {
+            enc.set_bit_rate(k as usize * 1000);
+        }
+        let enc = enc.open_as(c).map_err(err("avcodec_open2"))?;
         let tb = ff::Rational::new(1, rate as i32);
         {
-            let mut ost = octx.add_stream(codec).map_err(err("add_stream"))?;
+            let mut ost = octx.add_stream(c).map_err(err("add_stream"))?;
             ost.set_parameters(&enc);
             ost.set_time_base(tb);
         }
         octx.write_header().map_err(err("write_header"))?;
         let stb = octx.stream(0).ok_or(other("no stream"))?.time_base();
-        let step = (enc.frame_size() as usize).max(1);
-        Ok(WavPack { octx, enc, rate, tb, stb, step, wait: [vec![], vec![]], at: 0 })
+        // PCM takes any length: a fixed block keeps the frames even
+        let step = match enc.frame_size() as usize {
+            0 => 4096,
+            n => n,
+        };
+        Ok(Encoder { octx, enc, sample, bits, rate, tb, stb, step, wait: [vec![], vec![]], at: 0 })
     }
 
     fn drain(&mut self) -> Result<()> {
@@ -413,17 +505,69 @@ impl WavPack {
         while self.enc.receive_packet(&mut pkt).is_ok() {
             pkt.set_stream(0);
             pkt.rescale_ts(self.tb, self.stb);
-            pkt.write_interleaved(&mut self.octx).map_err(err("av_interleaved_write_frame"))?;
+            if pkt.size() == 0 {
+                // FLAC's last word: no audio, its updated STREAMINFO (length, MD5) as side data, which ffmpeg-next's
+                // write_interleaved turns away (an empty packet): FFmpeg's own call, so the header gets it
+                let r = unsafe { ffi::av_interleaved_write_frame(self.octx.as_mut_ptr(), ff::packet::Mut::as_mut_ptr(&mut pkt)) };
+                if r < 0 {
+                    return Err(err("av_interleaved_write_frame")(ff::Error::from(r)));
+                }
+            } else {
+                pkt.write_interleaved(&mut self.octx).map_err(err("av_interleaved_write_frame"))?;
+            }
         }
         Ok(())
     }
 
     fn frame(&mut self, n: usize) -> Result<()> {
-        let mut f = ff::frame::Audio::new(Sample::F32(ff::format::sample::Type::Planar), n, ff::ChannelLayout::STEREO);
+        use ff::format::sample::Type::Planar;
+        let mut f = ff::frame::Audio::new(self.sample, n, ff::ChannelLayout::STEREO);
         f.set_rate(self.rate);
         f.set_pts(Some(self.at));
-        f.plane_mut::<f32>(0)[..n].copy_from_slice(&self.wait[0][..n]);
-        f.plane_mut::<f32>(1)[..n].copy_from_slice(&self.wait[1][..n]);
+        let (l, r) = (&self.wait[0][..n], &self.wait[1][..n]);
+        let full = (1i64 << (self.bits.unwrap_or(24) - 1)) as f32;
+        // an integer sample from a value on its grid (exact), kept in range
+        let int = |x: f32| ((x * full).round() as i64).clamp(-(full as i64), full as i64 - 1);
+        match self.sample {
+            Sample::F32(Planar) => {
+                f.plane_mut::<f32>(0)[..n].copy_from_slice(l);
+                f.plane_mut::<f32>(1)[..n].copy_from_slice(r);
+            }
+            Sample::F32(_) => {
+                let d = f.plane_mut::<(f32, f32)>(0);
+                for i in 0..n {
+                    d[i] = (l[i], r[i]);
+                }
+            }
+            Sample::I16(Planar) => {
+                for (c, x) in [l, r].into_iter().enumerate() {
+                    for (o, &v) in f.plane_mut::<i16>(c)[..n].iter_mut().zip(x) {
+                        *o = int(v) as i16;
+                    }
+                }
+            }
+            Sample::I16(_) => {
+                let d = f.plane_mut::<(i16, i16)>(0);
+                for i in 0..n {
+                    d[i] = (int(l[i]) as i16, int(r[i]) as i16);
+                }
+            }
+            // 24-bit in 32-bit words: the top 24 bits
+            Sample::I32(Planar) => {
+                for (c, x) in [l, r].into_iter().enumerate() {
+                    for (o, &v) in f.plane_mut::<i32>(c)[..n].iter_mut().zip(x) {
+                        *o = (int(v) as i32) << 8;
+                    }
+                }
+            }
+            Sample::I32(_) => {
+                let d = f.plane_mut::<(i32, i32)>(0);
+                for i in 0..n {
+                    d[i] = ((int(l[i]) as i32) << 8, (int(r[i]) as i32) << 8);
+                }
+            }
+            _ => return Err(other("sample format")),
+        }
         self.enc.send_frame(&f).map_err(err("avcodec_send_frame"))?;
         self.wait.iter_mut().for_each(|w| drop(w.drain(..n)));
         self.at += n as i64;
@@ -455,11 +599,270 @@ impl WavPack {
     }
 }
 
+/// Stereo float32 at `rate` as a WavPack file (float, lossless: `decode` gives back the same bits): an `Encoder`.
+/// The stems cache (crates/stems) stores each stem this way.
+pub struct WavPack(Encoder);
+
+impl WavPack {
+    pub fn create(path: &Path, rate: u32) -> Result<WavPack> {
+        Ok(WavPack(Encoder::create(path, "wv", Codec::WavPackFloat, rate)?))
+    }
+
+    /// The next samples; `left` and `right` the same length.
+    pub fn push(&mut self, left: &[f32], right: &[f32]) -> Result<()> {
+        self.0.push(left, right)
+    }
+
+    /// The last frame and the file's trailer.
+    pub fn finish(self) -> Result<()> {
+        self.0.finish()
+    }
+}
+
 /// `left` and `right` at `rate` as a WavPack file in one go (`WavPack`).
 pub fn write_wavpack(path: &Path, left: &[f32], right: &[f32], rate: u32) -> Result<()> {
     let mut w = WavPack::create(path, rate)?;
     w.push(left, right)?;
     w.finish()
+}
+
+/// A stereo stream read a block at a time, so a long one isn't held whole: the stems cache's WavPack (the same float
+/// samples `decode` gives) or one stream of a stem file (`open_nth`). Integer samples come as x / 2^(bits - 1).
+pub struct Reader {
+    ictx: ff::format::context::Input,
+    dec: ff::decoder::Audio,
+    idx: usize,
+    rate: u32,
+    wait: [std::collections::VecDeque<f32>; 2],
+    eof: bool,
+    /// samples handed out by `read` or passed by `skip` and `seek`
+    pos: usize,
+    /// the first frame's time (the stream's time base): where sample 0 is, for `seek`; None when it had none
+    origin: Option<i64>,
+    /// after `seek`: the sample the frames decoded from the seek point are dropped up to
+    trim_to: Option<usize>,
+}
+
+/// `Reader::seek` reads on, without the container's seek, to a sample less than this many seconds ahead.
+const SEEK_NEAR: usize = 5;
+/// and seeks this many seconds before the sample asked for, decoding them unheard: an AAC frame needs the one before
+/// it (they overlap), and SBR its last few
+const SEEK_PREROLL: f64 = 0.5;
+
+impl Reader {
+    pub fn open(path: &Path) -> Result<Reader> {
+        Reader::open_nth(path, 0)
+    }
+
+    /// The file's `n`th audio stream (0: the first): in a stem file 0 is the mix, 1 to 4 the stems.
+    pub fn open_nth(path: &Path, n: usize) -> Result<Reader> {
+        let ictx = open_input(path)?;
+        let st = ictx.streams().filter(|s| s.parameters().medium() == ff::media::Type::Audio).nth(n)
+            .ok_or_else(|| if n == 0 { other("no audio stream") } else { Error::Other(format!("no audio stream {n}")) })?;
+        let idx = st.index();
+        let dec = stream_decoder(&st, 0, ff::Dictionary::new())?;
+        let rate = dec.rate();
+        Ok(Reader { ictx, dec, idx, rate, wait: Default::default(), eof: false, pos: 0, origin: None, trim_to: None })
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn take(&mut self) -> Result<()> {
+        let mut f = ff::frame::Audio::empty();
+        while self.dec.receive_frame(&mut f).is_ok() {
+            let n = f.samples();
+            if f.channels() != 2 {
+                return Err(other("not stereo"));
+            }
+            let mut drop = 0;
+            if let Some(t) = self.trim_to {
+                // after a seek: where the frame starts, by its time
+                let (Some(o), Some(ts)) = (self.origin, f.timestamp()) else {
+                    return Err(other("seek: a frame without a time"));
+                };
+                let tb = self.ictx.stream(self.idx).ok_or(other("seek: no stream"))?.time_base();
+                let at = (i128::from(ts - o) * i128::from(self.rate) * i128::from(tb.numerator())) as f64
+                    / f64::from(tb.denominator());
+                let at = at.round() as i64;
+                if at > t as i64 {
+                    return Err(other("seek: landed after the sample asked for"));
+                }
+                drop = (t as i64 - at) as usize;
+                if drop >= n {
+                    continue;
+                }
+                self.trim_to = None;
+            } else if self.origin.is_none() && self.pos == 0 && self.wait[0].is_empty() {
+                self.origin = f.timestamp();
+            }
+            self.take_frame(&f, drop)?;
+        }
+        Ok(())
+    }
+
+    /// The frame's samples from `drop` on, into `wait`.
+    fn take_frame(&mut self, f: &ff::frame::Audio, drop: usize) -> Result<()> {
+        use ff::format::sample::Type::Planar;
+        let n = f.samples();
+        match f.format() {
+            Sample::F32(Planar) => {
+                self.wait[0].extend(&f.plane::<f32>(0)[drop..n]);
+                self.wait[1].extend(&f.plane::<f32>(1)[drop..n]);
+            }
+            Sample::F32(_) => {
+                for &(l, r) in &f.plane::<(f32, f32)>(0)[drop..n] {
+                    self.wait[0].push_back(l);
+                    self.wait[1].push_back(r);
+                }
+            }
+            Sample::I16(Planar) => {
+                for c in 0..2 {
+                    self.wait[c].extend(f.plane::<i16>(c)[drop..n].iter().map(|&v| f32::from(v) / 32768.0));
+                }
+            }
+            Sample::I16(_) => {
+                for &(l, r) in &f.plane::<(i16, i16)>(0)[drop..n] {
+                    self.wait[0].push_back(f32::from(l) / 32768.0);
+                    self.wait[1].push_back(f32::from(r) / 32768.0);
+                }
+            }
+            // 24-bit in 32-bit words (ALAC, FLAC): the top 24 bits, exact in an f32
+            Sample::I32(Planar) => {
+                for c in 0..2 {
+                    self.wait[c].extend(f.plane::<i32>(c)[drop..n].iter().map(|&v| (v >> 8) as f32 / 8_388_608.0));
+                }
+            }
+            Sample::I32(_) => {
+                for &(l, r) in &f.plane::<(i32, i32)>(0)[drop..n] {
+                    self.wait[0].push_back((l >> 8) as f32 / 8_388_608.0);
+                    self.wait[1].push_back((r >> 8) as f32 / 8_388_608.0);
+                }
+            }
+            _ => return Err(other("sample format")),
+        }
+        Ok(())
+    }
+
+    /// Drops the next `n` samples (fewer at the end), a block at a time.
+    pub fn skip(&mut self, mut n: usize) -> Result<()> {
+        while n > 0 {
+            let got = self.read(n.min(1 << 16))?[0].len();
+            if got == 0 {
+                break;
+            }
+            n -= got;
+        }
+        Ok(())
+    }
+
+    /// Moves on to sample `n` (as `read` counts them: `skip(n - samples read so far)` gives the same samples), and
+    /// faster when it is far: the container's seek to `SEEK_PREROLL` before it, then decoding from there (unheard)
+    /// with each frame's time saying where its samples are. A near one, a file whose frames have no times, or a
+    /// stream whose start is unknown (read from elsewhere than 0) is read on to instead.
+    pub fn seek(&mut self, n: usize) -> Result<()> {
+        if n <= self.pos {
+            return if n == self.pos { Ok(()) } else { Err(other("seek: backwards")) };
+        }
+        let near = self.rate as usize * SEEK_NEAR;
+        if n - self.pos <= near || self.eof {
+            return self.skip(n - self.pos);
+        }
+        if self.pos == 0 && self.origin.is_none() {
+            self.fill(1)?; // the first frame's time: where sample 0 is
+        }
+        let Some(o) = self.origin else { return self.skip(n - self.pos) };
+        let Some(st) = self.ictx.stream(self.idx) else { return self.skip(n - self.pos) };
+        let tb = st.time_base();
+        let back = (SEEK_PREROLL * f64::from(self.rate)) as usize;
+        let to = (n - back) as f64 * f64::from(tb.denominator()) / (f64::from(self.rate) * f64::from(tb.numerator()));
+        let ts = o + to.floor() as i64;
+        // at or before ts, so no sample before n is missed
+        let r = unsafe { ffi::avformat_seek_file(self.ictx.as_mut_ptr(), self.idx as i32, i64::MIN, ts, ts, 0) };
+        if r < 0 {
+            return self.skip(n - self.pos);
+        }
+        self.dec.flush();
+        self.wait = Default::default();
+        self.trim_to = Some(n);
+        self.pos = n;
+        Ok(())
+    }
+
+    /// Decodes until `n` samples wait, or the end.
+    fn fill(&mut self, n: usize) -> Result<()> {
+        while self.wait[0].len() < n && !self.eof {
+            let mut pkt = ff::Packet::empty();
+            match pkt.read(&mut self.ictx) {
+                Ok(()) if pkt.stream() != self.idx => continue,
+                Ok(()) => self.dec.send_packet(&pkt).map_err(err("avcodec_send_packet"))?,
+                Err(ff::Error::Eof) => {
+                    self.eof = true;
+                    self.dec.send_eof().map_err(err("avcodec_send_packet"))?;
+                }
+                Err(e) => return Err(err("av_read_frame")(e)),
+            }
+            self.take()?;
+        }
+        Ok(())
+    }
+
+    /// Up to `n` samples of each channel: fewer only at the end, none after it.
+    pub fn read(&mut self, n: usize) -> Result<[Vec<f32>; 2]> {
+        self.fill(n)?;
+        let k = n.min(self.wait[0].len());
+        self.pos += k;
+        Ok([self.wait[0].drain(..k).collect(), self.wait[1].drain(..k).collect()])
+    }
+}
+
+/// The first audio stream of each of `inputs`, copied as it is (nothing encoded again) into one file of `muxer`'s
+/// container ("mp4" for a stem file), in that order; packets taken in turn, so the streams interleave.
+pub fn mux(path: &Path, muxer: &str, inputs: &[&Path]) -> Result<()> {
+    init();
+    let mut ins = vec![];
+    for p in inputs {
+        let ictx = open_input(p)?;
+        let st = ictx.streams().find(|s| s.parameters().medium() == ff::media::Type::Audio)
+            .ok_or_else(|| Error::Other(format!("{}: no audio stream", p.display())))?;
+        let (idx, tb, par) = (st.index(), st.time_base(), st.parameters());
+        drop(st);
+        ins.push((ictx, idx, tb, par));
+    }
+    let mut octx = ff::format::output_as(&path, muxer).map_err(err("avformat_alloc_output_context2"))?;
+    for (_, _, tb, par) in &ins {
+        let mut ost = octx.add_stream(ff::encoder::find(ff::codec::Id::None)).map_err(err("add_stream"))?;
+        ost.set_parameters(par.clone());
+        // the container's own tag for the codec
+        unsafe { (*ost.parameters().as_mut_ptr()).codec_tag = 0 };
+        ost.set_time_base(*tb);
+    }
+    octx.write_header().map_err(err("write_header"))?;
+    let stbs: Vec<ff::Rational> = (0..ins.len()).map(|k| octx.stream(k).map(|s| s.time_base())).collect::<Option<_>>()
+        .ok_or(other("no stream"))?;
+    let mut done = vec![false; ins.len()];
+    while done.contains(&false) {
+        for (k, (ictx, idx, tb, _)) in ins.iter_mut().enumerate() {
+            while !done[k] {
+                let mut pkt = ff::Packet::empty();
+                match pkt.read(ictx) {
+                    Ok(()) if pkt.stream() != *idx => continue,
+                    Ok(()) => {
+                        pkt.set_stream(k);
+                        pkt.rescale_ts(*tb, stbs[k]);
+                        pkt.set_position(-1);
+                        pkt.write_interleaved(&mut octx).map_err(err("av_interleaved_write_frame"))?;
+                        break;
+                    }
+                    Err(ff::Error::Eof) => done[k] = true,
+                    Err(e) => return Err(err("av_read_frame")(e)),
+                }
+            }
+        }
+    }
+    octx.write_trailer().map_err(err("write_trailer"))?;
+    Ok(())
 }
 
 /// The file's length in seconds as its header states it (nothing decoded): for estimates before the work, not for
@@ -590,7 +993,192 @@ mod tests {
         }
         w.finish().unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), std::fs::read(&q).unwrap());
+        // read back a block at a time: decode's samples, then nothing
+        let mut r = Reader::open(&p).unwrap();
+        assert_eq!(r.rate(), 48_000);
+        let mut got: [Vec<f32>; 2] = [vec![], vec![]];
+        for k in [3usize, 50_000, 1, 99_999].iter().cycle() {
+            let b = r.read(*k).unwrap();
+            if b[0].is_empty() {
+                break;
+            }
+            assert!(b[0].len() == *k || got[0].len() + b[0].len() == n, "short only at the end");
+            got[0].extend(&b[0]);
+            got[1].extend(&b[1]);
+        }
+        assert!(r.read(10).unwrap()[0].is_empty());
+        let same = got[0].iter().zip(&left).chain(got[1].iter().zip(&right)).all(|(a, b)| a.to_bits() == b.to_bits());
+        assert!(got[0].len() == n && same, "the reader's samples differ");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every export format: the lossless ones give back exactly what was written (integer formats: samples on their
+    /// grid, one at full scale either way), at the rate and length written; the lossy ones keep the length (their
+    /// encoder delay undone where decode undoes it) and stay close. Written with an odd length, in odd blocks.
+    #[test]
+    fn every_codec_round_trips() {
+        let dir = std::env::temp_dir().join(format!("audio-codecs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let n = 44_100 * 2 + 333;
+        let wave = |i: usize, f: f32| (i as f32 * f).sin() * 0.6 + (i as f32 * f * 3.1).sin() * 0.2;
+        let on = |x: f32, bits: u32| {
+            let full = (1i64 << (bits - 1)) as f32;
+            (x * full).round().clamp(-full, full - 1.0) / full
+        };
+        let lossless: &[(&str, &str, Codec)] = &[
+            ("wav16.wav", "wav", Codec::Pcm { bits: 16, float: false, big_endian: false }),
+            ("wav24.wav", "wav", Codec::Pcm { bits: 24, float: false, big_endian: false }),
+            ("wav32.wav", "wav", Codec::Pcm { bits: 32, float: true, big_endian: false }),
+            ("aiff16.aiff", "aiff", Codec::Pcm { bits: 16, float: false, big_endian: true }),
+            ("aiff24.aiff", "aiff", Codec::Pcm { bits: 24, float: false, big_endian: true }),
+            ("f16.flac", "flac", Codec::Flac { bits: 16 }),
+            ("f24.flac", "flac", Codec::Flac { bits: 24 }),
+            ("a16.m4a", "ipod", Codec::Alac { bits: 16 }),
+            ("a24.m4a", "ipod", Codec::Alac { bits: 24 }),
+        ];
+        for (rate, (name, mux, codec)) in [44_100u32, 48_000].iter().flat_map(|r| lossless.iter().map(move |c| (*r, c))) {
+            let bits = codec.int_bits();
+            let put = |x: f32| bits.map_or(x, |b| on(x, b));
+            let mut l: Vec<f32> = (0..n).map(|i| put(wave(i, 0.031))).collect();
+            let mut r: Vec<f32> = (0..n).map(|i| put(wave(i, 0.0071))).collect();
+            l[10] = put(-1.0);
+            r[20] = put(1.0);  // full scale: the largest value the format holds
+            let p = dir.join(format!("{rate}-{name}"));
+            let mut e = Encoder::create(&p, mux, *codec, rate).unwrap();
+            let mut at = 0;
+            for k in [1usize, 777, 4096, 30_001].iter().cycle() {
+                let to = (at + k).min(n);
+                e.push(&l[at..to], &r[at..to]).unwrap();
+                at = to;
+                if at == n {
+                    break;
+                }
+            }
+            e.finish().unwrap_or_else(|x| panic!("{name} at {rate}: {x}"));
+            let d = decode(&p).unwrap();
+            assert_eq!((d.sample_rate, d.channels, d.stereo.len()), (rate, 2, 2 * n), "{name} at {rate}");
+            let same = d.stereo.chunks(2).zip(l.iter().zip(&r)).all(|(g, (a, b))| g[0] == *a && g[1] == *b);
+            assert!(same, "{name} at {rate}: decoded samples differ");
+        }
+        // decode keeps AAC's priming (1024) and Opus's pre-skip (312), as PyAV does (skip_manual); MP3's LAME header
+        // has its delay undone
+        let lossy: &[(&str, &str, Codec, u32, i64)] = &[
+            ("aac.m4a", "ipod", Codec::Aac { kbps: 256 }, 44_100, 1024),
+            ("lame.mp3", "mp3", Codec::Mp3 { kbps: 320 }, 44_100, 0),
+            ("opus.opus", "opus", Codec::Opus { kbps: 256 }, 48_000, 312),
+        ];
+        for (name, mux, codec, rate, delay) in lossy {
+            // a chirp, 100 Hz to 5 kHz: one best lag
+            let l: Vec<f32> = (0..n).map(|i| {
+                let t = i as f64 / f64::from(*rate);
+                (0.5 * (std::f64::consts::TAU * (100.0 * t + 2450.0 / 2.0 * t * t)).sin()) as f32
+            }).collect();
+            let p = dir.join(name);
+            let mut e = Encoder::create(&p, mux, *codec, *rate).unwrap();
+            e.push(&l, &l).unwrap();
+            e.finish().unwrap();
+            let d = decode(&p).unwrap();
+            assert_eq!((d.sample_rate, d.channels), (*rate, 2), "{name}");
+            // the best lag near 0 and the error there, against the signal's own level
+            let got: Vec<f32> = d.stereo.chunks(2).map(|c| c[0]).collect();
+            let at = |lag: i64| {
+                let (mut err, mut sig) = (0.0f64, 0.0f64);
+                for i in 5000..n - 5000 {
+                    let j = i as i64 + lag;
+                    let g = if j >= 0 && (j as usize) < got.len() { got[j as usize] } else { 0.0 };
+                    err += f64::from(g - l[i]).powi(2);
+                    sig += f64::from(l[i]).powi(2);
+                }
+                10.0 * (err / sig).log10()
+            };
+            let (lag, db) = (-3000i64..=3000).map(|k| (k, at(k))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            println!("{name}: {} samples decoded of {n}, best lag {lag}, error {db:.1} dB", got.len());
+            assert!(db < -30.0, "{name}: {db:.1} dB");
+            assert_eq!(lag, *delay, "{name}'s delay as decoded");
+        }
+        assert!(Encoder::create(&dir.join("x.opus"), "opus", Codec::Opus { kbps: 128 }, 44_100).is_err(), "Opus is 48 kHz");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `seek(n)` then `read` gives the very samples `skip(n)` then `read` gives, from the start or after a read, near
+    /// (read on) or far (the container's seek), in every stream of `path`; past the end, nothing.
+    fn seek_matches_skip(path: &Path, streams: usize) {
+        let len = decode(path).unwrap().stereo.len() / 2;
+        let rate = Reader::open(path).unwrap().rate() as usize;
+        for nth in 0..streams {
+            for (before, at) in [(0, 0), (0, 1000), (0, rate * 6 + 17), (0, rate * 10), (0, len - 4000), (0, len + 5),
+                                 (777, rate * 12 + 3), (rate * 7, rate * 7 + 1)] {
+                let mut a = Reader::open_nth(path, nth).unwrap();
+                let mut b = Reader::open_nth(path, nth).unwrap();
+                a.read(before).unwrap();
+                b.read(before).unwrap();
+                a.skip(at - before).unwrap();
+                b.seek(at).unwrap();
+                let (x, y) = (a.read(50_000).unwrap(), b.read(50_000).unwrap());
+                assert_eq!(x[0].len(), y[0].len(), "{} stream {nth}, {before} then {at}: lengths", path.display());
+                let differ = x.iter().zip(&y).map(|(u, v)| u.iter().zip(v).filter(|(p, q)| p.to_bits() != q.to_bits()).count())
+                    .sum::<usize>();
+                assert!(differ == 0, "{} stream {nth}, {before} then {at}: {differ} samples differ", path.display());
+            }
+        }
+    }
+
+    /// The stems cache's WavPack, FLAC and a stem file (AAC in MP4, five streams): seeking far gives what reading on
+    /// gives, bit for bit. A tone in each AAC stream: where AAC's noise substitution (PNS) is used, random noise by
+    /// the format, a seek can't give the same noise (the decoder's generator is at another point); FFmpeg's encoder
+    /// uses it on noise, Traktor's and NUO's stem files (AAC-LC, 320 kbps) don't (`seek_is_exact_on_real_stem_files`).
+    #[test]
+    fn seek_is_exact() {
+        let dir = std::env::temp_dir().join(format!("audio-seek-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let n = 44_100 * 20 + 123;
+        let mut seed = 1u32;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / 16_777_216.0 - 0.5
+        };
+        let l: Vec<f32> = (0..n).map(|i| (i as f32 * 0.021).sin() * 0.4 + noise() * 0.3).collect();
+        let r: Vec<f32> = (0..n).map(|i| (i as f32 * 0.0043).sin() * 0.4 + noise() * 0.3).collect();
+        let wv = dir.join("s.wv");
+        write_wavpack(&wv, &l, &r, 44_100).unwrap();
+        seek_matches_skip(&wv, 1);
+        let fl = dir.join("s.flac");
+        let mut e = Encoder::create(&fl, "flac", Codec::Flac { bits: 24 }, 44_100).unwrap();
+        e.push(&l, &r).unwrap();
+        e.finish().unwrap();
+        seek_matches_skip(&fl, 1);
+        let mut parts = vec![];
+        for k in 0..5 {
+            let p = dir.join(format!("{k}.m4a"));
+            let tone: Vec<f32> = (0..n).map(|i| (i as f32 * (0.02 + k as f32 * 0.013)).sin() * 0.5).collect();
+            let mut e = Encoder::create(&p, "ipod", Codec::Aac { kbps: 320 }, 44_100).unwrap();
+            e.push(&tone, &tone).unwrap();
+            e.finish().unwrap();
+            parts.push(p);
+        }
+        let stem = dir.join("s.stem.mp4");
+        mux(&stem, "mp4", &parts.iter().map(|p| p.as_path()).collect::<Vec<_>>()).unwrap();
+        seek_matches_skip(&stem, 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same on real stem files (`SEEK_FILES`: paths, one per line): `SEEK_FILES=list cargo test -p audio -- --ignored`.
+    #[test]
+    #[ignore]
+    fn seek_is_exact_on_real_stem_files() {
+        let list = std::env::var("SEEK_FILES").expect("SEEK_FILES");
+        for p in std::fs::read_to_string(list).unwrap().lines().filter(|l| !l.is_empty()) {
+            seek_matches_skip(Path::new(p), 5);
+            let end = decode(Path::new(p)).unwrap().stereo.len() / 2 - 44_100;
+            let time = |seek: bool| {
+                let t = std::time::Instant::now();
+                let mut r = Reader::open_nth(Path::new(p), 1).unwrap();
+                if seek { r.seek(end).unwrap() } else { r.skip(end).unwrap() }
+                r.read(44_100).unwrap();
+                t.elapsed().as_secs_f64() * 1000.0
+            };
+            println!("{p}: same; a second near the end: {:.0} ms read on, {:.0} ms seeking", time(false), time(true));
+        }
     }
 
     /// A WAV file of `frames` (interleaved, `ch` channels) in PCM format `tag` (1 int, 3 float), `bits` per sample.

@@ -829,8 +829,49 @@ pub(super) fn mix_threshold() -> f64 {
 type Lengths = HashMap<(String, u64, u64), Option<f64>>;
 static REC_LEN: Mutex<Option<Lengths>> = Mutex::new(None);
 
-/// web.recordings(dirs). One per stem: the one analysed, else lossless first. Without the files transcoded from another
-/// (mixcopies.rs), unless one was analysed itself.
+/// The recordings in the DJ app's Recordings `folders`, one per name without its ending (stem): the one analysed, else the lossless
+/// one first. Without the files transcoded from another (mixcopies.rs), unless one was analysed itself. `done`: the analysed
+/// recordings' (stem, file name). Analyse a mix…'s list and `mixes --transcode --recording NAME` go by it.
+pub(super) fn recording_picks(folders: &[String], done: &[(String, String)]) -> Vec<(String, PathBuf)> {
+    let rank = |f: &str| {
+        let name = path_name(f);
+        let suf = path_suffix(name).to_lowercase();
+        // a FLAC made of an MP3 recording doesn't take its place
+        (!done.iter().any(|x| x.1 == name), REC_FORMATS.iter().position(|x| *x == suf).unwrap_or(REC_FORMATS.len()))
+    };
+    let chosen = mixcopies::Kept::read().all_chosen();
+    let mut best: Vec<(String, PathBuf)> = vec![];
+    for d in folders {
+        let mut all = vec![];
+        rglob(Path::new(d), &mut all, 0);
+        for f in all {
+            let name = f.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+            let suf = path_suffix(&name).to_lowercase();
+            if !crate::media::AUDIO_EXTS.contains(&suf.as_str()) || name.starts_with('.') || !f.is_file() {
+                continue;
+            }
+            let stem = path_stem(&name).to_string();
+            if chosen.iter().any(|c| mixcopies::same(c, &f)) && !done.iter().any(|x| x.1 == name) {
+                continue;
+            }
+            let fs = f.to_string_lossy().into_owned();
+            match best.iter_mut().find(|x| x.0 == stem) {
+                Some(x) => {
+                    if rank(&fs) < rank(&x.1.to_string_lossy()) {
+                        x.1 = f;
+                    }
+                }
+                None => best.push((stem, f)),
+            }
+        }
+    }
+    let stems: std::collections::HashSet<String> = best.iter().map(|x| x.0.clone()).chain(done.iter().map(|x| x.0.clone())).collect();
+    let analysed = |stem: &str| done.iter().any(|x| x.0 == stem);
+    best.retain(|(stem, _)| analysed(stem) || !stem.strip_suffix(mixcopies::ADDED).is_some_and(|of| stems.contains(of)));
+    best
+}
+
+/// web.recordings(dirs). One per stem (`recording_picks`), longer than the mix threshold.
 pub fn recordings(c: &Ctx, _: &Query) -> J {
     let mut done: Vec<(String, Vec<Json>, String)> = vec![]; // stem, saved analyses, the newest one's file
     for f in saved_files(&c.dirs, None)? {
@@ -849,41 +890,7 @@ pub fn recordings(c: &Ctx, _: &Query) -> J {
         }
     }
     let folders = recording_folders()?;
-    let rank = |f: &str| {
-        let name = path_name(f);
-        let suf = path_suffix(name).to_lowercase();
-        // a FLAC made of an MP3 recording doesn't take its place
-        (!done.iter().any(|x| x.2 == name), REC_FORMATS.iter().position(|x| *x == suf).unwrap_or(REC_FORMATS.len()))
-    };
-    let chosen = mixcopies::Kept::read().all_chosen();
-    let mut best: Vec<(String, PathBuf)> = vec![];
-    for d in &folders {
-        let mut all = vec![];
-        rglob(Path::new(d), &mut all, 0);
-        for f in all {
-            let name = f.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
-            let suf = path_suffix(&name).to_lowercase();
-            if !crate::media::AUDIO_EXTS.contains(&suf.as_str()) || name.starts_with('.') || !f.is_file() {
-                continue;
-            }
-            let stem = path_stem(&name).to_string();
-            if chosen.iter().any(|c| mixcopies::same(c, &f)) && !done.iter().any(|x| x.2 == name) {
-                continue;
-            }
-            let fs = f.to_string_lossy().into_owned();
-            match best.iter_mut().find(|x| x.0 == stem) {
-                Some(x) => {
-                    if rank(&fs) < rank(&x.1.to_string_lossy()) {
-                        x.1 = f;
-                    }
-                }
-                None => best.push((stem, f)),
-            }
-        }
-    }
-    let stems: std::collections::HashSet<String> = best.iter().map(|x| x.0.clone()).chain(done.iter().map(|x| x.0.clone())).collect();
-    let analysed = |stem: &str| done.iter().any(|x| x.0 == stem);
-    best.retain(|(stem, _)| analysed(stem) || !stem.strip_suffix(mixcopies::ADDED).is_some_and(|of| stems.contains(of)));
+    let best = recording_picks(&folders, &done.iter().map(|x| (x.0.clone(), x.2.clone())).collect::<Vec<_>>());
     let mut out: Vec<(f64, Json)> = vec![];
     for (stem, f) in best {
         let m = std::fs::metadata(&f)?;
@@ -2580,6 +2587,11 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     st.push(("stems_cache".into(), super::stemcache::status()));
     #[cfg(not(feature = "ffmpeg"))]
     st.push(("stems_cache".into(), Json::Null));
+    // exports (stemexport.rs): the folder, the last export, the profiles and formats
+    #[cfg(feature = "ffmpeg")]
+    st.push(("stems_exports".into(), super::stemexport::status()));
+    #[cfg(not(feature = "ffmpeg"))]
+    st.push(("stems_exports".into(), Json::Null));
     st.push(("stems".into(), if app == "rekordbox" { Json::Null } else { tk::find_collection(None).map_or(Json::Null, |c| super::stems::row(&c)) }));
     let views = library::jobs::tempo_views(&home.display().to_string())?;
     let lx = read_state(&home.join(LEXICON_STATE))?;

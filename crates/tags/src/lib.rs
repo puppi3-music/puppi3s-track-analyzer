@@ -382,6 +382,81 @@ impl TagFile {
         }
     }
 
+    /// A tag of the app's own, named `name` as given: ID3's TXXX:name (MP3, WAV, AIFF), MP4's
+    /// ----:com.apple.iTunes:name, a Vorbis comment (FLAC, Ogg). None removes it. The tags must be there (add_tags).
+    pub fn set_custom(&mut self, name: &str, value: Option<&str>) -> Result<()> {
+        match &mut self.tags {
+            Tags::Id3(None) | Tags::Mp4(None) => Err(Error::Format("no tags".into())),
+            Tags::Id3(Some(id3)) => {
+                id3.tags.delall(&format!("TXXX:{name}"));
+                if let Some(v) = value {
+                    id3.tags.add(Frame { id: "TXXX".into(), f: vec![V::U(3), V::S(name.into()), V::Texts(vec![v.into()])],
+                                         opt: vec![], salt: String::new() });
+                }
+                Ok(())
+            }
+            Tags::Mp4(Some(t)) => {
+                let key = format!("----:com.apple.iTunes:{name}");
+                match value {
+                    None => t.del(&key),
+                    Some(v) => t.set(&key, mp4::Val::Free(vec![mp4::Free { data: v.as_bytes().to_vec(), form: None }])),
+                }
+                Ok(())
+            }
+            Tags::Flac(f) => f.tags_mut().set(name, value).map_err(Error::Format),
+            Tags::Ogg(o) => o.tags.set(name, value).map_err(Error::Format),
+            Tags::Asf(_) => Err(Error::Unsupported("ASF".into())),
+        }
+    }
+
+    /// The value `set_custom` wrote under `name`, if any.
+    pub fn get_custom(&self, name: &str) -> Option<String> {
+        match &self.tags {
+            Tags::Id3(t) => t.as_ref()?.tags.get(&format!("TXXX:{name}"))?.texts()?.first().cloned(),
+            Tags::Mp4(t) => match t.as_ref()?.get(&format!("----:com.apple.iTunes:{name}"))? {
+                mp4::Val::Free(v) => v.first().map(|f| String::from_utf8_lossy(&f.data).into_owned()),
+                _ => None,
+            },
+            Tags::Flac(f) => f.tags()?.get(name)?.into_iter().next(),
+            Tags::Ogg(o) => o.tags.get(name)?.into_iter().next(),
+            Tags::Asf(_) => None,
+        }
+    }
+
+    /// The front cover, in place of any picture there: JPEG or PNG bytes (anything else is refused). ID3's APIC, MP4's
+    /// covr, a FLAC PICTURE block, Ogg's METADATA_BLOCK_PICTURE. The tags must be there (add_tags).
+    pub fn set_cover(&mut self, image: &[u8]) -> Result<()> {
+        let (mime, mp4_type) = if image.starts_with(&[0xff, 0xd8, 0xff]) {
+            ("image/jpeg", 13)
+        } else if image.starts_with(b"\x89PNG\r\n\x1a\n") {
+            ("image/png", 14)
+        } else {
+            return Err(Error::Format("a cover that isn't JPEG or PNG".into()));
+        };
+        match &mut self.tags {
+            Tags::Id3(None) | Tags::Mp4(None) => Err(Error::Format("no tags".into())),
+            Tags::Id3(Some(id3)) => {
+                id3.tags.delall("APIC");
+                id3.tags.add(Frame { id: "APIC".into(),
+                                     f: vec![V::U(3), V::S(mime.into()), V::U(3), V::S(String::new()), V::B(image.to_vec())],
+                                     opt: vec![], salt: String::new() });
+                Ok(())
+            }
+            Tags::Mp4(Some(t)) => {
+                t.set("covr", mp4::Val::Covers(vec![(image.to_vec(), mp4_type)]));
+                Ok(())
+            }
+            Tags::Flac(f) => {
+                f.blocks.retain(|(code, _)| *code != 6);
+                f.blocks.push((6, flac::Block::Picture { data: flac_picture(mime, image), overflow: None }));
+                f.tags = f.blocks.iter().position(|(code, _)| *code == 4);
+                Ok(())
+            }
+            Tags::Ogg(o) => o.tags.set("METADATA_BLOCK_PICTURE", Some(&base64(&flac_picture(mime, image)))).map_err(Error::Format),
+            Tags::Asf(_) => Err(Error::Unsupported("ASF".into())),
+        }
+    }
+
     /// traktor.file_tags: title, artist, album and comment the way it reads them (mutagen.File without easy).
     pub fn file_tags(&self) -> Option<[Option<String>; 4]> {
         match &self.tags {
@@ -522,6 +597,84 @@ fn write_in_place(path: &Path, old: &[u8], new: &[u8]) -> std::io::Result<()> {
 /// analysis._audio_length: mutagen.File(p).info.length, None where mutagen fails or no type scores.
 pub fn audio_length(path: &Path) -> Option<f64> {
     TagFile::open(path, false).ok().flatten().map(|f| f.length)
+}
+
+/// A FLAC PICTURE block's bytes (also Ogg's METADATA_BLOCK_PICTURE, base64): the front cover, no description, its
+/// size and depth read from the image's header (0 where it doesn't say).
+fn flac_picture(mime: &str, image: &[u8]) -> Vec<u8> {
+    let (w, h, depth) = image_size(image).unwrap_or((0, 0, 0));
+    let mut out = Vec::with_capacity(image.len() + 64);
+    for x in [3u32, mime.len() as u32] {
+        out.extend(x.to_be_bytes());
+    }
+    out.extend(mime.as_bytes());
+    for x in [0u32, w, h, depth, 0, image.len() as u32] {
+        out.extend(x.to_be_bytes());
+    }
+    out.extend(image);
+    out
+}
+
+/// A PNG's or JPEG's width, height and bits per pixel.
+fn image_size(b: &[u8]) -> Option<(u32, u32, u32)> {
+    let be32 = |i: usize| b.get(i..i + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]));
+    let be16 = |i: usize| b.get(i..i + 2).map(|x| u32::from(u16::from_be_bytes([x[0], x[1]])));
+    if b.starts_with(b"\x89PNG") {
+        let (bits, kind) = (u32::from(*b.get(24)?), *b.get(25)?);
+        let channels = match kind { 2 => 3, 4 => 2, 6 => 4, _ => 1 };
+        return Some((be32(16)?, be32(20)?, bits * channels));
+    }
+    // JPEG: the first start-of-frame marker (C0-CF but C4, C8, CC)
+    let mut i = 2;
+    while i + 9 < b.len() {
+        if b[i] != 0xff {
+            return None;
+        }
+        let m = b[i + 1];
+        if (0xc0..=0xcf).contains(&m) && ![0xc4, 0xc8, 0xcc].contains(&m) {
+            return Some((be16(i + 7)?, be16(i + 5)?, u32::from(b[i + 9]) * 8));
+        }
+        i += 2 + be16(i + 2)? as usize;
+    }
+    None
+}
+
+/// Standard base64 back to bytes (padding optional); None on any other character.
+pub(crate) fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let s = s.trim_end_matches('=').as_bytes();
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    for c in s.chunks(4) {
+        let mut n = 0u32;
+        for (k, &ch) in c.iter().enumerate() {
+            n |= val(ch)? << (18 - 6 * k);
+        }
+        let bytes = n.to_be_bytes();
+        out.extend(&bytes[1..c.len()]);
+    }
+    Some(out)
+}
+
+/// Standard base64 with padding.
+fn base64(d: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(d.len().div_ceil(3) * 4);
+    for c in d.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for k in 0..4 {
+            out.push(if k <= c.len() { A[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

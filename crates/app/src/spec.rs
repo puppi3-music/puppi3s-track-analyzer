@@ -19,10 +19,10 @@ pub fn parser(prog: &str) -> Parser {
     {
         let p = ap.add_parser("gpu", Some("the device stems are made on: say which, and why not the GPU; choose Auto, the CPU or the GPU"), None, None);
         p.add(Arg::opt(&["--use"], "use").choices(&["auto", "cpu", "gpu"]).help("save the choice (an environment variable TRACK_ANALYZER_DEVICE still wins)"));
-        p.add(Arg::opt(&["--download"], "download").choices(&["scformer", "subroformer"]).help("download a stems model (says its size, the compiled copy CoreML keeps and its licence first): scformer for loop parts, subroformer for the best stems"));
+        p.add(Arg::opt(&["--download"], "download").choices(&["scformer", "subroformer", "sw"]).help("download a stems model (says its size, the compiled copy CoreML keeps and its licence first): scformer for loop parts, subroformer for the best stems, sw for Best+ (BS-RoFormer SW: its checkpoint from its uploader's page, no licence given; the model is built from it, then the download deleted)"));
         p.add(Arg::flag(&["--check"], "check").help("open each stems model that's downloaded as stems would (downloading the GPU plugin if missing, never a model) and check the GPU against the CPU if that isn't known yet"));
         p.add(Arg::flag(&["--clear-cache"], "clear_cache").help("macOS: delete the compiled CoreML models (ours and macOS's copy); the next stems compile again"));
-        p.add(Arg::opt(&["--own-model"], "own_model").metavar("FILE").help("add BS-RoFormer SW from your own BS-Rofo-SW-Fixed.ckpt: it has no licence, so the app can't download it. The file is only read; the model built from it (700 MB) goes in the models folder"));
+        p.add(Arg::opt(&["--own-model"], "own_model").metavar("FILE").help("add BS-RoFormer SW from your own BS-Rofo-SW-Fixed.ckpt (--download sw fetches it instead). The file is only read; the model built from it (700 MB) goes in the models folder"));
         p.add(Arg::flag(&["--check-own"], "check_own").help("open your own model as stems would (--check leaves it out); on macOS the first time compiles it: about 4 minutes, up to 11 GB of memory, 2.6 GB on disk"));
         p.add(Arg::flag(&["--remove-own"], "remove_own").help("delete the model built from your own file, and its compiled copy; your file isn't touched"));
     }
@@ -32,7 +32,7 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::pos("files").nargs(Nargs::Star).metavar("FILE").help("--make: these tracks"));
         p.add(Arg::opt(&["--playlist"], "playlist").help("--make: the tracks of this playlist (Traktor's or Rekordbox's)"));
         p.add(Arg::flag(&["--all"], "all").help("--make: every scanned track"));
-        p.add(Arg::opt(&["--quality"], "quality").choices(&["fast", "best", "best+"]).help("fast: SC-Former. best: SubRoformer. best+: BS-RoFormer SW from your own file. Alone: save it as the default (else Best when SubRoformer is downloaded, else Fast)"));
+        p.add(Arg::opt(&["--quality"], "quality").choices(&["fast", "best", "best+", "traktor"]).help("fast: SC-Former. best: SubRoformer. best+: BS-RoFormer SW (gpu --download sw, or your own file). Alone: save it as the default (else Best when SubRoformer is downloaded, else Fast). traktor, with --make: line up the stem files Traktor already has (its own or NUO Stems') with each track, so the player, loop parts and exports read them where they are (nothing copied); no model needed"));
         p.add(Arg::opt(&["--overlap"], "overlap").ty(Ty::Int).help("--make: chunks per window (default: the model's, 2); more is slower and a little smoother"));
         p.add(Arg::flag(&["--no-add-up"], "no_add_up").help("--make: keep the stems as the model gives them (by default they're made to add up to the track)"));
         p.add(Arg::flag(&["--resume"], "resume").help("go on with the batch that was stopped"));
@@ -44,6 +44,24 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::opt(&["--folder"], "folder").metavar("PATH").help("move the cache to this folder (an empty one, e.g. on another drive) and keep it there"));
         p.add(Arg::opt(&["--limit"], "limit").ty(Ty::Float).metavar("GB").help("the most the cache keeps (default 50): the least recently used tracks' stems go to make room"));
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("--make / --resume: say what it would take, make nothing"));
+    }
+    {
+        let p = ap.add_parser("stems-export", Some("write tracks' stems as files: four stems, every stem, an Ableton folder or DJ tools, in WAV, AIFF, FLAC, ALAC, AAC, MP3 or Opus (stems not made yet are made first)"), None, None);
+        p.add(Arg::pos("files").nargs(Nargs::Star).metavar("FILE").help("these tracks"));
+        p.add(Arg::opt(&["--playlist"], "playlist").help("the tracks of this playlist (Traktor's or Rekordbox's)"));
+        p.add(Arg::flag(&["--all"], "all").help("every scanned track"));
+        p.add(Arg::opt(&["--profile"], "profile").choices(&["four", "full", "ableton", "dj-tools"]).default(Json::Str("four".into())).help("four (default): drums, bass, music, vocals. full: every stem the model makes. ableton: every stem, a folder per track. dj-tools: an instrumental, an acapella, drums + bass and a drumless version, one file each"));
+        p.add(Arg::opt(&["--format"], "format").choices(&["wav16", "wav24", "wav32f", "aiff16", "aiff24", "flac16", "flac24", "alac16", "alac24", "aac", "mp3", "opus"]).help("how the files are stored (default: the profile's: FLAC 24-bit for four and full, 32-bit float WAV for ableton, AIFF 24-bit for dj-tools). aac, mp3 and opus add up to the track only approximately"));
+        p.add(Arg::opt(&["--bitrate"], "bitrate").ty(Ty::Int).metavar("KBPS").help("aac, mp3, opus: the bit rate (default 256, 320, 256)"));
+        p.add(Arg::opt(&["--rate"], "rate").choices(&["source", "44100"]).default(Json::Str("source".into())).help("source (default): each track's own sample rate, so the files add up to it; 44100: 44.1 kHz (opus is always 48 kHz)"));
+        p.add(Arg::opt(&["--to"], "to").metavar("FOLDER").help("write into this folder (default: the exports folder, Music/Track Analyzer Stems), in a subfolder per profile"));
+        p.add(Arg::opt(&["--template"], "template").metavar("TEXT").help("the files' names (default \"{artist} - {title} - {bpm} - {camelot} - {stem}\"; also {key} and {profile}): the parts between \" - \" that come out empty are left out"));
+        p.add(Arg::opt(&["--quality"], "quality").choices(&["fast", "best", "best+", "traktor"]).help("which stems: fast (SC-Former), best (SubRoformer) or best+ (BS-RoFormer SW: gpu --download sw, or your own file), made first where missing (default: the stems cache's); traktor: the stem files Traktor already has (its own or NUO Stems'), AAC, so they add up only approximately"));
+        p.add(Arg::flag(&["--undo"], "undo").help("delete the files the last export wrote (those not changed since)"));
+        p.add(Arg::flag(&["--run-anyway"], "run_anyway").help("don't wait while Traktor or Rekordbox is open"));
+        p.add(Arg::flag(&["--on-battery"], "on_battery").help("go on on battery even when making the stems takes longer than the set minutes"));
+        p.add(Arg::opt(&["--nml"], "nml").help("--playlist: path to collection.nml"));
+        p.add(Arg::flag(&["--dry-run"], "dry_run").help("say what it would make and write, write nothing"));
     }
     {
         let p = ap.add_parser("update", Some("install the newest release (keeps data/), or go back with --undo"), None, None);
@@ -309,6 +327,7 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--again"], "again").help("with --peaks: the mixes measured before too"));
         p.add(Arg::opt(&["--transcode"], "transcode").metavar("FORMATS").help("make files to upload of a mix's recording: wav, flac and/or mp3 (e.g. flac,mp3), at a set loudness and without the silence at its ends; the recording isn't touched"));
         p.add(Arg::opt(&["--mix"], "mix").append().metavar("NAME").help("with --peaks or --transcode: only this mix, by its recording's name or its saved analysis (repeat for several)"));
+        p.add(Arg::opt(&["--recording"], "recording").append().metavar("FILE").help("with --transcode: a recording that isn't analysed yet, by its path or its name in the DJ app's Recordings folder (repeat for several)"));
         p.add(Arg::opt(&["--to"], "to").metavar("FOLDER").help("with --transcode: write there (default: beside the recording)"));
         p.add(Arg::opt(&["--target-lufs"], "target_lufs").ty(Ty::Float).default(Json::Float(-14.0)).metavar("LUFS").help("with --transcode: how loud (default -14)"));
         p.add(Arg::opt(&["--ceiling"], "ceiling").ty(Ty::Float).default(Json::Float(-1.0)).metavar("DB").help("with --transcode: the highest true peak (default -1)"));
@@ -344,7 +363,7 @@ pub fn parser(prog: &str) -> Parser {
         let p = ap.add_parser("sync", Some("everything into your DJ app in one go: genres, colours, hype, cues, grid fixes, crates"), None, None);
         p.add(Arg::opt(&["--nml"], "nml").help("path to collection.nml (Traktor; Rekordbox uses the Setup tab's database)"));
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("preview each step, write nothing"));
-        p.add(Arg::opt(&["--only"], "only").help("comma-separated steps: tracks,colours,genres,genre_picks,keys,hype,cues,grids,crates,samples (with --copy: tracks,genres,colours,cues,grids,playlists,samples)"));
+        p.add(Arg::opt(&["--only"], "only").help("comma-separated steps: tracks,colours,genres,genre_picks,keys,hype,cues,grids,crates,samples,stems (with --copy: tracks,genres,colours,cues,grids,playlists,samples)"));
         p.add(Arg::flag(&["--copy"], "copy").help("copy the other DJ app's library (Traktor <-> Rekordbox) into the chosen one: tracks, genres, colours, hot cues, grids, playlists, samples; with --undo: undo the last copy"));
         p.add(Arg::flag(&["--undo"], "undo").help("put back the library from before the last sync"));
         p.add(Arg::flag(&["--force"], "force").help("with --undo: restore even if your DJ app changed the library since"));

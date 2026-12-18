@@ -22,6 +22,11 @@
   (`lowerDialog`; never made again by itself, the user's choice). Without `again`, `MIXPAIR.again` guesses from its levels.
   The first two passes are kept in `mix-copies.json` (`heard`: while the recording's size and date, the silence, loudness and ceiling are the same), as they're half of an hour's 4 minutes: the file is the same without them. To compare
   with ffmpeg by hand, unset DYLD_LIBRARY_PATH: the tests' value swaps Homebrew's LAME for PyAV's, and the MP3 differs.
+  `--recording` (CLI only, 2026-12-18; the page's Transcode… is on a saved mix and passes `--mix=<its analysis>`): a recording not analysed
+  yet, by its path, its file name in the Recordings folder, or its name without the ending = `webread::recording_picks`' pick (Analyse a mix…'s
+  rule: the analysed one, else lossless first, never a transcoded copy). Its files go in mix-copies.json under `media::resolve_audio`'s path,
+  what `analyze` saves as `file`, so they're the mix's once it's analysed; one analysed already goes under its analysis' `file`. Every
+  recording (`--mix` too) is found before any is made.
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
 The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function

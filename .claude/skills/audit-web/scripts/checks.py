@@ -159,6 +159,16 @@ def errors() -> None:
         "POST jobs/start, bad option": ("/api/jobs/start", {"action": "tempo_scan", "options": {"bpm": "x"}, "dry_run": True}),
         "POST samples/save, unknown path": ("/api/samples/save", {"path": "/nope.mp3", "start": 1, "len": 2, "folder": "x"}),
         "POST samples/reveal, outside": ("/api/samples/reveal", {"file": "/etc/hosts"}),
+        # the stems dialogs (none of these writes: a plan only says what an export would do). An unknown track's stems/info and
+        # traktor-stems answer 200 with nothing in them on purpose: no stems is an answer, not an error
+        "POST stems/lineup, unknown path": ("/api/stems/lineup", {"path": "/nope.mp3"}),
+        "POST stems/export-plan, no tracks": ("/api/stems/export-plan", {}),
+        "POST stems/export-plan, paths 5": ("/api/stems/export-plan", {"paths": 5}),
+        "POST stems/export-plan, bad profile": ("/api/stems/export-plan", {"paths": [p], "profile": "x"}),
+        "POST stems/export-plan, bad format": ("/api/stems/export-plan", {"paths": [p], "format": "ogg"}),
+        "POST stems/export-plan, bad name": ("/api/stems/export-plan", {"paths": [p], "template": "{nope}"}),
+        "POST stems/export-plan, long name": ("/api/stems/export-plan", {"paths": [p], "template": "x" * 300 + " {stem}"}),
+        "POST stems/export-plan, folder x": ("/api/stems/export-plan", {"paths": [p], "to": "x"}),
     }
     for name, (path, body) in cases.items():
         status, dt, n, js, ctype = r = call(path, body)

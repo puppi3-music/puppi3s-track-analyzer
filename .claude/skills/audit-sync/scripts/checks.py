@@ -48,6 +48,7 @@ APPS = ("traktor", "rekordbox")
 OURS = "(Track Analyzer)"  # every playlist folder the app writes has this in its name
 SAMPLE = 40  # tracks whose cues are compared with the page's
 OWN = "own_cues"
+VIEW = "tempo-loaded.json"  # in the data folder while a tempo view is loaded
 FOUND: list[str] = []
 T0 = time.time()
 
@@ -147,7 +148,9 @@ class Lab:
                 '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript"))'
                 f'(allow file-write* (subpath "{cls.root}") (literal "/dev/null") (literal "/dev/tty"))')
 
-    def __init__(self, app: str) -> None:
+    def __init__(self, app: str, normal: bool = False) -> None:
+        """A copy of both libraries and the data folder. `normal`: when a tempo view is loaded for real, the copy is
+        switched back first (the write checks need the normal library; the app refuses most writes under a view)."""
         Lab.n += 1
         self.app = app
         self.dir = Lab.root / f"case-{Lab.n}"
@@ -167,6 +170,7 @@ class Lab:
             to.parent.mkdir(parents=True)
             clone(d.parent, to)
             self.db = to / "master.db"
+        self.sides = {p.name for p in self.db.parent.glob("master.db-*")} if self.db else set()
         for p in DATA.iterdir():
             # no backups and no undo records: they name the real files
             if ".before-" in p.name or p.name.endswith(("-backups", "-last.json", "-last-written.json")) or p.name in (
@@ -176,6 +180,21 @@ class Lab:
         s = {k: v for k, v in settings().items() if k not in ("traktor_collection", "rekordbox_database")}
         (self.data / "settings.json").write_text(json.dumps(s | {"dj_app": app}))
         self.server = None
+        if normal and (self.data / VIEW).is_file():
+            self.to_normal(s)
+
+    def to_normal(self, s: dict) -> None:
+        """The copy switched back to normal, as the page's Switch back does (`tempo native`, in the DJ app the view is
+        loaded in). Only the copy changes: the real library keeps its view."""
+        in_app = json.loads((self.data / VIEW).read_text()).get("app") or "traktor"
+        if in_app == "traktor" and not self.nml:
+            raise SystemExit("a tempo view is loaded in a Traktor collection that isn't on this Mac: switch back to normal first")
+        (self.data / "settings.json").write_text(json.dumps(s | {"dj_app": in_app}))
+        # --nml: the view's record names the real collection, and the copy's is the one to switch back
+        code, _, said = self.run("tempo", "native", *(["--nml", str(self.nml)] if in_app == "traktor" else []))
+        (self.data / "settings.json").write_text(json.dumps(s | {"dj_app": self.app}))
+        if code or (self.data / VIEW).exists():
+            raise SystemExit(f"the copy couldn't be switched back to normal (exit {code}): {said[-400:]}")
 
     @property
     def lib(self) -> Path:
@@ -247,7 +266,8 @@ class Lab:
         return {p.name for p in here if not p.name.endswith("-sha1")}
 
     def side_files(self) -> list[str]:
-        return [p.name for p in self.db.parent.glob("master.db-*")] if self.db else []
+        """master.db's -wal and -shm that a command left (the ones Rekordbox itself left in the real folder come with the copy)."""
+        return [p.name for p in self.db.parent.glob("master.db-*") if p.name not in self.sides] if self.db else []
 
 
 def clone(a: Path, b: Path) -> None:
@@ -531,9 +551,8 @@ def writable(app: str, check: str) -> bool:
     if running(app):
         say("skip", check, f"{app} is running: quit it and run `{check.split()[0]}` again")
         return False
-    if (DATA / "tempo-loaded.json").is_file():
-        say("skip", check, "a tempo view is loaded for real: switch back to normal first")
-        return False
+    if (DATA / VIEW).is_file():
+        say("info", check, "a tempo view is loaded for real: each copy is switched back to normal first (the real library keeps its view)")
     return True
 
 
@@ -689,7 +708,7 @@ def c_roundtrip(arg) -> None:
                     continue
                 write, dry = write + ["--bpm", bpm, "--force"], dry + ["--bpm", bpm, "--force"]
             step(f"{app}: {job}")
-            lab = Lab(app)
+            lab = Lab(app, normal=True)
             moved = seed(lab) if job == "sync" else {}
             before, was, rows = lab.state(), read(lab), raw(lab)
             mine = approvals(lab) if moved else None
@@ -770,7 +789,7 @@ def c_twice(arg) -> None:
             if copy and len(apps(None)) < 2:
                 continue
             step(f"{app}: {job}, twice")
-            lab = Lab(app)
+            lab = Lab(app, normal=True)
             lab.run(*write)
             if app == "traktor":
                 as_traktor_saves(lab.nml)
@@ -793,7 +812,7 @@ def c_agree(arg) -> None:
         if not writable(app, f"agree {app}"):
             continue
         step(f"copy into {app}, then compare")
-        name, lab = f"agree {app}", Lab(app)
+        name, lab = f"agree {app}", Lab(app, normal=True)
         src_app = APPS[1 - APPS.index(app)]
         src, old = read(lab, src_app), read(lab)
         code, j, said = lab.run(*JOBS["copy"][0])
@@ -845,8 +864,9 @@ def c_agree(arg) -> None:
                     bad.append(f"{Path(p).name}: {a[0]:.3f} / {b[0]:.2f} BPM, beat 1 off by {ph:.1f} ms")
             say("ok" if not bad else "FINDING", name, f"grids on the same beat 1 and BPM on {n - len(bad)}/{n}" + (f": {some(bad)}" if bad else ""))
         folder = f"From {src_app.capitalize()} {OURS}"
+        # Traktor's own lists (crates/library/src/traktor.rs TRAKTOR_LISTS) aren't copied: they're its recorder's and its loops'
         theirs = {n: [f for f in fs if f in N] for n, fs in src[1].items()
-                  if OURS not in n and fs and not fs[0].startswith("<")}
+                  if OURS not in n and fs and not fs[0].startswith("<") and n.rsplit("/", 1)[-1].strip() not in ("_RECORDINGS", "_LOOPS")}
         flat = lambda n: re.sub(r"\s*/\s*", "/", n)  # the copy has one folder: "Folder / Playlist"
         ours = {flat(n.split(folder + "/", 1)[1]): fs for n, fs in now[1].items() if folder + "/" in n}
         bad = [n for n, fs in theirs.items() if fs and ours.get(flat(n)) != fs]
@@ -861,7 +881,7 @@ def c_locks(arg) -> None:
         if not writable(app, f"locks {app}"):
             continue
         step(f"{app}: the {bpm} BPM view, then every other write")
-        lab = Lab(app)
+        lab = Lab(app, normal=True)
         lab.run("sync", "--only", "crates")
         crates = lambda: {n: fs for n, fs in read(lab)[1].items() if f"Crates {OURS}/" in n and "@" not in n}
         before, was, normal = lab.state(), raw(lab), crates()
@@ -906,6 +926,67 @@ def c_locks(arg) -> None:
             f"undo after the switch back: {'refused' if code else 'went through'} (exit {code}: {' '.join(said.split())[-150:]})")
 
 
+def c_stems(arg) -> None:
+    """The sync's Stems step: Traktor's stems of two tracks exported as DJ tools on the copy, then added to the DJ app."""
+    for app in apps(arg):
+        name = f"stems {app}"
+        if not writable(app, name):
+            continue
+        step(f"{app}: DJ tools from Traktor's stems, then sync --only stems")
+        lab = Lab(app, normal=True)
+        memo = lab.data / "traktor-stems.json"  # the tracks whose stem file in Traktor is lined up (no model needed)
+        lined = list(json.loads(memo.read_text())) if memo.is_file() else []
+        picks = [p for p in lined if p in read(lab)[0] and os.path.isfile(p)][:2]
+        if not picks:
+            say("skip", name, "no track has Traktor's stems lined up (Make stems, Traktor's, on a track or two)")
+            continue
+        out = lab.dir / "exports"
+        code, _, said = lab.run("stems-export", "--profile", "dj-tools", "--quality", "traktor", "--format", "aiff16", "--to", str(out), *picks)
+        files = sorted(out.rglob("*.aiff"))
+        if code or len(files) != 4 * len(picks):
+            say("FINDING", name, f"the export: exit {code}, {len(files)} files for {len(picks)} tracks: {said[-300:]}")
+            continue
+        before, was, rows = lab.state(), read(lab), raw(lab)
+        code, told, said = lab.run("sync", "--only", "stems", "--dry-run", "--json")
+        if lab.state() != before:
+            say("FINDING", name, "the preview wrote")
+            continue
+        code, j, said = lab.run("sync", "--only", "stems", "--json")
+        after = lab.state()
+        if code or after == before:
+            say("FINDING", name, f"exit {code}, {'nothing written' if after == before else 'written'}: {said[-300:]}")
+            continue
+        other = [f for f in before if before[f] != after.get(f) and ("collection.nml" in f) != (app == "traktor")]
+        if other:
+            say("FINDING", name, f"wrote into the other DJ app's library: {some(other)}")
+        d = delta(rows, raw(lab))
+        odd = {k: n for k, n in d.items() if not MAY.fullmatch(k)}
+        say("ok" if not odd else "FINDING", name, "wrote; changed " + ", ".join(f"{k} {n}" for k, n in d.most_common(9))
+            + (f"; NOT EXPECTED: {odd}" if odd else ""))
+        now = read(lab)
+        bad = harm(was, now, {}, False)
+        say("ok" if not bad else "FINDING", name, f"{len(bad)} of your values changed: {some(bad)}" if bad
+            else "your cues, colours, stars, comments and playlists kept")
+        added = [p for p in now[0] if p not in was[0]]
+        ours = {n: fs for n, fs in now[1].items() if was[1].get(n) != fs}
+        fits = len(added) == len(files) and list(ours) == ["Track Analyzer stems"] and all(now[0][p]["bpm"] and now[0][p]["key"] for p in added)
+        say("ok" if fits else "FINDING", name, f"{len(added)} stems added with a BPM and a key, in {some(ours) or 'no playlist'}"
+            + ("" if app == "rekordbox" else f"; {sum(now[0][p]['grid'] is not None for p in added)} with their track's grid"))
+        one, kept = lab.state(), lab.backups()
+        code, j, said = lab.run("sync", "--only", "stems", "--json")
+        again = [k for k, v in (j or {}).get("steps", {}).items() if v.get("changed")]
+        same = lab.state() == one
+        say("ok" if not code and not again and same else "FINDING", name, "the second run writes nothing" if not code and not again and same
+            else f"the second run: exit {code}, says it changed {again or 'nothing'}, {'the same files' if same else 'wrote again'}")
+        code, _, said = lab.run("sync", "--undo")
+        back = lab.state()
+        diff = [f for f in before if before[f] != back.get(f)]
+        say("ok" if not code and not diff else "FINDING", name, "undo is byte for byte" if not code and not diff
+            else f"undo: exit {code}, {len(diff)} files different: {some(diff)} {said[-200:]}")
+        if lab.side_files():
+            say("FINDING", name, f"left {lab.side_files()} next to master.db")
+
+
 def c_backups(arg) -> None:
     """The real backups, looked at only: is the last write undoable, how many are kept."""
     for app in apps(arg):
@@ -935,7 +1016,8 @@ def c_backups(arg) -> None:
                 "no mark: undo asks for --force" if not m or not m.is_file() else f"{app} saved since: undo asks first"))
 
 
-CHECKS = {"read": c_read, "match": c_match, "roundtrip": c_roundtrip, "twice": c_twice, "agree": c_agree, "locks": c_locks, "backups": c_backups}
+CHECKS = {"read": c_read, "match": c_match, "roundtrip": c_roundtrip, "twice": c_twice, "agree": c_agree, "locks": c_locks, "stems": c_stems,
+          "backups": c_backups}
 
 
 def main() -> None:

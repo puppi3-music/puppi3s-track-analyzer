@@ -42,7 +42,7 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   scored with the bundle's `oof` (cross-validated probabilities per trained track and grid; tracks not in
   training use the live model; grid changed → none). Web deck: /api/audio streams a file (Starlette FileResponse, Range) only if its path is in the native
   collection.db; the page's `DECK` (one Audio element, preload auto set on the first jump); loops play gapless in Web
-  Audio from /api/loop (`web._render_loop`: ffmpeg decode via `_cut`, edge fades and optional smoothing in numpy, f32 WAV; falls back to decoding the whole track). Tempo view
+  Audio from /api/loop (`web._render_loop`: ffmpeg decode via `_cut`, edge fades and optional smoothing in numpy, f32 WAV; falls back to decoding the whole track). A loop that starts before the audio does (an MP3's lead-in: Traktor's time 0 is `audio_offset` samples before the first decoded one) begins with that silence (`webwrite::loop_window`; until 2026-12-18 it was cut from the first sample, up to 51 ms late). Tempo view
   player (`deck_stretched`, /api/audio?bpm=, /api/loop?bpm=, /api/deck/stretch to start it): R3 from `source_bpm` (the
   view scan's) to the view's BPM, `stretch_parallel` (15 s pieces, 8 threads, 4 s lead-in, 30 ms equal-power
   crossfade: phases don't line up at the joins), Traktor's offset scaled in front, cached as FLAC with deck_audio's.

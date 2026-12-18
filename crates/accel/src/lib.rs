@@ -124,7 +124,7 @@ pub struct Config {
     /// The app's version: a new version checks every GPU again
     pub app_version: String,
     /// Where a line goes before a slow step that needs explaining (macOS deleted its compiled copy, so CoreML compiles
-    /// the model again): the app's job log. None: not said.
+    /// the model again; the GPU compared with the CPU) and after a long compile: the app's job log. None: not said.
     pub say: Option<fn(&str)>,
 }
 
@@ -398,8 +398,22 @@ fn coreml_open(model: &Model, sha: &str, cfg: &Config) -> Result<Session, String
         .map_err(s)?
         .commit_from_memory(model.bytes)
         .map_err(s)?;
-    e5rt_record(&record, since, t.elapsed().as_secs_f64(), &e5rt_caches());
+    let secs = t.elapsed().as_secs_f64();
+    e5rt_record(&record, since, secs, &e5rt_caches());
+    if let Some(say) = cfg.say.filter(|_| secs >= 10.0) {
+        say(&format!("  Compiled for this Mac's GPU in {}:{:02}; macOS keeps it for next time.", secs as u64 / 60, secs as u64 % 60));
+    }
     Ok(session)
+}
+
+/// This program has opened `model_id` on CoreML before (its record of macOS's compiled copy is there), so the next
+/// open doesn't compile it, unless macOS deleted that copy (`e5rt_gone` then says so). Off macOS: true.
+pub fn coreml_seen(model_id: &str) -> bool {
+    if !cfg!(target_os = "macos") {
+        return true;
+    }
+    let name = format!("e5rt-{}.txt", program());
+    std::fs::read_dir(coreml_root().join(model_id)).into_iter().flatten().flatten().any(|e| e.path().join(&name).is_file())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -447,13 +461,14 @@ fn e5_time(bundle: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// After a CoreML open: the bundles macOS finished during it (`.e5` written since `since`) and how long the open took,
-/// for `e5rt_gone` on the next open. An open that wrote none (it reused macOS's copy) leaves the record as it was.
+/// for `e5rt_gone` on the next open. An open that wrote none (it reused macOS's copy) leaves the record as it was; the
+/// first one writes it anyway (no bundles), so `coreml_seen` knows this program opened the model.
 /// Another program's or model's open at the same moment could add its bundles too: harmless, macOS deletes them all.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn e5rt_record(record: &Path, since: std::time::SystemTime, secs: f64, roots: &[PathBuf]) {
     let new: Vec<PathBuf> =
         e5rt_bundles(roots).into_iter().filter(|(_, t)| t.is_some_and(|t| t >= since)).map(|(p, _)| p).collect();
-    if !new.is_empty() {
+    if !new.is_empty() || !record.exists() {
         let mut text = format!("secs {secs:.0}\n");
         for p in new {
             text += &format!("{}\n", p.display());
@@ -754,6 +769,9 @@ fn try_gpu(model: &Model, dev: Device, sha: &str, cfg: &Config, cpu_ref: &mut Op
         return Ok((session, adapter, fp, m.snr_db, false));
     }
     // the check: the model's input on this device against the CPU
+    if let Some(say) = cfg.say {
+        say("  Comparing its stems on the GPU with the CPU's, on a short test sound…");
+    }
     let got = (model.check)(&mut session).map_err(|e| fail(format!("it failed on a test run: {e}")))?;
     if cpu_ref.is_none() {
         let mut cpu = open_cpu(model.bytes).map_err(|e| format!("the CPU didn't open for the check: {e}"))?;

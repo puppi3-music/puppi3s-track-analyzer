@@ -89,8 +89,10 @@ pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> ExitCode {
         "gpu" => gpu::command(ns),
         #[cfg(feature = "ffmpeg")]
         "stems-cache" => stemcache::command(ns),
+        #[cfg(feature = "ffmpeg")]
+        "stems-export" => stemexport::command(ns),
         #[cfg(not(feature = "ffmpeg"))]
-        "gpu" | "stems-cache" => not_built("decoder (FFmpeg)"),
+        "gpu" | "stems-cache" | "stems-export" => not_built("decoder (FFmpeg)"),
         #[cfg(not(feature = "tf"))]
         "clips-describe" | "analyze" | "scan" => not_built("TensorFlow"),
         _ => internal(), // argparse knows no other command
@@ -1899,6 +1901,9 @@ fn mixes(ns: &Namespace) -> R {
     if !matches!(get(ns, "transcode"), Json::Null) {
         return transcode::run(ns, &dirs);
     }
+    if !strings(ns, "recording").is_empty() {
+        return Err(Error::Py("SystemExit: --recording goes with --transcode: it makes files of a recording that isn't analysed yet.".into()));
+    }
     if truthy(ns, "peaks") {
         return peaks::run(ns, &dirs);
     }
@@ -2338,6 +2343,24 @@ mod gpu;
 #[cfg(feature = "ffmpeg")]
 #[path = "stemcache.rs"]
 mod stemcache;
+#[cfg(feature = "ffmpeg")]
+#[path = "stemexport.rs"]
+mod stemexport;
+#[cfg(feature = "ffmpeg")]
+use stemexport::{DjTool, dj_tools};
+
+/// A build without the decoder exports no stems.
+#[cfg(not(feature = "ffmpeg"))]
+pub(super) struct DjTool {
+    pub path: String,
+    pub source: String,
+    pub shift_ms: f64,
+}
+
+#[cfg(not(feature = "ffmpeg"))]
+fn dj_tools() -> Vec<DjTool> {
+    vec![]
+}
 
 #[path = "cues.rs"]
 mod cues;
@@ -2424,7 +2447,10 @@ fn scan_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
         return Err(Error::Py("SystemExit: Style models missing. Run `dj-track-analyzer setup` first.".into()));
     }
     let workers = match get(ns, "workers") { Json::Null => None, Json::Int(i) => Some(*i), _ => return internal() };
-    let exclude = strings(ns, "exclude");
+    #[allow(unused_mut)]
+    let mut exclude = strings(ns, "exclude");
+    #[cfg(feature = "ffmpeg")]
+    exclude.extend(stemexport::scan_skips()); // exported stems aren't tracks
     let nml = match get(ns, "nml") { Json::Str(s) => Some(s.clone()), _ => None };
     let csv = match get(ns, "csv") {
         Json::Str(s) if !s.is_empty() => PathBuf::from(crate::py_path(s)),
@@ -4460,7 +4486,11 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
 // ---- sync -------------------------------------------------------------------------------------------------------
 
 /// Colours you marked go before genres, which gives a track without a colour its predicted one.
-const SYNC_STEPS: [&str; 10] = ["tracks", "colours", "genres", "genre_picks", "keys", "hype", "cues", "grids", "crates", "samples"];
+const SYNC_STEPS: [&str; 11] = ["tracks", "colours", "genres", "genre_picks", "keys", "hype", "cues", "grids", "crates", "samples", "stems"];
+/// The playlist the sync's Stems step puts the DJ-tools exports in, in Traktor and Rekordbox
+pub(super) const STEMS_LIST: &str = "Track Analyzer stems";
+/// The Stems step's answer when there's nothing exported
+pub(super) const NO_STEMS: &str = "no DJ-tools stems exported yet (Export stems with the DJ tools profile makes them)";
 const SYNC_LAST: &str = "sync-last.json";
 const GRIDS_WRITTEN: &str = "grids-last-written.json";
 const GENRES_WRITTEN: &str = "genres-last-written.json";
@@ -4717,7 +4747,7 @@ fn sync_tracks(nml: Option<&str>, dry: bool, tracks: &[Known], relink: bool) -> 
         stats.push(("moved_but_ambiguous".into(), strs(&p.ambiguous[..p.ambiguous.len().min(20)])));
     }
     let ladds: Vec<library::tracks::Add> = adds.iter().map(|t| library::tracks::Add {
-        path: t.path.clone(), title: t.title.clone(), artist: t.artist.clone(), size: t.size.map(i128::from),
+        path: t.path.clone(), title: t.title.clone(), artist: t.artist.clone(), size: t.size.map(i128::from), ..Default::default()
     }).collect();
     let e = library::tracks::edit(&text, &moves, &ladds, &sc.vols)?;
     if !e.no_volume.is_empty() {
@@ -5088,6 +5118,71 @@ fn sync_samples(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, Err
     }
 }
 
+/// The sync's Stems step (2.1 stems, Phase 4): the files the DJ-tools export wrote that Traktor hasn't got, added to
+/// the collection and to the "Track Analyzer stems" playlist. Each takes its track's key, tempo and beat grid from the
+/// track's entry, the grid moved by the two files' decoder offsets (`DjTool::shift_ms`), and is locked when it has a
+/// tempo and a grid: Traktor's analysis would make a grid of its own from an acapella's or a drum loop's beats.
+fn sync_stems(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, Error> {
+    let files = dj_tools();
+    if files.is_empty() {
+        return tk::exit(NO_STEMS);
+    }
+    let path = tk::find_collection(nml)?;
+    tk::refuse_if_tempo_view(&path)?;
+    let text = library::traktor::read_text(&path)?;
+    let sc = library::tracks::scan(&text)?;
+    let present: std::collections::HashSet<&str> = sc.present.iter().map(String::as_str).collect();
+    let todo: Vec<&DjTool> = files.iter().filter(|f| !present.contains(library::text::nfc(&f.path).as_str())).collect();
+    if todo.is_empty() {
+        return tk::exit(format!("every DJ-tools stem is in Traktor already ({})", files.len()));
+    }
+    let stamp = library::localtime::local(library::localtime::now()).map_or(String::new(), |tm| {
+        let [y, mo, d, h, mi, s] = library::localtime::fields(&tm);
+        format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}")
+    });
+    let mut adds = vec![];
+    for f in &todo {
+        let tag = tags::TagFile::open(Path::new(&f.path), true).ok().flatten();
+        let get = |k: &str| tag.as_ref().and_then(|t| t.get(k)).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let c = match library::tracks::entry_at(&text, &f.source) {
+            Some(e) => library::tracks::copied(e, f.shift_ms)?,
+            None => library::tracks::Copied::default(),
+        };
+        adds.push(library::tracks::Add {
+            path: f.path.clone(), title: get("title"), artist: get("artist"), size: std::fs::metadata(&f.path).ok().map(|m| m.len() as i128),
+            attrs: if c.grid { library::tracks::lock_attrs(&stamp) } else { vec![] }, info: c.info, body: c.body,
+        });
+    }
+    let e = library::tracks::edit(&text, &[], &adds, &sc.vols)?;
+    // of the ones that went in (not those on a drive Traktor has no tracks from): locked, and left without a grid
+    let went_in = || adds.iter().filter(|a| !e.no_volume.contains(&a.path));
+    let locked = went_in().filter(|a| !a.attrs.is_empty()).count();
+    let bare: Vec<String> = went_in().filter(|a| a.attrs.is_empty()).map(|a| library::write::path_name(&a.path).to_string()).collect();
+    let mut stats: Vec<(String, Json)> = vec![
+        ("collection".into(), Json::Str(path.display().to_string())),
+        ("added".into(), Json::Int(e.added as i64)),
+        ("locked".into(), Json::Int(locked as i64)),
+    ];
+    let mut note = format!("Each stem gets its track's key, tempo and beat grid, locked so Traktor's analysis keeps them; \
+        they go in the playlist \"{STEMS_LIST}\".");
+    if !bare.is_empty() {
+        note += &format!(" {} without a grid to copy (the track isn't in Traktor, or has no grid there): Traktor analyses {}, \
+            so check {} grid{}: {}.", bare.len(), if bare.len() == 1 { "it" } else { "them" }, if bare.len() == 1 { "its" } else { "their" },
+            if bare.len() == 1 { "" } else { "s" }, bare.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
+    }
+    stats.push(("note".into(), Json::Str(note)));
+    if !e.no_volume.is_empty() {
+        stats.push(("left_for_traktor".into(),
+                    Json::Str(format!("{} on a drive Traktor has no tracks from yet: add them in Traktor", e.no_volume.len()))));
+    }
+    if e.added == 0 {
+        return tk::exit(format!("the DJ-tools stems are on a drive Traktor has no tracks from yet: add them in Traktor ({})", e.no_volume.len()));
+    }
+    let (new, _, _) = library::tracks::into_playlist(&e.text, STEMS_LIST, &e.keys, "stems")?;
+    tk::save(&path, &text, &new, &mut stats, dry, tk::BACKUP_PREFIX)?;
+    Ok(stats)
+}
+
 /// Why a backup made over a tempo view that has been switched back since isn't put back.
 const OVER_A_VIEW: &str = "Not undone: the newest backup was made while a tempo view was loaded, and that view has been switched back \
     since. It would put the view's genres, colours and hype in again. Nothing was changed.";
@@ -5401,7 +5496,8 @@ fn sync(ns: &Namespace, note: &dyn Fn()) -> R {
                         _ => vec![],
                     })
                 }
-                _ => sync_samples(nml, dry),
+                "samples" => sync_samples(nml, dry),
+                _ => sync_stems(nml, dry),
             };
             let mut r = match r {
                 Ok(r) => r,

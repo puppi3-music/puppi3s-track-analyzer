@@ -68,6 +68,8 @@
   <li><a href="#cues">Cue points like mine</a></li>
   <li><a href="#grids">Fix my beat grids</a></li>
   <li><a href="#make-stems">Make stems for my tracks</a></li>
+  <li><a href="#export-stems">Export stems for Ableton</a></li>
+  <li><a href="#dj-stems">Stems for any DJ app</a></li>
   <li><a href="#stems">Traktor lost my stems</a></li>
   <li><a href="#check-key">Check a key by ear</a></li>
   <li><a href="#genres">Give my tracks genres</a></li>
@@ -123,7 +125,7 @@
 <p>Until you're set up, a strip under the tabs shows the steps, about how long the next one takes, and a button for it: <b>Models → Traktor's collection → Scan your music → Sync into Traktor</b>. Follow it and you need nothing else; <b>×</b> hides it.</p>
 <p>For the rest, work down the Setup tab. Each step shows whether it's done, what it needs, and the command it runs. The steps below are in the page's order, named as a fresh install shows them.</p>
 <ul>
-  <li><b>Download the analysis models:</b> press <b>Download</b>, once: about 360 MB of models, and TensorFlow, which runs them (209 MB on a Mac, 114 MB on Linux, 79 MB on Windows). To hear what plays in each loop idea (drums, bass, synths, vocals), download SC-Former too (50 MB, MIT licence): <b>Download SC-Former</b> under <b>Stems on the GPU</b>, in Extra tools. <b>Add your SW file…</b> there is for <a href="commands/library.html#gpu">a model you need your own file for</a>: Best+ stems use it.</li>
+  <li><b>Download the analysis models:</b> press <b>Download</b>, once: about 360 MB of models, and TensorFlow, which runs them (209 MB on a Mac, 114 MB on Linux, 79 MB on Windows). To hear what plays in each loop idea (drums, bass, synths, vocals), download SC-Former too (50 MB, MIT licence): <b>Download SC-Former</b> under <b>Stems on the GPU</b>, in Extra tools. <b>Download SW…</b> there fetches <a href="commands/library.html#gpu">BS-RoFormer SW</a> (699 MB, from its uploader's page; no licence given) for Best+ stems.</li>
   <li><b>DJ app:</b> pick <b>Traktor</b> or <b>Rekordbox</b>.
   <ul>
     <li><b>Rekordbox:</b> its library (<code>master.db</code>) is found by itself, or pick it with <b>Browse…</b>. Everything this guide says about Traktor then works the same in Rekordbox: quit Rekordbox before writing, and its 8 colours stand in for Traktor's 7.</li>
@@ -212,7 +214,7 @@
 </div>
 
 <h3 id="sync" class="task">Everything into my DJ app</h3>
-<p>Write genres, colours, hype, approved cues and the rest in one go, with one undo.</p>
+<p>Write genres, colours, hype, approved cues, the <a href="#dj-stems">stems you exported as DJ tools</a> and the rest in one go, with one undo.</p>
 <p class="glance"><span><b>Needs</b> <a href="#first">a first scan</a>, your DJ app closed</span> <span><b>Undo</b> yes, until the DJ app saves again</span></p>
 <div class="side">
 <ol class="do">
@@ -345,7 +347,7 @@
 <div class="side">
 <ol class="do">
   <li>Once: on the Setup tab, press <b>Learn your cue points</b>, then <b>Listen to the other tracks</b> so they get suggestions too.</li>
-  <li>Open a track and go to <b>Cues and phrases</b>. Your cues are on top, the suggested ones below.</li>
+  <li>Open a track and go to <b>Player, cues and stems</b>. Your cues are on top, the suggested ones below.</li>
   <li>Press <b>▶ Play</b> or any pad to hear them.</li>
   <li>Tick the cues and loops you want (they're listed in the order they play), then press <b>Approve ticked</b>. This writes nothing yet, so you can do more tracks first.</li>
   <li>Quit Traktor and press <b>Write to Traktor…</b> in the panel or at the top of the Tracks tab. It lists what will change first, then writes.</li>
@@ -353,7 +355,7 @@
 <figure class="shot">
   <div class="crop"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="img/cues-dark.png">
-    <img src="img/cues-light.png" alt="The left half of a track's Cues and phrases section: the Play button, a row of pads each for your own cues, the suggested cues and the loop ideas, and the waveform with your cues above it and the suggested ones below">
+    <img src="img/cues-light.png" alt="The left half of a track's Player, cues and stems section: the Play button, a row of pads each for your own cues, the suggested cues and the loop ideas, and the waveform with your cues above it and the suggested ones below">
   </picture></div>
   <figcaption>A track's own cues on top of the waveform, the suggested ones below it. Every pad plays. (Track names in these pictures are made up.)</figcaption>
 </figure>
@@ -455,11 +457,11 @@
 </div>
 
 <h3 id="make-stems" class="task">Make stems for my tracks</h3>
-<p>Split tracks into stems (drums, bass, vocals, the rest) once and keep them, losslessly. They add up to the track exactly and sit at its exact time. Loop parts use them now; stem files for your DJ app come next.</p>
-<p class="glance"><span><b>Needs</b> a stems model: SC-Former or SubRoformer (Setup tab, <b>Stems on the GPU</b>, <b>Download</b>)</span> <span><b>Time</b> Fast: about 7 s per minute of audio; Best: about 45 s (an M1 Pro's GPU; the CPU takes about 5 times as long)</span> <span><b>Undo</b> <b>Clear…</b> on the Setup tab</span></p>
+<p>Split tracks into stems (drums, bass, vocals, the rest) once and keep them, losslessly. They add up to the track exactly and sit at its exact time. Loop parts, <a href="#export-stems">exports</a> and the track's player use them.</p>
+<p class="glance"><span><b>Needs</b> a stems model: SC-Former or SubRoformer (Setup tab, <b>Stems on the GPU</b>, <b>Download</b>), or stems Traktor already has</span> <span><b>Time</b> Fast: about 7 s per minute of audio; Best: about 45 s (an M1 Pro's GPU; the CPU takes about 5 times as long)</span> <span><b>Undo</b> <b>Clear…</b> on the Setup tab</span></p>
 <ol class="do">
   <li>On the Tracks tab, tick the tracks, then press <b>Make stems…</b> in the bar under the list. For every scanned track, press <b>Make for all scanned tracks…</b> under <b>Stems cache</b> on the Setup tab instead.</li>
-  <li>Pick the quality: <b>Fast</b> (SC-Former) or <b>Best</b> (SubRoformer, cleaner). On the Full page, <b>Best+</b> is BS-RoFormer SW from your own file (6 stems: guitar and piano too), once you've added it.</li>
+  <li>Pick the quality: <b>Fast</b> (SC-Former) or <b>Best</b> (SubRoformer, cleaner). On the Full page, <b>Best+</b> is BS-RoFormer SW (6 stems: guitar and piano too), once it's downloaded. <b>Traktor's</b> <a href="#make-stems-traktor">uses the stems Traktor already has</a>.</li>
   <li>The dialog says about how long it takes and how much disk it uses. Press <b>Make stems</b>. The bar at the top shows each track; tracks that have their stems already are skipped.</li>
 </ol>
 <div class="folds">
@@ -472,8 +474,63 @@
 <details id="make-stems-disk"><summary>Disk space</summary><div>
   <p>About 42 MB per minute of audio (4 stems), 63 MB with Best+'s 6. The cache keeps up to 50 GB; past that, the stems of the tracks used least recently go first (they're made again when asked for). Change the limit under <b>Stems cache</b>, or press <b>Move folder…</b> to keep them on another drive. A batch that would leave the drive with less than 15 GB free isn't started: below about 12 GB a Mac starts deleting files it may, CoreML's compiled models among them.</p>
 </div></details>
+<details id="make-stems-hear"><summary>Hear them</summary><div>
+  <p>Open the track's panel: once it has stems, its player has <b>play stems</b> and a button per stem. Click one to mute it, <b>S</b> to hear it alone; loops play the same way. With <b>at 145 BPM</b> on, the stems play at that tempo too, with key lock: they're stretched as they play, so they take a few seconds to start, and again after a jump.</p>
+  <p>Under the buttons, a line says who made the stems and when: this app, with the quality and model, or for Traktor's the app that made the file (NUO Stems with its version, or Traktor). <b>Remake…</b> makes them again with one of this app's models, and offers only the qualities whose stems would take their place: the player uses Best+, then Best, then Traktor's, then Fast. If Traktor itself has lost its link to the stem file (the track's file changed since), the line says so, and <b>Check and repair…</b> takes you to the Setup tab's <b>Stem links in Traktor</b>. When a track has no stems, the player says why: Traktor's stem doesn't fit it (made from another version), several of Traktor's stem files could be its own, or Traktor marks it as having stems and none is there.</p>
+</div></details>
+<details id="make-stems-traktor"><summary>Stems Traktor already has</summary><div>
+  <p>If Traktor made stems for a track (its own, or NUO Stems' made for it), pick <b>Traktor's</b> in the dialog and press <b>Use Traktor's stems</b>: each is lined up with its track by its sound, a second or two per track and with no stems model, and read where it is: nothing is copied, no disk is used, and Traktor's files aren't changed. The player, loop parts and exports then use them. They're AAC inside Traktor's file, so they add up to the track only approximately; Fast or Best make ones that add up exactly. Tracks without a stem file in Traktor are skipped, and the dialog says how many. When Traktor makes a track's stems again, line it up again. You don't have to do this first: when you open a track that Traktor has stems for, its player lines them up by itself (a second or two, once).</p>
+  <p>A track with stems of several kinds uses the best: Best+, then Best, then Traktor's, then Fast. Making Fast stems never pushes Traktor's aside.</p>
+</div></details>
 <details id="make-stems-cli"><summary>From the command line</summary><div>
   <p><code>dj-track-analyzer stems-cache --make --playlist "Friday" --quality best</code>; see <a href="commands/library.html#stems-cache">stems-cache</a>.</p>
+</div></details>
+</div>
+
+<h3 id="export-stems" class="task">Export stems for Ableton</h3>
+<p>Write a track's stems as files to remix it, or to play it in parts in a DAW or a stem player. Lossless ones add up to the track exactly.</p>
+<p class="glance"><span><b>Needs</b> a stems model, as for <a href="#make-stems">making stems</a> (stems not made yet are made first), or stems Traktor already has</span> <span><b>Time</b> a few seconds per track once its stems are made</span> <span><b>Undo</b> <b>Undo last export</b></span></p>
+<ol class="do">
+  <li>On the Tracks tab, tick the tracks and press <b>Export stems…</b> in the bar under the list, or press <b>Export…</b> at <b>Stems</b> in a track's panel.</li>
+  <li>Pick what to write: <b>Ableton Live: a folder per track</b> (every stem, 32-bit float WAV), <b>Four stems</b> (drums, bass, music, vocals) or <b>Every stem the model makes</b>.</li>
+  <li>The dialog shows the first track's file names, how much disk it all takes and where it goes. Press <b>Export</b>.</li>
+  <li>In Live, drag a track's folder into the Arrangement: the stems start together and play the track back as it is.</li>
+</ol>
+<div class="folds">
+<details id="export-stems-format"><summary>Format and names</summary><div>
+  <p>Each profile has a lossless format (FLAC, WAV or AIFF) and a smaller one. On the Full page you can pick any format: ALAC, and the lossy AAC, MP3 and Opus with their bit rate, which add up to the track only approximately. Also there: 44.1 kHz instead of the track's own rate, and the names' template, such as <code>{artist} - {title} - {bpm} - {camelot} - {stem}</code>. Each file is tagged with the track's artist, title, genre, BPM, key and cover.</p>
+</div></details>
+<details id="export-stems-traktor"><summary>Stems Traktor already has</summary><div>
+  <p>If Traktor made stems for a track (its own, or NUO Stems' made for it), pick <b>Traktor's</b> at <b>Stems</b> in the dialog: those are written out, so nothing is made and no stems model is needed. The app finds each track's stem file in Traktor's stems folder and lines it up with the track by its sound, so the files start exactly with it. They're AAC inside Traktor's file, so they add up to the track only approximately. A track without one is skipped: pick <b>Fast</b> or <b>Best</b> for it.</p>
+</div></details>
+<details id="export-stems-where"><summary>Where they go</summary><div>
+  <p>Into <code>Music/Track Analyzer Stems</code> in your home folder, a subfolder per profile. <b>Change…</b> at <b>Exports go to</b> under <b>Stems cache</b> on the Setup tab picks another folder; on the Full page, <b>Elsewhere…</b> in the dialog picks one for this export only. A scan leaves these folders out, so stems don't become tracks of their own in your library.</p>
+</div></details>
+<details id="export-stems-again"><summary>Exporting again, and undo</summary><div>
+  <p>Exporting a track again replaces the files the app wrote for it. A file with the same name that the app didn't write is never replaced: that track is skipped, and the job says why. <b>Undo last export</b> in the dialog (or <b>Undo it…</b> at <b>Last export</b> on the Setup tab) deletes the files the last export wrote, except any changed since, and the folders it made once they're empty. Each earlier export can be undone after it, one at a time.</p>
+</div></details>
+<details id="export-stems-cli"><summary>From the command line</summary><div>
+  <p><code>dj-track-analyzer stems-export --playlist "Friday" --profile ableton</code>; see <a href="commands/library.html#stems-export">stems-export</a>.</p>
+</div></details>
+</div>
+
+<h3 id="dj-stems" class="task">Stems for any DJ app</h3>
+<p>An acapella, an instrumental, drums + bass and a drumless version of a track, as tracks in your DJ app, with the track's BPM and key, and in Traktor its beat grid.</p>
+<p class="glance"><span><b>Needs</b> a stems model, your DJ app closed for the last step</span> <span><b>Undo</b> <b>Undo last export</b> for the files, <b>Undo sync…</b> for the DJ app</span></p>
+<ol class="do">
+  <li>Press <b>Export stems…</b> as for <a href="#export-stems">Ableton</a> and pick <b>DJ tools</b>. They're written as AIFF, which older Pioneer players play too (they don't play FLAC).</li>
+  <li>Quit your DJ app. On the Setup tab, press <b>Preview…</b> at <b>Sync everything</b>: the <b>Stems</b> step lists the files your DJ app doesn't have yet. Press <b>Write it</b>.</li>
+  <li>In your DJ app they're in a playlist called <b>Track Analyzer stems</b>.</li>
+</ol>
+<div class="folds">
+<details id="dj-stems-grid"><summary>Beat grids</summary><div>
+  <p><b>Traktor</b>: each file gets the track's grid, BPM and key, and is locked, so Traktor's analysis doesn't make a new grid from an acapella's or a drum loop's beats. A track that has no grid in Traktor gives its stems none, and the preview names them: check their grids. <b>Rekordbox</b>: each file gets the track's BPM and key, and Rekordbox makes the grid when it analyses it. An acapella's grid can come out wrong, so check those, and set the grid by hand where it's off.</p>
+</div></details>
+<details id="dj-stems-apps"><summary>Rekordbox's, Serato's and Engine DJ's own stems</summary><div>
+  <p>Rekordbox (its STEMS mode) and Serato DJ Pro (Serato Stems) split a track into stems live on the deck, and Engine DJ (4.2 and later) makes its own on the computer. None of them reads stem files, so exported stems play in them as tracks of their own, which is what DJ tools are for: an acapella over another track, say. Traktor's own stem decks read <code>.stem.mp4</code> files, which the analyzer doesn't write yet.</p>
+</div></details>
+<details id="dj-stems-lossy"><summary>MP3 or AAC</summary><div>
+  <p>On the Full page you can export the DJ tools as MP3 or AAC to save space. An MP3 starts a little later in Traktor than the track it came from (about 50 ms, the encoder's lead-in); the Stems step moves the grid by that much, so the beats still line up.</p>
 </div></details>
 </div>
 
@@ -998,10 +1055,12 @@
 <tr><td><code>tools/</code></td><td>Tools the app installed itself (Rubber Band on Windows)</td></tr>
 <tr><td><code>art/</code></td><td>Small copies of your tracks' covers, for the page's lists. Safe to delete: they're made again as they're shown</td></tr>
 <tr><td><code>deck-audio/</code>, <code>uploads/</code></td><td>Temporary: audio for the page's player, and a mix dropped on the page while it's analysed. Safe to delete</td></tr>
+<tr><td><code>stems/</code></td><td>The stems cache: each track's stems, made once (<b>Move folder…</b> on the Setup tab keeps it elsewhere). Deleting a track's folder only means making its stems again</td></tr>
+<tr><td><code>stems-exports.json</code></td><td>The last 20 stem exports, for <b>Undo last export</b>, and the DJ tools written, for the sync's <b>Stems</b> step</td></tr>
 </tbody></table></div>
 <p>Traktor backups sit next to <code>collection.nml</code> in <code>~/Documents/Native Instruments/Traktor &lt;version&gt;/</code> (Windows: <code>Documents\Native Instruments\Traktor &lt;version&gt;\</code>), named <code>collection.nml.before-track-analyzer-&lt;date-time&gt;</code> (for set and crate playlists: <code>collection.nml.before-set-&lt;date-time&gt;</code>).</p>
 <p><b>Old Traktor backups</b> stay until you say how many to keep: on the Setup tab, press <b>Tidy up…</b> at <b>Old backups of Traktor's collection</b> (it's there once there are more than 10 of a kind). It shows how many would go and how much space they take. After that, every write keeps the newest 10 (or 20, or 50) of each kind by itself, and the ones the last sync's undo needs. <b>Change…</b> on the same row picks another number, or <b>all of them</b>. Rekordbox's and Lexicon's backups always keep the newest 10.</p>
-<p>A mix analysed on the page is saved as a <code>.json</code> in the Mixes tab's folder (normally the data folder's <code>logs/</code>).</p>
+<p>A mix analysed on the page is saved as a <code>.json</code> in the Mixes tab's folder (normally the data folder's <code>logs/</code>). Exported stems go in <code>Music/Track Analyzer Stems</code> in your home folder, or the folder chosen on the Setup tab.</p>
 <p>A track is only re-analysed if the file's audio changes, or it moves or gets renamed. Tagging, by this app or another tagger, doesn't count.</p>
 
 <h2 id="trouble">When something goes wrong</h2>

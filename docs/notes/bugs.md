@@ -380,6 +380,43 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   Test: page_setup.rs `own_stems_model`.
 - **A test that looks for an upload's copy right after its job** (2026-12-17, test only): the job is shown as ended
   just before `after_job` deletes the copy, so wait for it to go (`copy_gone` in `own_stems_model`).
+- **A loop at the very start of an MP3 was cut late** (fixed 2026-12-18; 1.x too): the DJ app's time starts before an
+  MP3's decoded audio does (`grids::audio_offset`: 47 to 51 ms). `render_loop` (the player's loop clip, a saved loop)
+  clamped a start in that lead-in to the audio's first sample, so the loop held what plays up to 51 ms later, and
+  didn't line up with the track's stems (2,257 samples apart on a test collection's 44.1 kHz MP3s, measured through
+  `/api/loop` with and without `stem`). It starts with that much silence now (`webwrite::loop_window`), as the
+  player's audio, the waveform and the stems do. Loop parts had the same case: an idea that starts in the lead-in
+  gave an empty window (a negative Python slice start counts from the end), every level NaN; `parts::window` puts the
+  silence first, for parts separated now and from kept stems. Anything that turns the DJ app's time into samples must
+  allow for a time before sample 0. Tests: webwrite.rs `a_loop_before_the_audio_starts_with_silence`, parts.rs
+  `numpy_round_and_slices`, `parts_from_cached_stems`.
+- **`colors apply` refused a loaded tempo view only after its scan** (fixed 2026-12-18): the refusal came from the sync
+  at the end, after the scan of new and changed files (7 minutes on a test collection where a sync tool had touched
+  440 files' dates). What the scan reads is read first, and its refusal is returned then (`colorapply::run`). Checked by
+  audit-sync's `locks` (the step's time).
+- **Bug check of the stems exports and the player's stems** (2026-12-18, 2.1 stems, before any release). Keep each:
+  - a long artist and title cut the stem's name off the file names, so a track's files had one name ("put {stem} in
+    it"): the title, then the artist, is cut to leave room (`export::fitted`); a template whose own text leaves none
+    says it's too long. Tests: export.rs `names_from_the_template`, stems_export.rs `stems_export_command`.
+  - stems weren't found after a tag write or a touched date (the audio id was remembered per size and date, and only
+    Make stems read the file again): `Cache::remembered_audio_id` reads a file once more when its path had an id
+    before; a path never seen is not read. The player, loop parts and the export's plan use it. Tests: stems
+    tests/make.rs `tracks_into_the_cache`, stems_export.rs `stems_export_command` (the plan after a touch).
+  - a track that failed or was stopped left the folders made for it (`stemexport::unmake`); a relative `to` was taken
+    by the page's plan and `--to` kept relative in the run's record (read from another folder later): both are full
+    paths now; the dialog's Names error said `--template` (`Asked::check`'s `names`).
+  - the player kept the old stems' loop clips and stretched pieces after stems were made again with the same model:
+    their keys hold when the stems were made (deck.js's clip key, `Found::version` in `stem_stretched`'s pieces), and
+    the stems row is drawn again after an export, a stem repair, its undo or a trash (`jobEnded`).
+  - Export stems' "made first, about …" was 60 times too long (minutes × 60 × seconds per minute of audio), which
+    also asked the battery question for a single track. Both stems dialogs now take the time from one function
+    (`stemsSecs`; `need_minutes` is in minutes). Test: `web-tests/jobs.test.mjs` ("the stems dialogs' time").
+  - a playlist or a names template that starts with "-" was read as an option by the job's command line ("expected
+    one argument"): `--playlist=…` and `--template=…` in one argument, as `--to=` and `--mix=` already were. Free
+    text from the page never goes in as an argument of its own. Test: library jobs.rs (`--warm-up--`).
+  - smaller ones: `Cache::clear` could underflow when another process added stems meanwhile; "Stopped: N of M tracks
+    have their stems" counted the failed ones; `stems-speed.json` was written in place (now a temporary file and a
+    rename); the sync's Stems step counted as locked the stems it couldn't add (a drive Traktor has no tracks from).
 - Rust rewrite stage 14-3c-3c: `rekordbox.histories` set each play's length before leaving out the rows without a
   start time (`created_at`), so a play whose next row had none got 0 seconds (and the play before a last row without
   one never got its 420 s): `analyze --tracklist` with Rekordbox chosen never placed it. The plays without a start are
