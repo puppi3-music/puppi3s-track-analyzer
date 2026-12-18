@@ -360,6 +360,36 @@ pub fn lower_priority() {
     }
 }
 
+/// The bytes free for this user on the drive holding `path` (the nearest folder of it that exists); None when the
+/// system won't say. macOS: without the purgeable space it could free (what it frees when the disk is nearly full).
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+pub fn free_bytes(path: &Path) -> Option<u64> {
+    let mut p = path;
+    while !p.exists() {
+        p = p.parent()?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: a NUL-terminated path and a statvfs to fill
+        (unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0).then(|| st.f_bavail as u64 * st.f_frsize as u64)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetDiskFreeSpaceExW(dir: *const u16, free_to_caller: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+        }
+        let w: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+        let mut free = 0u64;
+        // SAFETY: a NUL-terminated wide path; the other two counts may be null
+        (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0).then_some(free)
+    }
+}
+
 /// Python's KeyboardInterrupt left uncaught (Ctrl-C, or Stop on the page): what's done is saved, exit 130. In a job,
 /// jobs.py's "Stopped." line.
 pub fn exit_interrupted() -> ! {

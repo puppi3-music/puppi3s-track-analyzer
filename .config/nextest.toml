@@ -12,6 +12,7 @@ filter = """package(app) & (
   | (binary(collection_write) & test(=write_into_traktor_and_undo))
   | (binary(rekordbox_grids) & test(=grid_fix_page_side_for_rekordbox))
   | (binary(rekordbox_write) & test(=refuses_while_rekordbox_runs))
+  | (binary(stems_cache) & test(=waits_while_traktor_is_open))
 )"""
 test-group = "alone"
 threads-required = "num-test-threads"

@@ -570,6 +570,7 @@ async function pageTracks(main, open) {
       <button data-csv data-tip="Save them as a spreadsheet file">Export CSV</button>
       ${guessed.length && !native ? `<button data-accept data-tip="${plural(guessed.length, "selected colour")} guessed by the app: they're right, learn from them">Guessed colours are right (${guessed.length})</button>` : ""}
       ${native ? `<button data-again data-tip="Listen to them again: BPM, key, genre, mood, colour, hype and loudness. What you set by hand stays, and nothing is written to ${DJ()} or the files">Reanalyse</button>` : ""}
+      ${native ? `<button data-stems data-tip="Split them into stems (drums, bass, vocals, the rest) and keep them: made once, used by loop parts and, later, stem files">Make stems…</button>` : ""}
       <button data-hold aria-haspopup="menu" aria-expanded="false" data-tip="Keep their genre or colour as it is when writing to files, ${DJ()} or Lexicon">Hold ▾</button>
       <button data-clear>Clear selection</button><span class="small muted" id="selmsg"></span></div>`;
     stack();  // a phone: it sits above the tray and the tab bar
@@ -600,6 +601,7 @@ async function pageTracks(main, open) {
       ["Release genre", () => held("genre", false)], ["Release colour", () => held("colour", false)]]);
     box.querySelector("[data-copy]").onclick = () => copyTracks(ticked());
     box.querySelector("[data-again]")?.addEventListener("click", () => reanalyse(ticked()));
+    box.querySelector("[data-stems]")?.addEventListener("click", () => makeStemsDialog({ tracks: ticked() }));
     box.querySelector("[data-csv]").onclick = () => saveCsv(ticked());
     box.querySelector("[data-colour]")?.addEventListener("click", e => { const list = ticked();
       smallMenu(e.currentTarget, [...COLOURS.map(c => [c, () => setColours(list, c), c]),

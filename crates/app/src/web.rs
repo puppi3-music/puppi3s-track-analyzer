@@ -425,6 +425,8 @@ pub fn routes() -> Vec<Route> {
         r("/api/stems", false, G(crate::native::stems::check_route)),
         r("/api/dj-app", true, S(ww::set_dj_app)),
         r("/api/gpu/device", true, S(ww::set_gpu_device)),
+        r("/api/stems/settings", true, S(ww::set_stems_cache)),
+        r("/api/stems/pick-folder", true, S(ww::pick_stems_folder)),
         r("/api/rekordbox/database", true, S(ww::set_rekordbox_database)),
         r("/api/to-learn", false, G(w::to_learn)),
         r("/api/genres/traktor", false, G(w::genres_traktor)),

@@ -234,6 +234,52 @@ fn reanalyse(o: &[(String, Json)]) -> Result<Vec<String>> {
     Ok(a)
 }
 
+/// stems_make: the tracks picked (`paths`), a playlist or `all`, at a quality, with the Full options (overlap,
+/// add-up off).
+fn stems_make(o: &[(String, Json)]) -> Result<Vec<String>> {
+    let mut a = s(&["stems-cache", "--make"]);
+    let q = str_or_empty(o, "quality")?;
+    if !q.is_empty() {
+        if !["fast", "best", "best+"].contains(&q.as_str()) {
+            return value_err("quality must be fast, best or best+".into());
+        }
+        a.extend(["--quality".into(), q]);
+    }
+    match get(o, "overlap") {
+        Json::Int(n) if (1..=8).contains(n) => a.extend(["--overlap".into(), n.to_string()]),
+        Json::Null => {}
+        _ => return value_err("overlap must be 1 to 8".into()),
+    }
+    if truthy(get(o, "no_add_up")) {
+        a.push("--no-add-up".into());
+    }
+    let pl = str_or_empty(o, "playlist")?;
+    if truthy(get(o, "all")) {
+        a.push("--all".into());
+    } else if !pl.is_empty() {
+        a.extend(["--playlist".into(), pl]);
+    } else {
+        let v = get(o, "paths");
+        let mut n = 0;
+        for p in if truthy(v) { iterate(v)? } else { vec![] } {
+            let Json::Str(p) = p else { return value_err("paths must be file names".into()) };
+            if !is_abs(&p) {
+                return value_err(format!("Not a full path: {p}"));
+            }
+            a.push(p);
+            n += 1;
+        }
+        if n == 0 {
+            return value_err("Pick the tracks to make stems for".into());
+        }
+        // a Windows command line holds 32,767 characters
+        if WIN && a.iter().map(|x| x.encode_utf16().count() + 3).sum::<usize>() > 30_000 {
+            return value_err("Too many tracks at once for Windows: pick fewer, about 200 at a time, or a playlist".into());
+        }
+    }
+    Ok(a)
+}
+
 fn model_mode(o: &[(String, Json)]) -> Result<String> {
     let m = str_or_empty(o, "mode")?;
     if !["starter", "both", "mine", "auto"].contains(&m.as_str()) {
@@ -512,6 +558,11 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("own_model", "Add BS-RoFormer SW", false),
     ("own_check", "Check BS-RoFormer SW", false),
     ("own_remove", "Remove BS-RoFormer SW", false),
+    ("stems_make", "Make stems", false),
+    ("stems_resume", "Go on making stems", false),
+    ("stems_forget", "Forget the stopped stems", false),
+    ("stems_clear", "Clear the stems cache", false),
+    ("stems_folder", "Move the stems cache", false),
     ("tag", "Write genres into your files' tags", true),
     ("untag", "Put your files' original tags back", true),
     ("traktor", "Genres, colours and Smartlists into Traktor", true),
@@ -582,13 +633,24 @@ pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
         "install" => tool_install(o, ctx)?,
         "gpu_check" => s(&["gpu", "--check"]),
         "gpu_download" => match get(o, "model") {
-            Json::Str(m) if m == "scformer" => s(&["gpu", "--download", "scformer"]),
+            Json::Str(m) if m == "scformer" || m == "subroformer" => vec!["gpu".into(), "--download".into(), m.clone()],
             _ => return value_err("unknown model".into()),
         },
         "gpu_clear" => s(&["gpu", "--clear-cache"]),
         "own_model" => own_model(o)?,
         "own_check" => s(&["gpu", "--check-own"]),
         "own_remove" => s(&["gpu", "--remove-own"]),
+        "stems_make" => [stems_make(o)?, flag("run_anyway", "--run-anyway"), flag("on_battery", "--on-battery")].concat(),
+        "stems_resume" => [s(&["stems-cache", "--resume"]), flag("run_anyway", "--run-anyway"), flag("on_battery", "--on-battery")].concat(),
+        "stems_forget" => s(&["stems-cache", "--forget"]),
+        "stems_clear" => s(&["stems-cache", "--clear"]),
+        "stems_folder" => {
+            let p = str_or_empty(o, "path")?;
+            if !is_abs(&p) {
+                return value_err("Pick the folder for the stems cache (a full path)".into());
+            }
+            vec!["stems-cache".into(), "--folder".into(), p]
+        }
         "tag" => [s(&["tag"]), if get_true(o, "multi") { s(&["--multi"]) } else { vec![] }].concat(),
         "untag" => s(&["untag"]),
         "traktor" => [s(&["traktor"]), if get_true(o, "colours") { vec![] } else { s(&["--no-colors"]) },
@@ -844,8 +906,30 @@ mod tests {
         assert_eq!(build("gpu_clear", &none, &ctx(None, None)).unwrap(), ["gpu", "--clear-cache"]);
         let model = |m: &str| Json::Object(vec![("model".to_string(), Json::Str(m.into()))]);
         assert_eq!(build("gpu_download", &model("scformer"), &ctx(None, None)).unwrap(), ["gpu", "--download", "scformer"]);
-        assert!(build("gpu_download", &model("subroformer"), &ctx(None, None)).is_err(), "the page doesn't offer it yet");
+        assert_eq!(build("gpu_download", &model("subroformer"), &ctx(None, None)).unwrap(), ["gpu", "--download", "subroformer"]);
+        assert!(build("gpu_download", &model("sw"), &ctx(None, None)).is_err(), "the user's own file only");
         assert!(build("gpu_download", &none, &ctx(None, None)).is_err());
+        // the stems cache: tracks, a playlist or all; a quality and the Full options; Resume and the rest
+        let o = |v: Vec<(&str, Json)>| Json::Object(v.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
+        let abs = if WIN { "C:\\m\\a.mp3" } else { "/m/a.mp3" };
+        let paths = ("paths", Json::List(vec![Json::Str(abs.into())]));
+        assert_eq!(build("stems_make", &o(vec![paths.clone(), ("quality", Json::Str("best".into()))]), &ctx(None, None)).unwrap(),
+                   ["stems-cache", "--make", "--quality", "best", abs]);
+        assert_eq!(build("stems_make", &o(vec![("playlist", Json::Str("Friday".into())), ("overlap", Json::Int(4)), ("no_add_up", Json::Bool(true)),
+                                               ("run_anyway", Json::Bool(true))]), &ctx(None, None)).unwrap(),
+                   ["stems-cache", "--make", "--overlap", "4", "--no-add-up", "--playlist", "Friday", "--run-anyway"]);
+        assert_eq!(build("stems_make", &o(vec![("all", Json::Bool(true)), ("on_battery", Json::Bool(true))]), &ctx(None, None)).unwrap(),
+                   ["stems-cache", "--make", "--all", "--on-battery"]);
+        assert!(build("stems_make", &none, &ctx(None, None)).is_err(), "no tracks");
+        assert!(build("stems_make", &o(vec![paths.clone(), ("quality", Json::Str("sw".into()))]), &ctx(None, None)).is_err());
+        assert!(build("stems_make", &o(vec![paths, ("overlap", Json::Int(9))]), &ctx(None, None)).is_err());
+        assert!(build("stems_make", &o(vec![("paths", Json::List(vec![Json::Str("--all".into())]))]), &ctx(None, None)).is_err(), "full paths only");
+        assert_eq!(build("stems_resume", &none, &ctx(None, None)).unwrap(), ["stems-cache", "--resume"]);
+        assert_eq!(build("stems_clear", &none, &ctx(None, None)).unwrap(), ["stems-cache", "--clear"]);
+        assert_eq!(build("stems_forget", &none, &ctx(None, None)).unwrap(), ["stems-cache", "--forget"]);
+        let dir = if WIN { "D:\\Stems" } else { "/Volumes/X/Stems" };
+        assert_eq!(build("stems_folder", &o(vec![("path", Json::Str(dir.into()))]), &ctx(None, None)).unwrap(), ["stems-cache", "--folder", dir]);
+        assert!(build("stems_folder", &o(vec![("path", Json::Str("Stems".into()))]), &ctx(None, None)).is_err());
         let file = |p: &str| Json::Object(vec![("file".to_string(), Json::Str(p.into()))]);
         let me = std::env::current_exe().unwrap().display().to_string();
         assert_eq!(build("own_model", &file(&me), &ctx(None, None)).unwrap(), ["gpu", "--own-model", me.as_str()]);

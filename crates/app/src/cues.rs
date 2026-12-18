@@ -31,11 +31,28 @@ const DEMUCS_LEVELS: PartLevels = PartLevels { version: "parts-3", vocals: -20.0
 /// SC-Former lets more of the other sounds into its synth stem, so a faint one says less (docs/notes/stems.md, stage 2-4)
 const SCFORMER_LEVELS: PartLevels = PartLevels { version: "parts-4", vocals: -20.0, synth: -20.0, synth_bg: -24.0, rest: -20.0 };
 
+/// Parts measured on stems from the stems cache (stemcache.rs, 2.1 Phase 3), each model's apart: made from the whole
+/// track and added up, so not the same numbers as a loop separated alone. SC-Former's keep its levels; SubRoformer's and
+/// SW's separate as cleanly as Demucs and start from its levels (not measured on them yet: docs/notes/stems.md)
+const CACHE_SCFORMER_LEVELS: PartLevels = PartLevels { version: "parts-cache-scformer-1", ..SCFORMER_LEVELS };
+const CACHE_SUBROFORMER_LEVELS: PartLevels = PartLevels { version: "parts-cache-subroformer-p-1", ..DEMUCS_LEVELS };
+const CACHE_SW_LEVELS: PartLevels = PartLevels { version: "parts-cache-sw-1", ..DEMUCS_LEVELS };
+
 impl PartLevels {
     pub(super) fn of(model: super::parts::LoopModel) -> &'static PartLevels {
         match model {
             super::parts::LoopModel::ScFormer => &SCFORMER_LEVELS,
             super::parts::LoopModel::Demucs => &DEMUCS_LEVELS,
+        }
+    }
+
+    /// A track's: its cached stems' model's when it has some, else the loop model's.
+    pub(super) fn of_track(cached: Option<&super::parts::Cached>) -> &'static PartLevels {
+        match cached.map(|c| c.model) {
+            Some("sw") => &CACHE_SW_LEVELS,
+            Some("subroformer-p") => &CACHE_SUBROFORMER_LEVELS,
+            Some(_) => &CACHE_SCFORMER_LEVELS,
+            None => Self::of(loop_model()),
         }
     }
 
@@ -609,9 +626,8 @@ pub(super) fn parts_of(m: &Json, at: &PartLevels) -> Result<Json, Error> {
     Ok(Json::Object(o))
 }
 
-/// cues.parts_cached(p, ideas): {idea ms: its cached measurements}.
-fn parts_cached(p: &str, ideas: &[(f64, f64)]) -> Result<Vec<Option<Json>>, Error> {
-    let at = PartLevels::of(loop_model());
+/// cues.parts_cached(p, ideas): {idea ms: its cached measurements}, measured with `at` (PartLevels::of_track).
+fn parts_cached(p: &str, ideas: &[(f64, f64)], at: &PartLevels) -> Result<Vec<Option<Json>>, Error> {
     let keys: Vec<String> = ideas.iter().map(|(ms, len)| grids::sha1(&format!("{p}|{ms:.0}|{len:.0}|{}", at.version))).collect();
     let rows = grids::with_cache_db(|c| {
         c.execute("CREATE TABLE IF NOT EXISTS parts (k TEXT PRIMARY KEY, path TEXT, data TEXT)", &[])?;
@@ -635,9 +651,9 @@ fn parts_cached(p: &str, ideas: &[(f64, f64)]) -> Result<Vec<Option<Json>>, Erro
     ideas.iter().map(|(ms, _)| got.iter().find(|(m, _)| m == ms).map(|(_, j)| parts_of(j, at)).transpose()).collect()
 }
 
-/// cues.store_parts(p, l, m): an idea's measurements in cache.db's parts table.
-fn store_parts(p: &str, ms: f64, len_ms: f64, m: &Json) -> Result<(), Error> {
-    let k = grids::sha1(&format!("{p}|{ms:.0}|{len_ms:.0}|{}", PartLevels::of(loop_model()).version));
+/// cues.store_parts(p, l, m): an idea's measurements in cache.db's parts table, under `at`'s version.
+fn store_parts(p: &str, ms: f64, len_ms: f64, m: &Json, at: &PartLevels) -> Result<(), Error> {
+    let k = grids::sha1(&format!("{p}|{ms:.0}|{len_ms:.0}|{}", at.version));
     grids::with_cache_db(|c| {
         c.execute("CREATE TABLE IF NOT EXISTS parts (k TEXT PRIMARY KEY, path TEXT, data TEXT)", &[])?;
         c.execute("INSERT OR REPLACE INTO parts VALUES (?,?,?)", &[Value::Text(k), Value::Text(p.into()), Value::Text(pyjson::dumps(m))])?;
@@ -655,14 +671,17 @@ pub(super) fn loop_parts(a: &Active, path: &str, bpm: f64, grid_ms: f64, cancel:
         _ => vec![],
     };
     let pp = crate::py_path(path);
-    let todo: Vec<(f64, f64)> = if loop_parts_available() {
-        let got = parts_cached(&pp, &ideas)?;
+    // the track's stems from the stems cache when it has them (better parts), else separated now
+    let cached = super::parts::cached(&pp);
+    let at = PartLevels::of_track(cached.as_ref());
+    let todo: Vec<(f64, f64)> = if cached.is_some() || loop_parts_available() {
+        let got = parts_cached(&pp, &ideas, at)?;
         let have: Vec<f64> = ideas.iter().zip(&got).filter(|(_, g)| g.is_some()).map(|(i, _)| i.0).collect();
         ideas.iter().copied().filter(|i| !have.contains(&i.0)).collect()
     } else {
         vec![]
     };
-    super::parts::separate_parts(&pp, &todo, bpm, cancel, &mut |n, m| store_parts(&pp, todo[n].0, todo[n].1, &m))?;
+    super::parts::separate_parts(&pp, &todo, bpm, cached.as_ref(), cancel, &mut |n, m| store_parts(&pp, todo[n].0, todo[n].1, &m, at))?;
     let s = suggest(a, path, bpm, grid_ms, false, &[])?;
     Ok(Json::Object(vec![("loop_ideas".into(), field(&s, "loop_ideas").cloned().unwrap_or(Json::List(vec![])))]))
 }
@@ -838,7 +857,7 @@ pub(super) fn suggest(a: &Active, path: &str, bpm: f64, grid_ms: f64, measure_if
         let get = |o: &[(String, Json)], k: &str| o.iter().find(|(n, _)| n == k).and_then(|(_, v)| jnum(v)).unwrap_or(f64::NAN);
         if !ideas.is_empty() {
             let keys: Vec<(f64, f64)> = ideas.iter().map(|o| (get(o, "ms"), get(o, "len_ms"))).collect();
-            let parts = parts_cached(&pp, &keys)?;
+            let parts = parts_cached(&pp, &keys, PartLevels::of_track(super::parts::cached(&pp).as_ref()))?;
             for (o, pt) in ideas.iter_mut().zip(parts) {
                 let Some(pt) = pt else { continue };
                 let kick = field(&pt, "kick").and_then(jnum).unwrap_or(0.0) >= 0.5;

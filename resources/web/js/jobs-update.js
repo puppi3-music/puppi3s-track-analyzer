@@ -96,6 +96,75 @@ async function reanalyse(list) {
   const what = HISTORY.changed(was, now);
   toast(`✓ ${name} reanalysed: ${what.length ? esc(what.join(", ")) : "nothing changed"}.`, [], true);
 }
+// Make stems (stemcache.rs): the Tracks tab's selection, or the Setup tab's "all". The quality (Simple: Fast and Best;
+// Full: Best+ too, the overlap and the add-up step), what it would take (the tracks' minutes at the quality's speed on
+// this computer, and the disk), whether the DJ app is open (stems wait for it, track by track, unless made anyway) and
+// the battery (a long batch on battery is asked about first). Tracks with stems already are skipped by the job
+const aboutTime = s => s < 90 ? `${Math.max(5, Math.round(s / 5) * 5)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+async function makeStemsDialog(sel, count = 0) {
+  if (jobRunning()) return toast(`Wait for <b>${esc(JOB.job.label)}</b> to finish first.`);
+  let st; try { st = await getSetup(true); } catch (e) { return toast(esc(e.message)); }
+  const SC = st.stems_cache; if (!SC) return toast("Stems need the app's decoder, which this build doesn't have.");
+  const simple = SIMPLE(), Q = SC.qualities.filter(q => !simple || q.key !== "best+" || q.ready);
+  const tracks = sel.tracks || [], n = sel.all ? count : tracks.length;
+  const mins = sel.all ? null : tracks.reduce((a, t) => a + (t.duration_sec || 0), 0) / 60;
+  let running = false; try { running = (await api("app-running")).running; } catch { /* asked again by the job */ }
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
+  // the saved quality, unless its model has gone: then the first one that's ready
+  const first = (Q.find(q => q.key === SC.quality && q.ready) || Q.find(q => q.ready))?.key;
+  const pick = Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="sd-q" value="${esc(q.key)}" ${q.key === first ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="small muted">(${q.ready ? `${esc(q.model)}, ${q.stems} stems` : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ");
+  dlg.innerHTML = `<h3>Make stems for ${sel.all ? "every scanned track" : plural(n, "track")}</h3>
+    <div>Quality: ${pick}</div>
+    ${simple ? "" : `<div class="small" style="margin-top:6px"><label class="inline" data-tip="Chunks per window: more is slower and a little smoother">Overlap <select data-ov>${[1, 2, 3, 4].map(v => `<option ${v === 2 ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="inline" data-tip="The stems are made to add up to the track exactly; off keeps them as the model gives them"><input type="checkbox" data-addup checked> add up to the track</label></div>`}
+    <div class="small muted" data-est style="margin-top:8px"></div>
+    ${running ? `<div class="small" style="margin-top:6px"><b>${esc(DJ())} is open.</b> Stems wait for it to close, track by track, so your set isn't slowed down. <label class="inline"><input type="checkbox" data-anyway> make them now anyway</label></div>` : ""}
+    <div class="small" data-batt style="margin-top:6px" hidden></div>
+    <div class="filters" style="margin-top:12px"><button class="primary" data-go>Make stems</button><button data-close>Cancel</button><span class="small" data-msg role="status"></span></div>`;
+  const q = s => dlg.querySelector(s), go = q("[data-go]"), msg = q("[data-msg]");
+  const chosen = () => SC.qualities.find(x => x.key === q('input[name="sd-q"]:checked')?.value);
+  dlg.addEventListener("close", () => dlg.remove());
+  q("[data-close]").onclick = () => dlg.close();
+  const est = () => {
+    const c = chosen(), batt = q("[data-batt]");
+    go.disabled = !c?.ready;
+    if (!c) { q("[data-est]").textContent = "Download SC-Former or SubRoformer on the Setup tab (Stems on the GPU) first."; batt.hidden = true; return; }
+    const secs = mins == null ? null : mins * c.secs_per_minute, disk = mins == null ? null : mins * c.stems * SC.mb_per_stem_minute * 1e6;
+    q("[data-est]").textContent = (secs == null ? "The job says how long it takes before it starts. " : `About ${aboutTime(secs)} and ${mega(disk)} on disk at most. `)
+      + `Tracks that have their stems already are skipped. The cache keeps up to ${mega(SC.limit_gb * 1e9)}${SC.free != null ? `; the drive has ${mega(SC.free)} free` : ""}.`;
+    const long = SC.on_battery && (secs == null || secs > SC.battery_minutes * 60);
+    batt.hidden = !long;
+    if (long) {
+      const was = q("[data-onbatt]")?.checked;
+      batt.innerHTML = `<b>On battery.</b> ${secs == null ? "A batch this size takes a while" : `About ${aboutTime(secs)}`}: plug in, or <label class="inline"><input type="checkbox" data-onbatt ${was ? "checked" : ""}> go on on battery</label>`;
+      q("[data-onbatt]").onchange = est;
+      go.disabled = !q("[data-onbatt]").checked;
+    }
+  };
+  dlg.querySelectorAll('input[name="sd-q"]').forEach(r => r.onchange = est);
+  go.onclick = async () => {
+    const c = chosen(), ov = q("[data-ov]"), add = q("[data-addup]");
+    const opts = { quality: c.key, ...(sel.all ? { all: true } : { paths: tracks.map(t => t.path) }) };
+    if (ov && +ov.value !== 2) opts.overlap = +ov.value;
+    if (add && !add.checked) opts.no_add_up = true;
+    if (q("[data-anyway]")?.checked) opts.run_anyway = true;
+    if (q("[data-onbatt]")?.checked) opts.on_battery = true;
+    go.disabled = true; msg.textContent = "Starting…";
+    let j;
+    try { j = await startJob("stems_make", opts, false, closeOnRun(dlg)); }
+    catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; return; }
+    if (j.error) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(j.error))}</span>`; return; }
+    dlg.close();
+  };
+  est(); dlg.showModal();
+}
+// Resume a stopped batch: the DJ app open (make them now, or wait for it) and the battery asked about first
+async function stemsGo(action, opts = {}) {
+  let running = false; try { running = (await api("app-running")).running; } catch { /* the job asks again */ }
+  if (running) opts.run_anyway = confirm(`${DJ()} is open. Make the stems now anyway?\n\nOK: now (it may slow ${DJ()} down). Cancel: they wait until ${DJ()} is closed, then go on by themselves.`);
+  if (SETUP?.stems_cache?.on_battery) opts.on_battery = confirm("This computer is on battery. Go on on battery?");
+  runJob(action, opts);
+}
 async function jobEnded(j) {
   S.tracks = {}; SETUP = null; LOGS = null; G_TRAKTOR = null;  // a sync or write changes the playlists and genres to learn from
   if (S.page === "tracks" && $("#ttable")) S.reloadTracks?.().catch(() => {});  // a preview too: the table draws from the list just dropped, so a hold or a colour set now wouldn't show

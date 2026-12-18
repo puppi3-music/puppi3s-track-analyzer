@@ -27,6 +27,25 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--remove-own"], "remove_own").help("delete the model built from your own file, and its compiled copy; your file isn't touched"));
     }
     {
+        let p = ap.add_parser("stems-cache", Some("make each track's stems once and keep them (the stems cache): Fast, Best or Best+ quality; with no option, what the cache holds"), None, None);
+        p.add(Arg::flag(&["--make"], "make").help("make stems for the tracks given (files, --playlist or --all); tracks that have them already are skipped"));
+        p.add(Arg::pos("files").nargs(Nargs::Star).metavar("FILE").help("--make: these tracks"));
+        p.add(Arg::opt(&["--playlist"], "playlist").help("--make: the tracks of this playlist (Traktor's or Rekordbox's)"));
+        p.add(Arg::flag(&["--all"], "all").help("--make: every scanned track"));
+        p.add(Arg::opt(&["--quality"], "quality").choices(&["fast", "best", "best+"]).help("fast: SC-Former. best: SubRoformer. best+: BS-RoFormer SW from your own file. Alone: save it as the default (else Best when SubRoformer is downloaded, else Fast)"));
+        p.add(Arg::opt(&["--overlap"], "overlap").ty(Ty::Int).help("--make: chunks per window (default: the model's, 2); more is slower and a little smoother"));
+        p.add(Arg::flag(&["--no-add-up"], "no_add_up").help("--make: keep the stems as the model gives them (by default they're made to add up to the track)"));
+        p.add(Arg::flag(&["--resume"], "resume").help("go on with the batch that was stopped"));
+        p.add(Arg::flag(&["--forget"], "forget").help("forget the stopped batch (Resume then has nothing to go on with)"));
+        p.add(Arg::flag(&["--run-anyway"], "run_anyway").help("--make / --resume: don't wait while Traktor or Rekordbox is open"));
+        p.add(Arg::flag(&["--on-battery"], "on_battery").help("--make / --resume: go on on battery even when it takes longer than the set minutes"));
+        p.add(Arg::opt(&["--nml"], "nml").help("--playlist: path to collection.nml"));
+        p.add(Arg::flag(&["--clear"], "clear").help("delete every track's stems in the cache"));
+        p.add(Arg::opt(&["--folder"], "folder").metavar("PATH").help("move the cache to this folder (an empty one, e.g. on another drive) and keep it there"));
+        p.add(Arg::opt(&["--limit"], "limit").ty(Ty::Float).metavar("GB").help("the most the cache keeps (default 50): the least recently used tracks' stems go to make room"));
+        p.add(Arg::flag(&["--dry-run"], "dry_run").help("--make / --resume: say what it would take, make nothing"));
+    }
+    {
         let p = ap.add_parser("update", Some("install the newest release (keeps data/), or go back with --undo"), None, None);
         p.add(Arg::flag(&["--check"], "check").help("only say whether a newer release is out, and what's new"));
         p.add(Arg::flag(&["--undo"], "undo").help("go back to the version before the last update"));
