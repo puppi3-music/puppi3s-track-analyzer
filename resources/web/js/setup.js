@@ -183,13 +183,14 @@ async function stemsDialog() {
   go?.addEventListener("click", () => { const only = picks(); dlg.close(); writeDialog("stems_fix", { only }, reload); });
   bin?.addEventListener("click", () => { const only = trash(); dlg.close(); writeDialog("stems_trash", { only }); });
 }
-// The user's own stems model (gpu.rs, BS-RoFormer SW: no licence, so the app can't download it): the one file it
-// takes, dropped or chosen, copied to the server and built into a model there by a job, which deletes the copy
+// The user's own stems model (gpu.rs, BS-RoFormer SW: no licence; Download SW fetches it from its uploader's page):
+// the one file it takes, dropped or chosen, copied to the server and built into a model there by a job, which deletes
+// the copy
 function ownModelDialog(O) {
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
   const mb = n => `${Math.round(n / 1e6)} MB`;
   dlg.innerHTML = `<h3>Add ${esc(O.name)}</h3>
-    <div>This model has no licence, so the app can't download it for you. If you have its file, add it here:</div>
+    <div>If you already have its file, add it here (<b>Download SW</b> on the Setup tab fetches it for you instead):</div>
     <div style="margin:8px 0"><b class="mono">${esc(O.ckpt)}</b> <span class="small muted">(${mb(O.ckpt_size)})</span>
       <div class="small muted" style="overflow-wrap:anywhere">SHA-256 <span class="mono">${esc(O.ckpt_sha256)}</span></div></div>
     <div class="small muted">Only this exact file works. The app makes its own copy of the model from it: ${mb(O.bytes)} on disk${O.coreml_mb ? `, and ${mega(O.coreml_mb * 1e6)} more once CoreML compiles it` : ""}. Your file isn't changed, and you can delete it afterwards.</div>
@@ -324,16 +325,17 @@ const DO = {  // what a Setup button does, from any tab
   sync: () => writeDialog("sync", {}, () => getSetup(true).then(route)),
 };
 // The rows another tab's "do it in Setup" link opens (#setup/<name>): an element of the row, by id
-const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain", colours: "su-at-colours", stems: "su-gpu-check" };
+const SETUP_AT = { tempo: "su-bpm", genres: "su-gtrain", colours: "su-at-colours", stems: "su-gpu-check", stemlinks: "wr-stems" };
 // the button that row is about: it flashes on arrival, so the link isn't taken for the "Scan" at the top
-const SETUP_FLASH = { tempo: "su-tempo", genres: "su-gtrain", colours: "su-colours", stems: "su-gpu-dl-scformer" };
+const SETUP_FLASH = { tempo: "su-tempo", genres: "su-gtrain", colours: "su-colours", stems: "su-gpu-dl-scformer", stemlinks: "wr-stems" };
 // the tempo row's button names its BPM: "Scan new tracks" alone reads like the library's scan
 const tempoBtn = (have, bpm) => have ? `Scan new tracks at ${bpm} BPM` : `Scan ${bpm} BPM view`;
 async function pageSetup(main, at) {
   const me = S.routeId, st = await getSetup(true);
   if (me !== S.routeId) return;  // a newer page was picked meanwhile
   const b = jobRunning() ? "disabled" : "", tk = st.traktor, sc = st.scan;
-  const jb = (id, text, primary, disabled, why) => `<button id="${id}" class="${primary ? "primary" : ""}" ${disabled || b} ${disabled && why ? `title="${esc(why)}"` : ""}>${text}</button>`;
+  // tip: what the button does, shown on hover or tap (why: why it's disabled)
+  const jb = (id, text, primary, disabled, why, tip) => `<button id="${id}" class="${primary ? "primary" : ""}" ${disabled || b} ${disabled && why ? `title="${esc(why)}"` : ""} ${tip && !disabled ? `data-tip="${esc(tip)}"` : ""}>${text}</button>`;
   // Simple: a row's checkboxes and fields fold under a small "Options" link under its buttons; Full: before them, as they are
   const simple = SIMPLE();
   const opt = (key, fields) => !fields ? "" : `<details class="help opts" data-more="setup-opt-${key}" ${FOLDS.has(`setup-opt-${key}`) ? "open" : ""}><summary>Options</summary><div class="opts-box">${fields}</div></details>`;
@@ -511,18 +513,24 @@ async function pageSetup(main, at) {
   // draw it), the choice (an environment variable wins), the stems models (download, CoreML's copy and licence said
   // before the Download button; nothing else downloads them), the user's own model (its own check: CoreML's first compile
   // of it takes minutes), the GPU plugin (Linux, Windows) and the compiled models (macOS)
+  // seconds per minute of audio (Check now times each model), in words
+  const perMin = s => !s ? "" : ` About ${Math.round(s)} s per minute of audio on this computer (a 6-minute track: ${aboutSecs(6 * s)}).`;
   const GP = st.gpu, gpuStep = !GP ? "" : (() => {
     const known = !!GP.device, C = GP.caches, cached = C ? C.ours + C.macos : 0;
     const M = GP.models || [], missing = M.filter(m => !m.ready);
-    const modelRows = M.map(m => `<div>${esc(m.name)} (${esc(m.used_for)}): ${m.ready ? "downloaded."
+    const modelRows = M.map(m => `<div>${esc(m.name)} (${esc(m.used_for)}): ${m.ready ? `downloaded.${perMin(m.speed)}`
       : `not downloaded yet: a ${m.mb} MB download${m.coreml_mb ? `, then CoreML compiles a copy of about ${mega(m.coreml_mb * 1e6)} the first time it's used` : ""}.
          Licence: <a href="${esc(m.licence_url)}" target="_blank" rel="noopener">${esc(m.licence)}</a>.`}</div>`).join("");
-    const O = GP.own, ownRow = !O ? "" : `<div>${esc(O.name)} (your own file): ${O.ready ? `added, ${mega(O.bytes)}; Best+ stems use it (Stems cache, below). ${O.device ? `Device: ${esc(O.line)}.` : "Not checked on this computer yet: <b>Check SW…</b> does that."}${O.why.map(w => `<br>${esc(w)}`).join("")}`
-      : "not added. It has no licence, so the app can't download it for you. Best+ stems use it once it's added."}</div>`;
+    const O = GP.own, ownRow = !O ? "" : `<div>${esc(O.name)} (Best+, 6 stems): ${O.ready ? `downloaded, ${mega(O.bytes)}; Best+ stems use it (Stems cache, below). ${O.device ? `Runs ${esc(O.line)}.${perMin(O.speed)}` : "Not checked on this computer yet: <b>Check SW…</b> does that."}${O.why.map(w => `<br>${esc(w)}`).join("")}`
+      : `not downloaded yet: a ${mega(O.ckpt_size)} download, built into a ${mega(O.bytes)} model${O.coreml_mb ? `, then CoreML compiles a copy of about ${mega(O.coreml_mb * 1e6)} the first time it's used` : ""}.
+         Licence: none given (from its uploader's page, <a href="https://${esc(O.source)}" target="_blank" rel="noopener">${esc(O.source)}</a>).
+         <button class="linkish" id="su-own-add">Have the file already? Add it instead</button>`}</div>`;
     const names = { auto: "Auto", cpu: "CPU only", gpu: `GPU (${esc(GP.gpu)})` };
     const pick = Object.keys(names).map(v => `<label class="inline"><input type="radio" name="su-gpu" value="${v}" ${GP.choice === v ? "checked" : ""} ${GP.env ? "disabled" : ""}> ${names[v]}</label>`).join(" ");
-    const body = `Stems: <b>${esc(GP.line)}</b>${GP.why.map(w => `<br>${esc(w)}`).join("")}
+    const tip = GP.db ? ` data-tip="${esc(`Its stems against the CPU's: ${GP.db.toFixed(1)} dB (the GPU is used from ${GP.min_db} dB)`)}"` : "";
+    const body = `${known ? `Stems run <b${tip}>${esc(GP.line)}</b>.` : `Stems: <b>${esc(GP.line)}</b>.`}${GP.why.map(w => `<br>${esc(w)}`).join("")}
       <br>A track's loop parts (Tracks tab) are made from stems. Auto uses the GPU when its stems match the CPU's (checked once per model, driver and app version), else the CPU.
+      <b>Check now</b> makes sure each downloaded model gives the same stems on the GPU as on the CPU (a short test sound on each) and times it, for Make stems' time estimates; <b>Check SW…</b> does the same for SW. Nothing in your library changes.
       <div style="margin-top:6px">${pick}</div>
       ${GP.env ? `<div>Set by <span class="mono">${esc(GP.env)}</span>, which wins over this choice.</div>` : ""}
       ${GP.plugin ? `<div>GPU plugin (WebGPU ${esc(GP.plugin.version)}, ${GP.plugin.mb} MB download): ${GP.plugin.installed ? "downloaded" : "not downloaded yet. Auto downloads it the first time stems are made"}.</div>` : ""}
@@ -531,27 +539,34 @@ async function pageSetup(main, at) {
       ${GP.loop_model === "Demucs" && missing.some(m => m.key === "scformer") ? `<div>Loop parts use Demucs until you download SC-Former.</div>` : ""}
       <div id="su-gpu-msg" class="err" hidden></div>`;
     return step(known ? "done" : "todo", 12, "Stems on the GPU", body,
-      missing.map(m => jb(`su-gpu-dl-${m.key}`, `Download ${esc(m.name)}`, !GP.model_ready)).join("")
-      + (GP.plugin && !GP.plugin.installed ? jb("su-gpu-plugin", "Download plugin") : "")
-      + jb("su-gpu-check", "Check now", !known && GP.model_ready, !GP.model_ready && "disabled", "Download SC-Former first")
-      + (!O ? "" : O.ready ? jb("su-own-check", "Check SW…") + jb("su-own-remove", "Remove SW…") : jb("su-own-add", "Add your SW file…"))
-      + (cached ? jb("su-gpu-clear", "Clear compiled models…") : ""));
+      missing.map(m => jb(`su-gpu-dl-${m.key}`, `Download ${esc(m.name)}`, !GP.model_ready, "", "",
+        `Downloads ${m.name} (${m.mb} MB), checked against its SHA-256: ${m.key === "scformer" ? "loop parts and Fast stems use it" : "Best stems use it"}.`)).join("")
+      + (GP.plugin && !GP.plugin.installed ? jb("su-gpu-plugin", "Download plugin", false, "", "", `Downloads the WebGPU plugin (${GP.plugin.mb} MB), so stems can be made on this computer's GPU.`) : "")
+      + jb("su-gpu-check", "Check now", !known && GP.model_ready, !GP.model_ready && "disabled", "Download SC-Former first",
+        "Makes sure each downloaded stems model gives the same stems on the GPU as on the CPU, so the GPU is only used when they come out right, and times it for Make stems' estimates. Nothing in your library changes.")
+      + (!O ? "" : O.ready ? jb("su-own-check", "Check SW…", false, "", "", `The same check for ${O.name}: is the GPU right for it, and how fast is it.${O.coreml_mb ? " The first time, macOS compiles it for the GPU: about 4 minutes." : ""}`)
+          + jb("su-own-remove", "Remove SW…", false, "", "", `Deletes ${O.name} (${mega(O.bytes)})${O.coreml_mb ? " and its compiled copy" : ""}. Best+ stems already made stay.`)
+        : jb("su-own-dl", "Download SW…", false, "", "", `Downloads ${O.name}'s file (${mega(O.ckpt_size)}) from its uploader's page and builds the model Best+ stems use from it.`))
+      + (cached ? jb("su-gpu-clear", "Clear compiled models…", false, "", "", `Deletes the copies of the models compiled for this Mac's GPU (${mega(cached)}). They're compiled again the next time each model is used.`) : ""));
   })();
   // The stems cache (stemcache.rs; docs/notes/stems.md): each track's stems made once and kept. What it holds, its
   // folder (moving it is a job), its limit (lower: the least recently used tracks' stems go, asked first), the quality
   // stems are made at, a batch that was stopped (Resume never starts by itself), Clear. Stems are made from the Tracks
   // tab's selection, or here for every scanned track
-  const SC = st.stems_cache, cacheStep = !SC ? "" : (() => {
+  const SC = st.stems_cache, EXP = st.stems_exports, cacheStep = !SC ? "" : (() => {
     const Q = SC.qualities || [], ready = Q.filter(q => q.ready), q0 = Q.find(q => q.key === SC.quality);
     const qPick = Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="su-sq" value="${esc(q.key)}" ${q.key === SC.quality ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="muted">(${q.ready ? `${esc(q.model)}, ${q.stems} stems` : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ");
     const QUEUE = SC.queue, free = SC.free != null ? `; ${mega(SC.free)} free on the drive` : "";
-    const body = `Each track's stems, made once and kept, losslessly: loop parts use them, and later stem files and exports.
+    const body = `Each track's stems, made once and kept, losslessly: loop parts and exports use them, and later stem files.
       ${SC.tracks ? `<b>${plural(SC.tracks, "track")}</b>, ${mega(SC.bytes)}` : "Empty"} of ${mega(SC.limit_gb * 1e9)}${free}. <span class="mono">${esc(SC.folder)}</span>
+      ${SC.traktor ? `<div>Traktor's stems in use for <b>${plural(SC.traktor, "track")}</b>, read where they are (nothing copied).</div>` : ""}
       <div style="margin-top:6px">Quality: ${qPick}</div>
       ${ready.length ? "" : `<div>Download SC-Former or SubRoformer (Stems on the GPU, above) first.</div>`}
       <div style="margin-top:6px"><label class="inline small">Keep up to <input type="number" id="su-sc-limit" value="${esc(String(SC.limit_gb))}" min="1" max="100000" step="1" style="width:6em"> GB</label>
         ${simple ? "" : `<label class="inline small" style="margin-left:1.5em" data-tip="On battery, a batch that would take longer asks first">Ask on battery after <input type="number" id="su-sc-batt" value="${esc(String(SC.battery_minutes))}" min="0" max="1440" style="width:4em"> min</label>`}</div>
       ${QUEUE ? `<div><b>Stopped with ${plural(QUEUE.left, "track")} of ${QUEUE.total} left</b> (${esc(QUEUE.quality)}). Resume goes on with them; nothing starts by itself.</div>` : ""}
+      ${EXP ? `<div style="margin-top:6px">Exports go to <span class="mono">${esc(EXP.shown)}</span> <button class="mini" id="su-ex-move">Change…</button>${EXP.default_folder ? "" : ` <button class="mini" id="su-ex-reset">Back to Music</button>`}
+        ${EXP.last ? `<div class="small">Last export: ${esc(EXP.last.when)}, ${plural(EXP.last.files, "file")}. <button class="mini" id="su-ex-undo" data-tip="Delete its files; a file changed since is kept">Undo it…</button></div>` : ""}</div>` : ""}
       <div id="su-sc-msg" class="small" hidden></div>`;
     return step(SC.tracks ? "done" : "todo", 13, "Stems cache", body,
       (QUEUE ? jb("su-sc-resume", "Resume", true) + jb("su-sc-forget", "Forget them…") : "")
@@ -568,7 +583,7 @@ async function pageSetup(main, at) {
         ${st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} changed so far; their original tags are saved.` : ""}`,
         st.tags.tagged_files ? `<button id="wr-untag">Put original tags back…</button>` : "", noScan,
         `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>`),
-    sync: w("wr-sync", `Sync everything into ${APP}`, `New and moved tracks, genres and colours, hype, approved cues, grid fixes, crates and saved loop samples. A preview comes first: tick which steps to write. One undo for all of it. Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`,
+    sync: w("wr-sync", `Sync everything into ${APP}`, `New and moved tracks, genres and colours, hype, approved cues, grid fixes, crates, saved loop samples and the stems you exported as DJ tools. A preview comes first: tick which steps to write. One undo for all of it. Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`,
         "", (noScan || !LIB) && "disabled"),
     copy: dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Everything ${OTHER} has: tracks ${APP} lacks, genres and colours (${OTHER}'s win where it has one; empty ones never erase), hot cues into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}, its playlists in a "From ${OTHER} (Track Analyzer)" folder, and its samples. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`,
         "", !LIB && "disabled") : "",
@@ -781,11 +796,16 @@ async function pageSetup(main, at) {
   on("su-gpu-check", () => go("gpu_check", {}));
   (st.gpu?.models || []).forEach(m => on(`su-gpu-dl-${m.key}`, () => go("gpu_download", { model: m.key })));
   on("su-own-add", () => ownModelDialog(st.gpu.own));
+  on("su-own-dl", () => {
+    const O = st.gpu.own;
+    if (confirm(`Download ${O.name}?\n\n${mega(O.ckpt_size)} from ${O.source}, its uploader's page on Hugging Face. The model comes with no licence: it's for your own use.\n\nThe app checks it's the exact file, builds the model from it (${mega(O.bytes)} on disk), then deletes the download.`)) go("gpu_download", { model: O.key });
+  });
   on("su-own-check", () => {
     const O = st.gpu.own;
+    const what = `This makes sure ${O.name}'s stems come out the same on the GPU as on the CPU (a short test sound on each), so Best+ uses the GPU only when they're right, and times it for Make stems' estimates. Nothing in your library changes.`;
     if (O.device === "CPU" || confirm(O.coreml_mb  // on the CPU it opens in seconds
-      ? `Open ${O.name} on this Mac?\n\nThe first time, CoreML compiles it: about 4 minutes, up to 11 GB of memory, and ${mega(O.coreml_mb * 1e6)} on disk. After that it opens in seconds.`
-      : `Open ${O.name} on this computer?\n\nChecking the GPU against the CPU takes up to 11 GB of memory, and a minute or more.`)) go("own_check", {});
+      ? `Check ${O.name} on this Mac?\n\n${what}\n\nThe first time, macOS compiles it for the GPU: about 4 minutes, up to 11 GB of memory, and ${mega(O.coreml_mb * 1e6)} on disk. After that it opens in seconds.`
+      : `Check ${O.name} on this computer?\n\n${what}\n\nComparing the GPU with the CPU takes up to 11 GB of memory, and a minute or more.`)) go("own_check", {});
   });
   on("su-own-remove", () => {
     const O = st.gpu.own;
@@ -808,6 +828,12 @@ async function pageSetup(main, at) {
   on("su-sc-forget", () => { if (confirm(`Forget the ${plural(SCn.queue.left, "track")} left? Their stems aren't made; the ones made stay.`)) go("stems_forget", {}); });
   on("su-sc-all", () => makeStemsDialog({ all: true }, sc.tracks));
   on("su-sc-clear", () => { if (confirm(`Delete every track's stems (${mega(SCn.bytes)})?\n\nThey're made again when asked for.`)) go("stems_clear", {}); });
+  on("su-ex-move", async () => {
+    let r; try { r = await postJSON("/api/stems/pick-folder", { for: "exports" }); } catch (e) { return scMsg(e.message); }
+    if (!r.cancelled) scSave({ export_folder: r.path });
+  });
+  on("su-ex-reset", () => scSave({ export_folder: "" }));
+  on("su-ex-undo", () => { const L = st.stems_exports.last; if (confirm(`Delete the ${plural(L.files, "file")} exported ${L.when} into ${L.folder}?\n\nA file changed since is kept.`)) go("stems_export_undo", {}); });
   on("su-sc-move", async () => {
     let r; try { r = await postJSON("/api/stems/pick-folder", {}); } catch (e) { return scMsg(e.message); }
     if (r.cancelled) return;
@@ -903,7 +929,7 @@ function jobPanel() {
   put("status", j.running ? `${progressBar(j, "100%")}<div class="small muted" style="margin-top:6px">${progressText(j)}${j.live ? ` · <span class="mono">${esc(j.live)}</span>` : ""}</div>`
     : j.error === "Stopped." ? `<div class="muted"><b>Stopped</b> after ${mmss(j.elapsed)}.${jobResumes(j) ? " It carries on where it stopped next time." : ""}</div>`
     : j.error ? `<div class="err">${esc(forPage(j.error))}</div>`
-    : `<div style="color:var(--good)"><b>✓ Finished</b> in ${mmss(j.elapsed)}.${j.result?.this_run ? ` Analysed ${plural(j.result.this_run.analyzed, "track")}${j.result.this_run.errors ? `, ${j.result.this_run.errors} errors` : ""}.` : ""}</div>
+    : `${j.result?.warning ? `<div class="warnbox">${esc(forPage(j.result.warning))}</div>` : ""}<div style="color:var(--good)"><b>✓ Finished</b> in ${mmss(j.elapsed)}.${j.result?.this_run ? ` Analysed ${plural(j.result.this_run.analyzed, "track")}${j.result.this_run.errors ? `, ${j.result.this_run.errors} errors` : ""}.` : ""}</div>
       ${j.result ? `<details style="margin-top:6px"><summary class="small muted" style="cursor:pointer">Everything it reported</summary><div class="tree">${tree(j.result)}</div></details>` : ""}`);
   put("note", j.running ? `<div class="note">Stopping is safe: ${jobResumes(j) ? "it keeps what's done and carries on next time" : "nothing half-made is left, and it starts over next time"}. Closing this page doesn't stop it; stopping the web server does.</div>` : "");
   const pre = box.querySelector("pre.log"), text = JOB.lines.slice(-400).join("\n") || "…", t = pre.firstChild;

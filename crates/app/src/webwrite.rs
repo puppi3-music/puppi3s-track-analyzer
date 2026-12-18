@@ -958,9 +958,10 @@ pub fn set_gpu_device(_: &Ctx, b: &Body) -> J {
     crate::native::not_built("decoder (FFmpeg)")
 }
 
-/// POST /api/stems/settings {quality?, limit_gb?, battery_minutes?}: the Setup tab's stems cache choices
+/// POST /api/stems/settings {quality?, limit_gb?, battery_minutes?, export_folder?}: the Setup tab's stems cache choices
 /// (stemcache.rs), saved in settings.json; a lower limit deletes the least recently used tracks' stems at once to fit
-/// (the page asks first). Answers /api/setup's `stems_cache` part again, with `removed`: how many tracks' stems went.
+/// (the page asks first); the exports folder (stemexport.rs; "" for the default). Answers /api/setup's `stems_cache`
+/// part again, with `removed`: how many tracks' stems went.
 pub fn set_stems_cache(_: &Ctx, b: &Body) -> J {
     let num = |k: &str| -> Result<Option<f64>, Error> {
         match get(b, k) {
@@ -984,8 +985,18 @@ pub fn set_stems_cache(_: &Ctx, b: &Body) -> J {
     if bat.is_some_and(|v| !(0.0..=1440.0).contains(&v)) {
         return value_err("The minutes on battery are 0 to 1440.");
     }
+    let exports = match get(b, "export_folder") {
+        None | Some(Json::Null) => None,
+        Some(v) => Some(pystr(v)),
+    };
+    if exports.as_deref().is_some_and(|p| !p.is_empty() && !Path::new(p).is_absolute()) {
+        return value_err("The exports folder is a full path.");
+    }
     #[cfg(feature = "ffmpeg")]
     {
+        if let Some(p) = &exports {
+            super::stemexport::set_folder((!p.is_empty()).then(|| Path::new(p)))?;
+        }
         if lim.is_some() {
             super::webjobs::refuse_busy_exit("changing the stems cache's limit")?;
         }
@@ -996,18 +1007,46 @@ pub fn set_stems_cache(_: &Ctx, b: &Body) -> J {
     }
     #[cfg(not(feature = "ffmpeg"))]
     {
-        let _ = (q, lim, bat);
+        let _ = (q, lim, bat, exports);
         crate::native::not_built("decoder (FFmpeg)")
     }
 }
 
 /// POST /api/stems/pick-folder: the system's folder dialog for the stems cache's new folder: {path} or {cancelled}
 /// (the page then moves the cache with the job stems_folder).
-pub fn pick_stems_folder(_: &Ctx, _: &Body) -> J {
+pub fn pick_stems_folder(_: &Ctx, b: &Body) -> J {
     let start = host::user_home().unwrap_or_else(host::home);
-    match pick_folder(start, "Choose the folder for the stems cache (an empty one, e.g. on another drive)")? {
+    let exports = get(b, "for").is_some_and(|v| pystr(v) == "exports");
+    let prompt = if exports { "Choose the folder for exported stems" } else { "Choose the folder for the stems cache (an empty one, e.g. on another drive)" };
+    match pick_folder(start, prompt)? {
         Some(p) => Ok(obj(vec![("path", s(p))])),
         None => Ok(obj(vec![("cancelled", Json::Bool(true))])),
+    }
+}
+
+/// POST /api/stems/traktor-stems: how many of the tracks have a stem file in Traktor (stemexport.rs's traktor_have).
+pub fn stems_traktor_have(_: &Ctx, b: &Body) -> J {
+    #[cfg(feature = "ffmpeg")]
+    {
+        super::stemexport::traktor_have(b)
+    }
+    #[cfg(not(feature = "ffmpeg"))]
+    {
+        let _ = b;
+        crate::native::not_built("decoder (FFmpeg)")
+    }
+}
+
+/// POST /api/stems/export-plan: what the Export stems dialog would write (stemexport.rs's plan_json).
+pub fn stems_export_plan(_: &Ctx, b: &Body) -> J {
+    #[cfg(feature = "ffmpeg")]
+    {
+        super::stemexport::plan_json(b)
+    }
+    #[cfg(not(feature = "ffmpeg"))]
+    {
+        let _ = b;
+        crate::native::not_built("decoder (FFmpeg)")
     }
 }
 
@@ -1164,6 +1203,16 @@ fn np_sincos_f32(x: f32, cos: bool) -> f32 {
     if iq & 2 != 0 { 0.0 - v } else { v }
 }
 
+/// Where render_loop cuts the decoded audio for a loop at `start` (Traktor's time: the decoded time + off / sr): the
+/// frames of silence the loop begins with when it starts before the audio does (in an MP3's lead-in), then the cut's
+/// start and length in decoded seconds. The silence keeps the loop on Traktor's timeline: cut from the audio's first
+/// sample instead, a loop at 0.0 of an MP3 held what plays up to 51 ms later.
+fn loop_window(start: f64, length: f64, off: i64, sr: f64) -> (usize, f64, f64) {
+    let at = start - off as f64 / sr;
+    let lead = (((-at).max(0.0) * sr).round_ties_even() as usize).min((length * sr).round_ties_even().max(0.0) as usize);
+    (lead, at.max(0.0), length - lead as f64 / sr)
+}
+
 /// web._render_loop(src, start, length, smooth, out_args): ffmpeg writes the loop [start, start + length) with
 /// out_args, the track's exact samples with Traktor's EDGE_FADE at both ends (and, smooth, the last SMOOTH_MS faded
 /// into the audio before the start). start is in Traktor's time. (status ok, stdout, stderr) of the last ffmpeg.
@@ -1184,20 +1233,25 @@ pub(super) fn render_loop(src: &Path, start: f64, length: f64, smooth: bool, out
     }
     let off = grids::audio_offset(&src.to_string_lossy()).map_err(Error::Py)?;
     let srf = sr as f64;
-    let start = (start - off as f64 / srf).max(0.0);
+    let (lead, start, length) = loop_window(start, length, off, srf);
     let pre = if smooth { ((SMOOTH_MS / 1000.0 * srf).round_ties_even() as i64).min((start * srf) as i64) } else { 0 };
-    let mut args = vec!["-v".into(), "error".into()];
-    args.extend(cut_args(src, start - pre as f64 / srf, length + pre as f64 / srf));
-    args.extend(["-map", "0:a:0", "-f", "f32le", "-acodec", "pcm_f32le", "-"].map(std::ffi::OsString::from));
-    let raw = std::process::Command::new(&exe).args(&args).output()?;
-    if !raw.status.success() || raw.stdout.is_empty() {
-        return Ok((false, raw.stdout, raw.stderr));
-    }
     let chn = ch.max(1) as usize;
-    let x: Vec<f32> = raw.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let x: Vec<f32> = if length * srf >= 1.0 {
+        let mut args = vec!["-v".into(), "error".into()];
+        args.extend(cut_args(src, start - pre as f64 / srf, length + pre as f64 / srf));
+        args.extend(["-map", "0:a:0", "-f", "f32le", "-acodec", "pcm_f32le", "-"].map(std::ffi::OsString::from));
+        let raw = std::process::Command::new(&exe).args(&args).output()?;
+        if !raw.status.success() || raw.stdout.is_empty() {
+            return Ok((false, raw.stdout, raw.stderr));
+        }
+        raw.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+    } else {
+        vec![] // the whole loop is before the audio starts
+    };
     let frames = x.len() / chn;
     let pre = pre as usize;
-    let mut y: Vec<f32> = x[pre.min(frames) * chn..frames * chn].to_vec();
+    let mut y = vec![0f32; lead * chn];
+    y.extend_from_slice(&x[pre.min(frames) * chn..frames * chn]);
     let ny = y.len() / chn;
     let n = pre.min(ny / 2);
     if n > 0 {
@@ -1404,6 +1458,27 @@ mod tests {
             let x = if i == 220 { std::f64::consts::PI } else { i as f64 * step } as f32;
             assert_eq!(np_cos_f32(x).to_bits(), *w, "at {i}");
         }
+    }
+
+    /// A loop on Traktor's timeline: an MP3's audio starts `off` samples after Traktor's 0, so a loop from before
+    /// that starts with silence (it was cut from the audio's first sample: late by the offset), and is as long as asked.
+    #[test]
+    fn a_loop_before_the_audio_starts_with_silence() {
+        let (lead, start, len) = loop_window(0.0, 3.0, 2257, 48_000.0);
+        assert_eq!((lead, start), (2257, 0.0));
+        assert!((len - (3.0 - 2257.0 / 48_000.0)).abs() < 1e-12);
+        let (lead, start, len) = loop_window(0.01, 3.0, 2257, 44_100.0);
+        assert_eq!((lead, start), (2257 - 441, 0.0));
+        assert_eq!(lead + (len * 44_100.0).round() as usize, 3 * 44_100);
+        // past the lead-in: no silence, the cut moved back by the offset
+        let (lead, start, len) = loop_window(30.0, 4.0, 2257, 44_100.0);
+        assert_eq!((lead, len), (0, 4.0));
+        assert!((start - (30.0 - 2257.0 / 44_100.0)).abs() < 1e-12);
+        // a loop that ends before the audio starts is all silence
+        assert_eq!(loop_window(0.0, 0.01, 2257, 44_100.0), (441, 0.0, 0.0));
+        // no offset (FLAC, WAV), and a file whose decoded audio starts before Traktor's 0 (cut from the front)
+        assert_eq!(loop_window(0.0, 2.0, 0, 44_100.0), (0, 0.0, 2.0));
+        assert_eq!(loop_window(0.0, 2.0, -441, 44_100.0), (0, 0.01, 2.0));
     }
 
     #[test]

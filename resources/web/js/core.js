@@ -12,6 +12,8 @@ const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
 // a colour and its neighbours on the scale: "Blue–Magenta" for Violet, "Red–Orange" for Red
 const nearRange = c => { const i = COLOURS.indexOf(c); return i < 0 ? c : `${COLOURS[Math.max(0, i - 1)]}–${COLOURS[Math.min(COLOURS.length - 1, i + 1)]}`; };
 const mmss = s => { if (s == null) return "–"; const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };  // 59.6 s is 1:00, not 0:60
+// A time in words for a sentence: "about 25 s", "about a minute", "about 4 minutes" (gpu.rs about_secs)
+const aboutSecs = x => x < 50 ? `about ${Math.max(5, Math.round(x / 5) * 5)} s` : x < 90 ? "about a minute" : `about ${Math.round(x / 60)} minutes`;
 const sw = (c, predicted) => c ? `<span class="sw sw-${esc(c)}${predicted ? " pred" : ""}"></span>` : "";
 const colour = (c, predicted, say) => c ? `<span class="colour" data-tip="${say || (predicted ? "Predicted by the colour model (not set by you)" : `Your colour in ${DJ()}`)}">${sw(c, predicted)}${esc(c)}${predicted ? "?" : ""}</span>` : `<span class="dim">–</span>`;
 // title and artist, the file name on hover (docs/UX.md L4); a track without a title shows its file

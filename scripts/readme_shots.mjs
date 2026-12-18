@@ -113,8 +113,7 @@ await send("Network.setBlockedURLs", { urls: ["*/api/art*"] });  // real covers:
 await send("Page.addScriptToEvaluateOnNewDocument", { source: ANON });
 
 // in page coordinates, as the screenshot clip takes them (the page may be scrolled under the fixed panel)
-const R = `const R = e => { const b = e.getBoundingClientRect(), y = b.y + scrollY; return { x: b.x + scrollX, y, w: b.width, h: b.height, b: y + b.height }; };
-  const sec = h3 => [...document.querySelectorAll("#drawer .section")].find(s => s.querySelector("h3")?.textContent.startsWith(h3));`;
+const R = `const R = e => { const b = e.getBoundingClientRect(), y = b.y + scrollY; return { x: b.x + scrollX, y, w: b.width, h: b.height, b: y + b.height }; };`;
 // clip: an expression giving {x, y, w, h}, measured after the scrub (it hides a section, so the layout moves)
 async function shot(name, expr, names = true) {
   await evaluate(`window.__scrub(${names})`);
@@ -203,11 +202,11 @@ for (const scheme of ["light", "dark"]) {
   await sleep(3000);
   // the analysis: the panel's top, then its Genre, Mood and Colour scale folds (the sections between left out)
   await evaluate(`document.querySelectorAll("#drawer details.fold[data-fold]").forEach(d => { const on = ["genre", "mood", "scale"].includes(d.dataset.fold); d.open = on; d.style.display = on ? "" : "none"; });
-    { const s = [...document.querySelectorAll("#drawer .section")].find(s => s.querySelector("h3")?.textContent.startsWith("Cues and phrases")); if (s) s.style.display = "none"; }`);
+    { const s = document.querySelector("#cuebox")?.closest(".section"); if (s) s.style.display = "none"; }`);
   await shot(`track-${scheme}.png`, `(() => { ${R} const d = R(document.querySelector("#drawer")), g = R(document.querySelector('#drawer details.fold[data-fold="scale"]')); return { x: d.x, y: d.y, w: d.w, h: g.b + 16 - d.y }; })()`);
   await evaluate(`document.querySelectorAll("#drawer .section, #drawer details.fold[data-fold]").forEach(s => { s.style.display = ""; })`);
-  // the deck and waveform: from "Cues and phrases" down to the Keys / Legend line under the waveform
-  await shot(`cues-${scheme}.png`, `(() => { ${R} const d = R(document.querySelector("#drawer")), c = R(sec("Cues and phrases"));
+  // the deck and waveform: from "Player, cues and stems" (#cuebox's section) down to the Keys / Legend line under the waveform
+  await shot(`cues-${scheme}.png`, `(() => { ${R} const d = R(document.querySelector("#drawer")), c = R(document.querySelector("#cuebox").closest(".section"));
     const l = [...document.querySelectorAll("#cuebox summary")].find(e => /Legend/.test(e.textContent));
     return { x: d.x, y: c.y - 12, w: d.w, h: (l ? R(l).b + 12 : c.b) - c.y + 12 }; })()`);
 }

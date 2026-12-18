@@ -219,13 +219,14 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
       <dt>Hype</dt><dd>${ed(t, "hype", hypeBadge(t.hype))} <span class="dim small">${t.hype != null ? "of 10, " : ""}compared with your collection</span></dd>
       <dt>Loudness</dt><dd>${t.lufs != null ? `${fmt(t.lufs, 1)} ${term("lufs")}${t.loudness_range != null ? ` · range ${fmt(t.loudness_range, 1)} ${term("lu")}` : ""}` : "–"}</dd>
       <dt>Length</dt><dd>${mmss(t.duration_sec)}</dd>
+      ${t.type === "track" && !SNAP && S.lib === "native" ? `<dt>Stems</dt><dd><button class="mini" id="dr-mkstems" data-tip="Split it into stems (drums, bass, vocals, the rest) and keep them: made once, used by loop parts and exports">Make…</button> <button class="mini" id="dr-export" data-tip="Its stems as files: four stems, every stem, an Ableton folder or DJ tools, in WAV, AIFF, FLAC and more">Export…</button></dd>` : ""}
       ${t.scanned_at ? `<dt>Analysed</dt><dd>${esc(HISTORY.scanned(t.scanned_at) || t.scanned_at)}${!SNAP && S.lib === "native" ? ` <button class="mini" id="dr-again" data-tip="Listen to this track again: BPM, key, genre, mood, colour, hype and loudness. What you set by hand stays, and nothing is written to ${DJ()} or the file">Reanalyse</button>` : ""}</dd>` : ""}
       ${t.audio_note ? `<dt>File</dt><dd class="small">${esc(t.audio_note)}</dd>` : ""}
       ${t.error ? `<dt>Note</dt><dd class="small">${esc(t.error)}</dd>` : ""}
     </dl>${t.type === "track" ? miniWheel(t.mix_camelot) : ""}</div>${editBar(t)}
     ${t.type === "track" ? fold("mixes", "Mixes well with", `${keyDoubt(t)}<div class="filters small"><label class="inline"><input type="checkbox" id="sg-same" ${S.mixSame === false ? "" : "checked"} ${SNAP ? "disabled" : ""}> same genre</label>
       <label class="inline">BPM ± <input type="number" id="sg-tol" value="${S.mixTol ?? 4}" min="0" max="50" style="width:56px" ${SNAP ? "disabled" : ""}>%</label></div><div class="mixwrap"><div class="mixbox"><div id="mixwheel" hidden></div><div id="sugg">${skeleton("rows")}</div></div></div>`) : ""}
-    ${t.type === "track" ? `<div class="section"><h3>Cues and phrases</h3><div id="cuebox">${skeleton("panel")}</div></div>` : ""}
+    ${t.type === "track" ? `<div class="section"><h3>Player, cues and stems</h3><div id="cuebox">${skeleton("panel")}</div></div>` : ""}
     ${genreScores.length || t.styles || yourG || t.tag_genre ? fold("genre", "Genre and style", `
       ${genreScores.length ? `<div class="sub">Genres</div>${bars(worded(genreScores), { max: Math.max(...genreScores.map(g => g.value || 0), 0.01) })}` : ""}
       ${t.styles ? `<div class="sub">Discogs styles</div>${bars(worded(parseScores(t.styles)))}` : ""}
@@ -267,6 +268,8 @@ async function openTrack(path, fresh = false) {  // fresh: the open track's cues
   $("#dr-edit")?.addEventListener("click", () => { const stop = editing(t); S.editing = stop ? null : t.path; if (stop) EDITS.delete(t.path); else S.editMsg = null; reopen(t.path); });
   bindEdit(t);
   $("#dr-again")?.addEventListener("click", () => reanalyse([t]));
+  $("#dr-mkstems")?.addEventListener("click", () => makeStemsDialog({ tracks: [t] }));
+  $("#dr-export")?.addEventListener("click", () => exportStemsDialog([t]));
   body.querySelectorAll("[data-cuse]").forEach(b => b.onclick = async () => {  // as ✎ Edit's Save with only the colour
     b.disabled = true;
     try {
@@ -487,7 +490,8 @@ function renderCues(c) {
       <button id="dk-cue" data-tip="Set a cue where the playhead is, on the nearest beat (C): it's ticked under New cues and loops; Approve ticked keeps it, Write to ${DJ()} writes it">+ Cue</button>
       <button id="dk-rescan" data-tip="Measure this track's audio again and re-read its beat grid and cues from ${DJ()} (${DJ()} saves them when it quits)">Rescan track</button></div>
     <div class="padrow"><span class="small muted">${c.approved_view ? "Yours, with approved" : "Yours"}</span><div class="pads"><span id="your-pads" style="display:contents">${yourPads(c, null)}</span></div></div>
-    <div class="padrow"><span class="small muted">Suggested</span><div class="pads">${sug.map(q => `<button class="sug" data-t="${q.ms / 1000}" data-tip="Suggested: ${esc(q.name)} · ${q.time} · bar ${barLabel(c, q.bar).n}">${esc(q.name)} ${barLabel(c, q.bar).n}</button>`).join("") || `<span class="dim small">${c.cues.some(q => haveCue(c, q)) ? "only where you have a cue already" : "none"}</span>`}</div></div>${loopPads(c)}`;
+    <div class="padrow"><span class="small muted">Suggested</span><div class="pads">${sug.map(q => `<button class="sug" data-t="${q.ms / 1000}" data-tip="Suggested: ${esc(q.name)} · ${q.time} · bar ${barLabel(c, q.bar).n}">${esc(q.name)} ${barLabel(c, q.bar).n}</button>`).join("") || `<span class="dim small">${c.cues.some(q => haveCue(c, q)) ? "only where you have a cue already" : "none"}</span>`}</div></div>${loopPads(c)}
+    <div class="padrow" hidden><span class="small muted">Stems</span><div class="pads" id="dk-stems"></div></div>`;  // under the cue pads, over the zoom buttons
   return `${deck}<div class="filters" style="margin:0 0 6px"><button data-zoom="in" data-tip="Zoom in, down to a single beat (or pinch / ${MAC ? "⌘" : "Ctrl"}+scroll on the waveform, double-click)">+</button><button data-zoom="out" data-tip="Zoom out (or pinch / ${MAC ? "⌘" : "Ctrl"}+scroll on the waveform, shift+double-click)">−</button><button data-zoom="fit" data-tip="Show the whole track">Fit</button>
     <span class="small muted" id="wavezoom"></span><span class="small dim" id="wavemove" hidden>drag or scroll sideways to move</span></div>
     <div class="wavewrap"><div class="wavehl" id="wavehl"></div><div class="wavebeat" id="wavebeat"></div><div class="playhead" id="ph"></div><div class="playhead ov" id="phov"></div><canvas id="wave" aria-label="Waveform with your cues (white, top) and suggested cues (blue, bottom)"></canvas></div>

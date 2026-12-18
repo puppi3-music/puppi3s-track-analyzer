@@ -584,33 +584,152 @@ fn stretch_parallel(c: &Ctx, x: &[f32], sr: u32, src: f64, bpm: f64) -> Result<V
     });
     let len_out = pyround(n as f64 * k).max(0) as usize;
     let mut out = vec![0f32; len_out * 2];
-    let xs: Vec<f32> = linspace(0.0, std::f64::consts::FRAC_PI_2, fade).iter().map(|v| *v as f32).collect();
-    let fade_in: Vec<f32> = xs.iter().map(|v| ww::np_sin_f32(*v)).collect();
-    let fade_out: Vec<f32> = xs.iter().map(|v| ww::np_cos_f32(*v)).collect();
+    let fades = Fades::new(fade);
     for (i, (s, part)) in starts.iter().zip(parts).enumerate() {
-        let mut y = part.into_inner().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(|| Err(Error::Py(CANCELLED.into())))?;
-        let t = pyround(*s as f64 * k);
-        let lim = (len_out as i64).min(pyround((s + step) as f64 * k) + fade as i64) - t;
-        y.truncate((lim.max(0) as usize * 2).min(y.len()));
-        let frames = y.len() / 2;
-        if frames == 0 {
-            continue;
-        }
-        let t = t as usize;
-        if i > 0 {
-            let m = fade.min(frames);
-            for j in 0..m {
-                for ch in 0..2 {
-                    out[(t + j) * 2 + ch] *= fade_out[j];
-                    y[j * 2 + ch] *= fade_in[j];
-                }
-            }
-        }
-        for (o, v) in out[t * 2..t * 2 + y.len()].iter_mut().zip(&y) {
-            *o += v;
-        }
+        let y = part.into_inner().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(|| Err(Error::Py(CANCELLED.into())))?;
+        place_piece(&mut out, 0, i, *s, y, k, step, len_out, &fades);
     }
     Ok(out)
+}
+
+/// The last pieces stem_stretched made, by track, stem, tempo and piece: a cut's last piece is the next cut's first.
+static STEM_PIECES: Mutex<std::collections::VecDeque<(String, Arc<Vec<f32>>)>> = Mutex::new(std::collections::VecDeque::new());
+/// About 5 MB each (16 s of stereo float at 44.1 kHz): four stems' last cut, and then some
+const STEM_PIECES_KEPT: usize = 16;
+
+/// GET /api/loop's `stem` with a `bpm`: `len` seconds of one of the track's stems from `start` (Traktor's time) at a
+/// tempo view's BPM, stretched as it plays. The stretch is the one deck_stretched would make of the stem whole (Rubber
+/// Band R3 in the same STRETCH_CHUNK pieces with their margins, crossfaded; Traktor's offset in front, scaled), but only
+/// the pieces this stretch needs are made, at once (about 2 s each; a 30 s cut of four stems about 4 s), and the last
+/// few kept for the next cut. Every stem of a track is cut into the same pieces, so they stay in step. 32-bit float
+/// WAV at the stem's rate, `len` × the ratio long, silence past either end.
+#[cfg(feature = "ffmpeg")]
+fn stem_stretched(c: &Ctx, path: &str, stem: &str, bpm: f64, start: f64, len: f64) -> Result<Vec<u8>, Error> {
+    if !(60.0..=250.0).contains(&bpm) {
+        return value_err("BPM out of range");
+    }
+    let Some(f) = super::stemcache::for_parts(Path::new(path)) else {
+        return value_err("This track has no stems yet: Make stems in its panel first.");
+    };
+    if !f.stems.iter().any(|x| x == stem) {
+        return value_err(format!("no stem {stem:?} (it has {})", f.stems.join(", ")));
+    }
+    rubberband()?;
+    let src = source_bpm(path, bpm)?;
+    let k = src / bpm;
+    let (sr, n) = (f.rate, f.samples);
+    let srf = sr as f64;
+    // Traktor's offset (in the track's samples) at the stem's rate, and where the stem's stretch starts in the player's time
+    let off = (grids::audio_offset(path).map_err(Error::Py)? as f64 * srf / f64::from(f.track_rate.max(1))).round() as i64;
+    let lead = if off >= 0 { pyround(off as f64 * k) } else { -pyround(-off as f64 * k) };
+    let len_out = pyround(n as f64 * k).max(0) as usize;
+    let m = (len * k * srf).round().max(0.0) as usize;
+    let y0 = (start * k * srf).round() as i64 - lead; // the window's first frame in the stem's stretch
+    let (lo, hi) = (y0.max(0) as usize, (y0 + m as i64).clamp(0, len_out as i64) as usize);
+    let mut out = vec![0f32; m * 2];
+    if lo < hi {
+        let step = ((STRETCH_CHUNK * srf) as usize).max(1);
+        let (pre, post, fade) = ((STRETCH_PRE * srf) as usize, (STRETCH_POST * srf) as usize, (STRETCH_FADE * srf) as usize);
+        // the pieces whose output (up to the next one's crossfade) falls in the window
+        let need: Vec<(usize, usize)> = (0..n).step_by(step).enumerate().filter(|&(_, s)| {
+            let end = (len_out as i64).min(pyround((s + step) as f64 * k) + fade as i64);
+            pyround(s as f64 * k) < hi as i64 && end > lo as i64
+        }).collect();
+        // with the stems' version: pieces of stems made again since aren't these
+        let base = format!("{path}|{stem}|{}|{}|{n}|{sr}|{}>{}", f.model, f.version(), library::mixes::fmt_g(src), library::mixes::fmt_g(bpm));
+        type Slot = Mutex<Option<Result<Arc<Vec<f32>>, Error>>>;
+        let slots: Vec<Slot> = {
+            let kept = STEM_PIECES.lock().unwrap_or_else(|e| e.into_inner());
+            need.iter().map(|&(i, _)| {
+                let key = format!("{base}|{i}");
+                Mutex::new(kept.iter().find(|(k, _)| *k == key).map(|(_, y)| Ok(y.clone())))
+            }).collect()
+        };
+        std::thread::scope(|sc| {
+            for (slot, &(_, s)) in slots.iter().zip(&need) {
+                if slot.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                    continue;
+                }
+                let f = &f;
+                sc.spawn(move || {
+                    let r = check_cancel(c).and_then(|_| {
+                        let a = s.saturating_sub(pre);
+                        let [l, r] = f.read(stem, a, (s + step + post).min(n) - a).map_err(|x| Error::Py(format!("RuntimeError: {x}")))?;
+                        let x: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
+                        let y = rb_stretch(c, &x, sr, src, bpm)?;
+                        let cut = (pyround((s - a) as f64 * k).max(0) as usize * 2).min(y.len());
+                        Ok(Arc::new(y[cut..].to_vec()))
+                    });
+                    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+                });
+            }
+        });
+        let fades = Fades::new(fade);
+        let mut win = vec![0f32; (hi - lo) * 2];
+        for (slot, &(i, s)) in slots.into_iter().zip(&need) {
+            let y = slot.into_inner().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(|| Err(Error::Py(CANCELLED.into())))?;
+            let key = format!("{base}|{i}");
+            {
+                let mut kept = STEM_PIECES.lock().unwrap_or_else(|e| e.into_inner());
+                kept.retain(|(k, _)| *k != key);
+                kept.push_back((key, y.clone()));
+                while kept.len() > STEM_PIECES_KEPT {
+                    kept.pop_front();
+                }
+            }
+            place_piece(&mut win, lo, i, s, (*y).clone(), k, step, len_out, &fades);
+        }
+        let at = (lo as i64 - y0) as usize;
+        out[at * 2..at * 2 + win.len()].copy_from_slice(&win);
+    }
+    f.mark_used();
+    let data: Vec<u8> = out.iter().flat_map(|v| v.to_le_bytes()).collect();
+    Ok(super::stemcache::float_wav(sr, &data))
+}
+
+/// The stretch's equal-power crossfade from one piece into the next over STRETCH_FADE (numpy's float32 sin and cos).
+struct Fades {
+    n: usize,
+    fade_in: Vec<f32>,
+    fade_out: Vec<f32>,
+}
+
+impl Fades {
+    fn new(n: usize) -> Fades {
+        let xs: Vec<f32> = linspace(0.0, std::f64::consts::FRAC_PI_2, n).iter().map(|v| *v as f32).collect();
+        Fades { n, fade_in: xs.iter().map(|v| ww::np_sin_f32(*v)).collect(), fade_out: xs.iter().map(|v| ww::np_cos_f32(*v)).collect() }
+    }
+}
+
+/// Adds piece `i` of a stretch (its input from frame `s`, Rubber Band's output `y` cut to start there) into `out`,
+/// the stretch's frames from `from` on: cut off where the next piece's crossfade ends (or the stretch, `len_out`
+/// frames, does), the one before faded out under its start. stretch_parallel places every piece in a whole stretch;
+/// stem_stretched only those a window needs, in order, so its frames are the same as a whole stretch's.
+#[allow(clippy::too_many_arguments)]
+fn place_piece(out: &mut [f32], from: usize, i: usize, s: usize, mut y: Vec<f32>, k: f64, step: usize, len_out: usize, f: &Fades) {
+    let t = pyround(s as f64 * k);
+    let lim = (len_out as i64).min(pyround((s + step) as f64 * k) + f.n as i64) - t;
+    y.truncate((lim.max(0) as usize * 2).min(y.len()));
+    let frames = y.len() / 2;
+    if frames == 0 {
+        return;
+    }
+    let (t, w) = (t as usize, out.len() / 2);
+    if i > 0 {
+        for j in 0..f.n.min(frames) {
+            for ch in 0..2 {
+                if (from..from + w).contains(&(t + j)) {
+                    out[(t + j - from) * 2 + ch] *= f.fade_out[j];
+                }
+                y[j * 2 + ch] *= f.fade_in[j];
+            }
+        }
+    }
+    for j in t.max(from)..(t + frames).min(from + w) {
+        for ch in 0..2 {
+            out[(j - from) * 2 + ch] += y[(j - t) * 2 + ch];
+        }
+    }
 }
 
 /// web.deck_stretched(path, bpm, cancel): the player's audio at a tempo view's BPM, (the file, its time / Traktor's
@@ -665,11 +784,48 @@ pub fn audio(c: &Ctx, q: &Query) -> Result<PathBuf, Error> {
     deck_audio(q.get("path").unwrap_or(""))
 }
 
+/// GET /api/stems/info: the stems the panel's player can play for ?path (stemcache.rs's stems_info); `stems` null when
+/// the track has none yet, and the whole answer null without the decoder.
+pub fn stems_info(_: &Ctx, q: &Query) -> J {
+    let path = q.need("path")?.to_string();
+    #[cfg(feature = "ffmpeg")]
+    return Ok(super::stemcache::stems_info(&path));
+    #[cfg(not(feature = "ffmpeg"))]
+    {
+        let _ = path;
+        Ok(Json::Null)
+    }
+}
+
+/// POST /api/stems/lineup {path}: Traktor's stems for the track lined up with it, the first time the panel's player
+/// opens it (stemcache.rs's line_up_one), then what /api/stems/info says.
+pub fn stems_lineup(_: &Ctx, b: &Body) -> J {
+    let path = pystr(body(b, "path")?);
+    #[cfg(feature = "ffmpeg")]
+    return super::stemcache::line_up_one(&path);
+    #[cfg(not(feature = "ffmpeg"))]
+    {
+        let _ = path;
+        Ok(Json::Null)
+    }
+}
+
 /// GET /api/deck/stretch: {ratio} of deck_stretched (the file made for the player's next ask).
 pub fn stretch(c: &Ctx, q: &Query) -> J {
     let path = q.need("path")?.to_string();
     let bpm = py_float(q.need("bpm")?)?;
     Ok(obj(vec![("ratio", Json::Float(deck_stretched(c, &path, bpm)?.1))]))
+}
+
+/// GET /api/deck/ratio: {ratio} of a tempo view's stretch (the track's BPM over the view's), without making the
+/// stretched track: stems at that tempo are stretched as they play (stem_stretched), so they don't wait for it.
+pub fn ratio(_: &Ctx, q: &Query) -> J {
+    let path = q.need("path")?.to_string();
+    let bpm = py_float(q.need("bpm")?)?;
+    if !(60.0..=250.0).contains(&bpm) {
+        return value_err("BPM out of range");
+    }
+    Ok(obj(vec![("ratio", Json::Float(source_bpm(&path, bpm)? / bpm))]))
 }
 
 /// GET /api/loop: web.loop_clip: just the loop, cut sample-accurately by ffmpeg as float WAV; with ?bpm from the track
@@ -686,6 +842,16 @@ pub fn loop_wav(c: &Ctx, q: &Query) -> Result<Vec<u8>, Error> {
     let mut p = ww::playable(&path)?;
     if !((0.0..3600.0).contains(&start) && length > 0.0 && length <= 120.0) {
         return value_err("start / length out of range");
+    }
+    // one of the track's stems (the panel's player): at its own tempo, or a tempo view's, stretched as it plays
+    if let Some(stem) = q.get("stem").filter(|v| !v.is_empty()) {
+        #[cfg(feature = "ffmpeg")]
+        return match bpm.filter(|b| *b != 0.0) {
+            Some(b) => stem_stretched(c, &path, stem, b, start, length),
+            None => super::stemcache::stem_wav(&path, stem, start, length),
+        };
+        #[cfg(not(feature = "ffmpeg"))]
+        return crate::native::not_built("decoder (FFmpeg)");
     }
     if let Some(b) = bpm.filter(|b| *b != 0.0) {
         let (f, ratio) = deck_stretched(c, &path, b)?; // Traktor's offset is already in front
@@ -963,5 +1129,38 @@ mod tests {
         assert_eq!(clock(3.5), "0:04");
         assert_eq!(clock(-3.0), "0:00");
         assert_eq!(clock(3725.0), "1:02:05");
+    }
+
+    /// Stems at a tempo view's BPM are stretched a window at a time (stem_stretched): placing only the pieces a window
+    /// needs gives exactly that window of the whole stretch, crossfades and all, wherever it starts and ends.
+    #[test]
+    fn a_window_of_pieces_is_the_whole_stretch_there() {
+        let (sr, k) = (1000usize, 0.85);
+        let n = 47 * sr + 321; // a "track" of 47.321 s: four pieces, the last a short one
+        let step = (STRETCH_CHUNK * sr as f64) as usize;
+        let (post, fade) = ((STRETCH_POST * sr as f64) as usize, (STRETCH_FADE * sr as f64) as usize);
+        let len_out = pyround(n as f64 * k) as usize;
+        let starts: Vec<usize> = (0..n).step_by(step).collect();
+        // each piece's "Rubber Band output": made-up samples, as long as a real one would be (to the end of its margin)
+        let piece = |s: usize| -> Vec<f32> {
+            let frames = pyround(((s + step + post).min(n) - s) as f64 * k) as usize;
+            (0..frames * 2).map(|j| ((s * 7 + j * 13) % 1001) as f32 / 1000.0 - 0.5).collect()
+        };
+        let f = Fades::new(fade);
+        let mut whole = vec![0f32; len_out * 2];
+        for (i, &s) in starts.iter().enumerate() {
+            place_piece(&mut whole, 0, i, s, piece(s), k, step, len_out, &f);
+        }
+        for (lo, hi) in [(0, 100), (12_740, 12_760), (12_750 - fade, 12_750 + fade), (5_000, 30_000), (25_400, 25_600), (len_out - 50, len_out)] {
+            let need: Vec<(usize, usize)> = starts.iter().copied().enumerate().filter(|&(_, s)| {
+                let end = (len_out as i64).min(pyround((s + step) as f64 * k) + fade as i64);
+                pyround(s as f64 * k) < hi as i64 && end > lo as i64
+            }).collect();
+            let mut win = vec![0f32; (hi - lo) * 2];
+            for &(i, s) in &need {
+                place_piece(&mut win, lo, i, s, piece(s), k, step, len_out, &f);
+            }
+            assert!(win == whole[lo * 2..hi * 2], "{lo}..{hi} from pieces {:?}", need.iter().map(|p| p.0).collect::<Vec<_>>());
+        }
     }
 }

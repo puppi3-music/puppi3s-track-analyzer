@@ -11,10 +11,11 @@
 //! by the Setup tab's Download button (`gpu --download`), which shows the download, CoreML's compiled copy and the
 //! licence first; Check now opens the models already there and fetches none.
 //!
-//! Stage 2-6: BS-RoFormer SW has no licence, so the model is built from the user's own checkpoint
-//! (library::own_model): `gpu --own-model FILE`, or the Setup tab's dialog, which uploads the file first
-//! (webmedia::own_upload). Check now leaves it out: its first CoreML compile takes minutes, so it has its own
-//! button (`--check-own`), and one that takes it away again (`--remove-own`).
+//! Stage 2-6: BS-RoFormer SW has no licence, so the model is built from a checkpoint (library::own_model): the
+//! user's own (`gpu --own-model FILE`, or the Setup tab's dialog, which uploads the file first: webmedia::own_upload),
+//! or its uploader's copy, fetched by the user's Download (`gpu --download sw`; never rehosted by us). Check now
+//! leaves it out: its first CoreML compile takes minutes, so it has its own button (`--check-own`), and one that
+//! takes it away again (`--remove-own`).
 
 use super::webread::{obj, s};
 use super::*;
@@ -77,12 +78,15 @@ pub(super) fn save_device(v: &str) -> Result<Device, Error> {
 /// What the device line says before the model is opened (devices.json, the plugin's state; nothing loaded).
 #[derive(Debug, PartialEq)]
 pub(super) struct Line {
-    /// "CoreML (Apple M1 Pro), 89.0 dB against the CPU", "CPU", or what happens on first use
+    /// In words, after "Stems run": "on the GPU (CoreML, Apple M1 Pro): its stems match the CPU's", "on the CPU only,
+    /// as chosen", "on the CPU (slower): the GPU isn't used" (why lists why); or what happens on first use
     pub text: String,
     /// The device it names; None: not known until a model is opened
     pub device: Option<Device>,
     /// Each device passed over before it, in plain words: "WebGPU isn't used: …"
     pub why: Vec<String>,
+    /// The GPU's stems against the CPU's when it was checked, in dB (None on the CPU, or bit for bit the same)
+    pub db: Option<f64>,
 }
 
 /// The line for `model` on `want`: down the device order, the first that devices.json says works (or the CPU),
@@ -91,7 +95,8 @@ pub(super) fn line(model: &str, want: Device, cfg: &demucs::Config, plugin_ready
     let mut why = vec![];
     for dev in want.order() {
         if dev == Device::Cpu {
-            return Line { text: "CPU".into(), device: Some(Device::Cpu), why };
+            let text = if !why.is_empty() { "on the CPU (slower): the GPU isn't used" } else if want == Device::Cpu { "on the CPU only, as chosen" } else { "on the CPU" };
+            return Line { text: text.into(), device: Some(Device::Cpu), why, db: None };
         }
         if dev == Device::CoreMl && !cfg!(target_os = "macos") {
             why.push(format!("{} isn't used: it's only on macOS", dev.label()));
@@ -102,7 +107,7 @@ pub(super) fn line(model: &str, want: Device, cfg: &demucs::Config, plugin_ready
                 let first = "Not used yet: the first stems made download the GPU plugin (WebGPU, about {MB} MB) and check \
                              this computer's GPU against the CPU";
                 let mb = mf::webgpu_source().map_or(0, |s| s.mb);
-                return Line { text: first.replace("{MB}", &mb.to_string()), device: None, why };
+                return Line { text: first.replace("{MB}", &mb.to_string()), device: None, why, db: None };
             }
             why.push(match &cfg.plugin_missing {
                 Some(m) => format!("WebGPU isn't used: {m}"),
@@ -113,19 +118,21 @@ pub(super) fn line(model: &str, want: Device, cfg: &demucs::Config, plugin_ready
         }
         match accel::remembered(cfg, model, dev) {
             Some(r) if !r.stale && r.ok => {
-                let db = r.snr_db.map_or(String::new(), |db| format!(", {db:.1} dB against the CPU"));
-                return Line { text: format!("{} ({}){db}", dev.label(), r.adapter), device: Some(dev), why };
+                let text = format!("on the GPU ({}, {}): its stems match the CPU's", dev.label(), r.adapter);
+                return Line { text, device: Some(dev), why, db: r.snr_db };
             }
             Some(r) if !r.stale => why.push(format!("{} ({}) isn't used: {}", dev.label(), r.adapter, r.reason)),
             stale => {
-                let first = if dev == Device::CoreMl {
+                let first = if dev == Device::CoreMl && !accel::coreml_seen(model) {
                     let takes = if model == own::SW.key { "about 4 minutes" } else { "about 35-50 s" };
                     format!("the first stems made compile the model for CoreML ({takes}, once) and check it against the CPU")
+                } else if dev == Device::CoreMl {
+                    "the first stems made check it against the CPU (compiled for CoreML already)".into()
                 } else {
                     "the first stems made check this computer's GPU against the CPU".into()
                 };
                 let again = if stale.is_some() { "Checked again after the update: " } else { "Not used yet: " };
-                return Line { text: format!("{again}{first}"), device: None, why };
+                return Line { text: format!("{again}{first}"), device: None, why, db: None };
             }
         }
     }
@@ -160,8 +167,10 @@ fn loop_model() -> Option<(&'static str, &'static str)> {
 }
 
 /// A stems model as the Setup tab shows it before its Download button: the download, CoreML's compiled copy (macOS),
-/// the licence, and whether it's there.
-fn model_json(m: &'static StemModel) -> Json {
+/// the licence, whether it's there, and how fast it is here on the device it runs on (Check now times it).
+fn model_json(m: &'static StemModel, want: Device, cfg: &demucs::Config, plugin_ready: bool, plugin_download: bool) -> Json {
+    let ready = super::parts::stem_model_ok(m);
+    let dev = if ready { line(m.id, want, cfg, plugin_ready, plugin_download).device } else { None };
     obj(vec![
         ("key", s(m.key)),
         ("name", s(m.name)),
@@ -170,8 +179,15 @@ fn model_json(m: &'static StemModel) -> Json {
         ("coreml_mb", if cfg!(target_os = "macos") { Json::Int(m.coreml_mb as i64) } else { Json::Null }),
         ("licence", s(m.licence)),
         ("licence_url", s(m.licence_url)),
-        ("ready", Json::Bool(super::parts::stem_model_ok(m))),
+        ("ready", Json::Bool(ready)),
+        ("speed", speed_json(m.id, dev)),
     ])
+}
+
+/// Seconds a minute of audio takes `model` (its sidecar's name) on `dev` here, as measured (Check now, Check SW…,
+/// each batch of stems); null when it hasn't been, or the device isn't known yet.
+fn speed_json(model: &str, dev: Option<Device>) -> Json {
+    dev.and_then(|d| super::stemcache::measured(model, d != Device::Cpu)).map_or(Json::Null, Json::Float)
 }
 
 /// A stems model Check now can open is there: a downloaded one, or Demucs (2.0's download, or the tests' stand-in).
@@ -180,12 +196,17 @@ fn any_model() -> bool {
 }
 
 /// The model the user can add from their own checkpoint (SW), and the folder its graph ships in. The app's tests give
-/// a made-up one of a few hundred bytes (TRACK_ANALYZER_OWN_GRAPH, a stand-in build only).
+/// a made-up one of a few hundred bytes (TRACK_ANALYZER_OWN_GRAPH, a stand-in build only), and the URL its Download
+/// fetches (TRACK_ANALYZER_OWN_URL, a file:// one).
 pub(super) fn own_model() -> (&'static OwnModel, PathBuf) {
     static STAND_IN: std::sync::OnceLock<Option<(OwnModel, PathBuf)>> = std::sync::OnceLock::new();
     let made_up = STAND_IN.get_or_init(|| {
         let d = std::env::var_os("TRACK_ANALYZER_OWN_GRAPH").filter(|_| super::stand_in_on()).map(PathBuf::from)?;
-        Some((own::stand_in(&d).ok()?, d))
+        let mut m = own::stand_in(&d).ok()?;
+        if let Some(u) = std::env::var_os("TRACK_ANALYZER_OWN_URL") {
+            m.url = u.to_string_lossy().into_owned().leak();
+        }
+        Some((m, d))
     });
     match made_up {
         Some((m, d)) => (m, d.clone()),
@@ -211,12 +232,14 @@ fn own_json(want: Device, cfg: &demucs::Config, plugin_ready: bool, plugin_downl
         ("ckpt", s(m.ckpt_name)),
         ("ckpt_size", Json::Int(m.ckpt_size as i64)),
         ("ckpt_sha256", s(m.ckpt_sha256)),
+        ("source", s(m.source)),
         ("bytes", Json::Int(m.onnx_size as i64)),
         ("coreml_mb", if cfg!(target_os = "macos") { Json::Int(m.coreml_mb as i64) } else { Json::Null }),
         ("ready", Json::Bool(ready)),
         ("line", l.as_ref().map_or(Json::Null, |l| s(&l.text))),
         ("device", l.as_ref().and_then(|l| l.device).map_or(Json::Null, |d| s(d.label()))),
         ("why", Json::List(l.iter().flat_map(|l| &l.why).map(s).collect())),
+        ("speed", speed_json(m.key, l.as_ref().and_then(|l| l.device))),
     ])
 }
 
@@ -242,9 +265,11 @@ pub(super) fn status() -> Json {
         ("line", s(&l.text)),
         ("device", l.device.map_or(Json::Null, |d| s(d.label()))),
         ("why", Json::List(l.why.iter().map(s).collect())),
+        ("db", l.db.map_or(Json::Null, Json::Float)),
+        ("min_db", Json::Float(accel::MIN_SNR_DB)),
         ("model_ready", Json::Bool(any_model())),
         ("loop_model", lm.map_or(Json::Null, |m| s(m.1))),
-        ("models", Json::List(PAGE_MODELS.iter().map(|m| model_json(m)).collect())),
+        ("models", Json::List(PAGE_MODELS.iter().map(|m| model_json(m, want, &cfg, ready, fetches)).collect())),
         ("own", own_json(want, &cfg, ready, fetches)),
         ("plugin", match download {
             Some(d) if !given => obj(vec![("version", s(WEBGPU_VERSION)), ("installed", Json::Bool(ready)), ("mb", Json::Int(d.mb as i64)),
@@ -276,7 +301,9 @@ fn config_quiet() -> demucs::Config {
 /// `--remove-own`: the model built from the user's own file.
 pub(super) fn command(ns: &Namespace) -> R {
     let key = text(ns, "download");
-    if !key.is_empty() {
+    if key == own_model().0.key {
+        download_own()?;
+    } else if !key.is_empty() {
         let m = StemModel::by_key(key).ok_or_else(|| Error::Py(format!("SystemExit: no stems model called {key}")))?;
         say!("{}", about(m));
         let p = download(m, &|l: &str| host::log(l)).map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
@@ -287,7 +314,7 @@ pub(super) fn command(ns: &Namespace) -> R {
     }
     let file = text(ns, "own_model");
     if !file.is_empty() {
-        add_own(Path::new(file))?;
+        add_own(Path::new(file), false)?;
     }
     let v = text(ns, "use");
     if !v.is_empty() {
@@ -301,13 +328,19 @@ pub(super) fn command(ns: &Namespace) -> R {
     if truthy(ns, "clear_cache") {
         clear_caches()?;
     }
+    let mut warned = vec![];
     if truthy(ns, "check") {
-        check()?;
+        warned.extend(check()?);
     }
     if truthy(ns, "check_own") {
-        check_own()?;
+        warned.extend(check_own()?);
     }
-    print_status(&status());
+    // a page's job reads its stdout for a JSON result only: the Setup tab shows the rest itself
+    if !host::job_mode() {
+        print_status(&status());
+    } else if !warned.is_empty() {
+        super::print_json(&obj(vec![("warning", s(warned.join(" ")))]));
+    }
     Ok(Done::Code(ExitCode::SUCCESS))
 }
 
@@ -360,42 +393,152 @@ pub(super) fn download(m: &'static StemModel, log: &dyn Fn(&str)) -> Result<Path
     Ok(m.path(&models))
 }
 
-/// `gpu --check`: each stems model that's there (downloaded ones, then Demucs) opened on the chosen device as stems
-/// open it; the GPU check runs when devices.json doesn't already say. None there: said, with the button to press.
-fn check() -> Result<(), Error> {
+/// `gpu --check`: each stems model in use (the downloaded ones; Demucs only while loop parts use it) opened on the
+/// chosen device as stems open it, the GPU checked against the CPU when devices.json doesn't already say, and timed;
+/// `report` says each in words. None there: said, with the button to press. Ok: the warnings for the page (a GPU
+/// passed over).
+fn check() -> Result<Vec<String>, Error> {
     let log = |m: &str| host::log(m);
-    let (want, _) = device();
-    let on = if want == Device::Auto { "Auto".to_string() } else { want.label().into() };
+    let (want, from) = device();
     let fail = |e: String| Error::Py(format!("SystemExit: {e}"));
     let models = host::home().join("models");
+    let mut warned = vec![];
     let mut opened = 0;
+    if any_model() {
+        say!("This check {WHAT_A_CHECK_DOES}");
+    }
     for m in mf::STEM_MODELS.iter().filter(|m| super::parts::stem_model_ok(m)) {
-        say!("Opening {} on {on}…", m.name);
+        checking(m.name, m.id, want, "about 35-50 s");
         let t = std::time::Instant::now();
-        let sep = separate::Separator::open(&m.path(&models), want, &config(want, &log)).map_err(fail)?;
-        say!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
+        let cfg = config(want, &log);
+        let sep = with_clock(|| separate::Separator::open(&m.path(&models), want, &cfg)).map_err(fail)?;
+        let secs = t.elapsed().as_secs_f64();
         // how long a minute of audio takes here, for the stems cache's estimates (stemcache.rs)
-        let per = super::stemcache::time_it(&sep).map_err(fail)?;
-        say!("  {}: about {:.0} s per minute of audio on {}.", m.name, per, sep.info().device.label());
+        let per = timed(&sep).map_err(fail)?;
+        warned.extend(report(m.name, &sep.info(), secs, Some(per), want, from));
         opened += 1;
     }
-    if super::parts::parts_available() {
+    if super::parts::parts_available() && super::parts::loop_model() == super::parts::LoopModel::Demucs {
         let p = super::parts::demucs_model(&log).map_err(fail)?;
-        say!("Opening Demucs on {on}…");
+        checking("Demucs", demucs::MODEL_ID, want, "about 35-50 s");
         let t = std::time::Instant::now();
-        let sep = demucs::Separator::open(&p, want, &config(want, &log)).map_err(fail)?;
-        say!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
+        let cfg = config(want, &log);
+        let sep = with_clock(|| demucs::Separator::open(&p, want, &cfg)).map_err(fail)?;
+        warned.extend(report("Demucs", &sep.info(), t.elapsed().as_secs_f64(), None, want, from));
         opened += 1;
     }
     if opened == 0 {
         return Err(fail(format!("No stems model is downloaded yet. Download {} first: Download on the Setup tab, under \"Stems on the GPU\" (or gpu --download {}).", SCFORMER.name, SCFORMER.key)));
     }
-    Ok(())
+    // what this check leaves out, and how to check it
+    let page = host::job_mode();
+    let mut left = vec![];
+    for m in PAGE_MODELS.iter().filter(|m| !super::parts::stem_model_ok(m)) {
+        left.push(if page { format!("{} (not downloaded yet: Download {} under \"Stems on the GPU\")", m.name, m.name) }
+                  else { format!("{} (not downloaded yet: gpu --download {})", m.name, m.key) });
+    }
+    let o = own_model().0;
+    if own::built(o, &models).is_some() {
+        let first = if first_compile(o.key, want) { ", about 4 minutes the first time" } else { "" };
+        left.push(format!("{} ({} checks it{first})", o.name, if page { "Check SW…" } else { "gpu --check-own" }));
+    }
+    if !left.is_empty() {
+        say!("Not checked here: {}.", left.join("; "));
+    }
+    Ok(warned)
+}
+
+/// CoreML compiles `id` when it's opened: macOS, a device that tries CoreML, and this program hasn't had it compiled
+/// (accel::coreml_seen; a copy macOS deleted since, accel says itself).
+fn first_compile(id: &str, want: Device) -> bool {
+    cfg!(target_os = "macos") && matches!(want, Device::Auto | Device::CoreMl) && !accel::coreml_seen(id)
+}
+
+/// What Check now and Check SW… do, said first: the job's log then starts with it.
+const WHAT_A_CHECK_DOES: &str = "makes sure stems come out right on the GPU: the model runs a short test sound on the GPU \
+    and on the CPU, and the GPU is used only when their stems match. Then it's timed, for Make stems' estimates. Nothing \
+    in your library changes.";
+
+/// The line said before a model is opened, with how long CoreML's compile takes when one is due.
+fn checking(name: &str, id: &str, want: Device, takes: &str) {
+    let on = if want == Device::Auto { "Auto" } else { want.label() };
+    if first_compile(id, want) {
+        say!("Checking {name} on {on}. First, macOS compiles it for this Mac's GPU ({takes}, once)…");
+    } else {
+        say!("Checking {name} on {on}…");
+    }
+}
+
+/// `f` with a clock on the terminal ("  0:42 so far", from 3 s on, rewritten in place and cleared after); a page's job
+/// has its own clock. A line said meanwhile starts at the line's beginning and is longer, so it covers the clock.
+fn with_clock<T>(f: impl FnOnce() -> T) -> T {
+    use std::io::IsTerminal;
+    if host::job_mode() || !std::io::stderr().is_terminal() {
+        return f();
+    }
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|sc| {
+        sc.spawn(|| {
+            let t = std::time::Instant::now();
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let s = t.elapsed().as_secs();
+                if s >= 3 {
+                    eprint!("  {}:{:02} so far\r", s / 60, s % 60);
+                }
+            }
+            eprint!("\x1b[K");
+        });
+        let r = f();
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        r
+    })
+}
+
+/// `sep` timed on test sound, said first (how long a minute of audio takes it here: stemcache::time_it).
+fn timed(sep: &separate::Separator) -> Result<f64, String> {
+    say!("  Timing it on {} s of test sound…", if sep.info().device == Device::Cpu { 10 } else { 20 });
+    with_clock(|| super::stemcache::time_it(sep))
+}
+
+/// What a check found, in words: whether the model runs on the GPU (and if not, why, from the first device passed
+/// over: the system's GPU), how fast it is here (`per`: seconds per minute of audio), and the numbers behind it.
+/// Some: the warning for the page, when a GPU was passed over that the choice would have used.
+fn report(name: &str, info: &accel::DeviceInfo, opened: f64, per: Option<f64>, want: Device, from: Source) -> Option<String> {
+    let mut warn = None;
+    if info.device != Device::Cpu {
+        say!("✓ {name} runs on the GPU ({}, {}): its stems match the CPU's.", info.device.label(), info.adapter);
+    } else if want == Device::Cpu {
+        say!("{name} runs on the CPU only, {}.", match from { Source::Env(k) => format!("as {k}=cpu says"), _ => "as chosen".into() });
+    } else if let Some((d, why)) = info.fallbacks.first() {
+        let w = format!("{name} doesn't use the GPU ({}): {why}. It runs on the CPU, which is slower.", d.label());
+        say!("✗ {w}");
+        warn = Some(w);
+    } else {
+        say!("{name} runs on the CPU: there's no GPU it can use here.");
+    }
+    if let Some(per) = per {
+        say!("  Speed on this computer: about {per:.0} s per minute of audio (a 6-minute track: {}). Make stems' time estimates use it.",
+             about_secs(per * 6.0));
+    }
+    say!("  Details: {}; opened in {opened:.1} s.", info.summary());
+    warn
+}
+
+/// A time in words for a sentence: "about 25 s", "about a minute", "about 4 minutes".
+fn about_secs(x: f64) -> String {
+    if x < 50.0 {
+        format!("about {} s", ((x / 5.0).round() * 5.0).max(5.0))
+    } else if x < 90.0 {
+        "about a minute".into()
+    } else {
+        format!("about {} minutes", (x / 60.0).round())
+    }
 }
 
 /// `gpu --own-model FILE`: the model built from the user's checkpoint into the models folder (library::own_model: the
 /// file is checked first, only read, and free to go afterwards). Ctrl-C (Stop on the page) leaves nothing half-done.
-fn add_own(file: &Path) -> Result<(), Error> {
+fn add_own(file: &Path, downloaded: bool) -> Result<(), Error> {
     let (m, graph) = own_model();
     crate::workers::STOP.store(false, std::sync::atomic::Ordering::SeqCst);
     crate::workers::catch_ctrl_c();
@@ -419,23 +562,68 @@ fn add_own(file: &Path) -> Result<(), Error> {
         host::exit_interrupted();
     }
     let p = built.map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
-    say!("{}: added in {}. Your own file isn't needed any more.", m.name, p.parent().unwrap_or(&p).display());
+    say!("{}: added in {}.{}", m.name, p.parent().unwrap_or(&p).display(), if downloaded { "" } else { " Your own file isn't needed any more." });
     Ok(())
 }
 
+/// `gpu --download sw`: the own model's checkpoint fetched from its uploader's page (OwnModel::url, pinned to one
+/// commit) into the models folder, built as `--own-model` builds it (its size and sha256 checked first), then deleted,
+/// built or not. Stopped while it downloads: the `.part` stays, and Download goes on from there.
+fn download_own() -> Result<(), Error> {
+    let m = own_model().0;
+    let fail = |e: String| Error::Py(format!("SystemExit: {e}"));
+    let models = host::home().join("models");
+    if own::built(m, &models).is_some() {
+        say!("{} is added already: nothing to download.", m.name);
+        return Ok(());
+    }
+    std::fs::create_dir_all(&models).map_err(|e| fail(format!("{}: {e}", models.display())))?;
+    let ckpt = models.join(m.ckpt_name);
+    let part = models.join(format!("{}.part", m.ckpt_name));
+    let have = [&ckpt, &part].iter().map(|p| p.metadata().map_or(0, |x| x.len())).max().unwrap_or(0).min(m.ckpt_size);
+    let need = m.ckpt_size - have + m.onnx_size + 500_000_000;
+    if let Some(free) = host::free_bytes(&models).filter(|f| *f < need) {
+        return Err(fail(format!("{} needs {} free on the drive with {} ({} free): free some space, then press Download again.",
+                                m.name, mb(need), models.display(), mb(free))));
+    }
+    say!("{}: a {} download from {} (its uploader's page; the model comes with no licence), then the app builds its \
+          model from it ({} on disk) and deletes the download.", m.name, mb(m.ckpt_size), m.source, mb(m.onnx_size));
+    if ckpt.metadata().map_or(0, |x| x.len()) != m.ckpt_size {
+        say!("Step 1 of 2: downloading {}…", m.ckpt_name);
+        let host_name = library::model_files::url_host(m.url).to_string();
+        match super::appcmds::fetch_or_unreachable(m.url, &ckpt) {
+            super::appcmds::Fetched::Yes => {}
+            super::appcmds::Fetched::Unreachable => return Err(fail(format!(
+                "couldn't reach {host_name}: check the internet connection, then press Download again (it goes on where it stopped)."))),
+            super::appcmds::Fetched::No => return Err(fail(super::appcmds::no_curl("Stems on the GPU", "Download SW on the Setup tab").unwrap_or_else(|| format!(
+                "couldn't download {} from {}: press Download again (it goes on where it stopped).", m.ckpt_name, m.source)))),
+        }
+    }
+    say!("Step 2 of 2: building the model from it…");
+    let r = add_own(&ckpt, true);
+    let _ = std::fs::remove_file(&ckpt);
+    if r.is_ok() {
+        say!("The download is deleted: the model doesn't need it.");
+    }
+    r
+}
+
 /// `gpu --check-own`: the own model opened on the chosen device as stems would open it.
-fn check_own() -> Result<(), Error> {
+fn check_own() -> Result<Vec<String>, Error> {
     let log = |m: &str| host::log(m);
     let m = own_model().0;
     let fail = |e: String| Error::Py(format!("SystemExit: {e}"));
     let p = own::built(m, &host::home().join("models")).ok_or_else(|| fail(format!(
-        "{} isn't added yet: Add your SW file on the Setup tab, under \"Stems on the GPU\" (or gpu --own-model FILE).", m.name)))?;
-    let (want, _) = device();
-    say!("Opening {} on {}…", m.name, if want == Device::Auto { "Auto" } else { want.label() });
+        "{} isn't added yet: Download SW on the Setup tab, under \"Stems on the GPU\" (or gpu --download sw).", m.name)))?;
+    let (want, from) = device();
+    say!("This check {WHAT_A_CHECK_DOES}");
+    checking(m.name, m.key, want, "about 4 minutes, up to 11 GB of memory");
     let t = std::time::Instant::now();
-    let sep = separate::Separator::open(&p, want, &config(want, &log)).map_err(fail)?;
-    say!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
-    Ok(())
+    let cfg = config(want, &log);
+    let sep = with_clock(|| separate::Separator::open(&p, want, &cfg)).map_err(fail)?;
+    let secs = t.elapsed().as_secs_f64();
+    let per = timed(&sep).map_err(fail)?;
+    Ok(report(m.name, &sep.info(), secs, Some(per), want, from).into_iter().collect())
 }
 
 /// `gpu --remove-own`: the built model and our compiled copy of it deleted (macOS's own copy isn't kept per model:
@@ -465,26 +653,41 @@ fn print_status(st: &Json) {
     let str_ = |j: Json| if let Json::Str(x) = j { x } else { String::new() };
     let choice = str_(g("choice"));
     let from = match g("env") { Json::Str(e) => format!(" (from {e})"), _ => String::new() };
-    println!("Stems: {}", str_(g("line")));
+    let known = |j: &Json| !matches!(j, Json::Null);
+    let db = match g("db") { Json::Float(d) => format!(" ({d:.1} dB against the CPU's)"), _ => String::new() };
+    let line = str_(g("line"));
+    println!("{}", if known(&g("device")) { format!("Stems run {line}{db}.") } else { format!("Stems: {line}.") });
+    if let Json::List(w) = g("why") {
+        for x in w {
+            println!("  {}", str_(x));
+        }
+    }
+    // seconds per minute of audio, as Check now measured it, in words
+    let speed = |j: Option<&Json>| match j {
+        Some(Json::Float(per)) => format!(" About {per:.0} s per minute of audio here (a 6-minute track: {}).", about_secs(per * 6.0)),
+        _ => String::new(),
+    };
+    let field = |o: &Json, k: &str| match o { Json::Object(v) => v.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone()), _ => None };
     let models = host::home().join("models");
+    let rows = match g("models") { Json::List(v) => v, _ => vec![] };
     for m in mf::STEM_MODELS {
         let ready = super::parts::stem_model_ok(m);
         if ready {
-            println!("{} ({}): downloaded in {}", m.name, m.used_for, models.join(m.folder).display());
+            let row = rows.iter().find(|r| field(r, "key") == Some(Json::Str(m.key.into())));
+            println!("{} ({}): downloaded in {}.{}", m.name, m.used_for, models.join(m.folder).display(), speed(row.and_then(|r| field(r, "speed")).as_ref()));
         } else if PAGE_MODELS.iter().any(|p| p.key == m.key) {
             println!("{} Not downloaded yet: gpu --download {}", about(m), m.key);
         }
     }
     let m = own_model().0;
-    if let Json::Object(o) = g("own") {
-        match o.into_iter().find(|(k, _)| k == "line").map(|(_, v)| str_(v)).filter(|l| !l.is_empty()) {
-            Some(l) => println!("{} (your own file): added in {}. {l}", m.name, models.join(m.folder).display()),
-            None => println!("{}: not added. It has no licence, so the app can't download it; with your own {}: gpu --own-model FILE", m.name, m.ckpt_name),
-        }
-    }
-    if let Json::List(w) = g("why") {
-        for x in w {
-            println!("  {}", str_(x));
+    let o = g("own");
+    if let Json::Object(_) = o {
+        match field(&o, "line").map(str_).filter(|l| !l.is_empty()) {
+            Some(l) if field(&o, "device").is_some_and(|d| known(&d)) => println!("{} (Best+): added in {}. Runs {l}.{}", m.name,
+                models.join(m.folder).display(), speed(field(&o, "speed").as_ref())),
+            Some(l) => println!("{} (Best+): added in {}. {l}.", m.name, models.join(m.folder).display()),
+            None => println!("{}: not added. Download it: gpu --download sw ({} from {}, its uploader's page; the model comes with no licence), or with your own {}: gpu --own-model FILE",
+                             m.name, mb(m.ckpt_size), m.source, m.ckpt_name),
         }
     }
     println!("Device: {choice}{from}. Change it with: gpu --use auto|cpu|gpu");
@@ -597,12 +800,12 @@ mod tests {
         assert!(l.text.starts_with("Not used yet: "), "{}", l.text);
         let l = line("htdemucs", Device::WebGpu, &cfg, false, true);
         assert!(l.device.is_none() && l.text.contains("download the GPU plugin"), "{}", l.text);
-        assert_eq!(line("htdemucs", Device::Cpu, &cfg, true, true), Line { text: "CPU".into(), device: Some(Device::Cpu), why: vec![] });
+        assert_eq!(line("htdemucs", Device::Cpu, &cfg, true, true), Line { text: "on the CPU only, as chosen".into(), device: Some(Device::Cpu), why: vec![], db: None });
 
         // this system's GPU remembered working
         write(&entry(true, "", "2.1.0"), &entry(true, "", "2.1.0"));
         let l = line("htdemucs", gpu, &cfg, true, false);
-        assert_eq!((l.text.as_str(), l.device), (format!("{} (Some GPU), 89.0 dB against the CPU", gpu.label()).as_str(), Some(gpu)));
+        assert_eq!((l.text.as_str(), l.device, l.db), (format!("on the GPU ({}, Some GPU): its stems match the CPU's", gpu.label()).as_str(), Some(gpu), Some(89.0)));
         // checked by another version: checked again on the next use
         write(&entry(true, "", "2.0.9"), &entry(true, "", "2.0.9"));
         assert!(line("htdemucs", gpu, &cfg, true, false).text.starts_with("Checked again after the update: "));
@@ -611,7 +814,7 @@ mod tests {
         let bad = entry(false, "its stems didn't match the CPU's", "2.1.0");
         write(&bad, &bad);
         let l = line("htdemucs", Device::Auto, &cfg, true, false);
-        assert_eq!(l.device, Some(Device::Cpu));
+        assert_eq!((l.device, l.text.as_str()), (Some(Device::Cpu), "on the CPU (slower): the GPU isn't used"));
         assert!(l.why.iter().any(|w| w == "WebGPU (Some GPU) isn't used: its stems didn't match the CPU's"), "{:?}", l.why);
         assert_eq!(l.why.len(), if mac { 2 } else { 1 }, "{:?}", l.why);
 
@@ -620,6 +823,13 @@ mod tests {
         let l = line("htdemucs", Device::WebGpu, &cfg2, false, false);
         assert_eq!(l.why[0], "WebGPU isn't used: it has no plugin on macOS (CoreML is the GPU here)");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Check now's speed in words (core.js's aboutSecs says the same on the page).
+    #[test]
+    fn about_secs_words() {
+        let words: Vec<String> = [2.0, 23.0, 49.0, 58.0, 89.0, 270.0, 600.0].map(about_secs).into();
+        assert_eq!(words, ["about 5 s", "about 25 s", "about 50 s", "about a minute", "about a minute", "about 5 minutes", "about 10 minutes"]);
     }
 
     #[test]
