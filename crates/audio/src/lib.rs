@@ -368,6 +368,108 @@ pub fn decode(path: &Path) -> Result<Decoded> {
     Ok(Decoded { stereo: out, sample_rate: sr, channels: nch.min(2), skipped, stated })
 }
 
+/// Stereo float32 at `rate` as a WavPack file (FFmpeg's encoder, float, lossless: `decode` gives back the same
+/// bits), written as it comes: `push` blocks of any length, then `finish`. Written to `path` as it is: the caller
+/// writes a `.part` name and renames it. The stems cache (crates/stems) stores each stem this way.
+pub struct WavPack {
+    octx: ff::format::context::Output,
+    enc: ff::encoder::Audio,
+    rate: u32,
+    tb: ff::Rational,
+    stb: ff::Rational,
+    /// the encoder's frame: every frame but the last is this long
+    step: usize,
+    /// samples waiting for a whole frame, left and right
+    wait: [Vec<f32>; 2],
+    at: i64,
+}
+
+impl WavPack {
+    pub fn create(path: &Path, rate: u32) -> Result<WavPack> {
+        init();
+        let codec = ff::encoder::find(ff::codec::Id::WAVPACK).ok_or(other("no WavPack encoder"))?;
+        let mut octx = ff::format::output_as(&path, "wv").map_err(err("avformat_alloc_output_context2"))?;
+        let mut ctx = ff::codec::Context::new_with_codec(codec);
+        ctx.set_time_base((1, rate as i32));
+        let mut enc = ctx.encoder().audio().map_err(err("encoder"))?;
+        enc.set_rate(rate as i32);
+        enc.set_channel_layout(ff::ChannelLayout::STEREO);
+        enc.set_format(Sample::F32(ff::format::sample::Type::Planar));
+        let enc = enc.open_as(codec).map_err(err("avcodec_open2"))?;
+        let tb = ff::Rational::new(1, rate as i32);
+        {
+            let mut ost = octx.add_stream(codec).map_err(err("add_stream"))?;
+            ost.set_parameters(&enc);
+            ost.set_time_base(tb);
+        }
+        octx.write_header().map_err(err("write_header"))?;
+        let stb = octx.stream(0).ok_or(other("no stream"))?.time_base();
+        let step = (enc.frame_size() as usize).max(1);
+        Ok(WavPack { octx, enc, rate, tb, stb, step, wait: [vec![], vec![]], at: 0 })
+    }
+
+    fn drain(&mut self) -> Result<()> {
+        let mut pkt = ff::Packet::empty();
+        while self.enc.receive_packet(&mut pkt).is_ok() {
+            pkt.set_stream(0);
+            pkt.rescale_ts(self.tb, self.stb);
+            pkt.write_interleaved(&mut self.octx).map_err(err("av_interleaved_write_frame"))?;
+        }
+        Ok(())
+    }
+
+    fn frame(&mut self, n: usize) -> Result<()> {
+        let mut f = ff::frame::Audio::new(Sample::F32(ff::format::sample::Type::Planar), n, ff::ChannelLayout::STEREO);
+        f.set_rate(self.rate);
+        f.set_pts(Some(self.at));
+        f.plane_mut::<f32>(0)[..n].copy_from_slice(&self.wait[0][..n]);
+        f.plane_mut::<f32>(1)[..n].copy_from_slice(&self.wait[1][..n]);
+        self.enc.send_frame(&f).map_err(err("avcodec_send_frame"))?;
+        self.wait.iter_mut().for_each(|w| drop(w.drain(..n)));
+        self.at += n as i64;
+        self.drain()
+    }
+
+    /// The next samples; `left` and `right` the same length.
+    pub fn push(&mut self, left: &[f32], right: &[f32]) -> Result<()> {
+        if left.len() != right.len() {
+            return Err(other("the channels differ in length"));
+        }
+        self.wait[0].extend_from_slice(left);
+        self.wait[1].extend_from_slice(right);
+        while self.wait[0].len() >= self.step {
+            self.frame(self.step)?;
+        }
+        Ok(())
+    }
+
+    /// The last frame and the file's trailer.
+    pub fn finish(mut self) -> Result<()> {
+        if !self.wait[0].is_empty() {
+            self.frame(self.wait[0].len())?;
+        }
+        self.enc.send_eof().map_err(err("avcodec_send_frame"))?;
+        self.drain()?;
+        self.octx.write_trailer().map_err(err("write_trailer"))?;
+        Ok(())
+    }
+}
+
+/// `left` and `right` at `rate` as a WavPack file in one go (`WavPack`).
+pub fn write_wavpack(path: &Path, left: &[f32], right: &[f32], rate: u32) -> Result<()> {
+    let mut w = WavPack::create(path, rate)?;
+    w.push(left, right)?;
+    w.finish()
+}
+
+/// The file's length in seconds as its header states it (nothing decoded): for estimates before the work, not for
+/// cutting. None when it states none.
+pub fn stated_seconds(path: &Path) -> Result<Option<f64>> {
+    let ictx = open_input(path)?;
+    let d = ictx.duration();
+    Ok((d > 0).then(|| d as f64 / ffi::AV_TIME_BASE as f64))
+}
+
 /// What `decode` would decode, without decoding it: the first audio stream's format and its packets (their times and
 /// bytes), handed to `each` piece by piece. Tags and cover art aren't in it, so a file's stays the same when they change.
 pub fn audio_bytes(path: &Path, each: &mut dyn FnMut(&[u8])) -> Result<()> {
@@ -457,6 +559,39 @@ pub fn decode_stems(path: &Path, rate: u32) -> Result<Option<Vec<Vec<f32>>>> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// WavPack float is lossless: what's written decodes to the same bits, at the same rate and length (a stem of the
+    /// cache: any float, a 2^-23 grid or not; one sample over 0 dBFS; a length that isn't a whole block).
+    #[test]
+    fn wavpack_round_trip_is_exact() {
+        let dir = std::env::temp_dir().join(format!("audio-wv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("s.wv");
+        let n = 44_100 * 3 + 17;
+        let left: Vec<f32> = (0..n).map(|i| (i as f32 * 0.013).sin() * 0.7 + (i % 7) as f32 * 1e-7).collect();
+        let mut right: Vec<f32> = (0..n).map(|i| ((i as f32 * 0.002).cos() * 8_388_608.0).round() / 8_388_608.0 * 0.5).collect();
+        right[1000] = 1.37;
+        write_wavpack(&p, &left, &right, 48_000).unwrap();
+        let d = decode(&p).unwrap();
+        assert_eq!((d.sample_rate, d.channels, d.stereo.len()), (48_000, 2, 2 * n));
+        let same = d.stereo.chunks(2).zip(left.iter().zip(&right)).all(|(g, (l, r))| g[0].to_bits() == l.to_bits() && g[1].to_bits() == r.to_bits());
+        assert!(same, "decoded bits differ");
+        // pushed in blocks of odd sizes: the same file
+        let q = dir.join("blocks.wv");
+        let mut w = WavPack::create(&q, 48_000).unwrap();
+        let mut at = 0;
+        for k in [1usize, 999, 4096, 77_777].iter().cycle() {
+            let e = (at + k).min(n);
+            w.push(&left[at..e], &right[at..e]).unwrap();
+            at = e;
+            if at == n {
+                break;
+            }
+        }
+        w.finish().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), std::fs::read(&q).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A WAV file of `frames` (interleaved, `ch` channels) in PCM format `tag` (1 int, 3 float), `bits` per sample.
     fn wav(path: &Path, data: &[u8], sr: u32, ch: u16, bits: u16, tag: u16) {
