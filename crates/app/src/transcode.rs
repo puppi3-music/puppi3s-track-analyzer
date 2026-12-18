@@ -336,6 +336,38 @@ pub(super) fn run(_: &Namespace, _: &[String]) -> R {
     not_built("FFmpeg")
 }
 
+/// The recording `--recording` names, as `analyze` would write its path (media::resolve_audio): a file, else the file of that name in
+/// the DJ app's Recordings folder, else (a name without its ending) the one Analyse a mix… lists under it: the analysed one, else the
+/// lossless one, never a transcoded copy (webread::recording_picks).
+#[cfg(feature = "ffmpeg")]
+fn recording(given: &str, all: &[peaks::Mix], folders: &[String]) -> Result<PathBuf, Error> {
+    let audio = |p: &Path| p.extension().is_some_and(|x| crate::media::AUDIO_EXTS.contains(&format!(".{}", x.to_string_lossy().to_lowercase()).as_str()));
+    let path = PathBuf::from(library::pathpy::expanduser(given, WIN).unwrap_or_else(|_| given.into()));
+    let found = if path.is_file() {
+        Some(path)
+    } else if path.is_absolute() || given.contains('/') || WIN && given.contains('\\') {
+        return exit(format!("No such file: {given}"));
+    } else {
+        let done: Vec<(String, String)> = all.iter().map(|m| {
+            let n = wr::path_name(&m.recording);
+            (wr::path_stem(n).to_string(), n.to_string())
+        }).collect();
+        wr::recording_files()?.into_iter().find(|f| audio(f) && f.file_name().is_some_and(|n| n.to_string_lossy() == given))
+            .or_else(|| wr::recording_picks(folders, &done).into_iter().find(|x| x.0 == given).map(|x| x.1))
+    };
+    let Some(f) = found else {
+        return exit(if folders.is_empty() {
+            format!("No such file: {given}. There's no Recordings folder to look for it in: give the recording's path.")
+        } else {
+            format!("No recording is called {given} in {}. Give its name as it's there, or its path.", folders.join(", "))
+        });
+    };
+    if !audio(&f) {
+        return exit(format!("{} isn't a recording: a WAV, AIFF, FLAC or MP3, for one.", f.display()));
+    }
+    crate::media::resolve_audio(&f.to_string_lossy()).map_err(Error::Py)
+}
+
 #[cfg(feature = "ffmpeg")]
 pub(super) fn run(ns: &Namespace, dirs: &[String]) -> R {
     let wrong = |e: String| Error::Py(format!("SystemExit: {e}"));
@@ -358,18 +390,37 @@ pub(super) fn run(ns: &Namespace, dirs: &[String]) -> R {
     if ![128, 160, 192, 224, 256, 320].contains(&want.bitrate) {
         return exit("The MP3's bitrate: 128, 160, 192, 224, 256 or 320.".into());
     }
-    let names = strings(ns, "mix");
-    if names.is_empty() {
-        return exit("Say which mix: --mix and its recording's name.".into());
+    let (names, recs) = (strings(ns, "mix"), strings(ns, "recording"));
+    if names.is_empty() && recs.is_empty() {
+        return exit("Say which mix: --mix and its recording's name (--recording for a recording that isn't analysed yet).".into());
     }
     let all = peaks::saved_mixes(dirs);
-    let mixes = peaks::only(&all, &names)?;
+    if let Some(n) = peaks::missing(&all, &names) {
+        return exit(format!("No saved mix is called {n}{}", if host::job_mode() { "" } else { ". Not analysed yet? Name it with --recording instead." }));
+    }
     let folders = webread::recording_folders()?;
+    // each recording, all found before any is made, and what its files are kept under in mix-copies.json: its analysis' "file"
+    let mut todo: Vec<(String, PathBuf)> = vec![];
+    for m in if names.is_empty() { vec![] } else { peaks::only(&all, &names)? } {
+        let Some(rec) = mixcopies::recording_at(&m.recording, &folders) else { return exit(peaks::gone(std::slice::from_ref(&m.recording), "try again")) };
+        if !todo.iter().any(|x| mixcopies::same(&x.1, &rec)) {
+            todo.push((m.recording.clone(), rec));
+        }
+    }
+    for r in &recs {
+        let rec = recording(r, &all, &folders)?;
+        // one that was analysed after all goes under its analysis, else under its path as an analysis would have it
+        let key = all.iter().find(|m| mixcopies::recording_at(&m.recording, &folders).is_some_and(|p| mixcopies::same(&p, &rec)))
+            .map_or_else(|| rec.display().to_string(), |m| m.recording.clone());
+        if !todo.iter().any(|x| mixcopies::same(&x.1, &rec)) {
+            todo.push((key, rec));
+        }
+    }
     let bar = want.ceiling.max(mp3.ceiling); // one of its own that's lower is there to keep it under the rest's
     let (mut made, mut kept, mut unread, mut over) = (vec![], vec![], vec![], vec![]);
-    for m in &mixes {
-        let Some(rec) = mixcopies::recording_at(&m.recording, &folders) else { return exit(peaks::gone(std::slice::from_ref(&m.recording), "try again")) };
-        let dir = folder(&opt_str(ns, "to")?.unwrap_or_default(), &rec).map_err(wrong)?;
+    for (key, rec) in &todo {
+        let rec: &Path = rec;
+        let dir = folder(&opt_str(ns, "to")?.unwrap_or_default(), rec).map_err(wrong)?;
         let mut out = vec![];
         for f in &asked {
             let t = target(&rec, &dir, f);
@@ -412,7 +463,7 @@ pub(super) fn run(ns: &Namespace, dirs: &[String]) -> R {
         let measured = r?;
         for (f, t) in out {
             step(&format!("Measuring the {}", f.to_uppercase()));
-            mixcopies::choose(&m.recording, &t, &folders)?;
+            mixcopies::choose(key, &t, &folders)?;
             match mixcopies::measure(&t, false) {
                 Ok(w) => eprintln!("  {}: {w}", f.to_uppercase()),
                 Err(e) => {

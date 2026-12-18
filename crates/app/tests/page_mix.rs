@@ -438,6 +438,68 @@ fn transcoding_a_mix() {
     assert_eq!(names(&other), ["a.mp3"]);
 }
 
+/// `--recording`: a recording transcoded before it's analysed, by its name in the Recordings folder (the one Analyse a mix… lists,
+/// not a copy beside it) or its path; its files then belong to the mix once it's analysed.
+#[test]
+fn transcoding_a_recording_not_analysed_yet() {
+    if std::process::Command::new("ffmpeg").arg("-version").output().is_err() {
+        eprintln!("skipped: no ffmpeg");
+        return;
+    }
+    let lib = library();
+    let (logs, web) = page(&lib);
+    let d = logs.to_str().unwrap().to_string();
+    let dir = lib.recording.parent().unwrap().to_path_buf();
+    let f = |n: &str| dir.join(n);
+    write_tone(&f("set.wav"), (2.0, 10.0, 1.0), 0.9);
+    let before = std::fs::read(f("set.wav")).unwrap();
+    std::fs::write(f("set.flac"), b"not audio").unwrap(); // made of it before: never taken for the recording
+    let run = |a: &[&str]| {
+        let mut v = vec!["mixes"];
+        v.extend_from_slice(a);
+        v.extend(["--logs", d.as_str()]);
+        lib.run(&v)
+    };
+
+    let gone = f("gone.wav").display().to_string();
+    for (a, why) in [(vec!["--transcode", "mp3", "--mix", "set"], "No saved mix is called set. Not analysed yet? Name it with --recording"),
+                     (vec!["--peaks", "--recording", "set"], "--recording goes with --transcode"),
+                     (vec!["--transcode", "mp3", "--recording", "nothing"], "No recording is called nothing in"),
+                     (vec!["--transcode", "mp3", "--recording", &gone], "No such file")] {
+        let r = run(&a);
+        assert!(r.code != 0 && r.both().contains(why), "{a:?}: {}", r.both());
+    }
+    let dry = run(&["--transcode", "mp3", "--recording", "set", "--dry-run"]);
+    assert!(dry.code == 0 && dry.both().contains("Would write") && dry.both().contains("set.mp3"), "{}", dry.both());
+    assert!(!f("set.mp3").exists());
+
+    // by its name: the WAV, not the FLAC beside it (which isn't audio: FFmpeg would stop)
+    let r = run(&["--transcode", "mp3", "--recording", "set"]);
+    assert_eq!(r.code, 0, "{}", r.both());
+    assert!(f("set.mp3").is_file());
+    assert_eq!(std::fs::read(f("set.flac")).unwrap(), b"not audio");
+    // by its path, somewhere else
+    let other = lib.tmp.0.join("other");
+    let r = run(&["--transcode", "flac", "--recording", &f("set.wav").display().to_string(), "--to", other.to_str().unwrap()]);
+    assert_eq!(r.code, 0, "{}", r.both());
+    assert!(other.join("set.flac").is_file());
+
+    // analysed now, under its path as the analysis writes it: the files made before are the mix's, the one elsewhere as chosen
+    let spelled = if cfg!(unix) { std::fs::canonicalize(f("set.wav")).unwrap() } else { f("set.wav") };
+    saved(&logs, "set.json", mix(&spelled, vec![]));
+    let got = copies(&web, "0/set.json");
+    assert!(got.iter().any(|x| x.0 == "set.mp3" && !x.1 && (num(&x.2) + 14.0).abs() < 0.15), "{got:?}");
+    if cfg!(unix) {
+        assert!(got.iter().any(|x| x.0 == "set.flac" && x.1), "{got:?}");
+    }
+    // and --recording of one that's analysed goes under its analysis
+    let more = lib.tmp.0.join("more");
+    let r = run(&["--transcode", "mp3", "--recording", "set.wav", "--to", more.to_str().unwrap()]);
+    assert_eq!(r.code, 0, "{}", r.both());
+    assert!(copies(&web, "0/set.json").iter().any(|x| x.0 == "set.mp3" && x.1), "{:?}", copies(&web, "0/set.json"));
+    assert_eq!(std::fs::read(f("set.wav")).unwrap(), before);
+}
+
 /// Analyse a mix…'s list: not the files transcoded from a recording, and a FLAC made of an MP3 recording doesn't replace it.
 #[test]
 fn recordings_without_their_transcoded_copies() {
