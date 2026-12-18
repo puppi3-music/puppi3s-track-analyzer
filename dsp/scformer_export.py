@@ -5,19 +5,24 @@ maths with one fixed shape per chunk (CoreML wants static shapes). Inside the ne
 torch.fft.rfft / irfft (norm="ortho", over the last axis) become matrix products with the same DFT, built in float64
 and stored as float32: ONNX's DFT op runs on neither CoreML nor WebGPU, a MatMul runs everywhere.
 
-    python dsp/scformer_export.py OUT.onnx --work logs/stems21 [--check AUDIO]
+    python dsp/scformer_export.py OUT.onnx --work logs/stems21 [--check AUDIO] [--side-only]
 
 --work holds msst/repo (the MSST checkout) and ckpt/ (config and checkpoint), as dsp/stems_ref.py uses them.
 --check: 8 s of AUDIO through PyTorch's whole forward, and through torch.stft -> the ONNX file on the CPU -> the
 model's own istft; prints the SDR between them per stem.
 
-Input "spec": [1, 4, 2048, FRAMES], the chunk's STFT (n_fft 4096, hop 1024, periodic Hann, no centring, padded as
-SCFormer.stft does, last bin dropped), channels as (left re, left im, right re, right im).
+OUT with .json is the sidecar crates/separate reads (rate, chunk, overlap, stems, STFT, tensor names and shapes);
+--side-only writes only that, beside an ONNX file exported before.
+
+Input "spec": [1, 4, 2048, FRAMES], the chunk's STFT (n_fft 4096, hop 1024, SCFormer's window: a Hann of n_fft + 2
+points without its two zeros, no centring, padded as SCFormer.stft does, last bin dropped), channels as (left re,
+left im, right re, right im).
 Output "mask": [1, 4 sources, 4, 2048, FRAMES], the complex masks, channels as (left re, left im, right re, right im).
 Sources in the config's order: vocals, bass, drums, other.
 """
 
 import argparse
+import json
 import math
 import sys
 from pathlib import Path
@@ -111,14 +116,42 @@ def spec_in(m, chunk):
     return spec, x, frames
 
 
+def side(m, conf, frames):
+    """The sidecar: everything crates/separate needs to run the ONNX file."""
+    L, S = int(conf.audio.chunk_size), len(m.sources)
+    return {
+        'model': 'scformer', 'msst_type': 'sc_former', 'checkpoint': CKPT,
+        'sample_rate': int(conf.audio.get('sample_rate', 44100)), 'chunk': L,
+        'overlap': int(conf.inference.num_overlap), 'config_overlap': int(conf.inference.num_overlap),
+        'demix': 'MSST generic: reflect-pad the track by chunk - step on both sides (if longer than twice that), '
+                 'step = chunk / overlap, last chunk padded (reflect if over half a chunk, else zeros), linear fades '
+                 'of chunk / 10 (none at the track ends), sum / weights',
+        'stems': list(m.sources), 'precision': 'float32', 'front_end': 'scformer',
+        'stft': {'n_fft': int(m.nfft), 'hop': int(m.hop_length),
+                 'window': '0.5 * (1 - cos(2 pi (n + 1) / (n_fft + 1))), float64 stored as float32',
+                 'center': False, 'pad': 'zeros: n_fft - hop before, to (frames - 1) * hop + n_fft after',
+                 'frames': 'ceil(chunk / hop) + n_fft / hop - 1, made even', 'top_bin': 'dropped (zero in the istft)',
+                 'normalized': False},
+        'mask': 'complex product with the STFT, then the istft: irfft, window, overlap-add, / summed squared window',
+        'input': {'name': 'spec', 'shape': [1, 4, int(m.nfft) // 2, frames], 'layout': 'b (s ri) f t'},
+        'output': {'name': 'mask', 'shape': [1, S, 4, int(m.nfft) // 2, frames], 'layout': 'b n (s ri) f t'},
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out')
     ap.add_argument('--work', default='logs/stems21')
     ap.add_argument('--check')
+    ap.add_argument('--side-only', action='store_true')
     a = ap.parse_args()
     m, conf, mod = model(a.work)
     L = int(conf.audio.chunk_size)
+    frames = math.ceil(L / m.hop_length) + m.nfft // m.hop_length - 1
+    frames += frames % 2
+    Path(a.out).with_suffix('.json').write_text(json.dumps(side(m, conf, frames), indent=1) + '\n')
+    if a.side_only:
+        return
     ref = None
     if a.check:
         import soundfile as sf

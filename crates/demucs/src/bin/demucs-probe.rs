@@ -29,7 +29,7 @@ fn main() {
         }
         "stems" => {
             let dev = a.get(5).and_then(|d| demucs::Device::parse(d)).unwrap_or(demucs::Device::Auto);
-            let cfg = demucs::Config { app_version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
+            let cfg = demucs::Config { app_version: env!("CARGO_PKG_VERSION").into(), say: Some(|m| eprintln!("{m}")), ..Default::default() };
             let sep = demucs::Separator::open(Path::new(&a[1]), dev, &cfg).unwrap_or_else(|e| panic!("{e}"));
             let t1 = Instant::now();
             let x = read(&a[2]);

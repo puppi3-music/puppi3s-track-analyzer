@@ -187,6 +187,13 @@ pub fn refuse_busy_exit(what: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// The running job, or one waiting its turn, was given `p` (an upload's copy): it isn't to be deleted.
+pub fn job_takes(p: &Path) -> bool {
+    let r = run();
+    r.job.as_ref().is_some_and(|j| { let j = lock(j); j.running && shlex_split(&j.command).iter().any(|a| Path::new(a) == p) })
+        || r.queue.iter().any(|q| q.2.iter().any(|a| Path::new(a) == p))
+}
+
 /// jobs.state(since): the running or last job, with its log lines from line number `since` on.
 fn state(since: i64) -> Json {
     let r = run();
@@ -616,9 +623,9 @@ fn wait(job: Arc<Mutex<Job>>, mut child: std::process::Child, out: Arc<Mutex<Str
 /// web._after_job: a job may have changed the collection, the scans or the models: read them again next time.
 fn after_job(action: &str, dry_run: bool, command: &str) {
     webmedia::forget_waves();
-    if action == "analyze_mix" {
+    if action == "analyze_mix" || action == "own_model" {
         let uploads = host::home().join("uploads");
-        // the copy of a dropped mix, analysed now (not one being uploaded for the next run)
+        // the copy of a dropped mix, analysed now, or of a model's checkpoint (not one being uploaded for the next run)
         if shlex_split(command).iter().any(|a| Path::new(a).parent() == Some(uploads.as_path())) {
             webmedia::clear_uploads();
         }

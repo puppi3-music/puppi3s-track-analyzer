@@ -141,6 +141,10 @@ for a session and gets a `DeviceInfo` back.
   WebGPU is tried, so on a Mac with CoreML working it never loads. Loaded beside CoreML it prints Objective-C "class
   implemented in both" warnings (both carry `MATStreamingSessionDelegate`); the stems were still right (89.1 dB).
 - **CoreML cache:** `~/Library/Caches/track-analyzer/coreml/<model>/<SHA-1, 16 hex>` (htdemucs 635 MB).
+- **CPU memory (2026-12-17):** `accel::open_cpu` turns ONNX Runtime's memory pattern planning off: on one minute it
+  nearly doubled the peak (htdemucs 5.0 -> 2.9 GB, SC-Former 4.2 -> 2.3 GB) for the same time and byte-for-byte the
+  same stems. The CPU arena (`use_arena`) made no difference either way. CoreML and WebGPU sessions are unchanged
+  (SC-Former on CoreML: ~2.1 GB over a whole hour).
 - **Faked failures (tests):** `TRACK_ANALYZER_ACCEL_FAIL=<device>:<open|check|run>[,…]`.
 
 Checked on the M1 Pro against rc.11 (30 s of a track through `demucs-probe`; loop parts from `parts_numbers`, an
@@ -243,7 +247,7 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
 ### Tests and the CI smoke check (stage 1-7, 2026-12-16)
 
 - **Stand-in models:** `accel::onnx::Graph` writes a small ONNX model (protobuf by hand, float32, fixed shapes,
-  opset 17). `demucs::stand_in_model()` (433 bytes) has htdemucs' inputs and outputs (`mix`, `spec` → `freq`,
+  opset 17; the graph last and its constants last in it, as own_model.rs writes SW). `demucs::stand_in_model()` (433 bytes) has htdemucs' inputs and outputs (`mix`, `spec` → `freq`,
   `time`), each stem a fixed share of the mix (`STAND_IN_SHARES`), part through the spectrogram branch and part
   through the time branch, so chunking, `spec`/`ispec` and the normalization are used and the result is known: each
   stem within 75 dB of its share through the time branch, 41-47 dB with the spectrogram's (spec drops the top bin,
@@ -263,6 +267,19 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
   only while `DJTA_STAND_IN` is set): `gpu --check` on the CPU (nothing downloaded or remembered); off macOS Auto
   with the plugin named but missing; on macOS CoreML checked then remembered, the check and the open faked to fail
   (the command's and the Setup tab's reasons, remembered), `--clear-cache`.
+- **crates/separate/tests** (stage 2-7; the stand-ins in `common/mod.rs`, the mask = a share per stem, channel, re/im + a
+  gain × the network's own input, so the right output is known): SC-Former at its real sizes, SubRoformer with a small bank
+  of its kind (16 bands of 1500 Hz, filters made in the test: the real one's 24 MB aren't in the repository), SW with the
+  shipped sw.json.
+  - stand_in.rs (CPU): one chunk against the family's own STFT and the mask written out bin by bin (over 100 dB); whole
+    tracks at 44.1 and 48 kHz onto disk, each stem its share (70 dB needed, 77.4 measured at worst; 33 with the ends, 39.2
+    measured), the add-up step's sum within 1e-6 of the mix; the same samples in memory; a cancel after two chunks (what's on
+    disk = the start of the whole run's stems); wrong sidecars, filters, models, tracks and a full disk refused with a reason.
+  - gpu_fails.rs (macOS, its own process): the check passes on CoreML, the stems are the CPU's (90 dB needed), and
+    `coreml:run` faked from the second chunk on does the rest on the CPU.
+  - Checked by breaking the engine 12 ways (re/im or channels swapped, bin 0 kept, stems in another order, a cancel
+    ignored, …): they catch 11. The 12th, the fade left on the first chunk, changes only a short track's first sample;
+    demix.rs's `streamed_as_whole` catches it.
 - **CI smoke check** (`scripts/gpu-smoke.sh`, tests.yml after the tests, Linux and Windows): `install webgpu` (our
   release asset, so plugin-webgpu-1 must be uploaded), `accel-probe devices`, then the stand-in build's `gpu --check`
   with `TRACK_ANALYZER_DEVICE=webgpu` on `demucs-probe stand-in`'s model. Linux installs `mesa-vulkan-drivers`
@@ -271,3 +288,148 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
   `accel::adapter_name`) and only a warning on Windows (Dawn doesn't take WARP: the runners offer no adapter).
 - Not covered: loop parts reopening Demucs when the choice changes (`parts.rs` keeps one separator per device)
   needs a track with loop ideas, so it's left to a check on the page.
+
+## The probe and loop parts (stage 2-4, 2026-12-17)
+
+`sh scripts/roformer-probe.sh MODEL.onnx FILE [auto|cpu|coreml|webgpu] [--start S] [--seconds N] [--overlap N] [--no-cpu]
+[--keep DIR]` builds `roformer-probe` (crates/app/src/bin, the `probe` feature: never in a shipped build) and runs one
+audio file through crates/separate on one device. Printed, and added to logs/roformer-probe/<host>.txt: the time, the
+peak memory while opening and while running (macOS: the footprint, GPU buffers and swapped-out memory included), the null
+test with the add-up step off and on (both from one run), and each stem's SDR against the same run on the CPU. M1 Pro,
+one track from 1:00, default overlap (2):
+
+| | SC-Former, CoreML | SC-Former, WebGPU | SubRoformer perceptual, CoreML |
+|---|---|---|---|
+| Audio | 60 s | 60 s | 30 s |
+| Time per minute of audio (CPU) | 6.7 s (39) | 14.6 s | 44.7 s (255) |
+| Peak memory, opening / running (CPU) | 3.1 / 3.5 GB (2.4) | 4.6 / 5.3 GB | 5.7 / 3.9 GB (2.5) |
+| Null test, add-up off | -37.1 dBFS RMS | -37.1 | -39.8 |
+| Null test, add-up on | -162.9 dBFS RMS (peak -143.8) | -162.9 | -163.6 (peak -144.9) |
+| SDR against the CPU, worst / best stem | 71 / 82 dB | not run | 113 / 128 dB |
+
+SubRoformer's 5.7 GB and 105 s to open are CoreML's first compile for a program it hasn't seen.
+
+**Overlap 1:** MSST's window is 0 on a chunk's first and last sample, so without overlap both samples at every seam came
+out 0 / 0 → 0, a click. `demix::Plan` has no fades then; nothing else changes (the window divides out elsewhere).
+
+**Loop parts, SC-Former without overlap against Demucs** (13 tracks of the test collection, their 78 loop ideas, all of 4
+bars: pieces of 14-16 s with the 4 s either side):
+
+| Piece | CPU: Demucs / SC-Former | CoreML |
+|---|---|---|
+| a 4-bar loop (median) | 4.1 / 4.6 s (1.07-1.21×) | 1.7 / 0.7 s |
+| 23 s (8 bars) | 5.7 / 7.3 s (1.28×) | |
+| 38 s (16 bars) | 9.7 / 12.1 s (1.25×) | |
+| 69 s (32 bars) | 16.8 / 21.7 s (1.30×) | |
+
+The add-up step adds 0.3 s a piece and changes 2 of 78 labels.
+
+- **Speed is no obstacle** (the limits were 1.5× and +10 s).
+- **No overlap is enough:** against twofold overlap 5 of 78 labels change, no kick answer, and 0.2-0.3% of beats move by
+  over 3 dB in drums and bass (synth 10%, vocals 6%).
+- **The labels, judged by SubRoformer's on all 78:** Demucs' whole label is the same on 51, SC-Former's on 43. SC-Former has the
+  vocals right more often (72 against 67), the synth less (52 against 63; bass 70 and 71): other sounds leak into its synth, as the
+  listening test said (mean error on the 32 ideas where the two models differ, per beat, floored at -40 dB: synth 13.0 against
+  6.9 dB, vocals 2.7 against 5.2).
+- **One level of its own:** "background synth" counts from -24 dB for SC-Former, not -33: 47 of 78, also when each track is
+  left out of the choice. Tuning four levels together didn't hold up (42 with each track left out); moving any other one didn't help.
+- **The kick rule misses long kicks, whatever the model:** a beat counts as a kick when the drum stem's first 60 ms
+  (30-150 Hz) are louder than its 30-75% (`kick_pulse` > 0). Hard techno and acid kicks ring longer than that: with
+  Demucs 27 of 78 loops say "No kick: pads / melody" while their kick band is within 5 dB of the whole loop, and the
+  mix itself pulses on every beat. The 6 loops really without a steady kick sit at -26 dB or lower, so the level alone
+  (cached as `kick_db`) tells them apart. SubRoformer fails the rule as Demucs does; SC-Former passes it on 21 of the 27,
+  often by 0.2-0.5 dB.
+
+**Decided 2026-12-17: loop parts use SC-Former** (one model for Fast and loop parts, MIT weights) once it's downloaded
+(stage 2-5, below); until then Demucs, when 2.0 downloaded it (`parts::loop_model`). No overlap, no add-up
+step. Each model's numbers are cached apart (`cues::PartLevels`: parts-3 Demucs, parts-4 SC-Former), so a track's ideas are separated
+again once, when it's opened. `--standalone-separate` stays on Demucs: not measured with SC-Former.
+To compare models again: the ignored test `parts_compare` in crates/app/src/parts.rs.
+
+## Model files (stage 2-5, 2026-12-17)
+
+Release assets, one zip per model, made by `python3 -I scripts/stem_model_zips.py` from the exports in
+logs/stems21/onnx (each export's SHA-256 pinned in the script: a new export needs a new tag) and each author's MIT licence
+(downloaded at a fixed commit, pinned). Pinned in `library::model_files::StemModel` (`SCFORMER`, `SUBROFORMER_P`): the zip's
+SHA-256 and every model file's once unpacked.
+
+| Tag / zip | Holds | Download | Unpacked | CoreML's copy (M1 Pro) |
+|---|---|---|---|---|
+| `models-scformer-1` / `scformer-1.zip` | scformer.onnx, .json, LICENSE, README.txt | 49.4 MB | 86.4 MB | 0.23 GB |
+| `models-subroformer-p-1` / `subroformer-p-1.zip` | subroformer-p.onnx, .json, .frontend.bin, LICENSE, README.txt | 233.5 MB | 416.4 MB | 1.57 GB |
+
+- **Why zips halve them, losslessly:** both checkpoints are float16; every weight in the float32 exports is a float16 value,
+  so its low 13 bits are zero and deflate takes them. zstd -19 would give 40.6 / 195.9 MB: not worth a new crate.
+- **Licences, re-checked 2026-12-17 on the authors' pages:** SC-Former = Music-Source-Separation-Training's release v1.0.24,
+  "Licence: MIT" (our checkpoint is that release's asset, SHA-256 34e1d657…). SubRoformer = MIT on
+  github.com/ArchiMickey/SubRoformer and huggingface.co/archimickey/SubRoformer, whose card says it covers format conversion and
+  redistribution; our checkpoint is MSST v1.0.23's `sub_roformer_base_4stem_silu.ckpt` (6c3964e5…). Both cards note that
+  MUSDB18-HQ (and MoisesDB) have non-commercial dataset terms: the page says so beside the licence.
+- **Downloaded only on request:** the Setup tab's **Download SC-Former** (job `gpu_download`, `gpu --download scformer`), after
+  its download size, CoreML's copy (macOS) and licence. `gpu::download` = `tflib::install` (curl, the zip's SHA-256, unpacked
+  into `models/scformer-1.part/`, renamed when whole, zip deleted), then every file against its pin (a mismatch deletes the
+  folder), then other versions' folders (`scformer-<n>`) removed. `parts::stem_model_ok` hashes the files once per process
+  for each set of sizes and times.
+- **Before it's there:** loop parts use Demucs when 2.0 downloaded it, else don't run; the track panel links to
+  `#setup/stems`. Check now / `gpu --check` open only the models already there (downloaded ones, then Demucs) and download
+  none: with none, the button is disabled ("Download SC-Former first") and the command says so. The device line follows the
+  model loop parts use (SC-Former's devices.json entry when none is there).
+- **SubRoformer** has its pins and `gpu --download subroformer`, but no page row until the Best stems use it.
+- **Demucs** stays for `--standalone-separate` (unmeasured with SC-Former) and for 2.0's users until they download.
+- Tests: `model_files` `stem_models_are_pinned`, `stem_model_ok_reads_every_pinned_file`; `page_setup::stems_device` (the
+  page's list, the command's lines, Check with no model); ignored `gpu::tests::stem_model_zips_install` installs the zips
+  through curl (`STEM_ZIPS=<folder>`, default logs/stem-models; `STEM_ZIPS=github` once uploaded).
+
+## The user's own file: BS-RoFormer SW (stage 2-6, 2026-12-17)
+
+SW has no licence: the app never hosts, downloads or ships its weights. It ships the graph without them
+(`resources/stems/sw-own-1/`, made by `dsp/sw_own_graph.py`: `sw.graph.onnx` 1.7 MB, `sw.map.tsv`, the sidecar `sw.json`) and
+builds the model from the user's `BS-Rofo-SW-Fixed.ckpt` (`library::own_model`).
+
+- **One exact file:** 699412152 bytes, SHA-256 24e7d35e…, checked before anything is written. Every entry in that zip is stored,
+  so the map lists each tensor's byte offset: no zip parsing, no unpickling. 1916 initializers, 926 of them 2-D transposes.
+- **The result is pinned too:** `models/sw-own-1/sw.onnx`, 700427698 bytes, SHA-256 3953cd04…, written to `.part` and renamed once
+  its SHA-256 matches. 5.5 s on an M1 Pro. The Python script writes the same bytes and checked them against the export.
+  (A model built before 2026-12-17 evening, 700217680 bytes / 8ce3555d…, has the unsplit graph: `built` sees the size differ,
+  so it has to be added again.)
+- **The graph's time attention is split by band** (`split_time_attention` in the script, 2 bands per group, cut before the
+  scale so ONNX Runtime fuses each group into the same FusedMatMul as the whole): byte-identical stems, less CPU memory
+  (below). The export is left as it is; the script splits it and checks every other node is the export's, in its order.
+- **Stopping:** the progress callback returns false (`workers::stopped`), the `.part` goes, a model built before stays. Only a
+  killed build leaves its `.part`; the next build or `--remove-own` takes it.
+- **The front end** (`crates/separate/src/stft.rs`): torch.stft / istft as BSRoformer uses them (2048 / 512, periodic Hann,
+  centred reflect padding, bin 0 zeroed). Against PyTorch every stem is 86.8 dB or better (four 2-minute clips on the CPU, a whole
+  track on CoreML 102.3). Stems under -80 dBFS (guitar and piano in tracks without them) are scored against the mix's level.
+- **Speed and memory (M1 Pro):** CoreML 40.6 s per minute of audio (a whole 3.8-minute track; 40.4 as exported), 2.6 GB
+  compiled. CPU 213-244 s per minute (2-minute clips). CPU memory with the split attention: 7.7-7.9 GB peak vs 9.4 as exported,
+  the same stems byte for byte and no slower (four 1-minute clips, 241-251 vs 250-252 s per minute; logs/stems21/check29). The
+  first open checks a chunk on the CPU: peak 7.6 GB on CoreML with the split (10.6 as exported); against PyTorch the split's
+  CoreML stems score as the export's did (102.3 dB raw, 103.2 added up; logs/stems21/check30).
+- **Opening on CoreML:** 3.5-4 minutes the first time (234-259 s, CPU check included), then ~4 s to load plus the CPU
+  check when that runs (separate-probe: 37.8 s with the split, 30.8 s as exported; logs/stems21/check31). It compiles
+  again (~3 min, our copy saves only the ~30 s ONNX-to-ML-Program step) when macOS's own copy
+  (`~/Library/Caches/<program>/com.apple.e5rt.e5bundlecache`) is gone: **macOS marks its files purgeable and deletes them
+  when the disk is nearly full** (cache_delete's `VQ_NEARLOWDISK`, ~12 GB free on the test Mac; the folders stay, and
+  CoreML counts a copy only if `<hash>.bundle/H13S.bundle/H13S.e5` is there). That, not SW, made a reopen on 2026-12-17
+  compile again: 699,637,760 bytes in 5 files purged a minute after the first open wrote them. Any model is hit the
+  same way (htdemucs: 34 s instead of 3.5); SW costs the most. An open that compiled records the bundles macOS wrote
+  and how long it took (`e5rt-<program>.txt` beside our copy, `accel::e5rt_record`); the next open checks them first and,
+  when they're gone, the job log says why it compiles again and for how long (`accel::e5rt_gone`, through
+  `Config::say`). Copies made before this (no record) compile again silently once. Clear compiled models already
+  deletes macOS's whole folder for the app, empty bundle folders included. ORT keeps most of SW's weights inline (its `model.mil`:
+  2.0 GB of text, weight.bin 53 MB, from 926 MatMuls with constant weights; which ORT step does it is not settled), so our
+  copy takes 2.6 GB.
+- **Command line:** `gpu --own-model FILE` (reads the file where it is), `--check-own`, `--remove-own` (its own files only: a
+  checkpoint someone put in that folder stays; our compiled copy goes, macOS's goes with Clear compiled models).
+- **Setup tab:** **Add your SW file…** opens a dialog with the file's name, size, SHA-256 and the disk it takes. The browser can't
+  give a path, so the file is copied over: POST /api/own-model-upload streams it to `uploads/`, refusing any other
+  Content-Length first. Job `own_model` builds from the copy, and the copy goes when the job ends, however it ends (`after_job`).
+  Upload, check and build took 7.9 s. A dialog closed before a job took its copy discards it (/api/mix-upload/discard), also
+  while another job runs, unless that job was given this very file (`webjobs::job_takes`).
+- **Check now and `--check` leave SW out** (its compile takes minutes); **Check SW…** asks first, saying the time, memory and disk.
+  The device line has SW's own devices.json entry (`sw`).
+- **Nothing uses it yet** (the row says so): Phase 3's Best stems will, and the row's text changes then.
+- **Tests:** `own_stems_model` in page_setup.rs runs the page's and the command line's whole flow on a made-up checkpoint
+  and a stand-in network with SW's sizes and shipped sidecar (`TRACK_ANALYZER_OWN_GRAPH`, stand-in builds only): the build
+  (= `accel::onnx`'s own encoding), Check SW… on CoreML, then a faked bad check (the CPU and why), a damaged model, removal. The real file: `SW_CKPT=… cargo test -p library --release
+  own_model -- --ignored`.

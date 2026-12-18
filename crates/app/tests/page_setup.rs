@@ -258,6 +258,21 @@ fn stems_device() {
         assert_eq!(get(at(gpu, "plugin"), "installed"), Some(&Json::Bool(false)));
         assert_eq!(get(gpu, "caches"), Some(&Json::Null));
     }
+    // stage 2-5: SC-Former offered with its download, CoreML's copy (macOS) and licence; nothing there to check yet
+    assert_eq!((get(gpu, "model_ready"), get(gpu, "loop_model")), (Some(&Json::Bool(false)), Some(&Json::Null)));
+    let models = list(at(gpu, "models"));
+    assert_eq!(models.len(), 1, "SubRoformer isn't offered until a feature uses it");
+    let m = &models[0];
+    assert_eq!((str_of(at(m, "key")), get(m, "ready")), ("scformer", Some(&Json::Bool(false))));
+    assert!(str_of(at(m, "licence")).starts_with("MIT") && str_of(at(m, "licence_url")).starts_with("https://"), "{m:?}");
+    assert!(matches!(get(m, "mb"), Some(Json::Int(n)) if *n > 10));
+    assert_eq!(matches!(get(m, "coreml_mb"), Some(Json::Int(_))), cfg!(target_os = "macos"));
+    let out = lib.cli(&["gpu"]).out;
+    assert!(out.contains("SC-Former (loop parts): a ") && out.contains("Not downloaded yet: gpu --download scformer"), "{out}");
+    let r = lib.command(&["gpu", "--check"]).output().unwrap();
+    let out = String::from_utf8_lossy(&r.stdout).into_owned() + &String::from_utf8_lossy(&r.stderr);
+    assert!(!r.status.success() && out.contains("Download SC-Former first: Download on the Setup tab"), "{out}");
+    assert!(!lib.data.join("models").join("scformer-1").exists(), "Check now downloads nothing: {out}");
 
     // the page's picker
     let (code, r) = web.post("/api/gpu/device", &body(vec![("device", Json::Str("cpu".into()))]));
@@ -280,9 +295,10 @@ fn stems_device() {
     let out = String::from_utf8_lossy(&r.stdout);
     assert!(out.contains("Stems: CPU") && out.contains("(from TRACK_ANALYZER_DEVICE=cpu)"), "{out}");
 
-    // a device remembered by another app version is checked again on the next use
+    // a device remembered by another app version is checked again on the next use (the line is for the model loop parts
+    // use: SC-Former, also before it's downloaded)
     let gpu_name = if cfg!(target_os = "macos") { "coreml" } else { "webgpu" };
-    std::fs::write(lib.data.join("devices.json"), format!(r#"{{"htdemucs": {{"{gpu_name}": {{"ok": true, "snr_db": 89.0, "reason": "", "adapter": "Some GPU", "sha": "x", "fingerprint": "y", "app": "0.0.1"}}}}}}"#)).unwrap();
+    std::fs::write(lib.data.join("devices.json"), format!(r#"{{"scformer": {{"{gpu_name}": {{"ok": true, "snr_db": 89.0, "reason": "", "adapter": "Some GPU", "sha": "x", "fingerprint": "y", "app": "0.0.1"}}}}}}"#)).unwrap();
     if cfg!(target_os = "macos") {
         let out = lib.cli(&["gpu", "--use", "gpu"]).out;
         assert!(out.contains("Stems: Checked again after the update: "), "{out}");
@@ -290,7 +306,145 @@ fn stems_device() {
     }
 
     let (_, page) = web.request("GET", "/", None);
-    for js in [r#"go("install", { tool: "webgpu" })"#, r#"go("gpu_check", {})"#, r#"go("gpu_clear", {})"#, r#"postJSON("/api/gpu/device""#] {
+    for js in [r#"go("install", { tool: "webgpu" })"#, r#"go("gpu_check", {})"#, r#"go("gpu_clear", {})"#, r#"go("gpu_download", { model: m.key })"#, r#"startJob("own_model", { file: copied }"#, r#"go("own_check", {})"#, r#"go("own_remove", {})"#, r#"postJSON("/api/gpu/device""#] {
         assert!(page.contains(js), "{js}");
     }
+}
+
+/// The user's own stems model (gpu.rs, stage 2-6c), on a made-up checkpoint and a stand-in network with SW's inputs,
+/// outputs and shipped sidecar (TRACK_ANALYZER_OWN_GRAPH, this build only): another file is refused by its size before
+/// it's copied, or by its sha256 in the job; the right one is uploaded, built and its copy deleted; checked on the
+/// chosen device, with the reason when the GPU isn't used; removed again; and the same from the command line, which
+/// only reads the file where it is. CoreML is real on macOS; elsewhere the WebGPU plugin is named but not there.
+#[test]
+fn own_stems_model() {
+    use std::io::{Read, Write};
+    let lib = library();
+    let g = lib.tmp.0.join("graph");
+    std::fs::create_dir_all(&g).unwrap();
+    // each stem's weight is in the checkpoint; the graph that ships lacks it. accel::onnx writes the finished model too
+    // (constants last, as own_model.rs adds them), so the build is checked against another encoder's bytes.
+    let w = [0.1f32, 0.2, 0.3, 0.15, 0.05, 0.12];
+    let ckpt = [&b"PK-ish"[..], &w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()].concat();
+    let mut net = separate::accel::onnx::Graph::default();
+    net.input("spec", &[1, 1151, 4100]).constant_i64("axis1", &[1]).node("Unsqueeze", &["spec", "axis1"], &["x"])
+        .node("Mul", &["x", "w"], &["mask"]).output("mask", &[1, 6, 1151, 4100]);
+    let (graph_file, graph_len) = (net.model(), net.graph().len());
+    let model = net.constant("w", &[1, 6, 1, 1], &w).model();
+    let sha = |b: &[u8]| {
+        let p = lib.tmp.0.join("sha");
+        std::fs::write(&p, b).unwrap();
+        library::model_files::sha256_file(&p).unwrap()
+    };
+    std::fs::write(g.join("sw.graph.onnx"), &graph_file).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/stems/sw-own-1/sw.json"), g.join("sw.json")).unwrap();
+    std::fs::write(g.join("sw.map.tsv"), format!(
+        "#ckpt_size\t{}\n#ckpt_sha256\t{}\n#graph_at\t{}\n#graph_len\t{graph_len}\n#onnx_size\t{}\n#onnx_sha256\t{}\nw\t1,6,1,1\t6\t-\n",
+        ckpt.len(), sha(&ckpt), graph_file.len() - graph_len, model.len(), sha(&model))).unwrap();
+
+    // a plugin by hand that isn't there: nothing is downloaded where WebGPU would be tried
+    let nope = lib.tmp.0.join("no-plugin").join(demucs::PLUGIN_FILE);
+    let web = lib.web_with(&[], &[("TRACK_ANALYZER_OWN_GRAPH", g.as_os_str()), ("TRACK_ANALYZER_WEBGPU_PLUGIN", nope.as_os_str())]);
+    let own = || at(at(&web.get("/api/setup"), "gpu"), "own").clone();
+    let o = own();
+    assert_eq!((str_of(at(&o, "ckpt")), int(at(&o, "ckpt_size")), at(&o, "ready").truthy()), ("BS-Rofo-SW-Fixed.ckpt", ckpt.len() as i64, false));
+    assert_eq!(get(&o, "line"), Some(&Json::Null));
+    let uploads = lib.data.join("uploads");
+    let built = lib.data.join("models").join("sw-own-1").join("sw.onnx");
+    let send = |name: &str, bytes: &[u8]| -> (String, Json) {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", web.port)).unwrap();
+        write!(s, "POST /api/own-model-upload?name={name} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Track-Analyzer: upload\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", web.port, bytes.len()).unwrap();
+        s.write_all(bytes).unwrap();
+        let mut a = String::new();
+        s.read_to_string(&mut a).unwrap();
+        let (head, b) = a.split_once("\r\n\r\n").unwrap();
+        (head.lines().next().unwrap().to_string(), store::pyjson::loads(&b[b.find('{').unwrap()..=b.rfind('}').unwrap()]).unwrap())
+    };
+    let opts = |p: &str| Json::Object(vec![("file".into(), Json::Str(p.into()))]);
+    // the copy goes just after the job is shown as ended
+    let copy_gone = || {
+        let t = std::time::Instant::now();
+        while uploads.exists() {
+            assert!(t.elapsed().as_secs() < 10, "the uploaded copy is still there");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+
+    // another file: its size, before a byte of it is kept
+    let (st, r) = send("other.ckpt", &[0; 10]);
+    assert!(!st.contains("200") && str_of(at(&r, "error")).contains("other.ckpt isn't the BS-Rofo-SW-Fixed.ckpt this app accepts: it has 10 bytes"), "{st} {r:?}");
+    assert!(!uploads.exists());
+    // the right size, other bytes: the job says so, and nothing is left
+    let (st, r) = send("mine.ckpt", &vec![7; ckpt.len()]);
+    assert!(st.contains("200") && uploads.join("mine.ckpt").is_file(), "{st} {r:?}");
+    let j = job(&web, "own_model", opts(str_of(at(&r, "path"))), false);
+    assert!(str_of(at(&j, "error")).contains("its sha256 differs"), "{j:?}");
+    assert!(!built.exists());
+    copy_gone();
+    // nothing to check yet
+    assert!(str_of(at(&job(&web, "own_check", Json::Object(vec![]), false), "error")).contains("BS-RoFormer SW isn't added yet"));
+
+    // the file itself: built, the copy deleted
+    let (_, r) = send("mine.ckpt", &ckpt);
+    let j = job(&web, "own_model", opts(str_of(at(&r, "path"))), false);
+    assert!(!at(&j, "error").truthy(), "{j:?}");
+    assert_eq!(std::fs::read(&built).unwrap(), model);
+    copy_gone();
+    let o = own();
+    assert!(at(&o, "ready").truthy() && matches!(get(&o, "line"), Some(Json::Str(_))), "{o:?}");
+    assert!(!at(at(&web.get("/api/setup"), "gpu"), "model_ready").truthy(), "Check now leaves it out");
+    // Check SW…: opened as stems would be, and its device line then says what it runs on
+    let mac = cfg!(target_os = "macos");
+    let j = job(&web, "own_check", Json::Object(vec![]), false);
+    let log = store::pyjson::dumps(&j);
+    assert!(!at(&j, "error").truthy() && log.contains("Opening BS-RoFormer SW on Auto") && log.contains(if mac { "Stems: CoreML (" } else { "Stems: CPU; WebGPU not used: " }), "{log}");
+    let o = own();
+    if mac {
+        assert!(str_of(at(&o, "line")).starts_with("CoreML (Apple ") && str_of(at(&o, "device")) == "CoreML", "{o:?}");
+    }
+
+    let j = job(&web, "own_remove", Json::Object(vec![]), false);
+    assert!(!at(&j, "error").truthy() && !built.parent().unwrap().exists(), "{j:?}");
+    assert!(!at(&own(), "ready").truthy());
+
+    // the command line: the file is read where it is, and stays
+    let file = lib.tmp.0.join("my own.ckpt");
+    std::fs::write(&file, &ckpt).unwrap();
+    let fail = std::cell::Cell::new("");
+    let cli = |args: &[&str]| {
+        let mut c = lib.command(&[&["gpu"][..], args].concat());
+        c.env("TRACK_ANALYZER_OWN_GRAPH", &g).env("TRACK_ANALYZER_WEBGPU_PLUGIN", &nope);
+        if args.contains(&"--check-own") {
+            c.env("TRACK_ANALYZER_ACCEL_FAIL", fail.get());
+        }
+        let r = c.output().unwrap();
+        (r.status.success(), String::from_utf8_lossy(&r.stdout).into_owned() + &String::from_utf8_lossy(&r.stderr))
+    };
+    let (_, out) = cli(&[]);
+    assert!(out.contains("BS-RoFormer SW: not added.") && out.contains("gpu --own-model FILE"), "{out}");
+    let (ok, out) = cli(&["--own-model", file.to_str().unwrap()]);
+    assert!(ok && out.contains("BS-RoFormer SW: added in ") && out.contains("[100/100"), "{out}");
+    assert!(std::fs::read(&built).unwrap() == model && std::fs::read(&file).unwrap() == ckpt);
+    // --check-own: the page's check is remembered; with it forgotten and the GPU's stems wrong (faked), the CPU and why
+    let compiled = lib.home.join("Library/Caches/track-analyzer/coreml/sw");
+    let (ok, out) = cli(&["--check-own"]);
+    assert!(ok && out.contains("Opening BS-RoFormer SW on Auto") && out.contains("(opened in ") && !out.contains("checked now"), "{out}");
+    assert!(out.contains(if mac { "Stems: CoreML (" } else { "Stems: CPU; WebGPU not used: the WebGPU plugin isn't at " }), "{out}");
+    assert_eq!(compiled.is_dir(), mac);
+    let _ = std::fs::remove_file(lib.data.join("devices.json"));
+    fail.set("coreml:check");
+    let (ok, out) = cli(&["--check-own"]);
+    assert!(ok && out.contains("Stems: CPU; ") && out.contains("CoreML not used: its stems didn't match the CPU's") == mac, "{out}");
+    // a file that isn't a model any more (its size unchanged): an error, not a crash
+    std::fs::write(&built, vec![7; model.len()]).unwrap();
+    let (ok, out) = cli(&["--check-own"]);
+    assert!(!ok && out.contains("separate: ") && !out.contains("panicked"), "{out}");
+    let (_, out) = cli(&["--remove-own"]);
+    assert!(out.contains("BS-RoFormer SW: removed, ") && !built.exists() && !compiled.exists() && file.is_file(), "{out}");
+    let (ok, out) = cli(&["--check-own"]);
+    assert!(!ok && out.contains("BS-RoFormer SW isn't added yet"), "{out}");
+    let (_, out) = cli(&["--remove-own"]);
+    assert!(out.contains("nothing to remove"), "{out}");
+    let (ok, out) = cli(&["--own-model", g.join("sw.json").to_str().unwrap()]);
+    assert!(!ok && out.contains("its size differs"), "{out}");
 }

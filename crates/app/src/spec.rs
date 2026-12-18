@@ -19,8 +19,12 @@ pub fn parser(prog: &str) -> Parser {
     {
         let p = ap.add_parser("gpu", Some("the device stems are made on: say which, and why not the GPU; choose Auto, the CPU or the GPU"), None, None);
         p.add(Arg::opt(&["--use"], "use").choices(&["auto", "cpu", "gpu"]).help("save the choice (an environment variable TRACK_ANALYZER_DEVICE still wins)"));
-        p.add(Arg::flag(&["--check"], "check").help("open Demucs as stems would (downloading it, and the GPU plugin, if missing) and check the GPU against the CPU if that isn't known yet"));
+        p.add(Arg::opt(&["--download"], "download").choices(&["scformer", "subroformer"]).help("download a stems model (says its size, the compiled copy CoreML keeps and its licence first): scformer for loop parts, subroformer for the best stems"));
+        p.add(Arg::flag(&["--check"], "check").help("open each stems model that's downloaded as stems would (downloading the GPU plugin if missing, never a model) and check the GPU against the CPU if that isn't known yet"));
         p.add(Arg::flag(&["--clear-cache"], "clear_cache").help("macOS: delete the compiled CoreML models (ours and macOS's copy); the next stems compile again"));
+        p.add(Arg::opt(&["--own-model"], "own_model").metavar("FILE").help("add BS-RoFormer SW from your own BS-Rofo-SW-Fixed.ckpt: it has no licence, so the app can't download it. The file is only read; the model built from it (700 MB) goes in the models folder"));
+        p.add(Arg::flag(&["--check-own"], "check_own").help("open your own model as stems would (--check leaves it out); on macOS the first time compiles it: about 4 minutes, up to 11 GB of memory, 2.6 GB on disk"));
+        p.add(Arg::flag(&["--remove-own"], "remove_own").help("delete the model built from your own file, and its compiled copy; your file isn't touched"));
     }
     {
         let p = ap.add_parser("update", Some("install the newest release (keeps data/), or go back with --undo"), None, None);

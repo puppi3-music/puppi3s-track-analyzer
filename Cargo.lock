@@ -92,6 +92,7 @@ dependencies = [
  "realfft",
  "regex",
  "rusqlite",
+ "separate",
  "sha1_smol",
  "store",
  "tags",
@@ -526,6 +527,7 @@ version = "0.5.0"
 dependencies = [
  "accel",
  "realfft",
+ "resample",
 ]
 
 [[package]]
@@ -2265,6 +2267,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "resample"
+version = "0.5.0"
+
+[[package]]
 name = "rgb"
 version = "0.8.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2388,6 +2394,17 @@ checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
 dependencies = [
  "core-foundation-sys",
  "libc",
+]
+
+[[package]]
+name = "separate"
+version = "0.5.0"
+dependencies = [
+ "accel",
+ "realfft",
+ "resample",
+ "rustfft",
+ "store",
 ]
 
 [[package]]

@@ -1,0 +1,18 @@
+# The stem separation engine (2.1 stems, Phase 2): SC-Former (Fast), SubRoformer (Best) and a user's own SW file.
+# Each network runs as ONNX on the device crates/accel picks (dsp/scformer_export.py, dsp/roformer_export.py; a JSON
+# sidecar per model says what it needs); around it, in Rust, what ZFTurbo's MSST does: each family's front end (STFT
+# or subband filterbank) and its inverse, the chunks and their overlap-add (utils/model_utils.demix), and the add-up
+# step. Stems go to disk as each chunk finishes, so memory stays flat on an hour-long mix. Demucs keeps its own crate.
+[package]
+name = "separate"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+realfft = "=3.5.0"
+rustfft = "=6.4.1"
+resample = { path = "../resample" }
+accel = { path = "../accel" }
+store = { path = "../store" }

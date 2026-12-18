@@ -40,3 +40,9 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   Stacking all 17 candidates (nested CV): plain average 1.03; learned non-negative weights 0.913 vs 0.919 but
   within-one 80% vs 83% and plain average error 0.92 vs 0.89 (trades Red 0.89 → 1.10 for Magenta 1.11 → 0.90);
   Caruana ensemble selection 0.920 (picks the calibrated model 84%).
+- SW's (BS-RoFormer) memory on ONNX Runtime's CPU (2026-12-17, 15 s of a track, `--both`; as exported 9.7-10.1 GB,
+  441-466 s per minute of audio): no arena 9.9 GB; no prepacking 9.6 GB but other bytes and slower; optimization level
+  basic 10.3 GB at 729 s/min, extended 10.2 GB; an arena growing by exactly what is asked (kSameAsRequested) a slower
+  first chunk. Splitting the time attention by band AFTER the scale: 8.3 GB but other bytes (ORT no longer fuses the
+  scale into FusedMatMul). What worked: splitting it BEFORE the scale (`dsp/sw_own_graph.py`, 7.9 GB, same bytes and
+  speed). Not found: why ORT keeps ~5 GB of tensors alive after their last use (its own plan says 0.9 GB at once).

@@ -66,7 +66,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   apart; kinds from kick_on and level. Loop parts (`loop_parts`, optional `stems` extra = Demucs htdemucs): each idea ±4 s
   separated (one model, a lock, mps/cuda/cpu), per-beat stem levels against the loop and the drum stem's 30-150 Hz
   kick cached in cache.db `parts` (PARTS_VERSION), so thresholds (PART_DB, PART_BG_DB, KICK_STEM_DB) change without
-  separating again; suggest() reads only the cache (`parts_pending`), the page then calls /api/cues/parts (~8 s). In Rust
+  separating again; suggest() reads only the cache (`parts_pending`), the page then calls /api/cues/parts (~8 s). Since 2.1 by
+  SC-Former when its model is there, with its own levels and cache version (`PartLevels`; stems.md, stage 2-4). In Rust
   (`crates/app/src/parts.rs`): htdemucs as ONNX (crates/demucs), the model `models/htdemucs.onnx` fetched on first use from a
   pinned release asset and checked by sha256 (`parts_available` = the file there with that sha256), loaded once per process;
   levels as numpy gives them (float32 means, numpy's `round` = rint(x*10)/10, scipy's sections as doubles). Demucs runs outside

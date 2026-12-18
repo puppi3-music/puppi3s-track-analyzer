@@ -14,9 +14,41 @@ use analysis::np;
 use std::rc::Rc;
 
 const WAVE_VERSION: &str = "wave-2";
-const PARTS_VERSION: &str = "parts-3";
-const PART_DB: f64 = -20.0;
-const PART_BG_DB: f64 = -33.0;
+/// What a loop part needs to count, per model that separates: the share of beats over a level against the whole loop.
+pub(super) struct PartLevels {
+    /// cache.db's parts rows: each model's numbers apart
+    version: &'static str,
+    vocals: f64,
+    synth: f64,
+    /// The synth as "background synth"
+    synth_bg: f64,
+    /// The bass and the drums
+    rest: f64,
+}
+
+/// cues.PART_DB and PART_BG_DB, chosen on Demucs' stems
+const DEMUCS_LEVELS: PartLevels = PartLevels { version: "parts-3", vocals: -20.0, synth: -20.0, synth_bg: -33.0, rest: -20.0 };
+/// SC-Former lets more of the other sounds into its synth stem, so a faint one says less (docs/notes/stems.md, stage 2-4)
+const SCFORMER_LEVELS: PartLevels = PartLevels { version: "parts-4", vocals: -20.0, synth: -20.0, synth_bg: -24.0, rest: -20.0 };
+
+impl PartLevels {
+    pub(super) fn of(model: super::parts::LoopModel) -> &'static PartLevels {
+        match model {
+            super::parts::LoopModel::ScFormer => &SCFORMER_LEVELS,
+            super::parts::LoopModel::Demucs => &DEMUCS_LEVELS,
+        }
+    }
+
+    /// The level for a part's share.
+    fn level(&self, part: &str) -> f64 {
+        match part {
+            "vocals" => self.vocals,
+            "synth" => self.synth,
+            _ => self.rest,
+        }
+    }
+}
+
 const KICK_STEM_DB: f64 = -25.0;
 const SETTING: &str = "cue_model_mode";
 
@@ -523,10 +555,10 @@ fn alternatives(starts: &[f64], bpm: f64, mine: &[(&rbsync::TkCue, usize, f64)],
     Ok(out)
 }
 
-use super::parts::parts_available;
+use super::parts::{loop_model, loop_parts_available};
 
 /// cues._parts_shares(m) with the label (_parts_label); None for a measurement this can't read.
-fn parts_of(m: &Json) -> Result<Json, Error> {
+pub(super) fn parts_of(m: &Json, at: &PartLevels) -> Result<Json, Error> {
     let list = |v: Option<&Json>| -> Result<Vec<f64>, Error> {
         match v {
             Some(Json::List(l)) => l.iter().map(|x| jnum(x).or_bad()).collect(),
@@ -539,12 +571,12 @@ fn parts_of(m: &Json) -> Result<Json, Error> {
     for (k, v) in db {
         let xs = list(Some(v))?;
         match sh.iter_mut().find(|(n, _)| n == k) {
-            Some(s) => s.1 = share(&xs, PART_DB),
-            None => sh.push((k.clone(), share(&xs, PART_DB))),
+            Some(s) => s.1 = share(&xs, at.level(k)),
+            None => sh.push((k.clone(), share(&xs, at.level(k)))),
         }
     }
     let synth = db.iter().rev().find(|(k, _)| k == "synth").map(|(_, v)| v);
-    let bg = share(&list(synth)?, PART_BG_DB);
+    let bg = share(&list(synth)?, at.synth_bg);
     sh.push(("synth_bg".into(), bg));
     let (kd, kp) = (list(jkey(m, "kick_db"))?, list(jkey(m, "kick_pulse"))?);
     if kd.len() != kp.len() {
@@ -579,7 +611,8 @@ fn parts_of(m: &Json) -> Result<Json, Error> {
 
 /// cues.parts_cached(p, ideas): {idea ms: its cached measurements}.
 fn parts_cached(p: &str, ideas: &[(f64, f64)]) -> Result<Vec<Option<Json>>, Error> {
-    let keys: Vec<String> = ideas.iter().map(|(ms, len)| grids::sha1(&format!("{p}|{ms:.0}|{len:.0}|{PARTS_VERSION}"))).collect();
+    let at = PartLevels::of(loop_model());
+    let keys: Vec<String> = ideas.iter().map(|(ms, len)| grids::sha1(&format!("{p}|{ms:.0}|{len:.0}|{}", at.version))).collect();
     let rows = grids::with_cache_db(|c| {
         c.execute("CREATE TABLE IF NOT EXISTS parts (k TEXT PRIMARY KEY, path TEXT, data TEXT)", &[])?;
         let mut out = vec![];
@@ -599,12 +632,12 @@ fn parts_cached(p: &str, ideas: &[(f64, f64)]) -> Result<Vec<Option<Json>>, Erro
             }
         }
     }
-    ideas.iter().map(|(ms, _)| got.iter().find(|(m, _)| m == ms).map(|(_, j)| parts_of(j)).transpose()).collect()
+    ideas.iter().map(|(ms, _)| got.iter().find(|(m, _)| m == ms).map(|(_, j)| parts_of(j, at)).transpose()).collect()
 }
 
 /// cues.store_parts(p, l, m): an idea's measurements in cache.db's parts table.
 fn store_parts(p: &str, ms: f64, len_ms: f64, m: &Json) -> Result<(), Error> {
-    let k = grids::sha1(&format!("{p}|{ms:.0}|{len_ms:.0}|{PARTS_VERSION}"));
+    let k = grids::sha1(&format!("{p}|{ms:.0}|{len_ms:.0}|{}", PartLevels::of(loop_model()).version));
     grids::with_cache_db(|c| {
         c.execute("CREATE TABLE IF NOT EXISTS parts (k TEXT PRIMARY KEY, path TEXT, data TEXT)", &[])?;
         c.execute("INSERT OR REPLACE INTO parts VALUES (?,?,?)", &[Value::Text(k), Value::Text(p.into()), Value::Text(pyjson::dumps(m))])?;
@@ -622,7 +655,7 @@ pub(super) fn loop_parts(a: &Active, path: &str, bpm: f64, grid_ms: f64, cancel:
         _ => vec![],
     };
     let pp = crate::py_path(path);
-    let todo: Vec<(f64, f64)> = if parts_available() {
+    let todo: Vec<(f64, f64)> = if loop_parts_available() {
         let got = parts_cached(&pp, &ideas)?;
         let have: Vec<f64> = ideas.iter().zip(&got).filter(|(_, g)| g.is_some()).map(|(i, _)| i.0).collect();
         ideas.iter().copied().filter(|i| !have.contains(&i.0)).collect()
@@ -857,11 +890,12 @@ pub(super) fn suggest(a: &Active, path: &str, bpm: f64, grid_ms: f64, measure_if
             }
         }
     }
-    let pending = !ideas.is_empty() && parts_available() && ideas.iter().any(|o| !o.iter().any(|(n, _)| n == "parts"));
+    let pending = !ideas.is_empty() && loop_parts_available() && ideas.iter().any(|o| !o.iter().any(|(n, _)| n == "parts"));
     let loop_ = ideas.first().map_or(Json::Null, |o| Json::Object(o.clone()));
     Ok(Json::Object(vec![
         ("loop_ideas".into(), Json::List(ideas.into_iter().map(Json::Object).collect())),
         ("parts_pending".into(), Json::Bool(pending)),
+        ("parts_model".into(), Json::Bool(loop_parts_available())),
         ("corrections".into(), Json::List(fixes)),
         ("alternatives".into(), Json::List(alts)),
         ("wave".into(), wave),
@@ -1107,6 +1141,22 @@ mod tests {
 
     fn j(t: &str) -> Json {
         store::pyjson::loads(t).unwrap()
+    }
+
+    /// Each model's loop parts are cached and judged apart: a synth at -28 dB is in the background by Demucs' stems, and
+    /// likely other sounds in SC-Former's.
+    #[test]
+    fn each_models_loop_parts_apart() {
+        use super::super::parts::LoopModel;
+        let m = j(r#"{"db": {"drums": [-2.0, -2.0], "bass": [-9.0, -9.0], "synth": [-28.0, -28.0], "vocals": [-60.0, -60.0]},
+                      "kick_db": [-3.0, -3.0], "kick_pulse": [9.0, 9.0]}"#);
+        let label = |model| match field(&parts_of(&m, PartLevels::of(model)).unwrap(), "label") {
+            Some(Json::Str(s)) => s.clone(),
+            _ => panic!(),
+        };
+        assert_eq!(label(LoopModel::Demucs), "background synth");
+        assert_eq!(label(LoopModel::ScFormer), "drums + bass only");
+        assert_ne!(PartLevels::of(LoopModel::Demucs).version, PartLevels::of(LoopModel::ScFormer).version);
     }
 
     /// test_model_switches.py's old_starter_cue_features_are_not_mixed_in: a starter whose bars were measured another

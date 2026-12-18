@@ -6,11 +6,29 @@
 //! Stage 1-6: the device stems use (the Setup tab's Auto / CPU / GPU, saved in settings.json; an environment
 //! variable wins), the device line read from devices.json without opening a model, the compiled CoreML models on
 //! disk, and the `gpu` command the page's buttons run.
+//!
+//! Stage 2-5: the stems models (library::model_files::StemModel, release assets pinned by sha256) are downloaded only
+//! by the Setup tab's Download button (`gpu --download`), which shows the download, CoreML's compiled copy and the
+//! licence first; Check now opens the models already there and fetches none.
+//!
+//! Stage 2-6: BS-RoFormer SW has no licence, so the model is built from the user's own checkpoint
+//! (library::own_model): `gpu --own-model FILE`, or the Setup tab's dialog, which uploads the file first
+//! (webmedia::own_upload). Check now leaves it out: its first CoreML compile takes minutes, so it has its own
+//! button (`--check-own`), and one that takes it away again (`--remove-own`).
 
 use super::webread::{obj, s};
 use super::*;
 use demucs::{Device, accel};
-use library::model_files::{self as mf, WEBGPU_FOLDER, WEBGPU_VERSION};
+use library::model_files::{self as mf, SCFORMER, StemModel, WEBGPU_FOLDER, WEBGPU_VERSION};
+use library::own_model::{self as own, OwnModel};
+
+/// A line of the answer: on stdout, or in a page's job in its log (a job's stdout is only read for a JSON result).
+macro_rules! say {
+    ($($t:tt)*) => {{
+        let m = format!($($t)*);
+        if host::job_mode() { host::log(&m) } else { println!("{m}") }
+    }};
+}
 
 /// settings.json's key for the Setup tab's choice: "auto", "cpu" or "gpu".
 const SETTING: &str = "device";
@@ -101,9 +119,10 @@ pub(super) fn line(model: &str, want: Device, cfg: &demucs::Config, plugin_ready
             Some(r) if !r.stale => why.push(format!("{} ({}) isn't used: {}", dev.label(), r.adapter, r.reason)),
             stale => {
                 let first = if dev == Device::CoreMl {
-                    "the first stems made compile the model for CoreML (about 35-50 s, once) and check it against the CPU"
+                    let takes = if model == own::SW.key { "about 4 minutes" } else { "about 35-50 s" };
+                    format!("the first stems made compile the model for CoreML ({takes}, once) and check it against the CPU")
                 } else {
-                    "the first stems made check this computer's GPU against the CPU"
+                    "the first stems made check this computer's GPU against the CPU".into()
                 };
                 let again = if stale.is_some() { "Checked again after the update: " } else { "Not used yet: " };
                 return Line { text: format!("{again}{first}"), device: None, why };
@@ -127,15 +146,91 @@ pub(super) fn coreml_caches() -> Vec<(PathBuf, u64)> {
     out
 }
 
-/// The `gpu` part of /api/setup: the choice and where it came from, the device line for Demucs, the plugin
-/// (Linux, Windows) and the compiled models (macOS).
+/// The stems models the Setup tab offers, with Download: SC-Former only (SubRoformer comes with the stems that use it).
+const PAGE_MODELS: [&StemModel; 1] = [&SCFORMER];
+
+/// The model loop parts use now (SC-Former once downloaded, else Demucs when it's there), for the device line.
+fn loop_model() -> Option<(&'static str, &'static str)> {
+    use super::parts::LoopModel;
+    match super::parts::loop_model() {
+        LoopModel::ScFormer => Some((SCFORMER.id, SCFORMER.name)),
+        LoopModel::Demucs if super::parts::parts_available() => Some((demucs::MODEL_ID, "Demucs")),
+        LoopModel::Demucs => None,
+    }
+}
+
+/// A stems model as the Setup tab shows it before its Download button: the download, CoreML's compiled copy (macOS),
+/// the licence, and whether it's there.
+fn model_json(m: &'static StemModel) -> Json {
+    obj(vec![
+        ("key", s(m.key)),
+        ("name", s(m.name)),
+        ("used_for", s(m.used_for)),
+        ("mb", Json::Int(m.download.mb as i64)),
+        ("coreml_mb", if cfg!(target_os = "macos") { Json::Int(m.coreml_mb as i64) } else { Json::Null }),
+        ("licence", s(m.licence)),
+        ("licence_url", s(m.licence_url)),
+        ("ready", Json::Bool(super::parts::stem_model_ok(m))),
+    ])
+}
+
+/// A stems model Check now can open is there: a downloaded one, or Demucs (2.0's download, or the tests' stand-in).
+fn any_model() -> bool {
+    mf::STEM_MODELS.iter().any(|m| super::parts::stem_model_ok(m)) || super::parts::parts_available()
+}
+
+/// The model the user can add from their own checkpoint (SW), and the folder its graph ships in. The app's tests give
+/// a made-up one of a few hundred bytes (TRACK_ANALYZER_OWN_GRAPH, a stand-in build only).
+fn own_model() -> (&'static OwnModel, PathBuf) {
+    static STAND_IN: std::sync::OnceLock<Option<(OwnModel, PathBuf)>> = std::sync::OnceLock::new();
+    let made_up = STAND_IN.get_or_init(|| {
+        let d = std::env::var_os("TRACK_ANALYZER_OWN_GRAPH").filter(|_| super::stand_in_on()).map(PathBuf::from)?;
+        Some((own::stand_in(&d).ok()?, d))
+    });
+    match made_up {
+        Some((m, d)) => (m, d.clone()),
+        None => (&own::SW, host::resources().join("stems").join(own::SW.folder)),
+    }
+}
+
+/// The checkpoint the page's upload takes: its name and its exact size.
+pub(super) fn own_ckpt() -> (&'static str, u64) {
+    let m = own_model().0;
+    (m.ckpt_name, m.ckpt_size)
+}
+
+/// The own model as the Setup tab shows it: the one file accepted, the disk it takes, whether it's there, and then
+/// its device line.
+fn own_json(want: Device, cfg: &demucs::Config, plugin_ready: bool, plugin_download: bool) -> Json {
+    let m = own_model().0;
+    let ready = own::built(m, &host::home().join("models")).is_some();
+    let l = ready.then(|| line(m.key, want, cfg, plugin_ready, plugin_download));
+    obj(vec![
+        ("key", s(m.key)),
+        ("name", s(m.name)),
+        ("ckpt", s(m.ckpt_name)),
+        ("ckpt_size", Json::Int(m.ckpt_size as i64)),
+        ("ckpt_sha256", s(m.ckpt_sha256)),
+        ("bytes", Json::Int(m.onnx_size as i64)),
+        ("coreml_mb", if cfg!(target_os = "macos") { Json::Int(m.coreml_mb as i64) } else { Json::Null }),
+        ("ready", Json::Bool(ready)),
+        ("line", l.as_ref().map_or(Json::Null, |l| s(&l.text))),
+        ("device", l.as_ref().and_then(|l| l.device).map_or(Json::Null, |d| s(d.label()))),
+        ("why", Json::List(l.iter().flat_map(|l| &l.why).map(s).collect())),
+    ])
+}
+
+/// The `gpu` part of /api/setup: the choice and where it came from, the device line for the model loop parts use,
+/// the stems models to download, the plugin (Linux, Windows) and the compiled models (macOS).
 pub(super) fn status() -> Json {
     let (want, from) = device();
     let cfg = config_quiet();
     let download = mf::webgpu_source();
     let given = std::env::var_os("TRACK_ANALYZER_WEBGPU_PLUGIN").is_some();
     let ready = accel::plugin_path(&cfg).is_ok_and(|p| p.is_file());
-    let l = line(demucs::MODEL_ID, want, &cfg, ready, download.is_some() && !given);
+    let lm = loop_model();
+    let fetches = download.is_some() && !given;
+    let l = line(lm.map_or(SCFORMER.id, |m| m.0), want, &cfg, ready, fetches);
     let caches = coreml_caches();
     let ours = accel::coreml_root();
     let (mine, macos): (Vec<_>, Vec<_>) = caches.iter().partition(|(p, _)| p.starts_with(&ours));
@@ -147,7 +242,10 @@ pub(super) fn status() -> Json {
         ("line", s(&l.text)),
         ("device", l.device.map_or(Json::Null, |d| s(d.label()))),
         ("why", Json::List(l.why.iter().map(s).collect())),
-        ("model_ready", Json::Bool(super::parts::parts_available())),
+        ("model_ready", Json::Bool(any_model())),
+        ("loop_model", lm.map_or(Json::Null, |m| s(m.1))),
+        ("models", Json::List(PAGE_MODELS.iter().map(|m| model_json(m)).collect())),
+        ("own", own_json(want, &cfg, ready, fetches)),
         ("plugin", match download {
             Some(d) if !given => obj(vec![("version", s(WEBGPU_VERSION)), ("installed", Json::Bool(ready)), ("mb", Json::Int(d.mb as i64)),
                                           ("folder", s(plugin_dir().display().to_string()))]),
@@ -167,20 +265,37 @@ fn config_quiet() -> demucs::Config {
         plugin_dir: Some(plugin_dir()),
         plugin_missing: None,
         app_version: super::webjobs::installed_version().unwrap_or_default(),
+        say: Some(host::log),
     }
 }
 
-/// The `gpu` command: no option prints the device line, the plugin and the compiled models; `--use` saves the
-/// choice, `--check` opens Demucs as stems would (fetching it and the plugin first) and says the device it got,
-/// `--clear-cache` deletes the compiled CoreML models.
+/// The `gpu` command: no option prints the device line, the stems models, the plugin and the compiled models;
+/// `--download` fetches a stems model (its size, CoreML's copy and licence said first), `--use` saves the choice,
+/// `--check` opens each stems model that's there as stems would (fetching the plugin first, never a model) and says
+/// the device it got, `--clear-cache` deletes the compiled CoreML models. `--own-model`, `--check-own` and
+/// `--remove-own`: the model built from the user's own file.
 pub(super) fn command(ns: &Namespace) -> R {
+    let key = text(ns, "download");
+    if !key.is_empty() {
+        let m = StemModel::by_key(key).ok_or_else(|| Error::Py(format!("SystemExit: no stems model called {key}")))?;
+        say!("{}", about(m));
+        let p = download(m, &|l: &str| host::log(l)).map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
+        say!("{}: downloaded into {}.", m.name, p.parent().unwrap_or(&p).display());
+    }
+    if truthy(ns, "remove_own") {
+        remove_own()?;
+    }
+    let file = text(ns, "own_model");
+    if !file.is_empty() {
+        add_own(Path::new(file))?;
+    }
     let v = text(ns, "use");
     if !v.is_empty() {
         let d = save_device(v)?;
-        println!("Saved: stems use {}.", match d { Device::Auto => "Auto (the GPU when it works, else the CPU)".to_string(),
+        say!("Saved: stems use {}.", match d { Device::Auto => "Auto (the GPU when it works, else the CPU)".to_string(),
             Device::Cpu => "the CPU only".into(), d => format!("the GPU ({})", d.label()) });
         if let (_, Source::Env(k)) = device() {
-            println!("{k} is set, and wins over the saved choice while it is.");
+            say!("{k} is set, and wins over the saved choice while it is.");
         }
     }
     if truthy(ns, "clear_cache") {
@@ -189,6 +304,9 @@ pub(super) fn command(ns: &Namespace) -> R {
     if truthy(ns, "check") {
         check()?;
     }
+    if truthy(ns, "check_own") {
+        check_own()?;
+    }
     print_status(&status());
     Ok(Done::Code(ExitCode::SUCCESS))
 }
@@ -196,7 +314,7 @@ pub(super) fn command(ns: &Namespace) -> R {
 fn clear_caches() -> Result<(), Error> {
     let caches = coreml_caches();
     if caches.is_empty() {
-        println!("No compiled models to clear{}.", if cfg!(target_os = "macos") { "" } else { " (only macOS keeps them)" });
+        say!("No compiled models to clear{}.", if cfg!(target_os = "macos") { "" } else { " (only macOS keeps them)" });
         return Ok(());
     }
     let mut freed = 0;
@@ -206,20 +324,132 @@ fn clear_caches() -> Result<(), Error> {
             Err(e) => host::log(&format!("  couldn't delete {}: {e}", p.display())),
         }
     }
-    println!("Cleared the compiled models: {} freed. The next stems made compile again (about 35-50 s per model, once).", mb(freed));
+    say!("Cleared the compiled models: {} freed. The next stems made compile again (about 35-50 s per model, once).", mb(freed));
     Ok(())
 }
 
-/// `gpu --check`: Demucs (fetched if it isn't there) opened on the chosen device as loop parts open it; the GPU
-/// check runs when devices.json doesn't already say.
+/// A stems model's download, compiled copy (macOS) and licence, in one sentence: said before it's fetched.
+fn about(m: &StemModel) -> String {
+    let coreml = if cfg!(target_os = "macos") { format!(", then CoreML compiles a copy of about {} the first time it's used", mb(m.coreml_mb as u64 * 1_000_000)) } else { String::new() };
+    format!("{} ({}): a {} MB download{coreml}. Licence: {} ({}).", m.name, m.used_for, m.download.mb, m.licence, m.licence_url)
+}
+
+/// appcmds::no_curl's words when curl is missing for a stems model.
+const CURL_AGAIN_MODEL: (&str, &str) = ("Stems on the GPU", "Download on the Setup tab");
+
+/// `m` downloaded into the models folder (tflib::install: the zip's sha256 checked, unpacked whole or not at all),
+/// each unpacked file then checked against its pin (a mismatch deletes the folder), and its other versions' folders
+/// (`scformer-<n>`) removed. Already there: nothing fetched. Ok: the ONNX file.
+pub(super) fn download(m: &'static StemModel, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    let models = host::home().join("models");
+    if !super::parts::stem_model_ok(m) {
+        super::tflib::install(&m.download, &models, m.folder, m.name, CURL_AGAIN_MODEL, log)?;
+        if !super::parts::stem_model_ok(m) {
+            let _ = std::fs::remove_dir_all(models.join(m.folder));
+            return Err(format!("{}'s unpacked files aren't the expected ones; deleted, try again", m.name));
+        }
+    }
+    let base = m.folder.rsplit_once('-').map_or(m.folder, |(b, _)| b);
+    for e in std::fs::read_dir(&models).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let version = name.strip_prefix(base).and_then(|r| r.strip_prefix('-'));
+        if name != m.folder && version.is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())) && e.path().is_dir() {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+    Ok(m.path(&models))
+}
+
+/// `gpu --check`: each stems model that's there (downloaded ones, then Demucs) opened on the chosen device as stems
+/// open it; the GPU check runs when devices.json doesn't already say. None there: said, with the button to press.
 fn check() -> Result<(), Error> {
     let log = |m: &str| host::log(m);
-    let p = super::parts::demucs_model(&log).map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
     let (want, _) = device();
-    println!("Opening Demucs on {}…", if want == Device::Auto { "Auto".to_string() } else { want.label().into() });
+    let on = if want == Device::Auto { "Auto".to_string() } else { want.label().into() };
+    let fail = |e: String| Error::Py(format!("SystemExit: {e}"));
+    let models = host::home().join("models");
+    let mut opened = 0;
+    for m in mf::STEM_MODELS.iter().filter(|m| super::parts::stem_model_ok(m)) {
+        say!("Opening {} on {on}…", m.name);
+        let t = std::time::Instant::now();
+        let sep = separate::Separator::open(&m.path(&models), want, &config(want, &log)).map_err(fail)?;
+        say!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
+        opened += 1;
+    }
+    if super::parts::parts_available() {
+        let p = super::parts::demucs_model(&log).map_err(fail)?;
+        say!("Opening Demucs on {on}…");
+        let t = std::time::Instant::now();
+        let sep = demucs::Separator::open(&p, want, &config(want, &log)).map_err(fail)?;
+        say!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
+        opened += 1;
+    }
+    if opened == 0 {
+        return Err(fail(format!("No stems model is downloaded yet. Download {} first: Download on the Setup tab, under \"Stems on the GPU\" (or gpu --download {}).", SCFORMER.name, SCFORMER.key)));
+    }
+    Ok(())
+}
+
+/// `gpu --own-model FILE`: the model built from the user's checkpoint into the models folder (library::own_model: the
+/// file is checked first, only read, and free to go afterwards). Ctrl-C (Stop on the page) leaves nothing half-done.
+fn add_own(file: &Path) -> Result<(), Error> {
+    let (m, graph) = own_model();
+    crate::workers::STOP.store(false, std::sync::atomic::Ordering::SeqCst);
+    crate::workers::catch_ctrl_c();
     let t = std::time::Instant::now();
-    let sep = demucs::Separator::open(&p, want, &config(want, &log)).map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
-    println!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
+    let total = (m.ckpt_size + m.onnx_size) as f64;
+    let mut said = 0; // tenths
+    let built = own::build(m, file, &graph, &host::home().join("models"), &mut |stage, done, _| {
+        let (before, what) = if stage == "checking" { (0, format!("Checking that it's {}", m.ckpt_name)) }
+            else { (m.ckpt_size, "Writing the model".into()) };
+        let at = (before + done) as f64 / total;
+        let tenth = (at * 10.0) as usize;
+        if tenth > said {
+            said = tenth;
+            let left = t.elapsed().as_secs_f64() * (1.0 - at) / at;
+            host::progress(tenth * 10, 100, left);
+            host::log(&format!("[{}/100  ~{} left] {what}", tenth * 10, analysis::fmt_time(left)));
+        }
+        !crate::workers::stopped()
+    });
+    if crate::workers::stopped() && built.as_ref().is_err_and(|e| e == own::STOPPED) {
+        host::exit_interrupted();
+    }
+    let p = built.map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
+    say!("{}: added in {}. Your own file isn't needed any more.", m.name, p.parent().unwrap_or(&p).display());
+    Ok(())
+}
+
+/// `gpu --check-own`: the own model opened on the chosen device as stems would open it.
+fn check_own() -> Result<(), Error> {
+    let log = |m: &str| host::log(m);
+    let m = own_model().0;
+    let fail = |e: String| Error::Py(format!("SystemExit: {e}"));
+    let p = own::built(m, &host::home().join("models")).ok_or_else(|| fail(format!(
+        "{} isn't added yet: Add your SW file on the Setup tab, under \"Stems on the GPU\" (or gpu --own-model FILE).", m.name)))?;
+    let (want, _) = device();
+    say!("Opening {} on {}…", m.name, if want == Device::Auto { "Auto" } else { want.label() });
+    let t = std::time::Instant::now();
+    let sep = separate::Separator::open(&p, want, &config(want, &log)).map_err(fail)?;
+    say!("Stems: {} (opened in {:.1} s)", sep.info().summary(), t.elapsed().as_secs_f64());
+    Ok(())
+}
+
+/// `gpu --remove-own`: the built model and our compiled copy of it deleted (macOS's own copy isn't kept per model:
+/// Clear compiled models takes it).
+fn remove_own() -> Result<(), Error> {
+    let m = own_model().0;
+    let mut freed = own::remove(m, &host::home().join("models")).map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
+    let compiled = accel::coreml_root().join(m.key);
+    if cfg!(target_os = "macos") && compiled.is_dir() {
+        let n = accel::dir_bytes(&compiled);
+        std::fs::remove_dir_all(&compiled).map_err(|e| Error::Py(format!("OSError: {}: {e}", compiled.display())))?;
+        freed = Some(freed.unwrap_or(0) + n);
+    }
+    match freed {
+        Some(n) => say!("{}: removed, {} freed. Your own file wasn't touched.", m.name, mb(n)),
+        None => say!("{} isn't added: nothing to remove.", m.name),
+    }
     Ok(())
 }
 
@@ -233,6 +463,22 @@ fn print_status(st: &Json) {
     let choice = str_(g("choice"));
     let from = match g("env") { Json::Str(e) => format!(" (from {e})"), _ => String::new() };
     println!("Stems: {}", str_(g("line")));
+    let models = host::home().join("models");
+    for m in mf::STEM_MODELS {
+        let ready = super::parts::stem_model_ok(m);
+        if ready {
+            println!("{} ({}): downloaded in {}", m.name, m.used_for, models.join(m.folder).display());
+        } else if PAGE_MODELS.iter().any(|p| p.key == m.key) {
+            println!("{} Not downloaded yet: gpu --download {}", about(m), m.key);
+        }
+    }
+    let m = own_model().0;
+    if let Json::Object(o) = g("own") {
+        match o.into_iter().find(|(k, _)| k == "line").map(|(_, v)| str_(v)).filter(|l| !l.is_empty()) {
+            Some(l) => println!("{} (your own file): added in {}. {l}", m.name, models.join(m.folder).display()),
+            None => println!("{}: not added. It has no licence, so the app can't download it; with your own {}: gpu --own-model FILE", m.name, m.ckpt_name),
+        }
+    }
     if let Json::List(w) = g("why") {
         for x in w {
             println!("  {}", str_(x));
@@ -273,6 +519,7 @@ pub(super) fn config(device: Device, log: &dyn Fn(&str)) -> demucs::Config {
         plugin_dir: Some(plugin_dir()),
         plugin_missing: None,
         app_version: super::webjobs::installed_version().unwrap_or_default(),
+        say: Some(host::log),
     };
     if mf::webgpu_source().is_none() && cfg!(target_os = "macos") {
         cfg.plugin_missing = Some("it has no plugin on macOS (CoreML is the GPU here)".into());
@@ -385,6 +632,32 @@ mod tests {
             assert_eq!(src.files[0].1, demucs::PLUGIN_FILE);
         }
         assert!(!WEBGPU_FOLDER.ends_with(".part") && WEBGPU_FOLDER == format!("webgpu-{WEBGPU_VERSION}"));
+    }
+
+    /// The stems models' release zips as scripts/stem_model_zips.py makes them (STEM_ZIPS=<folder>, default the
+    /// checkout's logs/stem-models/; STEM_ZIPS=github downloads the release assets; run with --ignored): installed
+    /// through curl as the Download button does, the zip's sha256 checked, and every unpacked file its pin.
+    #[test]
+    #[ignore]
+    fn stem_model_zips_install() {
+        let github = std::env::var_os("STEM_ZIPS").is_some_and(|v| v == "github");
+        let dir = std::env::var_os("STEM_ZIPS").filter(|_| !github).map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../logs/stem-models"));
+        let dir = std::path::absolute(dir).unwrap();
+        for m in mf::STEM_MODELS {
+            let zip = dir.join(m.download.url.rsplit('/').next().unwrap());
+            let url = format!("file://{}", zip.to_string_lossy().replace('\\', "/"));
+            let local = mf::Download { url: if github { m.download.url } else { Box::leak(url.into_boxed_str()) }, ..m.download };
+            let parent = std::env::temp_dir().join(format!("djta-stem-model-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&parent);
+            super::super::tflib::install(&local, &parent, m.folder, m.name, CURL_AGAIN_MODEL, &|l| eprintln!("{l}")).unwrap();
+            assert!(m.ok(&parent), "{}: an unpacked file isn't its pin", m.key);
+            let left: Vec<String> = std::fs::read_dir(&parent).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            assert_eq!(left, [m.folder], "only the unpacked folder is left");
+            assert_eq!(std::fs::read_dir(parent.join(m.folder)).unwrap().count(), m.download.files.len());
+            assert!(std::fs::read_to_string(parent.join(m.folder).join("LICENSE")).unwrap().starts_with("MIT License"));
+            std::fs::remove_dir_all(&parent).unwrap();
+        }
     }
 
     /// The release zips as scripts/webgpu_plugin_zips.py makes them (WEBGPU_ZIPS=<folder>, default the checkout's

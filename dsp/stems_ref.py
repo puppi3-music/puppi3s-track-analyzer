@@ -15,6 +15,16 @@ musdb --save keeps each run's raw stems (float16, <work>/saved<seconds>/<model>/
 Then "mix:vocals/other=subroformer;bass/drums=scformer" scores a combination of saved stems ("a+b" averages them),
 and --ways picks how the stems are made to add up: raw, sum (by power), sum1 (by magnitude), toother (all to other).
   stems_ref.py split FILE OUT [--start s] [--seconds s]    float WAVs of every model's stems
+  stems_ref.py ref FILE OUT --models scformer [--raw-only | --mix-only]  the Rust engine's check (crates/separate): OUT/mix.f32 (the
+                                                           input separate-probe reads), each model's whole-track stems
+                                                           as MSST's demix gives them (<model>.raw.npy, [stem, 2, n]) and
+                                                           after add_up (<model>.sum.npy); --device cpu for the 60 dB bar
+                                                           --model-mix M48: for a model not at 44.1 kHz (SubRoformer),
+                                                           M48 is the mix at its rate as Rust made it (separate-probe
+                                                           resample OUT/mix.f32 M48 44100 48000): demixed as it is
+                                                           (<model>.raw48.npy), then julius back to 44.1 kHz (.raw.npy)
+                                                           and add_up against the 44.1 kHz mix (.sum.npy), as the app
+  stems_ref.py cmp OUT RUSTDIR --models scformer [--way raw|sum|raw48]   SNR of separate-probe's stems against those
 
 Stems are always compared at 44.1 kHz, as vocals, bass, drums and other (SW's guitar and piano go into other).
 Each is scored twice: "raw", as the model gives it, and "sum", after the step that makes the stems add up to the mix.
@@ -247,17 +257,69 @@ def cmd_split(a):
         say(name, 'done')
 
 
+def cmd_ref(a):
+    mix = read(a.file, a.start, a.seconds); a.out.mkdir(parents=True, exist_ok=True)
+    mix.tofile(a.out / 'mix.f32')   # left channel, then right
+    say('mix', mix.shape[-1], 'samples')
+    if a.mix_only: return
+    for name in a.models:
+        m = Model(name, a.device, a.work, a.batch); t = time.time()
+        if a.model_mix:
+            from utils.model_utils import demix
+            import julius
+            m48 = np.fromfile(a.model_mix, 'f4').reshape(2, -1)
+            with torch.no_grad():
+                out = demix(m.conf, m.net, m48, m.device, m.kind)
+            raw48 = np.stack([np.asarray(out[k], dtype='f4') for k in m.sources])
+            np.save(a.out / f'{name}.raw48.npy', raw48)
+            raw = fit(julius.resample_frac(torch.from_numpy(raw48), m.sr, SR).numpy(), mix.shape[-1])
+        else:
+            raw = m(mix)
+        say(name, f'raw in {time.time() - t:.0f} s', m.sources); np.save(a.out / f'{name}.raw.npy', raw.astype('f4'))
+        if not a.raw_only:
+            t = time.time(); np.save(a.out / f'{name}.sum.npy', add_up(mix, raw)); say(name, f'add_up in {time.time() - t:.0f} s')
+        del raw
+
+
+def cmd_cmp(a):
+    for name in a.models:
+        ref = np.load(a.out / f'{name}.{a.way}.npy', mmap_mode='r')
+        import json
+        srcs = json.loads((a.work / 'onnx' / f'{parse(name)[0]}.json').read_text())['stems']   # the sidecar's order = the model's
+        worst = None
+        # a stem under -80 dBFS RMS is silent: its error is scored against the mix's level instead (the user's rule,
+        # 2026-12-17: float rounding on a -114 dBFS stem can't reach 60 dB of its own level)
+        mixp = a.out / 'mix.f32'
+        mix_e = np.sum(np.fromfile(mixp, 'f4').astype('f8') ** 2) if mixp.exists() else None
+        for k, stem in enumerate(srcs):
+            got = np.fromfile(a.rustdir / f'{stem}.f32', 'f4').reshape(-1, 2).T
+            r = np.asarray(ref[k])
+            assert got.shape == r.shape, (stem, got.shape, r.shape)
+            p = np.sum(r.astype('f8') ** 2); e = np.sum((r.astype('f8') - got) ** 2)
+            db = 10 * np.log10(max(p, 1e-30) / max(e, 1e-30)); lvl = 10 * np.log10(max(p / r.size, 1e-30))
+            note = ''
+            if lvl < -80 and mix_e is not None:
+                score = 10 * np.log10(mix_e / max(e, 1e-30)); note = f' (silent: {lvl:.0f} dBFS; {score:.1f} dB vs the mix)'
+            else:
+                score = db; note = f' ({lvl:.0f} dBFS)'
+            worst = score if worst is None else min(worst, score)
+            print(f'{name} {a.way} {stem}: {db:.1f} dB, max diff {np.max(np.abs(r - got)):.2e}{note}')
+        print(f'{name} {a.way} worst: {worst:.1f} dB ({"OK" if worst >= 60 else "UNDER 60"})')
+
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     q = p.add_subparsers(dest='cmd', required=True)
-    for c in ('time', 'musdb', 'table', 'split'):
+    for c in ('time', 'musdb', 'table', 'split', 'ref', 'cmp'):
         s = q.add_parser(c); s.add_argument('--work', type=Path, default=HERE.parent / 'logs/stems21')
         s.add_argument('--device', default='mps'); s.add_argument('--batch', type=int); s.add_argument('--limit', type=int)
         s.add_argument('--models', type=lambda v: v.split(','), default=list(MODELS))
         s.add_argument('--name', default='musdb'); s.add_argument('--save', action='store_true')
         s.add_argument('--save-only', action='store_true'); s.add_argument('--ways', type=lambda v: v.split(','), default=['raw', 'sum'])
         s.add_argument('--start', type=float, default=0); s.add_argument('--seconds', type=float)
-        if c in ('time', 'split'): s.add_argument('file', type=Path)
-        if c == 'split': s.add_argument('out', type=Path)
+        if c in ('time', 'split', 'ref'): s.add_argument('file', type=Path)
+        if c in ('split', 'ref', 'cmp'): s.add_argument('out', type=Path)
+        if c == 'ref': s.add_argument('--raw-only', action='store_true'); s.add_argument('--mix-only', action='store_true'); s.add_argument('--model-mix', type=Path)
+        if c == 'cmp': s.add_argument('rustdir', type=Path); s.add_argument('--way', default='sum', choices=['raw', 'sum', 'raw48'])
         if c == 'musdb': s.add_argument('folder', type=Path)
     a = p.parse_args(); globals()['cmd_' + a.cmd](a)

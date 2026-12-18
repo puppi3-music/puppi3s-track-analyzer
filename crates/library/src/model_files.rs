@@ -232,6 +232,104 @@ pub fn demucs_fetch(folder: &Path, log: &dyn Fn(&str)) -> Result<std::path::Path
     Err(format!("couldn't download {DEMUCS_FILE} from {DEMUCS_URL}"))
 }
 
+// ---- The stems models (2.1 stems, stage 2-5) -----------------------------------------------------------------------
+
+/// A stems model run by crates/separate: a release asset zipped by scripts/stem_model_zips.py (the ONNX network, its
+/// sidecar, any file the front end reads, the author's LICENSE and a README), unpacked into `<models>/<folder>/`.
+/// Nothing downloads it but the Setup tab's Download button (or `gpu --download`), which shows `download.mb`,
+/// `coreml_mb` and the licence first. The zip is pinned by its sha256, and so is each model file it unpacks to.
+pub struct StemModel {
+    /// The command line's and the page's name for it (`gpu --download scformer`)
+    pub key: &'static str,
+    /// The sidecar's `model`: names its CoreML cache folder and its devices.json entry
+    pub id: &'static str,
+    pub name: &'static str,
+    /// What it's used for, as the Setup tab says it
+    pub used_for: &'static str,
+    pub folder: &'static str,
+    pub tag: &'static str,
+    /// The file Separator::open takes (its sidecar and front end beside it)
+    pub onnx: &'static str,
+    /// Each model file once unpacked (LICENSE and README.txt aren't checked)
+    pub files_sha256: &'static [(&'static str, &'static str)],
+    /// What CoreML's compiled copy takes on disk (macOS; measured on an M1 Pro), in MB
+    pub coreml_mb: u32,
+    pub licence: &'static str,
+    pub licence_url: &'static str,
+    pub download: Download,
+}
+
+/// SC-Former Small (MUSDB18-HQ + MoisesDB): loop parts, and the Fast stems.
+pub const SCFORMER: StemModel = StemModel {
+    key: "scformer",
+    id: "scformer",
+    name: "SC-Former",
+    used_for: "loop parts",
+    folder: "scformer-1",
+    tag: "models-scformer-1",
+    onnx: "scformer.onnx",
+    files_sha256: &[("scformer.onnx", "04c1b42ac6f76f059aad9dbe2108f5b5f9f8a72e67baf3b28070ee96e815fb5a"),
+                    ("scformer.json", "954a4195c3c46224d38774666f6a0b4bce012d6d33950054574e5ba2c689f731")],
+    coreml_mb: 230,
+    licence: "MIT (Roman Solovyev, ZFTurbo); trained on MUSDB18-HQ and MoisesDB, whose terms are non-commercial",
+    licence_url: "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.24",
+    download: Download {
+        url: "https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/models-scformer-1/scformer-1.zip",
+        sha256: "fa1541f60d2f0308ec453095b511cf4202c8d814908e3f690c37a46fe90221ba",
+        mb: 50,
+        pack: Pack::Zip,
+        files: &[("scformer.onnx", "scformer.onnx"), ("scformer.json", "scformer.json"), ("LICENSE", "LICENSE"),
+                 ("README.txt", "README.txt")],
+    },
+};
+
+/// SubRoformer perceptual (SiLU), 48 kHz: the Best stems (nothing uses it yet, so the page doesn't offer it).
+pub const SUBROFORMER_P: StemModel = StemModel {
+    key: "subroformer",
+    id: "subroformer-p",
+    name: "SubRoformer",
+    used_for: "the best stems",
+    folder: "subroformer-p-1",
+    tag: "models-subroformer-p-1",
+    onnx: "subroformer-p.onnx",
+    files_sha256: &[("subroformer-p.onnx", "e683eec5fdc41ba924c4f743e4206345c67a21d4e01d6584d23dfaf0df57fc06"),
+                    ("subroformer-p.json", "fc70063601507f5bd9ae2990e65b8a290012738313ee103a7b2b8b1d35bab64c"),
+                    ("subroformer-p.frontend.bin", "9e14ef5e7b116a30adb46478d704dc7ddca21553e3caf9965f0e104622ce8a5e")],
+    coreml_mb: 1570,
+    licence: "MIT (ArchiMickey); trained on MUSDB18-HQ, whose terms are non-commercial, and tracks of its authors",
+    licence_url: "https://huggingface.co/archimickey/SubRoformer",
+    download: Download {
+        url: "https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/models-subroformer-p-1/subroformer-p-1.zip",
+        sha256: "3393c8b98862b35488752275ec1afc29ed9a61ed3148c28af8795d629a8e951c",
+        mb: 234,
+        pack: Pack::Zip,
+        files: &[("subroformer-p.onnx", "subroformer-p.onnx"), ("subroformer-p.json", "subroformer-p.json"),
+                 ("subroformer-p.frontend.bin", "subroformer-p.frontend.bin"), ("LICENSE", "LICENSE"),
+                 ("README.txt", "README.txt")],
+    },
+};
+
+pub const STEM_MODELS: [&StemModel; 2] = [&SCFORMER, &SUBROFORMER_P];
+
+impl StemModel {
+    /// The ONNX file once unpacked into `models`.
+    pub fn path(&self, models: &Path) -> std::path::PathBuf {
+        models.join(self.folder).join(self.onnx)
+    }
+
+    /// The model's files in `models`: there, and each the pinned file (every byte read: callers keep the answer per
+    /// file size and time, as parts.rs does).
+    pub fn ok(&self, models: &Path) -> bool {
+        let dir = models.join(self.folder);
+        self.files_sha256.iter().all(|(n, h)| sha256_file(&dir.join(n)).is_ok_and(|got| got == *h))
+    }
+
+    /// By `key` (`gpu --download`'s choices).
+    pub fn by_key(key: &str) -> Option<&'static StemModel> {
+        STEM_MODELS.iter().copied().find(|m| m.key == key)
+    }
+}
+
 // ---- TensorFlow's library (docs/RUST.md stage 15-5b) ----------------------------------------------------------------
 
 /// The version the models are checked against (analyze.rs's `session`).
@@ -358,6 +456,50 @@ pub fn webgpu_source() -> Option<&'static Download> {
 #[cfg(test)]
 mod demucs_tests {
     use super::*;
+
+    /// Each stems model: its zip under its own tag, every pinned file unpacked from it (the ONNX, its sidecar beside
+    /// it with the same name), the licence in the zip, and only files the zip has checked once unpacked.
+    #[test]
+    fn stem_models_are_pinned() {
+        let hex = |h: &str| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+        for m in STEM_MODELS {
+            let d = &m.download;
+            assert!(d.url.starts_with(&format!("https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/{}/", m.tag)), "{}", d.url);
+            assert!(d.url.ends_with(&format!("/{}.zip", m.folder)) && d.pack == Pack::Zip && hex(d.sha256), "{}", m.key);
+            assert!(!m.folder.ends_with(".part") && d.mb > 0 && m.coreml_mb > 0, "{}", m.key);
+            let unpacked: Vec<&str> = d.files.iter().map(|f| f.1).collect();
+            assert!(unpacked.contains(&"LICENSE") && unpacked.contains(&"README.txt"), "{}", m.key);
+            for (n, h) in m.files_sha256 {
+                assert!(unpacked.contains(n) && hex(h), "{}: {n}", m.key);
+            }
+            let names: Vec<&str> = m.files_sha256.iter().map(|f| f.0).collect();
+            let sidecar = m.onnx.replace(".onnx", ".json");
+            assert!(names.contains(&m.onnx) && names.contains(&sidecar.as_str()), "{}", m.key);
+            assert_eq!(StemModel::by_key(m.key).map(|x| x.id), Some(m.id));
+            assert_eq!(m.path(Path::new("/m")), Path::new("/m").join(m.folder).join(m.onnx));
+        }
+        assert!(StemModel::by_key("htdemucs").is_none());
+    }
+
+    /// StemModel::ok: every pinned file there and right; one missing or changed byte is enough to say no.
+    #[test]
+    fn stem_model_ok_reads_every_pinned_file() {
+        let d = std::env::temp_dir().join(format!("djta-stem-model-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let sha = |b: &[u8]| { use sha2::Digest; sha2::Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>() };
+        let (a, b) = (sha(b"net"), sha(b"{}"));
+        let files: &'static [(&'static str, &'static str)] = Box::leak(vec![("t.onnx", &*a.leak()), ("t.json", &*b.leak())].into_boxed_slice());
+        let m = StemModel { folder: "t-1", onnx: "t.onnx", files_sha256: files, ..SCFORMER };
+        assert!(!m.ok(&d));
+        std::fs::create_dir_all(d.join("t-1")).unwrap();
+        std::fs::write(d.join("t-1/t.onnx"), b"net").unwrap();
+        assert!(!m.ok(&d), "the sidecar is missing");
+        std::fs::write(d.join("t-1/t.json"), b"{}").unwrap();
+        assert!(m.ok(&d));
+        std::fs::write(d.join("t-1/t.onnx"), b"nET").unwrap();
+        assert!(!m.ok(&d), "a changed byte");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     /// test_tools.py's model_download_reports_missing_required_models, as `setup` plans it: required models to
     /// get (a failed one is reported missing), optional ones to try (a failed one skipped); what's there is kept,

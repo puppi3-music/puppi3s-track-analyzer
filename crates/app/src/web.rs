@@ -42,8 +42,9 @@ pub enum Kind {
     Wav(WavFn),
     /// GET /api/art: a track's cover thumbnail.
     Art,
-    /// POST /api/mix-upload: the body's bytes streamed into a file.
-    Upload,
+    /// POST /api/mix-upload, /api/own-model-upload: the body's bytes streamed into the file this names for the upload's
+    /// `name` and its length.
+    Upload(fn(&str, Option<u64>) -> Result<PathBuf, Error>),
     Page,
     Doing,
     Export,
@@ -385,7 +386,8 @@ pub fn routes() -> Vec<Route> {
         r("/api/mixes-report", false, G(w::mixes_report)),
         r("/api/recordings", false, G(w::recordings)),
         r("/api/recordings/find", true, S(w::find_recording)),
-        r("/api/mix-upload", true, Kind::Upload),
+        r("/api/mix-upload", true, Kind::Upload(wm::upload_name)),
+        r("/api/own-model-upload", true, Kind::Upload(wm::own_upload_name)),
         r("/api/mix-upload/discard", true, S(wm::discard_upload)),
         r("/api/cues", false, G(w::track_cues)),
         r("/api/cues/parts", false, Kind::Gone(wm::loop_parts)),
@@ -678,7 +680,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
             a.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
             a
         }
-        Kind::Upload => upload(req, &query).await,
+        Kind::Upload(name) => upload(req, &query, name).await,
         Kind::Post(f) => {
             if !from_this_page(&headers) {
                 return error_json(403, err("not allowed".into()));
@@ -1242,9 +1244,9 @@ impl Drop for Part {
     }
 }
 
-/// POST /api/mix-upload: web.mix_upload: a dropped mix's bytes streamed to UPLOADS. Not JSON, so the custom header
+/// POST /api/mix-upload: web.mix_upload: a dropped mix's bytes (or a model's checkpoint's) streamed to UPLOADS. Not JSON, so the custom header
 /// stands in for from_this_page's content type (another site can't send it without a CORS preflight).
-async fn upload(req: axum::extract::Request, q: &Query) -> Response<Body> {
+async fn upload(req: axum::extract::Request, q: &Query, name: fn(&str, Option<u64>) -> Result<PathBuf, Error>) -> Response<Body> {
     use tokio::io::AsyncWriteExt;
     let h = req.headers();
     let hv = |k: &str| h.get(k).and_then(|v| v.to_str().ok());
@@ -1253,8 +1255,9 @@ async fn upload(req: axum::extract::Request, q: &Query) -> Response<Body> {
         || (!origin.is_empty() && origin.split_once("://").map_or(origin, |x| x.1) != hv("host").unwrap_or("")) {
         return error_json(403, err("not allowed".into()));
     }
-    // refused (busy, not audio): UPLOADS left alone, a running job may be reading it
-    let dest = match crate::native::webmedia::upload_name(q.get("name").unwrap_or("")) {
+    let length = hv("content-length").and_then(|n| n.parse().ok());
+    // refused (busy, not audio, not the model's size): UPLOADS left alone, a running job may be reading it
+    let dest = match name(q.get("name").unwrap_or(""), length) {
         Ok(d) => d,
         Err(e) => return failed(e),
     };

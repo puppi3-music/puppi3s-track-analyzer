@@ -337,13 +337,15 @@ async function mixDialog(file, again, was = {}) {
   };
 }
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".flac", ".aiff", ".aif", ".m4a", ".ogg", ".opus", ".wma"]);  // = analysis.AUDIO_EXTS
-// A mix that isn't one of Traktor's recordings, copied to the server for the analysis (XHR: fetch reports no upload progress).
-function uploadMix(file, onPct, signal) {
+// A mix that isn't one of Traktor's recordings, copied to the server for the analysis
+const uploadMix = (file, onPct, signal) => uploadFile("/api/mix-upload", file, onPct, signal);
+// A file copied to the server (XHR: fetch reports no upload progress); gives the copy's path
+function uploadFile(url, file, onPct, signal) {
   return new Promise((ok, fail) => {
     const x = new XMLHttpRequest();
     signal.addEventListener("abort", () => x.abort());
     x.onabort = () => fail(new Error("The upload was stopped"));
-    x.open("POST", `/api/mix-upload?name=${encodeURIComponent(file.name)}`);
+    x.open("POST", `${url}?name=${encodeURIComponent(file.name)}`);
     x.setRequestHeader("X-Track-Analyzer", "upload");
     x.upload.onprogress = e => e.lengthComputable && onPct(Math.round(e.loaded / e.total * 100));
     x.onload = () => { let d; try { d = JSON.parse(x.responseText); } catch (e) { d = { error: `The server answered ${x.status}` }; } d.path ? ok(d.path) : fail(new Error(forPage(d.error || "Upload failed"))); };

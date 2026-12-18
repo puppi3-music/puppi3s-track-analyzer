@@ -54,7 +54,7 @@ that ports one names it in its doc comment, so `grep -rn resolve_audio crates/` 
 | Jobs, setup, update | `app/webjobs.rs`, `appcmds.rs` (`setup`, `update`), `zipread.rs`; `library/jobs.rs`, `model_files.rs` | docs/notes/web.md |
 | Rekordbox, sync | `library/rekordbox.rs`, `rbwrite.rs`, `anlz.rs`, `plans.rs`; `app/rbsync.rs` | docs/notes/rekordbox.md, cues-grids.md |
 | Cues, grids | `app/cues.rs`, `cuetrain.rs`, `cuebars.rs`, `grids.rs`, `parts.rs`; `library/cues.rs`; `demucs` | docs/notes/cues-grids.md |
-| Stems, GPU | `accel` (ONNX Runtime sessions: CoreML, WebGPU plugin, CPU; devices.json); `demucs`; `app/gpu.rs` (plugin download, device choice, `gpu` command) | docs/notes/stems.md |
+| Stems, GPU | `accel` (ONNX Runtime sessions: CoreML, WebGPU plugin, CPU; devices.json; `onnx.rs`: the tests' stand-in models); `separate` (SC-Former, SubRoformer, SW: front ends, chunks, add-up, stems on disk); `resample`; `demucs`; `library/own_model.rs` (SW built from the user's file), `model_files.rs` (model downloads); `app/gpu.rs` (downloads, device choice, `gpu` command), `parts.rs` (loop parts) | docs/notes/stems.md |
 | Keys, genres | `features/keycnn.rs`; `library/keys.rs`, `mygenres.rs`; `app/genretrain.rs`, `keypicks.rs` (keys chosen by ear); `resources/dj_genres.json` | docs/notes/keys-genres.md |
 | Tags | `tags` (mutagen's layouts byte for byte) | docs/notes/bugs.md |
 

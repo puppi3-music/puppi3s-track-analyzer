@@ -32,7 +32,7 @@ fn gpu_check_fallbacks_and_reasons() {
     // the CPU chosen: nothing else tried, nothing downloaded, nothing remembered
     let out = gpu(&["--check"], &[("TRACK_ANALYZER_DEVICE", "cpu")]);
     assert!(out.contains("Stems: CPU (opened in "), "{out}");
-    assert!(!out.contains("download"), "{out}");
+    assert!(!out.contains("  download  "), "nothing downloaded: {out}");
     assert!(!lib.data.join("models").join("htdemucs.onnx").exists());
     assert_eq!(devices(), "");
 

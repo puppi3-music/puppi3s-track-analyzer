@@ -171,3 +171,10 @@ test("retraining redraws the Tracks list in place", async () => {
   await p.run("retrained()");
   assert.deepEqual(p.calls, ["reloadTracks"]);
 });
+
+// The user's own stems model (stage 2-6c): another file is named by its size before anything is copied to the server
+test("the own stems model takes one file, told by its size", () => {
+  const { run } = page(), O = `{ ckpt: "SW.ckpt", ckpt_size: 100 }`;
+  assert.equal(run(`ownFileWrong(${O}, { name: "renamed.ckpt", size: 100 })`), "");
+  assert.equal(run(`ownFileWrong(${O}, { name: "a.ckpt", size: 99 })`), "a.ckpt isn't the SW.ckpt this app accepts: it has 99 bytes, not 100");
+});

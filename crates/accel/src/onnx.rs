@@ -111,30 +111,35 @@ impl Graph {
         self
     }
 
-    /// The model's bytes (IR version 8, opset 17), ready for a session.
-    pub fn model(&self) -> Vec<u8> {
+    /// The graph alone (a GraphProto), its constants last: one more constant only adds bytes at the end.
+    pub fn graph(&self) -> Vec<u8> {
         let mut g = vec![];
         for n in &self.nodes {
             bytes(&mut g, 1, n);
         }
         bytes(&mut g, 2, b"stand-in");
-        for c in &self.constants {
-            bytes(&mut g, 5, c);
-        }
         for i in &self.inputs {
             bytes(&mut g, 11, i);
         }
         for o in &self.outputs {
             bytes(&mut g, 12, o);
         }
+        for c in &self.constants {
+            bytes(&mut g, 5, c);
+        }
+        g
+    }
+
+    /// The model's bytes (IR version 8, opset 17), ready for a session; they end with `graph`'s.
+    pub fn model(&self) -> Vec<u8> {
         let mut opset = vec![];
         bytes(&mut opset, 1, b"");
         int(&mut opset, 2, 17);
         let mut m = vec![];
         int(&mut m, 1, 8); // ir_version
         bytes(&mut m, 2, b"track-analyzer stand-in");
-        bytes(&mut m, 7, &g);
         bytes(&mut m, 8, &opset);
+        bytes(&mut m, 7, &self.graph());
         m
     }
 }
