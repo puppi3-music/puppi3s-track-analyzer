@@ -202,7 +202,7 @@
   <p><b>Hype:</b> on the same tab, <b>Hype in Traktor's Comment</b>. It rewrites every track's hype, because new tracks shift the ranking a little.</p>
 </div></details>
 <details id="new-tracks-undo"><summary>I changed my mind</summary><div>
-  <p>Before opening Traktor, press <b>Undo…</b> at <b>Undo the last change to Traktor</b>, at the bottom of the Setup tab. Each press undoes one write, newest first.</p>
+  <p>Before opening Traktor, press <b>Undo the last change…</b> in the <b>Backups</b> heading, near the bottom of the Setup tab. Each press undoes one write, newest first.</p>
 </div></details>
 </div>
 
@@ -239,7 +239,7 @@
   <p>Steps with nothing to do are listed, not written.</p>
 </div></details>
 <details id="sync-undo"><summary>I changed my mind</summary><div>
-  <p>Press <b>Undo sync…</b> at <b>Undo the last sync to Traktor</b> on the Setup tab. It puts back every step at once, and refuses if the DJ app saved its library since.</p>
+  <p>Press <b>Undo the last sync…</b> beside <b>Sync everything into Traktor</b> on the Setup tab. It puts back every step at once, and refuses if the DJ app saved its library since.</p>
 </div></details>
 <details id="sync-copy"><summary>I use both Traktor and Rekordbox</summary><div>
   <p><b>Copy Rekordbox into Traktor</b> (or the other way round) brings over what the other app has. It shows on the Setup tab when the other app's library is found, and copies:</p>
@@ -309,7 +309,7 @@
   <p>They stay there, marked <b>recoloured</b> (or <b>colour removed</b>), until you retrain. <b>Retrain colours</b> is the same as <b>Update training</b> on the Setup tab: it learns from your new colours, lists the tracks the new model disagrees with, and refreshes your tempo views' colours.</p>
 </div></details>
 <details id="check-colours-undo"><summary>I changed my mind, or it won't write</summary><div>
-  <p>To take it back: on the Setup tab, press <b>Undo…</b> at <b>Undo the last change to Traktor</b>.</p>
+  <p>To take it back: on the Setup tab, press <b>Undo the last change…</b> in the <b>Backups</b> heading.</p>
   <p>It won't write while Traktor is open, if any track is recoloured. With a tempo view loaded, switch back first (Tempo view tab).</p>
 </div></details>
 </div>
@@ -402,7 +402,7 @@
   <p>Use the Tracks filter <b>Cues approved, not written to Traktor yet</b>.</p>
 </div></details>
 <details id="cues-undo"><summary>I changed my mind</summary><div>
-  <p>Writing makes a backup first. Press <b>Undo</b> right after it, or <b>Undo…</b> at <b>Undo the last change to Traktor</b> on the Setup tab.</p>
+  <p>Writing makes a backup first. Press <b>Undo</b> right after it, or <b>Undo the last change…</b> in the Setup tab's <b>Backups</b> heading.</p>
 </div></details>
 </div>
 
@@ -528,7 +528,7 @@
 </div></details>
 <details id="genres-undo"><summary>I changed my mind</summary><div>
   <p><b>In your files:</b> <b>Put original tags back…</b> on the Setup tab.</p>
-  <p><b>In Traktor:</b> <b>Undo…</b> on the <b>Undo the last change to Traktor</b> row.</p>
+  <p><b>In Traktor:</b> <b>Undo the last change…</b> in the Setup tab's <b>Backups</b> heading.</p>
 </div></details>
 </div>
 
@@ -570,7 +570,7 @@
   <p>They stay off until there are 30 example tracks with at least 10 in each genre. Add examples to weak genres and press <b>Learn again</b>; only new tracks are listened to.</p>
 </div></details>
 <details id="my-genres-tested"><summary>Is it safe for my Traktor collection?</summary><div>
-  <p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and press <b>Undo…</b> on the Setup tab's <b>Undo the last change to Traktor</b> row.</p>
+  <p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and press <b>Undo the last change…</b> in the Setup tab's <b>Backups</b> heading.</p>
 </div></details>
 </div>
 
@@ -893,7 +893,7 @@
 <div class="table-wrap"><table>
 <thead><tr><th>If you…</th><th>Undo in the page</th><th>From a terminal</th><th>Notes</th></tr></thead>
 <tbody>
-<tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo…</b> on Setup's "Undo the last change to Traktor"</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
+<tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo the last change…</b> in Setup's Backups heading</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
 <tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Setup)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes, genres and keys you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
 <tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from the data folder's <code>rekordbox-backups/</code>. Loading a tempo view and switching back aren't undone this way: see the tempo view row.</td></tr>
 <tr><td>Wrote hype into Comment</td><td><b>Take it out…</b> (Setup)</td><td><code>hype --traktor --remove</code></td><td>Takes only the Hype part out of Comment; your own text stays.</td></tr>
@@ -975,7 +975,7 @@
 <tr><td>"0:35 of 5:45 couldn't be read: the file may be damaged or cut short"</td><td>BPM, key and the rest come from the part that could be read. Get the file again (often an unfinished download), then scan again</td></tr>
 <tr><td>"Interrupted: the analyzer was started again while this ran"</td><td>The page can't tell how that job ended. Check what it did (<b>Recent changes</b> on the Setup tab for a write), then run it again if it isn't done. A scan carries on where it stopped</td></tr>
 <tr><td>A run seems slow</td><td>The first scan takes about half an hour per 500 tracks, and so does a <code>--rescan</code>; later ones only do new and changed files. The first colour training listens to every track once more. <b>Stop</b> (or Ctrl-C) is safe: run it again and it carries on where it stopped</td></tr>
-<tr><td>Smartlists look wrong in Traktor</td><td>Quit Traktor, press <b>Undo…</b> on Setup's "Undo the last change to Traktor" (<code>traktor --undo</code>), then report what you saw</td></tr>
+<tr><td>Smartlists look wrong in Traktor</td><td>Quit Traktor, press <b>Undo the last change…</b> in Setup's Backups heading (<code>traktor --undo</code>), then report what you saw</td></tr>
 <tr><td>Anything else</td><td>Copy the job's log from the Setup tab (and its <b>Everything it reported</b>), or rerun the command with <code>2>&amp;1 | tee logs/error.txt</code>, and include it when you report it</td></tr>
 </tbody></table></div>
 

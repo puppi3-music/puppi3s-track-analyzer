@@ -432,7 +432,7 @@ The writers are there too, each with **Preview…** first (the command's `--dry-
 | Recolour or keep the listed tracks you pick | Mark rows **Approve** / **Keep** in the Colours tab (or tick several), then **Write…** (`colors review --apply --planned`; one by one: `--track PATH`) | `traktor --undo` |
 | Load into Traktor (tempo view) | `tempo load` (`--lexicon` when ticked; also on the Tempo view tab) | `tempo native` |
 | Switch Traktor to another tempo view | `tempo load --bpm 165 --switch` (Tempo view tab, or the header line's button) | `tempo load --previous` |
-| Undo the last change to Traktor | `traktor --undo` (refuses if Traktor saved since; **Undo anyway** is `--force`) | |
+| Backups: **Undo the last change…** | `traktor --undo` (refuses if Traktor saved since; **Undo anyway** is `--force`) | |
 
 With Rekordbox chosen, the buttons say Rekordbox instead of Traktor. The writers refuse while your DJ app is open, exactly as in a terminal; the preview says so and offers **Check again**. The Hype tab has the Comment button as well.
 
