@@ -149,7 +149,10 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `traktor --restamp` (`tt::restamp_pass`, page: the `#stampnote` banner, `/api/restamp`, job `restamp`) stamps every
   entry again by `stamp_if_unchanged`'s rule and, with a view loaded, gives the view's value back to a field that is
   yours again (a comment: equal without its "Hype NN"). A re-read entry's stamp already matches, so those are found by
-  value, not time. Backup = `tk::BACKUP_PREFIX`; `traktor --undo` takes it back over a loaded view when the newest
+  value, not time. Each stamped entry is named with why (`RestampPass::stamped_tracks`): "file" (the file is later),
+  "traktor" (the entry's date is later: Traktor changed the entry itself, the file untouched, e.g. 2026-12-15 on a
+  file last changed 12-12) or "none" (no date). Whether Traktor re-reads on deck load when its date is the later one
+  isn't verified (only the file-later case was). Backup = `tk::BACKUP_PREFIX`; `traktor --undo` takes it back over a loaded view when the newest
   backup holds that view's folder (as set playlists).
 - `load` sets `Status.Master Tempo` in the .tsi to the view BPM (`traktor.set_setting`). Traktor saves no deck Sync
   state and no clock-master state.

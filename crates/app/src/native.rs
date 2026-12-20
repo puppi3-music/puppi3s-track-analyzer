@@ -4097,6 +4097,11 @@ pub(super) fn traktor_restamp(nml: Option<&str>, dry: bool) -> Result<Json, Erro
     let list = |v: &[String]| Json::List(v.iter().take(30).cloned().map(Json::Str).collect());
     let mut stats: Vec<(String, Json)> = vec![("collection".into(), Json::Str(path.display().to_string())),
         ("file_times_refreshed".into(), Json::Int(p.stamped)), ("view_values_back".into(), Json::Int(p.view_back.len() as i64))];
+    if !p.stamped_tracks.is_empty() {
+        let why = |w: &str| match w { "file" => "the file's time is later", "traktor" => "Traktor's date is later", _ => "no date in Traktor" };
+        let named: Vec<String> = p.stamped_tracks.iter().map(|(n, w)| format!("{n}: {}", why(w))).collect();
+        stats.push(("file_times_refreshed_tracks".into(), list(&named)));
+    }
     if !p.view_back.is_empty() {
         stats.push(("view_values_back_tracks".into(), list(&p.view_back)));
     }
