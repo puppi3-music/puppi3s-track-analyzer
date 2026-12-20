@@ -54,7 +54,14 @@ pub const FORMATS: &[Format] = &[
     Format { key: "aac", label: "AAC (.m4a)", ext: "m4a", muxer: "ipod", codec: Aac { kbps: 256 }, full_only: true },
     Format { key: "mp3", label: "MP3", ext: "mp3", muxer: "mp3", codec: Mp3 { kbps: 320 }, full_only: true },
     Format { key: "opus", label: "Opus", ext: "opus", muxer: "opus", codec: Opus { kbps: 256 }, full_only: true },
+    // the traktor profile's only format, and that profile's only (`fits`): stems::stemfile
+    Format { key: "stem", label: "Traktor stem file (AAC)", ext: "stem.mp4", muxer: "ipod", codec: Aac { kbps: 320 }, full_only: false },
 ];
+
+/// Whether `f` is a format of `p`: a stem file only for the traktor profile, which takes nothing else.
+pub fn fits(p: &Profile, f: &Format) -> bool {
+    (p.key == "traktor") == (f.key == "stem")
+}
 
 pub fn format(key: &str) -> Option<&'static Format> {
     FORMATS.iter().find(|f| f.key == key)
@@ -138,6 +145,14 @@ pub const PROFILES: &[Profile] = &[
         format: "aiff24",
         set: false,
     },
+    Profile {
+        key: "traktor",
+        label: "Traktor stem file: the track and its four stems in one .stem.mp4",
+        outs: &[Out { name: "", pick: Pick::Rest }],
+        folder_per_track: false,
+        format: "stem",
+        set: true,
+    },
 ];
 
 pub fn profile(key: &str) -> Option<&'static Profile> {
@@ -209,6 +224,10 @@ pub struct Options<'a> {
     pub template: &'a str,
     /// replace a file that's there (else that's an error)
     pub replace: bool,
+    /// a stem file (the traktor profile): the samples put first so its time is Traktor's (`stemfile::Options::offset`)
+    pub offset: i64,
+    /// a stem file: this app's encoder JSON (`stemfile::maker`)
+    pub maker: &'a str,
 }
 
 /// `template` for one file, from {artist}, {title}, {stem}, {profile} and the track's fields ({bpm}, {camelot},
@@ -366,7 +385,9 @@ pub fn estimate_bytes(entry: &Entry, o: &Options, files: usize) -> u64 {
         Aac { kbps } | Mp3 { kbps } | Opus { kbps } => f64::from(kbps) * 125.0,
         audio::Codec::WavPackFloat => rate * 8.0 * 0.6,
     };
-    (secs * per_sec * files as f64) as u64
+    // a stem file holds five streams: the mix and four stems
+    let streams = if o.format.key == "stem" { 5.0 } else { 1.0 };
+    (secs * per_sec * streams * files as f64) as u64
 }
 
 /// The largest sample a format takes without clipping, after the gain: None for float.
@@ -514,7 +535,7 @@ impl StemFileReader {
 
 /// Each file's samples at `rate`, a block at a time, to `each(file, left, right)`: the stems read from `src` and
 /// summed in f64 (so a sum of stems on the 2^-23 grid stays exact), then resampled when `rate` isn't the source's.
-fn run(src: &Source, entry: &Entry, outs: &[(String, Vec<usize>)], rate: u32, cancel: &dyn Fn() -> bool,
+pub(crate) fn run(src: &Source, entry: &Entry, outs: &[(String, Vec<usize>)], rate: u32, cancel: &dyn Fn() -> bool,
        each: &mut dyn FnMut(usize, &[f32], &[f32]) -> Result<(), String>) -> Result<(), String> {
     let mut readers = match src {
         Source::Cache(cache) => entry.stems.iter().map(|s| {
@@ -570,7 +591,7 @@ fn run(src: &Source, entry: &Entry, outs: &[(String, Vec<usize>)], rate: u32, ca
     Ok(())
 }
 
-fn part_of(p: &Path) -> PathBuf {
+pub(crate) fn part_of(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(".part");
     PathBuf::from(s)
@@ -625,7 +646,18 @@ pub fn export(cache: &Cache, entry: &Entry, track: &Track, o: &Options, dir: &Pa
 
 /// `export` with the stems read from `src`.
 pub fn export_from(src: &Source, entry: &Entry, track: &Track, o: &Options, dir: &Path, cancel: &dyn Fn() -> bool) -> Result<Exported, String> {
+    if !fits(o.profile, o.format) {
+        return Err(format!("{} isn't a format of {}", o.format.key, o.profile.key));
+    }
     let planned = plan(entry, track, o, dir)?;
+    if o.profile.key == "traktor" {
+        let so = crate::stemfile::Options { kbps: o.kbps.unwrap_or(crate::stemfile::KBPS), offset: o.offset, maker: o.maker, replace: o.replace };
+        let w = crate::stemfile::write(src, entry, track, &so, &planned[0].path, cancel)?;
+        if let Source::Cache(cache) = src {
+            cache.mark_used(entry);
+        }
+        return Ok(Exported { files: vec![w], gain_db: 0.0, rate: crate::stemfile::rate_for(entry) });
+    }
     if !o.replace
         && let Some(p) = planned.iter().find(|p| p.path.exists())
     {
@@ -786,7 +818,7 @@ mod tests {
         // two files with one name: why, in words that fit (no {stem}, or a template too long for it to show)
         let e = Entry { id: "x".into(), key: crate::Key { audio: "a".into(), model: "m".into(), model_sha: "s".into(), overlap: 2, add_up: true },
                         stems: names(&["vocals", "bass", "drums", "other"]), rate: 44_100, samples: 44_100, bytes: 0, made: 0 };
-        let o = |template| Options { profile: profile("four").unwrap(), format: format("flac24").unwrap(), kbps: None, rate: None, template, replace: false };
+        let o = |template| Options { profile: profile("four").unwrap(), format: format("flac24").unwrap(), kbps: None, rate: None, offset: 0, maker: "", template, replace: false };
         assert!(plan(&e, &t, &o("{artist}"), Path::new("out")).unwrap_err().contains("put {stem} in it"));
         let wide = format!("{} {{stem}}", "x".repeat(300));
         assert!(plan(&e, &t, &o(&wide), Path::new("out")).unwrap_err().contains("too long"));

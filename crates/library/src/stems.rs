@@ -119,6 +119,8 @@ pub struct Entry {
     pub flags: i64,
     /// None: no AUDIO_ID (Traktor hasn't analysed it), so no stem name either
     pub id: Option<String>,
+    /// the AUDIO_ID itself (base64), for a stem file's record of the track it was made from
+    pub audio_id: Option<String>,
 }
 
 /// A stem file in the stems folder.
@@ -255,6 +257,7 @@ pub fn read_entries(t: &str, norm: &dyn Fn(&str) -> String) -> Vec<Entry> {
             length,
             flags: entry_flags(e),
             id: tag_attr(e, "ENTRY", "AUDIO_ID").and_then(|a| stem_id(&a)).map(|(_, id)| id),
+            audio_id: tag_attr(e, "ENTRY", "AUDIO_ID"),
         }
     }).collect()
 }
@@ -276,6 +279,23 @@ pub fn set_has_stems(t: &str, ids: &std::collections::HashSet<String>) -> Result
     Ok((text, paths))
 }
 
+/// The text with FLAGS bit 64 cleared on every entry whose AUDIO_ID names one of `ids` (the undo of stems made for
+/// Traktor: only the flags that run set), and those entries' paths (None: no change).
+pub fn clear_has_stems(t: &str, ids: &std::collections::HashSet<String>) -> Result<(Option<String>, Vec<String>)> {
+    let mut paths = vec![];
+    let text = crate::write::each_entry(t, |e| {
+        let id = tag_attr(e, "ENTRY", "AUDIO_ID").and_then(|a| stem_id(&a)).map(|(_, id)| id);
+        let flags = entry_flags(e);
+        if !id.is_some_and(|id| ids.contains(&id)) || flags & HAS_STEMS == 0 {
+            return Ok(e.to_string());
+        }
+        let loc = tr::search_tag(e, "LOCATION", 0).map(|(a, b)| tr::attrs(&e[a..b])).unwrap_or_default();
+        paths.push(tr::location_paths(&loc).into_iter().next().unwrap_or_default());
+        Ok(crate::write::set_info_attr(e, "FLAGS", &(flags & !HAS_STEMS).to_string())?.0)
+    })?;
+    Ok((text, paths))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,7 +311,7 @@ mod tests {
     ];
 
     fn e(artist: &str, title: &str, len: f64, id: Option<&str>, flags: i64) -> Entry {
-        Entry { path: format!("/m/{title}.mp3"), artist: artist.into(), title: title.into(), length: Some(len), flags, id: id.map(String::from) }
+        Entry { path: format!("/m/{title}.mp3"), artist: artist.into(), title: title.into(), length: Some(len), flags, id: id.map(String::from), audio_id: None }
     }
 
     fn f(id: &str, artist: &str, title: &str, len: f64) -> StemFile {
@@ -363,8 +383,13 @@ mod tests {
         assert_eq!(new, t.replace("FLAGS=\"12\"", "FLAGS=\"76\""));
         assert_eq!(paths.len(), 1);
         // set already: nothing changes
-        let (again, paths) = set_has_stems(&new, &[id].into_iter().collect()).unwrap();
-        assert_eq!((again.unwrap(), paths.len()), (new, 0));
+        let (again, paths) = set_has_stems(&new, &[id.clone()].into_iter().collect()).unwrap();
+        assert_eq!((again.unwrap(), paths.len()), (new.clone(), 0));
+        // cleared again (an undo): the text as it was; cleared already: nothing changes
+        let (back, paths) = clear_has_stems(&new, &[id.clone()].into_iter().collect()).unwrap();
+        assert_eq!((back.unwrap(), paths.len()), (t.clone(), 1));
+        let (same, paths) = clear_has_stems(&t, &[id].into_iter().collect()).unwrap();
+        assert_eq!((same.unwrap(), paths.len()), (t, 0));
     }
 
     #[test]

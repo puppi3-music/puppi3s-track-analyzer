@@ -92,7 +92,7 @@ fn track() -> Track {
 }
 
 fn opts(profile: &str, format: &str) -> Options<'static> {
-    Options { profile: export::profile(profile).unwrap(), format: export::format(format).unwrap(), kbps: None, rate: None,
+    Options { profile: export::profile(profile).unwrap(), format: export::format(format).unwrap(), kbps: None, rate: None, offset: 0, maker: "",
               template: export::TEMPLATE, replace: false }
 }
 
@@ -136,7 +136,7 @@ fn every_profile_and_format_adds_up() {
     for (n, (names, frames, rate)) in cases.iter().enumerate() {
         let fx = fixture(&root.join(format!("case{n}")), names, *frames, *rate);
         for profile in ["four", "full", "ableton"] {
-            for f in export::FORMATS {
+            for f in export::FORMATS.iter().filter(|f| export::fits(export::profile(profile).unwrap(), f)) {
                 let dir = root.join(format!("case{n}/out/{profile}/{}", f.key));
                 let o = opts(profile, f.key);
                 let done = export::export(&fx.cache, &fx.entry, &track(), &o, &dir, &|| false)

@@ -17,6 +17,7 @@
 //! memory holds the track and not its stems.
 
 pub mod export;
+pub mod stemfile;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -219,6 +220,13 @@ impl Cache {
         self.root.join(&id[..2]).join(id)
     }
 
+    /// Entry `id` is whole here: its entry.json names it and every stem's file is there.
+    fn whole(&self, id: &str) -> bool {
+        let dir = self.dir(id);
+        let e = std::fs::read_to_string(dir.join("entry.json")).ok().and_then(|t| pyjson::loads(&t).ok()).and_then(|j| parse_entry(&j));
+        e.is_some_and(|e| e.id == id && e.stems.iter().all(|s| dir.join(format!("{s}.wv")).is_file()))
+    }
+
     /// The entry for `key` when it's whole (entry.json and every stem's file there), else None.
     pub fn has(&self, key: &Key) -> Option<Entry> {
         let dir = self.dir(&key.id());
@@ -406,16 +414,30 @@ impl Cache {
         n.saturating_sub(self.bytes())
     }
 
-    /// The cache moved to `to` (an empty or missing folder, e.g. on another drive): entry by entry, each renamed or
-    /// else copied and checked by size before the original goes, so a stop halfway leaves every entry whole in one
-    /// place or the other.
+    /// The cache moved to `to` (an empty or missing folder, e.g. on another drive, or one a move that stopped halfway
+    /// left: a stems cache's folders only): entry by entry, each renamed or else copied and checked by size before the
+    /// original goes, so a stop halfway leaves every entry whole in one place or the other, and the same move again
+    /// takes the rest (an entry already whole there isn't copied again).
     pub fn move_to(&self, to: &Path) -> Result<Cache, String> {
-        if std::fs::read_dir(to).is_ok_and(|mut d| d.next().is_some()) {
+        // never into itself or a folder inside it (or around it): its entries would count as moved and be deleted
+        let real = |p: &Path| p.ancestors().find_map(|a| std::fs::canonicalize(a).ok().map(|c| c.join(p.strip_prefix(a).unwrap_or(p))));
+        if let (Some(a), Some(b)) = (real(&self.root), real(to))
+            && (a.starts_with(&b) || b.starts_with(&a))
+        {
+            return Err(format!("{} and {} are inside each other", self.root.display(), to.display()));
+        }
+        if std::fs::read_dir(to).is_ok_and(|d| d.flatten().any(|e| !cache_layout(&e))) {
             return Err(format!("{} isn't empty", to.display()));
         }
         let dest = Cache::new(to);
         for l in self.entries() {
             let target = dest.dir(&l.id);
+            if dest.whole(&l.id) {
+                let _ = std::fs::remove_dir_all(&l.dir);
+                continue;
+            }
+            // what a stopped copy left under the entry's own name (not whole) would refuse the rename
+            let _ = std::fs::remove_dir_all(&target);
             std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| format!("{}: {e}", to.display()))?;
             if std::fs::rename(&l.dir, &target).is_ok() {
                 continue;
@@ -552,6 +574,14 @@ pub fn make(
     w.finish(limit)
 }
 
+/// What a folder may hold and still take the cache (`Cache::move_to`): a stems cache's own (its `ab/` folders, the
+/// remembered audio ids), and what Finder or Explorer put in a folder they showed.
+fn cache_layout(e: &std::fs::DirEntry) -> bool {
+    let name = e.file_name().to_string_lossy().into_owned();
+    let sub = name.len() == 2 && name.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && e.path().is_dir();
+    sub || name.starts_with("audio-ids.json") || [".DS_Store", "Thumbs.db", "desktop.ini"].contains(&name.as_str())
+}
+
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from)? {
@@ -670,7 +700,28 @@ mod tests {
         let to = root.join("elsewhere");
         let d = c.move_to(&to).unwrap();
         assert!(d.has(&key("cc")).is_some() && c.entries().is_empty());
-        assert!(d.move_to(&root.join("elsewhere")).is_err(), "not into a folder that isn't empty");
+        assert!(d.move_to(&root.join("elsewhere")).is_err(), "not into itself");
+        assert!(d.move_to(&root.join("elsewhere/inner")).is_err() && d.has(&key("cc")).is_some(), "nor inside itself");
+        let other = root.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("song.mp3"), b"x").unwrap();
+        assert!(d.move_to(&other).is_err(), "not into a folder holding anything else");
+        // a move that stopped halfway: one entry there whole, a stopped copy of the other under its name, Finder's
+        // .DS_Store. The same move again takes the rest, nothing copied twice or lost
+        let c2 = Cache::new(root.join("two"));
+        c2.put(&key("dd"), &names, &stems, 44_100, None).unwrap();
+        c2.put(&key("ee"), &names, &stems, 44_100, None).unwrap();
+        let to2 = Cache::new(root.join("there"));
+        let moved = to2.dir(&key("dd").id());
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::rename(c2.dir(&key("dd").id()), &moved).unwrap();
+        let stopped = to2.dir(&key("ee").id());
+        std::fs::create_dir_all(&stopped).unwrap();
+        std::fs::write(stopped.join("drums.wv"), b"half").unwrap();
+        std::fs::write(to2.root.join(".DS_Store"), b"").unwrap();
+        let back = c2.move_to(&to2.root).unwrap();
+        assert!(back.has(&key("dd")).is_some() && back.has(&key("ee")).is_some() && c2.entries().is_empty());
+        assert!(back.read(&key("ee")).is_ok(), "the stopped copy was replaced by the whole entry");
         assert!(d.clear() > 0 && d.entries().is_empty() && d.bytes() == 0);
         let _ = std::fs::remove_dir_all(&root);
     }

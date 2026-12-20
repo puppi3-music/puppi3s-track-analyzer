@@ -734,6 +734,44 @@ fn partial(m: &str) -> (bool, String) {
     (true, m.into())
 }
 
+/// The payload of `moov/udta/<name>` (an atom of its own beside `meta`, as NI's `stem` atom is), if there is one.
+pub fn udta_child(file: &[u8], name: &[u8; 4]) -> R<Option<Vec<u8>>> {
+    let top = atoms(file)?;
+    Ok(path(&top, &[b"moov", b"udta", name]).map(|p| {
+        let a = p.last().expect("one");
+        read_at(file, a.data_offset, a.length - (a.data_offset - a.offset)).to_vec()
+    }))
+}
+
+/// The file with `moov/udta/<name>` holding `payload` (in place of one that's there, else added at udta's end; a
+/// udta is made when there's none), or with None without it; parents' sizes and the chunk offsets after it moved.
+pub fn set_udta_child(file: &[u8], name: &[u8; 4], payload: Option<&[u8]>) -> R<Vec<u8>> {
+    let top = atoms(file)?;
+    let mut buf = file.to_vec();
+    let res = if let Some(p) = path(&top, &[b"moov", b"udta", name]) {
+        let a = p.last().expect("one");
+        let new = payload.map_or_else(Vec::new, |d| render(name, d));
+        let delta = new.len() as i128 - a.length;
+        resize_write(&mut buf, a.offset as usize, a.length as usize, new)
+            .and_then(|()| update_parents(&mut buf, &p[..2], delta))
+            .and_then(|()| update_offsets(&mut buf, &top, delta, a.offset))
+    } else if let Some(d) = payload {
+        let (p, data) = match path(&top, &[b"moov", b"udta"]) {
+            Some(p) => (p, render(name, d)),
+            None => (path(&top, &[b"moov"]).ok_or("'moov' not found")?, render(b"udta", &render(name, d))),
+        };
+        let last = p.last().expect("one");
+        let at = last.offset + last.length;
+        let n = data.len() as i128;
+        buf.splice(at as usize..at as usize, data);
+        update_parents(&mut buf, &p, n).and_then(|()| update_offsets(&mut buf, &top, n, at - 1))
+    } else {
+        Ok(())
+    };
+    res.map_err(|(_, e)| e)?;
+    Ok(buf)
+}
+
 fn update_parents(buf: &mut Vec<u8>, path: &[&Atom], delta: i128) -> SR {
     if delta == 0 {
         return Ok(());

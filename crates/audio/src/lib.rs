@@ -436,6 +436,18 @@ impl Codec {
     }
 }
 
+/// How `Encoder::create_with` encodes, beyond the codec.
+#[derive(Clone, Debug, Default)]
+pub struct EncodeOptions {
+    /// AAC: no perceptual noise substitution (its noise is random, so a stem decoded after a seek differs; NI's and
+    /// NUO Stems' files don't use it either)
+    pub no_pns: bool,
+    /// the lead-in the file states, in samples: silence first, timed before 0 like the encoder's own delay, so the two
+    /// come to this much (an MP4's edit list then skips both; Traktor's own stem files state 2112, Apple's AAC delay);
+    /// None: the encoder's own
+    pub priming: Option<usize>,
+}
+
 /// Stereo float32 at `rate` encoded into a file (FFmpeg's encoder and muxer), written as it comes: `push` blocks of
 /// any length, then `finish`. Integer formats take samples already on their grid (k / 2^(bits-1), the caller's gain,
 /// dither and rounding), which are stored exactly; float formats store them as they are. Written to `path` as it is:
@@ -458,6 +470,11 @@ pub struct Encoder {
 impl Encoder {
     /// `muxer`: FFmpeg's name for the container ("wav", "aiff", "flac", "ipod" for .m4a, "mp3", "opus", "wv").
     pub fn create(path: &Path, muxer: &str, codec: Codec, rate: u32) -> Result<Encoder> {
+        Self::create_with(path, muxer, codec, rate, &EncodeOptions::default())
+    }
+
+    /// `create` with `opts`.
+    pub fn create_with(path: &Path, muxer: &str, codec: Codec, rate: u32, opts: &EncodeOptions) -> Result<Encoder> {
         init();
         if matches!(codec, Codec::Opus { .. }) && rate != 48_000 {
             return Err(other("Opus is encoded at 48 kHz"));
@@ -483,7 +500,17 @@ impl Encoder {
         if let Some(k) = kbps {
             enc.set_bit_rate(k as usize * 1000);
         }
-        let enc = enc.open_as(c).map_err(err("avcodec_open2"))?;
+        let mut eo = ff::Dictionary::new();
+        if opts.no_pns && matches!(codec, Codec::Aac { .. }) {
+            eo.set("aac_pns", "0");
+        }
+        let enc = enc.open_as_with(c, eo).map_err(err("avcodec_open2"))?;
+        let own = unsafe { (*enc.as_ptr()).initial_padding }.max(0) as usize;
+        let lead = match opts.priming {
+            Some(p) if p < own => return Err(other(&format!("a lead-in of {p} samples is shorter than the encoder's {own}"))),
+            Some(p) => p - own,
+            None => 0,
+        };
         let tb = ff::Rational::new(1, rate as i32);
         {
             let mut ost = octx.add_stream(c).map_err(err("add_stream"))?;
@@ -497,7 +524,7 @@ impl Encoder {
             0 => 4096,
             n => n,
         };
-        Ok(Encoder { octx, enc, sample, bits, rate, tb, stb, step, wait: [vec![], vec![]], at: 0 })
+        Ok(Encoder { octx, enc, sample, bits, rate, tb, stb, step, wait: [vec![0.0; lead], vec![0.0; lead]], at: -(lead as i64) })
     }
 
     fn drain(&mut self) -> Result<()> {
@@ -820,6 +847,12 @@ impl Reader {
 /// The first audio stream of each of `inputs`, copied as it is (nothing encoded again) into one file of `muxer`'s
 /// container ("mp4" for a stem file), in that order; packets taken in turn, so the streams interleave.
 pub fn mux(path: &Path, muxer: &str, inputs: &[&Path]) -> Result<()> {
+    mux_with(path, muxer, inputs, false)
+}
+
+/// `mux`, with `front` the MP4's index (moov) put before the audio, as NI's, Traktor's and NUO Stems' stem files have
+/// it (FFmpeg's faststart: a second pass when the file is done).
+pub fn mux_with(path: &Path, muxer: &str, inputs: &[&Path], front: bool) -> Result<()> {
     init();
     let mut ins = vec![];
     for p in inputs {
@@ -838,7 +871,11 @@ pub fn mux(path: &Path, muxer: &str, inputs: &[&Path]) -> Result<()> {
         unsafe { (*ost.parameters().as_mut_ptr()).codec_tag = 0 };
         ost.set_time_base(*tb);
     }
-    octx.write_header().map_err(err("write_header"))?;
+    let mut mo = ff::Dictionary::new();
+    if front {
+        mo.set("movflags", "+faststart");
+    }
+    octx.write_header_with(mo).map_err(err("write_header"))?;
     let stbs: Vec<ff::Rational> = (0..ins.len()).map(|k| octx.stream(k).map(|s| s.time_base())).collect::<Option<_>>()
         .ok_or(other("no stream"))?;
     let mut done = vec![false; ins.len()];

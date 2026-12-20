@@ -246,6 +246,39 @@ fn stems_quality(o: &[(String, Json)], a: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// tk_stems_make (`stems --make`): our stem files into Traktor's stems folder, for every track without one (or the
+/// tracks picked), at a quality (not Traktor's: those are what's there), Traktor's own replaced when asked, at most
+/// `limit` tracks.
+fn tk_stems_make(o: &[(String, Json)]) -> Result<Vec<String>> {
+    let mut a = s(&["stems", "--make"]);
+    let q = str_or_empty(o, "quality")?;
+    if !q.is_empty() {
+        if !["fast", "best", "best+"].contains(&q.as_str()) {
+            return value_err("quality must be fast, best or best+".into());
+        }
+        a.extend(["--quality".into(), q]);
+    }
+    if truthy(get(o, "replace")) {
+        a.push("--replace-traktors".into());
+    }
+    match get(o, "limit") {
+        Json::Int(n) if *n >= 1 => a.extend(["--limit".into(), n.to_string()]),
+        Json::Null => {}
+        _ => return value_err("limit must be 1 or more".into()),
+    }
+    // the tracks picked: full paths, so none reads as an option (none: every track in the collection)
+    if let Json::List(l) = get(o, "paths") {
+        for p in l {
+            let Json::Str(p) = p else { return value_err("paths must be file names".into()) };
+            if !is_abs(p) {
+                return value_err(format!("Not a full path: {p}"));
+            }
+            a.push(p.clone());
+        }
+    }
+    Ok(a)
+}
+
 /// stems_make: the tracks picked (`paths`), a playlist or `all`, at a quality, with the Full options (overlap,
 /// add-up off).
 fn stems_make(o: &[(String, Json)]) -> Result<Vec<String>> {
@@ -638,6 +671,9 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("stems_fix", "Repair Traktor's stem links", true),
     ("stems_undo", "Undo the stem repair", true),
     ("stems_trash", "Send left-over stems to the Trash", true),
+    ("tk_stems_make", "Make stems for Traktor", true),
+    ("stems_sound", "Listen to Traktor's stems", false),
+    ("tk_stems_keep", "Keep the new stems (delete Traktor's originals)", true),
     ("update", "Update the app", true),
     ("update_undo", "Go back to the version before", true),
 ];
@@ -729,6 +765,9 @@ pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
         "stems_fix" => stems_fix(o)?,
         "stems_undo" => force(s(&["stems", "--undo"])),
         "stems_trash" => stems_trash(o)?,
+        "tk_stems_make" => [tk_stems_make(o)?, flag("run_anyway", "--run-anyway"), flag("on_battery", "--on-battery")].concat(),
+        "tk_stems_keep" => s(&["stems", "--keep"]),
+        "stems_sound" => s(&["stems", "--sound"]),
         "update" => s(&["update"]),
         "update_undo" => s(&["update", "--undo"]),
         _ => return uns("not an action"),
@@ -1004,6 +1043,13 @@ mod tests {
         assert_eq!(build("stems_make", &o(vec![paths.clone(), ("quality", Json::Str("traktor".into()))]), &ctx(None, None)).unwrap(),
                    ["stems-cache", "--make", "--quality", "traktor", abs]);
         assert!(format!("{:?}", build("stems_export", &none, &ctx(None, None)).unwrap_err()).contains("Pick the tracks to export"));
+        assert_eq!(build("tk_stems_make", &o(vec![("quality", Json::Str("best+".into())), ("replace", Json::Bool(true)), ("limit", Json::Int(25)),
+                                                  ("run_anyway", Json::Bool(true))]), &ctx(None, None)).unwrap(),
+                   s(&["stems", "--make", "--quality", "best+", "--replace-traktors", "--limit", "25", "--run-anyway"]));
+        assert_eq!(build("tk_stems_make", &o(vec![paths.clone()]), &ctx(None, None)).unwrap()[..2], s(&["stems", "--make"])[..]);
+        assert!(build("tk_stems_make", &o(vec![("quality", Json::Str("traktor".into()))]), &ctx(None, None)).is_err());
+        assert!(build("tk_stems_make", &o(vec![("limit", Json::Int(0))]), &ctx(None, None)).is_err());
+        assert_eq!(build("tk_stems_keep", &none, &ctx(None, None)).unwrap(), s(&["stems", "--keep"]));
         for bad in [("profile", Json::Str("all".into())), ("format", Json::Str("ogg".into())), ("bitrate", Json::Int(1000)),
                     ("to", Json::Str("Stems".into())), ("rate", Json::Str("96000".into()))] {
             assert!(build("stems_export", &o(vec![paths.clone(), bad.clone()]), &ctx(None, None)).is_err(), "{bad:?}");

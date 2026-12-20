@@ -409,6 +409,22 @@ impl TagFile {
         }
     }
 
+    /// An MP4 text atom by its own name (e.g. "\u{a9}too", the encoder, where NUO Stems and this app say who made a
+    /// stem file), or with None without it. Only MP4; the tags must be there (add_tags).
+    pub fn set_mp4_text(&mut self, atom: &str, value: Option<&str>) -> Result<()> {
+        match &mut self.tags {
+            Tags::Mp4(Some(t)) => {
+                match value {
+                    None => t.del(atom),
+                    Some(v) => t.set(atom, mp4::Val::Text(vec![v.to_string()])),
+                }
+                Ok(())
+            }
+            Tags::Mp4(None) => Err(Error::Format("no tags".into())),
+            _ => Err(Error::Format("only MP4 has these atoms".into())),
+        }
+    }
+
     /// The value `set_custom` wrote under `name`, if any.
     pub fn get_custom(&self, name: &str) -> Option<String> {
         match &self.tags {
@@ -550,6 +566,19 @@ impl TagFile {
         self.data = new;
         Ok(())
     }
+}
+
+/// The payload of an MP4 file's `moov/udta/<name>` atom (NI's `stem` atom), if it has one.
+pub fn mp4_udta_atom(path: &Path, name: &[u8; 4]) -> Result<Option<Vec<u8>>> {
+    let data = std::fs::read(path)?;
+    mp4::udta_child(&data, name).map_err(Error::Format)
+}
+
+/// An MP4 file with its `moov/udta/<name>` atom set to `payload` (None: removed), rewritten in place.
+pub fn set_mp4_udta_atom(path: &Path, name: &[u8; 4], payload: Option<&[u8]>) -> Result<()> {
+    let old = std::fs::read(path)?;
+    let new = mp4::set_udta_child(&old, name, payload).map_err(Error::Format)?;
+    Ok(write_in_place(path, &old, &new)?)
 }
 
 /// A save that mutagen can fail half-way through: the file gets what mutagen had written by then.
@@ -711,4 +740,67 @@ mod tests {
         assert_eq!(std::fs::read(&p).unwrap(), b"HEADtagAUDIOAUDIOAUDIO");
         std::fs::remove_file(&p).unwrap();
     }
+}
+
+/// The lead-in the first track of the MP4 at `path` states (its edit list's media time: Traktor's own files and ours
+/// say 2112, AAC's lead-in), None when it states none (NUO Stems' files: Traktor's decoder then drops 2112 anyway, as
+/// Apple's do, while FFmpeg keeps them; docs/notes/cues-grids.md "Stems"). Only the atoms' headers are read.
+pub fn mp4_lead_in(path: &std::path::Path) -> Option<i64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    // a top-level atom's (start of its body, its end), by name
+    let mut at = 0u64;
+    let moov = loop {
+        if at + 8 > len {
+            return None;
+        }
+        f.seek(SeekFrom::Start(at)).ok()?;
+        let mut h = [0u8; 16];
+        f.read_exact(&mut h[..8]).ok()?;
+        let mut size = u64::from(u32::from_be_bytes(h[..4].try_into().ok()?));
+        let mut body = at + 8;
+        if size == 1 {
+            f.read_exact(&mut h[8..]).ok()?;
+            size = u64::from_be_bytes(h[8..].try_into().ok()?);
+            body += 8;
+        } else if size == 0 {
+            size = len - at;
+        }
+        if size < 8 {
+            return None;
+        }
+        if &h[4..8] == b"moov" {
+            if size > 64 << 20 {
+                return None;
+            }
+            let mut m = vec![0u8; (at + size - body) as usize];
+            f.read_exact(&mut m).ok()?;
+            break m;
+        }
+        at += size;
+    };
+    // the children of `d` (an atom's body): (name, body)
+    fn kids(d: &[u8]) -> Vec<(&[u8], &[u8])> {
+        let mut out = vec![];
+        let mut i = 0;
+        while i + 8 <= d.len() {
+            let n = u32::from_be_bytes(d[i..i + 4].try_into().unwrap()) as usize;
+            if n < 8 || i + n > d.len() {
+                break;
+            }
+            out.push((&d[i + 4..i + 8], &d[i + 8..i + n]));
+            i += n;
+        }
+        out
+    }
+    let trak = kids(&moov).into_iter().find(|(n, _)| *n == b"trak")?.1;
+    let edts = kids(trak).into_iter().find(|(n, _)| *n == b"edts")?.1;
+    let elst = kids(edts).into_iter().find(|(n, _)| *n == b"elst")?.1;
+    let (v, count) = (*elst.first()?, u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?));
+    if count == 0 {
+        return None;
+    }
+    let t = if v == 1 { i64::from_be_bytes(elst.get(16..24)?.try_into().ok()?) } else { i64::from(i32::from_be_bytes(elst.get(12..16)?.try_into().ok()?)) };
+    (t >= 0).then_some(t)
 }
