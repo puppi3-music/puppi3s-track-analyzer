@@ -9,7 +9,15 @@ Page source layout (in `resources/`, beside `bin/`, since docs/RUST.md stage 15-
 browser (and Export snapshot) still gets one document with one script scope. Edit the part you need:
 `core.js` (constants, helpers), `library-overview.js` (library, router, Overview), `tracks.js` (Tracks, drawer),
 `gridcheck.js` (the track panel, its cues and beat grid check), `deck.js` (deck player), `hype-colours-tempo.js`, `jobs-update.js`, `setup.js`,
-`mixes.js`, `files-init.js` (Files tab, `init()`). A new file needs an include line in index.html.
+`upkeep.js` (Upkeep tab), `mixes.js`, `files-init.js` (Files tab, `init()`). A new file needs an include line in index.html.
+
+- Upkeep tab (2.0.0, `upkeep.js`; was Setup's "Into your files" card): every write, from `/api/setup` like Setup (so
+  `rerenderSetup` and the job panel serve both). Buttons go by `data-w` (`UPKEEP_DO`), not ids: an undo or take-back sits
+  twice, in its section's heading and in Fix and tidy. Status line: `last_sync` (sync-last.json's time while it's this
+  app's record; gone after its undo) and `upkeepWaiting` (scan.scanned_not_in_app, uncoloured once there's a colour
+  scale). The tab's dot + count (`upkeepMark`, setup.js) counts only the tracks a sync would add and the old-backups
+  question, never the uncoloured: a track kept uncoloured on purpose would keep it lit. `#setup/changes` redirects to
+  `#upkeep/changes`.
 
 - `web.py` + `web/index.html`: `web` command, Starlette/uvicorn (direct deps) on 127.0.0.1:8766, one
   vanilla-JS page (no CDN). Reads through the CLI's own functions (`collection.summary/mix_suggestions`,
@@ -151,12 +159,29 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   the tracks list arrives. Overview reads the list again with the numbers (`getTracks(lib, true)`: the old list stays until the new
   one comes, so the tray doesn't blink). After a job, a write or a return to the window: `redrawOverview()` (also from `reloadList()`),
   never `route()`: no skeleton, and `inPlace()` keeps the scroll and the focus. In a tempo view nothing about BPM shows. The Colours review and kept lists carry `artist`/`title` (`webread::add_names`).
+- Themes (View → Theme, 2026-12-20): eight looks, each light and dark: Midnight (the default: no `ta-look`, or one this
+  version doesn't know), Graphite (1.x–2.0's colours, exactly), Puppi3, Studio, Goth Girl, Goth Baddie, Bubblegum, High contrast. `<html
+  data-look>` (localStorage `ta-look`, `LOOKS` and `setLook` in core.js) picks the look; `data-theme` (`ta-theme`,
+  `setTheme`) stays the mode (View shows the looks as tiles, `lookHtml`: each `LOOKS` row carries a light and a
+  dark swatch, the look's --bg --surface --bar --h3 --h6 --h9, so a new look needs its row there too; rows as even as they
+  go, `lookRows`: ceil(n/4) rows, the longer first, 8 → 4 4, 9 → 3 3 3, 10 → 4 3 3, 17 → 4 4 3 3 3; each row a centred
+  flex strip `.lrow`, a tile one column of the longest row wide, so short rows centre under long ones; ← → walk all the
+  tiles as one row), so stored "light"/"dark" from before still work. style.css: one block per look and mode,
+  each setting every themed variable (the most specific match wins whole); dark twice, in `prefers-color-scheme` (System)
+  and under `[data-theme="dark"]`. Never `data-palette` for this: `[data-palette]` anywhere up the tree opens the
+  command palette (palette.js' click handler uses `closest`). The colours come from a generator kept outside the repo
+  (hype ramps built by luminance so the digit passes 4.5:1, 7:1 aimed at for High contrast); `--c-*`, the waveform
+  and the cue pads are the same in every look. Native controls take the look through `html { accent-color: var(--accent) }`;
+  Setup's done ticks are the accent (filled on its steps, soft in the strip so the filled one is the step you're on), while
+  --good stays the status green ("Finished", good chips) in every look. The guide and docs/commands/ (ref.css: the same blocks, its own
+  variable names) read `ta-look` and `ta-theme` in each page's head: served by the app they follow the page, opened as
+  a file they use Midnight. Adding a look: a light and a dark block in style.css and ref.css, and a `LOOKS` entry.
 - Header and rows (docs/UX.md, 17-6): one row: brand, tabs, `#q` (the Tracks search; typing on another tab opens
   Tracks, Enter or ↓ goes to the first row via `S.firstRow`, Escape clears; `TF.q` is its state and `draw()` writes it
   back after Clear filters or an Overview link) and `#viewbtn`. `fitHeader()` adds `.tight` (the name folds to the
   logo) only when the row would wrap; it runs on resize and when the nav changes size. The View menu (`viewOpen`,
   `viewHtml`, `viewFill` keeps the focus across a redraw) is a `.usemenu.viewmenu` built on open: rows of
-  `menuitemradio` buttons calling `setLib`, `setMode`, `setRows`, `setTheme`, then Export and Keyboard keys; its
+  `menuitemradio` buttons calling `setLib`, `setMode`, `setRows`, `setLook`, `setTheme`, then Export and Keyboard keys; its
   capture-phase keydown takes ↑↓ (rows), ←→ (along one), Home/End, Escape (back to View) and Tab. No `data-tip` in
   it (a tip on keyboard focus would cover the next row). The key router skips anything inside a `.usemenu`. The
   tempo-view chip (`#loaded`) leads the `#libnote` line, only while a view is loaded. The Tempo view tab's menu calls

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What's on each tab · Puppi3's Track Analyzer Guide</title>
 <link rel="stylesheet" href="ref.css">
-<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); var p = localStorage.getItem('ta-look'); if (p) d.setAttribute('data-look', p); } catch (e) {} })(document.documentElement);</script>
 </head>
 <body>
 <header class="gbar"><div class="gbar-in">
@@ -39,6 +39,7 @@
   <a class="sub" href="#mixes-list">Sort the list, and delete older copies</a>
   <a class="sub" href="#mixes-sub-how">How sub-mixes are picked, and their options</a>
   <a class="h" href="#tab-files">Files</a>
+  <a class="h" href="#tab-upkeep">Upkeep</a>
   <a class="h" href="#tab-setup">Setup</a>
   <a class="h" href="#find">Finding anything</a>
   <a class="h" href="#view">Simple, Full and View</a>
@@ -59,6 +60,7 @@
 <tr><td><a href="#tab-colours"><b>Colours</b></a></td><td>What your colours mean, and the tracks whose sound disagrees with the colour you gave them.</td></tr>
 <tr><td><a href="#tab-tempo"><b>Tempo view</b></a></td><td>Your catalogue as heard at the tempo you play at (once you've scanned one).</td></tr>
 <tr><td><a href="#tab-mixes"><b>Mixes</b></a> / <a href="#tab-files"><b>Files</b></a></td><td>Saved analyses of your recorded mixes, and other saved results.</td></tr>
+<tr><td><a href="#tab-upkeep"><b>Upkeep</b></a></td><td>Everything that writes into Traktor or your files: Sync everything, each part on its own, backups and undo.</td></tr>
 <tr><td><a href="#tab-setup"><b>Setup</b></a></td><td>A checklist from a fresh install to everything in Traktor, with a button for each step.</td></tr>
 </tbody></table></div>
 <p>On a phone the tabs are in a bar at the bottom, the rarer ones under <b>More</b>. While a tempo view is loaded in Traktor or Lexicon, a label under the tabs says so on every tab (see <a href="../GUIDE.html#tempo">Hear it at my play tempo</a>).</p>
@@ -354,13 +356,21 @@
 <h2 id="tab-files">Files</h2>
 <p>Any saved result (JSON) in the same folders as your mixes, as it was saved. Click one to open it, or drop a file from somewhere else on the tab. A mix opens nicely on the <a href="#tab-mixes">Mixes tab</a> too. Only on Full.</p>
 
+<h2 id="tab-upkeep">Upkeep</h2>
+<p>Everything that changes Traktor or your files, for whenever you add music or retrain. A dot on the tab, and a count, when scanned tracks are waiting for a sync.</p>
+<ul>
+  <li><b>Sync:</b> <b>Sync everything into Traktor</b> on top, with the parts it covers and a line saying when it last wrote and what's waiting (scanned tracks Traktor doesn't have yet, tracks without a colour). Under it a section for each part on its own: <b>Genres</b>, <b>Colours</b>, <b>Hype</b>, <b>From Rekordbox</b>, with its undo buttons in its heading. Each row says what it does in one line; the <b>i</b> beside it has the rest. On Simple the sections fold under <b>One part at a time</b>.</li>
+  <li><b>Fix and tidy:</b> <b>Backups</b> (<b>Old backups of Traktor's collection</b>: how many to keep), <b>Undo</b> (the last sync, the last change, the last copy, each saying what it puts back) and <b>Take back</b> (your files' original tags, Hype out of Comment). The same buttons stay beside the rows they belong to. On Simple it's folded, and opens by itself while the old-backups question is open.</li>
+  <li><b>Recent changes:</b> what was written and when, with <b>Undo…</b> on the newest one.</li>
+</ul>
+<p class="lookup">In the guide: <a href="../GUIDE.html#upkeep">The Upkeep tab</a> · <a href="../GUIDE.html#sync">Everything into my DJ app</a> · <a href="../GUIDE.html#undo">Undo and safety</a></p>
+
 <h2 id="tab-setup">Setup</h2>
 <p>A checklist from a fresh install to everything in your DJ app. Each step says whether it's done and has its button; they run in the background, so you can use the other tabs meanwhile.</p>
 <ul>
   <li><b>Get started:</b> the models, your DJ app, the scan and the hype scores.</li>
   <li><b>Learn from your own work</b> and <b>Extra tools</b>, both optional: your colour scale, cue points and genres; ffmpeg, Rubber Band, the tempo view and the check of your beat grids. On Simple they're under <b>More</b>, at the end.</li>
-  <li><b>Into your files and Traktor:</b> everything that writes, each with a preview first. <b>Sync everything into Traktor</b> sits on top, with the parts it covers; under it a section for each topic (<b>Genres</b>, <b>Colours</b>, <b>Hype</b>, <b>From Rekordbox</b>, <b>Backups</b>), with its undo buttons in its heading. Each row says what it does in one line; the <b>i</b> beside it has the rest. Once old backups pile up in Traktor's folder, <b>Old backups of Traktor's collection</b> lets you choose how many to keep.</li>
-  <li><b>Recent changes:</b> what was written and when, with <b>Undo…</b> on the newest one.</li>
+  <li>Under them, a line pointing to <a href="#tab-upkeep">Upkeep</a>, where the writes are.</li>
   <li>At the bottom, your data folder and <b>Quit the analyzer</b>.</li>
 </ul>
 <p class="lookup">In the guide: <a href="../GUIDE.html#first">The Setup tab, step by step</a> · <a href="../GUIDE.html#undo">Undo and safety</a> · <a href="../GUIDE.html#update">Updating the app</a></p>
@@ -382,7 +392,7 @@
   <li><b>This page shows:</b> your tracks at their own tempo, or in a <a href="../GUIDE.html#tempo">tempo view</a> you've scanned</li>
   <li><b>Comfortable</b> or <b>compact</b> rows on the Tracks tab, and <b>cover art</b> shown or hidden. Covers come from your files; a track without one shows its initials on its colour.</li>
   <li><b>Keys</b>: how keys are named everywhere on the page, the wheel included. <b>Camelot</b> (8A), <b>Open Key</b> (1m, as Traktor names them) or <b>Musical</b> (Am, the wheel drawn as a circle of fifths with C at the top). It's the same wheel and the same rules in each: only the names change. A key you type, in the search field or a Key box, can be in any of the three.</li>
-  <li>light or dark</li>
+  <li><b>Theme</b>: the page's colours, each shown as a small picture of itself. <b>Midnight</b> (deep navy and indigo; what you get until you pick), <b>Graphite</b> (neutral greys and blue: the look before 2.0), <b>Puppi3</b> (hot pink and violet), <b>Studio</b> (warm paper and teal), <b>Goth Girl</b> (black and plum, crimson), <b>Goth Baddie</b> (glossy black and chrome, hot magenta, a neon hype scale), <b>Bubblegum</b> (hot pink on pink-tinted white, berry pink in dark) or <b>High contrast</b> (black and white, the strongest lines). Under them, <b>Light or dark</b>: <b>System</b> follows your computer's light or dark setting; <b>Light</b> and <b>Dark</b> fix one. The waveform, the cue pads and Traktor's colours look the same in every theme, and this guide follows your pick when the app opens it.</li>
   <li><b>Guide</b> opens this guide in a new tab (so does the link at the foot of the page). It comes with the app, so it works offline and matches your version.</li>
   <li><b>Export snapshot</b> saves every tab as one HTML file to keep or send. It can't change anything.</li>
 </ul>

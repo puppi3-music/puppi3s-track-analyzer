@@ -354,12 +354,13 @@ Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's 
 
 - **Simple or Full.** Simple shows what you need day to day and folds the rest away; Full shows everything. **View**, at the top right, switches. New libraries start on Simple, one from 1.x on Full.
 - **Keys your way.** **View → Keys** names them as Camelot (8A), Open Key (1m) or Musical (Am), everywhere on the page. You can type a key in any of the three.
+- **Themes.** **View → Theme** picks the page's colours: Midnight (the default), Graphite (the look before 2.0), Puppi3, Studio, Goth Girl, Goth Baddie, Bubblegum or High contrast, each in light and dark (System follows your computer). The guide follows your pick.
 - **Find anything: ⌘K** (Ctrl+K on Windows and Linux): a track, a tab, a saved view, the corrections to decide (`todo`), something to do, or a mix by its date, its name or a track you played in it.
 - **Changes waiting.** What you approve or mark (cues, grid fixes, colours, genres, keys, track names) is counted in a bar at the bottom of every tab. **Review & write…** there previews and writes all but the names together, with one undo; names have a button of their own.
-- **Recent changes**, on the Setup tab: what was written and when, with **Undo…** on the newest.
+- **Recent changes**, on the Upkeep tab: what was written and when, with **Undo…** on the newest.
 - **Guide**, at the foot of the page or under **View**: how to do each thing, step by step. It comes with the app and works offline.
 
-The tabs (seven on Simple, eight on Full):
+The tabs (eight on Simple, nine on Full):
 
 - **Overview**: the `stats` numbers as charts. Click a bar, column or tile to list those tracks.
 - **Tracks**: a searchable, sortable list. The search field also takes filters (`bpm:124-128`, `key:8A~`, `hype:>=7`, `-genre:techno`; `?` lists them), and **☆ Save view** keeps a set of filters under a name. Click a track for its genres, styles, moods, instruments and place on your colour scale, plus what mixes well with it. A dimmed key in brackets, like 5A (8B), is the key the analyzer heard, shown only when it disagrees with Traktor's (hover for both). The filter **Key unsure: ours and Traktor's don't agree** lists the tracks where the two keys are too far apart to mix (neighbouring keys aren't listed), to check by ear.
@@ -383,6 +384,7 @@ The tabs (seven on Simple, eight on Full):
 
   **Started at** gives one recording's start time when its name doesn't say it (Traktor's names do), for the tracklist check (= `--start`). **Sort** above the list orders it by when you analysed or played each mix, or by length (the page remembers your choice). A recording saved twice shows its older saves as **older copy**. **Delete…** on a mix moves its file to `logs/deleted/` (move it back to restore it).
 - **Files** (Full only): any other saved JSON.
+- **Upkeep**: everything that writes into your DJ app or your files: Sync everything, each part on its own, backups, undo (below).
 - **Setup**: what's done and what's next, with a button for each step (below).
 
 **View → This page shows** (at the top right) switches the page between your normal library and a tempo view; it changes only the page. While a tempo view is loaded in Traktor or Lexicon (Lexicon only if you use it), a label under the tabs says so, on every tab. They update when you come back to the page after a `tempo load` or `native` in a terminal.
@@ -412,13 +414,25 @@ The page runs only on this computer. Stop it with Ctrl-C.
 - **Get started:** download the models, pick your DJ app (Traktor or Rekordbox) and its library, scan (your DJ app's collection, a folder, or both), score hype.
 - **Learn from your own work** (optional): your colours, your cue points, your own genres.
 - **Extra tools** (optional): install ffmpeg and rubberband, scan a tempo view, check the beat grids. ffmpeg and rubberband come with Homebrew on a Mac, and with winget and Rubber Band's own build on Windows; on Linux it shows the command to run.
-- **Into your files and your DJ app:** the writers below.
+
+A line at its bottom points to the next tab.
+
+**Upkeep tab: everything that writes.** Whenever you add music or retrain: everything that changes your DJ app or your files.
+
+- **Sync:** **Sync everything into your DJ app** on top, with when it last wrote and what's waiting (scanned tracks the DJ
+  app doesn't have, tracks without a colour); under it each part on its own: Genres, Colours, Hype, From the other app.
+- **Fix and tidy:** Backups (how many old ones to keep), Undo (the last sync, change or copy) and Take back (your files'
+  original tags, Hype out of Comment). These buttons also stay beside the rows they belong to.
+- **Recent changes:** what was written and when, with **Undo…** on the newest.
+
+A dot on the tab, with a count, says when scanned tracks are waiting for a sync. On the Simple page the single writes
+fold under **One part at a time**, and Fix and tidy stays folded until it asks something.
 
 It shows what's done and what each step needs (for example 30 coloured tracks for the colour model). "Done" covers the models, how many Traktor tracks aren't scanned yet, files changed on disk since the scan, and trained models with their dates. **Update training** and **Update beat-grids** are greyed out when nothing is new or changed since the last run (hover for why).
 
 A button starts the step's command in the background, one at a time. A progress bar and the live log show on the page and in a bar at the top of every tab, and **Stop** works like Ctrl-C (scans keep what's done). The command is shown, so you can run the same thing in a terminal later. Stopping the web page stops a running step too.
 
-The writers are there too, each with **Preview…** first (the command's `--dry-run`: how much changes and, for most, a row for every track with its old and new values), then **Write it**, then **Undo**:
+The Upkeep tab's writers each show **Preview…** first (the command's `--dry-run`: how much changes and, for most, a row for every track with its old and new values), then **Write it**, then **Undo**:
 
 | Button | Same as | Undo |
 |---|---|---|

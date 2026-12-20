@@ -2391,6 +2391,12 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     let app = tk::app()?;
     st.push(("sync_undo".into(), Json::Bool(super::sync_undoable(&home.join(super::SYNC_LAST), &app))));
     st.push(("copy_undo".into(), Json::Bool(super::sync_undoable(&home.join(super::COPY_LAST), &app))));
+    // when the last sync into this DJ app wrote (its record's time; none after its undo): Upkeep's "Last synced"
+    let last = home.join(super::SYNC_LAST);
+    let last_sync = library::jobs::sync_record_of(&last.display().to_string(), &app).unwrap_or(false)
+        .then(|| std::fs::metadata(&last).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok())
+        .flatten().map_or(Json::Null, |d| s(crate::web::local_stamp(d.as_secs() as i64)));
+    st.push(("last_sync".into(), last_sync));
     st.push(("models".into(), obj(vec![("ready", Json::Bool(models_present() && super::tflib::found())), ("maest", Json::Bool(maest_present())),
                                        ("folder", s(models_dir().display().to_string()))])));
     let tools = ["ffmpeg", "rubberband"];
