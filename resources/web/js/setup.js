@@ -7,6 +7,7 @@ async function refreshSetupNote() {
   let st; try { st = await getSetup(); } catch (e) { return; }
   const todo = !setupReady(st);
   setupDot("setup", todo && "Not set up yet");
+  upkeepMark(st);
   setupDot("learn", todo ? "" : learnKinds(st).map(k => `${plural(learnCount(st[k].new), RETRAIN[k].what)} to learn from since the ${RETRAIN[k].model} was trained (optional): retrain, or Not now, at the top of Setup`).join("\n"));
   if (UPD) updateDot(); else getUpdate(false, true).then(updateDot, () => {});
   nextStep();
@@ -215,6 +216,37 @@ const djLibName = st => djApp(st) === "rekordbox" ? "Rekordbox's library" : "Tra
 const djCounts = st => djApp(st) === "rekordbox" ? { coloured: st.dj_app.rekordbox?.coloured ?? 0, cued: st.dj_app.rekordbox?.cued ?? 0 } : st.traktor;  // the chosen app's own colours and cues
 const canColours = st => !!djLib(st) && djCounts(st).coloured >= 30 && st.scan.tracks >= 30, canCues = st => !!djLib(st) && djCounts(st).cued >= 30;
 const scanOpts = () => SF.scanGrids ? {} : { no_grid_check: true };  // Setup's "Check beat grids too", unticked
+// Simple: a row's checkboxes and fields fold under a small "Options" link under its buttons; Full: before them, as they are
+// (Setup's and Upkeep's rows)
+const suOpt = (key, fields) => !fields ? "" : `<details class="help opts" data-more="setup-opt-${key}" ${FOLDS.has(`setup-opt-${key}`) ? "open" : ""}><summary>Options</summary><div class="opts-box">${fields}</div></details>`;
+const suAct = (key, fields, buttons) => SIMPLE() ? buttons + suOpt(key, fields) : fields + buttons;
+// A Traktor whose collection format or version the analyzer hasn't been tested with: said on Setup's collection step and on Upkeep
+function untestedNote(st) {
+  const V = st.traktor.version || {}, issue = `<a href="https://github.com/puppi3-music/puppi3s-track-analyzer/issues" target="_blank" rel="noopener">report it</a>`;
+  return V.untested === "format"
+    ? `<b>This collection's file format is new to the analyzer</b> (NML version ${esc(V.format ?? "unknown")}; tested: ${esc(V.tested_formats.join(", "))}${V.traktor ? `, Traktor ${esc(V.traktor)}` : ""}). Reading it may go wrong in places: check each change in Traktor before relying on it. Every write is backed up and can be undone. If something looks wrong, ${issue}.`
+    : V.untested === "newer"
+    ? `<b>Traktor ${esc(V.traktor)} isn't verified with the analyzer yet</b> (tested up to ${esc(V.tested_traktor)}). Its collection file format is the same, so it should work fine; you might still run into issues. Every write is backed up and can be undone. If something looks wrong, ${issue}.`
+    : "";
+}
+// What a sync would bring over now (Upkeep's status line and its tab's count): scanned tracks the DJ app doesn't have,
+// and tracks of it without a colour (only once there's a colour scale to give them one). Zero without a library.
+function upkeepWaiting(st) {
+  const sc = st.scan, cm = st.colours;
+  if (!djLib(st) || !sc.tracks) return { tracks: 0, uncoloured: 0 };
+  return { tracks: sc.app_tracks ? sc.scanned_not_in_app || 0 : 0, uncoloured: cm.model || cm.starter ? sc.uncoloured || 0 : 0 };
+}
+const upkeepAsks = st => !!(st.backups && st.backups.keep == null && st.backups.spare > 0);  // the old-backups question, still open
+// The Upkeep link's mark: a dot when something waits there, and the count of tracks a sync would add when there are
+// some. Not for the uncoloured: a track you keep uncoloured on purpose would keep it lit.
+function upkeepMark(st) {
+  const link = document.querySelector('#nav a[href="#upkeep"]'); if (!link) return;
+  link.querySelectorAll(".dot, .count").forEach(e => e.remove());
+  const n = upkeepWaiting(st).tracks, asks = upkeepAsks(st);
+  const why = [n && `${plural(n, "scanned track")} not in ${DJ()} yet: Sync everything adds ${n === 1 ? "it" : "them"}`, asks && "Old backups: choose how many to keep"].filter(Boolean);
+  if (why.length) link.insertAdjacentHTML("beforeend", `${n ? `<span class="count">${n}</span>` : ""}<span class="dot" data-tip="${esc(why.join("\n"))}"></span>`);
+  tabbarSync();  // the phone's More carries it
+}
 const DO = {  // what a Setup button does, from any tab
   models: () => runJob("setup", { no_maest: SF.noMaest }),
   scan: () => runJob("scan", { traktor: true, ...scanOpts() }),
@@ -233,10 +265,7 @@ async function pageSetup(main, at) {
   if (me !== S.routeId) return;  // a newer page was picked meanwhile
   const b = jobRunning() ? "disabled" : "", tk = st.traktor, sc = st.scan;
   const jb = (id, text, primary, disabled, why) => `<button id="${id}" class="${primary ? "primary" : ""}" ${disabled || b} ${disabled && why ? `title="${esc(why)}"` : ""}>${text}</button>`;
-  // Simple: a row's checkboxes and fields fold under a small "Options" link under its buttons; Full: before them, as they are
-  const simple = SIMPLE();
-  const opt = (key, fields) => !fields ? "" : `<details class="help opts" data-more="setup-opt-${key}" ${FOLDS.has(`setup-opt-${key}`) ? "open" : ""}><summary>Options</summary><div class="opts-box">${fields}</div></details>`;
-  const act = (key, fields, buttons) => simple ? buttons + opt(key, fields) : fields + buttons;
+  const simple = SIMPLE(), opt = suOpt, act = suAct;
   const models = st.models.ready
     ? step("done", 1, "Analysis models", `Downloaded${st.models.maest ? "" : ", without MAEST: genres come from the smaller EffNet model only"}. <span class="mono">${esc(st.models.folder)}</span>`,
         st.models.maest ? "" : jb("su-maest", "Download MAEST too"))
@@ -249,12 +278,7 @@ async function pageSetup(main, at) {
   const nmlAct = `${tk.collection && !SF.nmlPick ? jb("su-nml-change", "Change…") : ""}${tk.chosen ? jb("su-nml-auto", "Find automatically") : ""}${nmlPick}`;
   const newer = tk.newer ? `<div class="small" style="margin-top:6px"><b>Traktor has a newer collection</b> (it makes a new folder when it updates): <span class="mono">${esc(tk.newer)}</span>
       ${jb("su-nml-newer", "Use the newer one", true)}</div>` : "";
-  const V = tk.version || {}, issue = `<a href="https://github.com/puppi3-music/puppi3s-track-analyzer/issues" target="_blank" rel="noopener">report it</a>`;
-  const untested = V.untested === "format"
-    ? `<b>This collection's file format is new to the analyzer</b> (NML version ${esc(V.format ?? "unknown")}; tested: ${esc(V.tested_formats.join(", "))}${V.traktor ? `, Traktor ${esc(V.traktor)}` : ""}). Reading it may go wrong in places: check each change in Traktor before relying on it. Every write is backed up and can be undone. If something looks wrong, ${issue}.`
-    : V.untested === "newer"
-    ? `<b>Traktor ${esc(V.traktor)} isn't verified with the analyzer yet</b> (tested up to ${esc(V.tested_traktor)}). Its collection file format is the same, so it should work fine; you might still run into issues. Every write is backed up and can be undone. If something looks wrong, ${issue}.`
-    : "";
+  const untested = untestedNote(st);
   // The DJ app the analyzer works with (one at a time). With Rekordbox, step 2 is its database (master.db) instead.
   const dj = st.dj_app || { app: "traktor", apps: { traktor: "Traktor", rekordbox: "Rekordbox" } }, rb = dj.rekordbox || {};
   const APP = dj.apps[dj.app] || "Traktor", OTHER = dj.app === "rekordbox" ? "Traktor" : "Rekordbox", APPLIB = djLibName(st), LISTS = dj.app === "rekordbox" ? "smart playlists" : "Smartlists", LIB = djLib(st);
@@ -406,89 +430,27 @@ async function pageSetup(main, at) {
      ${G.checked ? `Checked ${G.checked} of ${G.tracks}: <b>${G.off} off</b>${G.drift ? `, ${G.drift} with a BPM that drifts (not fixable by moving the grid)` : ""}${G.approved ? `, ${G.approved} fix${G.approved > 1 ? "es" : ""} approved, not written yet` : ""}.` : ""}`,
     jb("su-grids", G.checked ? "Update beat-grids" : "Check the beat grids", !G.checked && !!sc.tracks,
       (!sc.tracks || (G.checked && G.checked >= (G.tracks || 0))) && "disabled", !sc.tracks ? "" : "Checking again wouldn't change anything: every grid is checked already, none is new or changed"));
-  // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview;
-  // `more` (the rest of what it does) waits behind an ⓘ, so each row reads in one line
-  const info = more => more ? ` <span class="info" tabindex="0" role="note" aria-label="${esc(more)}" data-tip="${esc(more)}">i</span>` : "";
-  const w = (id, title, body, extra = "", disabled, fields = "", more = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}${info(more)}</div></div>
-    <div class="act">${act(id, fields, `${extra}<button id="${id}" ${disabled || ""}>Preview…</button>`)}</div></div>`;
-  // an undo sits in its section's header, as a small button; what it puts back is its tip
-  const undo = (id, label, tip) => `<button class="mini" id="${id}" data-tip="${esc(tip)}">${label}</button>`;
-  const noScan = !sc.tracks && "disabled";
-  const W = {
-    tag: w("wr-tag", "Genre tags in your files", `Writes each track's genre into the file, for Lexicon, other players and the next row.`,
-        st.tags.tagged_files ? `<button id="wr-untag">Put original tags back…</button>` : "", noScan,
-        `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>`,
-        `Not needed if you only want genres in ${APP}: tick "only in ${APP}" on the next row instead.`),
-    copy: dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Tracks, genres, colours, hot cues, playlists and samples ${APP} lacks.`,
-        "", !LIB && "disabled", "",
-        `${OTHER}'s genres and colours win where it has one; empty ones never erase. Hot cues go into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}. Its playlists land in a "From ${OTHER} (Track Analyzer)" folder. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`) : "",
-    traktor: w("wr-traktor", `Genres, colours and ${LISTS} in ${APP}`, `Genre tags, colours for uncoloured tracks, and a "Genres (Track Analyzer)" folder of ${LISTS}.`,
-        "", (noScan || !LIB) && "disabled",
-        `<label class="inline small"><input type="checkbox" id="wr-colours" ${SF.colours ? "checked" : ""}> colours too</label>
-         <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`,
-        "Colours you set are never changed."),
-    hype: w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment, so you can sort and search by it.`,
-        `<button id="wr-hype-rm" ${LIB ? "" : "disabled"}>Take it out…</button>`, (!sc.hype || !LIB) && "disabled", "",
-        dj.app === "rekordbox" ? "" : "An old Hype in Comment 2 is moved."),
-    capply: cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and colours the uncoloured ones${cm.model ? "" : " (from the starter scale)"}.`, "", !LIB && "disabled", "",
-        "Colours you set are never changed.") : "",
-    recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "The few tracks whose colour clearly disagrees with how they sound.", "", !LIB && "disabled", "",
-        "Gap 2.5+ colours, confidence 75%+; the Colours tab lists them. Tracks you keep always are skipped.") : "",
-    syncUndo: st.sync_undo ? undo("wr-sync-undo", "Undo the last sync…", "Puts back every step of the last sync at once.") : "",
-    copyUndo: st.copy_undo ? undo("wr-copy-undo", "Undo the last copy…", `Puts back every step of the last copy from ${OTHER} at once.`) : "",
-    undo: st.traktor_backup ? undo("wr-undo", "Undo the last change…", `Puts ${APPLIB} back as it was before the last write. Last backup: ${st.traktor_backup}`) : "",
-  };
-  // the old backups: in sight until the choice is made, if there are any to delete; then a row of the Backups section
-  const bk = st.backups, bkAsk = bk && bk.keep == null && bk.spare > 0;
-  const bkRow = !bk || (bk.keep == null && !bk.spare) ? ""
-    : `<div class="step"><div class="ic">${bkAsk ? "○" : "✓"}</div><div><div class="st">Old backups of ${APPLIB}</div><div class="small muted">${bkAsk
-        ? `${plural(bk.count, "backup")} from the analyzer ${bk.count === 1 ? "takes" : "take"} ${mega(bk.bytes)} in Traktor's folder. Undo only needs the newest. Choose how many to keep: nothing is deleted until you do.`
-        : `${bk.keep === "all" ? "Keeps all of them." : `Keeps the newest ${bk.keep} of each kind; every write deletes older ones.`}`}</div></div>
-      <div class="act"><button id="wr-backups">${bkAsk ? "Tidy up…" : "Change…"}</button></div></div>`;
-  // a section: a small heading, where it stands, its undo buttons on the right; left out when it has nothing
-  const sec = (title, state, tail, rows) => !rows && !tail ? "" : `<div class="wsec"><div class="wsec-h"><h4>${title}</h4>${state ? `<span class="small muted">${state}</span>` : ""}${tail ? `<span class="tail">${tail}</span>` : ""}</div>${rows ? `<div class="steps">${rows}</div>` : ""}</div>`;
-  // Sync everything on top, with what it covers: most of the sections below are its parts, one at a time
-  const syncBox = `<div class="wsync"><div><div class="ws-t">Sync everything into ${APP}</div>
-      <div class="small muted">Everything below in one go. A preview comes first: tick which steps to write. One undo for all of it.${info(`Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`)}</div>
-      <div class="ws-chips">${["New and moved tracks", "Genres", "Colours", "Hype", "Approved cues", "Grid fixes", "Crates", "Loop samples"].map(c => `<span class="chip">${c}</span>`).join("")}</div></div>
-    <div class="act">${W.syncUndo}<button id="wr-sync" class="primary" ${(noScan || !LIB) ? "disabled" : ""}>Preview…</button></div></div>`;
-  const backups = sec("Backups", bk?.count ? `${plural(bk.count, "backup")}, ${mega(bk.bytes)}` : "", W.undo, bkRow);
-  const sections = sec("Genres", st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} tagged, original tags saved` : "", "", W.tag + W.traktor)
-    + sec("Colours", cm.model ? "Your own colour scale" : cm.starter ? "The starter scale" : "", "", W.capply + W.recolour)
-    + sec("Hype", sc.hype ? `${plural(sc.hype, "track")} with a hype score` : "", "", W.hype)
-    + sec(`From ${OTHER}`, "", W.copyUndo, W.copy);
-  // Simple: Sync everything (and the backups question, while it's open) in sight; the sections under "More ways to write", named in its line
-  const moreWrites = html => {
-    const names = [...html.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
-    return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary>${html}</details>`;
-  };
-  const writes = simple ? `${syncBox}${bkAsk ? backups : ""}${moreWrites(sections + (bkAsk ? "" : backups))}` : syncBox + sections + backups;
-  const intoApp = `<div class="card"><h3>Into your files and ${APP}</h3>
-      <div class="note" style="margin:0 0 6px">Every change shows a preview first and nothing is written until you press Write. ${APPLIB} is backed up before each write, and you can undo it.</div>
-      ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:8px 0">${untested}</div>` : ""}
-      <div id="app-open-warn" class="err" style="margin:8px 0" ${st.traktor_running ? "" : "hidden"}>${APP} is open. Previews work, but quit ${APP} before writing to it: it saves its collection when it quits and would undo the changes.</div>
-      ${writes}</div>`;
+  // the writes are on the Upkeep tab now: a line where they were says so
+  const toUpkeep = `<div class="note" style="margin:16px 0 0">Syncing into ${APP}, the other writes and their undo are on the <a href="#upkeep">Upkeep</a> tab.</div>`;
   const learnExtra = `<div class="card"><h3>Learn from your own work <span class="dim small">(optional)</span></h3><div class="steps">${colourStep}${cueStep}${genreStep}</div></div>
     <div class="card"><h3>Extra tools <span class="dim small">(optional)</span></h3><div class="steps">
       ${tool(8, "ffmpeg", "Plays loops and saves samples in a track's panel, keeps MP3 timing exact, and cuts mix clips.")}
       ${tool(9, "rubberband", "Time-stretches tracks for the tempo view.")}${tempoStep}${gridStep}</div></div>`;
-  const changes = `<div class="card" id="changes" hidden></div>`;
   const f = main.contains(document.activeElement) ? document.activeElement : null, had = f?.id && { id: f.id, from: f.selectionStart, to: f.selectionEnd };  // a redraw in place keeps the focus
   main.innerHTML = `<div class="page-head"><div><h2>Setup</h2><div class="muted">From a fresh install to everything in ${APP}. Each button runs the same command as in a terminal (shown as it runs), in the background: you can use the other tabs meanwhile.</div></div></div>
     <div id="jobpanel"></div>
     <div id="updatecard"></div>
     <div id="su-learn"></div>
     <div class="card"><h3>Get started</h3>${setupReady(st) ? "" : `<div class="small" style="margin-bottom:8px">${WHYDOT}<b>Not set up yet:</b> ${[!st.models.ready && "download the analysis models", !st.scan.tracks && "scan your music"].filter(Boolean).join(", then ")}.</div>`}<div class="steps">${models}${libStep}${scanStep}${hypeStep}</div>${st.next_step?.hidden && NEXT.plan(st, true) ? `<div class="note"><button class="linkish" id="su-strip">Show the next step at the top of the other tabs</button> (you hid it)</div>` : ""}</div>
-    ${simple ? intoApp + changes + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + intoApp + changes}
+    ${simple ? toUpkeep + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + toUpkeep}
     <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("su-quit", quitApp);
   if (setupReady(st)) retrainBars($("#su-learn"), learnKinds(st), {}, 1, st);
-  const changesShown = recentChanges();
   const go = runJob;
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };
-  bindVal("su-nml-path", "nmlPath"); bindVal("su-rb-path", "rbPath"); bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");
-  bindVal("wr-colours", "colours", "checked"); bindVal("wr-only-traktor", "onlyTraktor", "checked"); bindVal("su-scan-grids", "scanGrids", "checked");
+  bindVal("su-nml-path", "nmlPath"); bindVal("su-rb-path", "rbPath"); bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked");
+  bindVal("su-scan-grids", "scanGrids", "checked");
   const nml = async (body, btn) => {
     const msg = $("#su-nml-msg"), label = btn?.textContent;
     msg.hidden = true;
@@ -650,27 +612,15 @@ async function pageSetup(main, at) {
   on("su-load-lex", () => writeDialog("tempo_load", { bpm: +(st.tempo.loaded || $("#su-bpm").value || 145), lexicon: true }));
   on("su-native", () => writeDialog("tempo_native", {}));
   on("su-native-lex", () => writeDialog("tempo_native", { lexicon: true }));
-  on("wr-tag", () => writeDialog("tag", { multi: SF.multi }));
-  on("wr-untag", () => writeDialog("untag"));
-  on("wr-traktor", () => writeDialog("traktor", { colours: SF.colours, only_traktor: SF.onlyTraktor }));
-  for (const id of ["wr-hype", "su-hype-write"]) on(id, () => writeDialog("hype_traktor"));
-  on("wr-hype-rm", () => writeDialog("hype_remove"));
-  on("wr-capply", () => writeDialog("colors_apply"));
-  on("wr-recolour", () => writeDialog("colors_recolour"));
-  on("wr-undo", () => writeDialog("traktor_undo"));
-  on("wr-backups", () => backupsDialog(st.backups));
-  on("wr-sync", DO.sync);
-  on("wr-sync-undo", () => writeDialog("sync_undo", {}, () => getSetup(true).then(route)));
-  on("wr-copy", () => writeDialog("copy", {}, () => getSetup(true).then(route)));
-  on("wr-copy-undo", () => writeDialog("copy_undo", {}, () => getSetup(true).then(route)));
+  on("su-hype-write", () => writeDialog("hype_traktor"));
   // another tab's link to a row (#setup/tempo): open the folds around it and show it, once (the address drops the row)
   const row = SETUP_AT[at] && $("#" + SETUP_AT[at])?.closest(".step");
-  if (at === "changes") history.replaceState(null, "", "#setup");  // the end toast's "See what changed"
+  if (at === "changes") { history.replaceState(null, "", "#upkeep/changes"); return route(); }  // an old "See what changed" link: Recent changes is on Upkeep now
   if (row) {
     for (let d = row.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     history.replaceState(null, "", "#setup");
   }
-  Promise.all([updateCard(), changesShown]).then(() => { if (at === "changes") $("#changes")?.scrollIntoView({ block: "start" }); if (row?.isConnected) { row.scrollIntoView({ block: "center" }); $("#" + SETUP_FLASH[at])?.classList.add("jump"); } });  // once the card above it has its height
+  updateCard().then(() => { if (row?.isConnected) { row.scrollIntoView({ block: "center" }); $("#" + SETUP_FLASH[at])?.classList.add("jump"); } });  // once the card above it has its height
   jobPanel();
   const back = had && document.getElementById(had.id);
   if (back && !back.disabled) { back.focus({ preventScroll: true }); if (had.from != null) back.setSelectionRange(had.from, had.to); }
@@ -690,7 +640,7 @@ function logEdit(was, now) {
 let STOP_ERR = null;  // why the last Stop failed: {id, text}, kept across the panel's redraws
 function jobPanel() {
   const box = $("#jobpanel"), j = JOB.job;
-  if (!box || S.page !== "setup") return;
+  if (!box || (S.page !== "setup" && S.page !== "upkeep")) return;  // both have the panel
   const shown = j && !(j.dry_run && !j.running) && JOB.hidden !== j.id, key = shown ? String(j.id) : "none";
   // drawn anew for another job only: a poll changes just the parts that differ, so Stop keeps its focus and the log what's selected
   if (box.dataset.job !== key) {

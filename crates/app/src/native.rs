@@ -5232,7 +5232,7 @@ fn only_the_syncs(nml: Option<&str>, rb: bool, todo: &[(String, String)]) -> Res
                                Nothing was changed. {}", if !rb && next.starts_with(sp::BACKUP_PREFIX) {
             "That was a crates or set write, which has no undo of its own, so this sync can't be undone any more."
         } else {
-            "Undo the latest change first, from Recent changes on the Setup tab."
+            "Undo the latest change first, from Recent changes on the Upkeep tab."
         })));
     }
     Ok(Ok(()))

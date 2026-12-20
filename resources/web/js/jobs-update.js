@@ -120,7 +120,8 @@ function endToast(j) {
 // Draw the Setup page again in place (no "Loading…", so it doesn't jump).
 function rerenderSetup() {
   const me = S.routeId;
-  if (S.page === "setup") pageSetup($("#main")).catch(e => { if (me === S.routeId) $("#main").innerHTML = errBox(e); });  // not over another tab
+  const draw = S.page === "setup" ? pageSetup : S.page === "upkeep" ? pageUpkeep : null;  // Upkeep draws from the same /api/setup
+  if (draw) draw($("#main")).catch(e => { if (me === S.routeId) $("#main").innerHTML = errBox(e); });  // not over another tab
 }
 // The Tempo view tab, the same way: after a load, a switch back or a scan its button and numbers are the old ones
 function rerenderTempo() {
@@ -159,12 +160,12 @@ function jobBar() {
   if (j.running) {
     bar.className = "jobbar"; bar.hidden = false;
     bar.innerHTML = `<b>${esc(j.label)}${j.dry_run ? " (preview)" : ""}</b>${j.queued?.length ? `<span class="muted" data-tip="${esc(["Then:", ...j.queued].join("\n"))}">${j.queued.length} more to go</span>` : ""}${failedNote()}${progressBar(j)}<span class="muted jobnow" data-tip="${esc(j.live?.trim() || jobLast(j) || "")}">${progressText(j, j.dry_run || /^update/.test(j.action) ? "" : " · you can keep browsing")}${j.live ? ` · ${esc(j.live.trim())}` : jobLast(j) ? ` · ${esc(jobLast(j))}` : ""}</span>
-      ${S.page !== "setup" ? `<a href="#setup">Show</a>` : ""}<button id="jb-stop" ${j.stopping ? "disabled" : ""}>${j.stopping ? "Stopping…" : j.queued?.length ? "Stop all" : "Stop"}</button>`;
+      ${S.page !== "setup" && S.page !== "upkeep" ? `<a href="#setup">Show</a>` : ""}<button id="jb-stop" ${j.stopping ? "disabled" : ""}>${j.stopping ? "Stopping…" : j.queued?.length ? "Stop all" : "Stop"}</button>`;
     $("#jb-stop").onclick = () => postJSON("/api/jobs/stop", {}).then(jobPoll, jobPoll);  // ended meanwhile: the bar catches up
   } else if (JOB.flash && JOB.flash.id === j.id && (j.error || JOB.failed.length)) {  // one that ended well has a toast
     bar.className = `jobbar ${j.error ? "bad" : "good"}`; bar.hidden = false;
     bar.innerHTML = `<span>${j.error === "Stopped." ? `<b>${esc(j.label)}</b> stopped.${jobResumes(j) ? " It carries on where it stopped next time." : ""}` : j.error ? `<b>${esc(j.label)}</b> stopped: ${esc(forPage(j.error))}` : `<b>✓ ${esc(j.label)}</b> finished`}</span>${failedNote()}
-      ${S.page !== "setup" ? `<a href="#setup">Details</a>` : ""}<button id="jb-x">OK</button>`;
+      ${S.page !== "setup" && S.page !== "upkeep" ? `<a href="#setup">Details</a>` : ""}<button id="jb-x">OK</button>`;
     $("#jb-x").onclick = () => { JOB.flash = null; JOB.failed = []; jobBar(); };
   } else bar.hidden = true;
 }

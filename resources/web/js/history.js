@@ -30,7 +30,7 @@ const HISTORY = (() => {
     scanned(s, now) { const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/.exec(s || ""); return m ? this.when(`${m[1]}${m[2]}${m[3]}-${m[4]}${m[5]}00`, now) : ""; },
     // where to see what a job did: [the button's words, the address], null when there's nothing to look at
     see(action, writes) {
-      if (writes) return /^update/.test(action) ? null : ["See what changed", "#setup/changes"];
+      if (writes) return /^update/.test(action) ? null : ["See what changed", "#upkeep/changes"];
       return { scan: ["See your tracks", "#tracks"], reanalyse: ["See your tracks", "#tracks"], hype: ["See the hype scores", "#hype"], colors_train: ["See your colours", "#colours"],
         colors_switch: ["See your colours", "#colours"], genres_train: ["See your tracks", "#tracks"], regenre: ["See your tracks", "#tracks"],
         cues_train: ["See the cue corrections", "#tracks?q=cues:fixes"], cues_scan: ["See your tracks", "#tracks"],

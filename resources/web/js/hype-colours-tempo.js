@@ -288,7 +288,7 @@ function colourProfile(e) {
     const vals = names.map(n => per[n]).filter(v => v != null), lo = Math.min(...vals), hi = Math.max(...vals);
     return `<tr><td>${esc(feat)}${e.correlations[feat] != null ? ` <span class="dim small" data-tip="Spearman correlation with Red=1 … Magenta=7">ρ ${e.correlations[feat] > 0 ? "+" : ""}${e.correlations[feat]}</span>` : ""}</td>${names.map(n => {
       const v = per[n], s = v == null || hi === lo ? 0 : (v - lo) / (hi - lo);
-      return `<td class="h" style="background:color-mix(in srgb, var(--bar) ${Math.round(s * 55)}%, transparent)" data-tip="${esc(feat)} · ${n}: ${v ?? "–"}">${v == null ? "–" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2)}</td>`;
+      return `<td class="h" style="background:color-mix(in srgb, var(--bar) ${Math.round(s * 50)}%, transparent)" data-tip="${esc(feat)} · ${n}: ${v ?? "–"}">${v == null ? "–" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2)}</td>`;
     }).join("")}</tr>`;
   }).join("");
   const sets = e.sets.by_colour;

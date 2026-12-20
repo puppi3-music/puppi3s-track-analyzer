@@ -1,20 +1,90 @@
+/* Themes (View → Theme): data-look picks one (core.js setLook, localStorage "ta-look"), data-theme the mode
+   ("light", "dark", or none: the system's). Each block sets every themed variable, so the most specific match wins whole.
+   Colours from logs/themes/themes.js (its checks(): text 4.5:1, High contrast aims at 7:1). The waveform, cue pads and
+   Traktor colour swatches (--c-*) are the same in every theme. */
+/* Midnight, the default (no data-look, or one this file doesn't know) */
 :root {
   color-scheme: light;
-  --bg: #f6f6f4; --surface: #fcfcfb; --surface-2: #f0efec; --line: #e2e1dc; --line-strong: #c9c8c1;
-  --text: #0b0b0b; --text-2: #52514e; --text-3: #6b6a64;
-  --accent: #2a78d6; --accent-soft: #dce9f9; --bar: #2a78d6; --bar-2: #9cc0ec;
-  --accent-strong: #2466b8; --on-accent: #fff;  /* filled buttons and link text (accent stays for bars, rings, fills) */
-  --sw-edge: var(--text-3);  /* the outline that lifts yellow, orange and green off a light card to 3:1 */
-  /* hype 1-10: one hue, light to deep; the digit is --text on 1-7, --on-accent on 8-10 (each at least 4.6:1) */
-  --h1: #eef3fa; --h2: #dbe7f6; --h3: #c3d7f0; --h4: #a6c4ea; --h5: #86afe3; --h6: #6699da; --h7: #4886d4; --h8: #2f74cc; --h9: #1f61b8; --h10: #154e9c;
-  --good: #0a7d32; --warn: #a15c00; --bad: #c0322f;
+  --bg: #eef1f8; --surface: #f8f9fd; --surface-2: #e3e8f3; --line: #d5dbe9; --line-strong: #b4bed4;
+  --text: #0d1326; --text-2: #434c66; --text-3: #576180;
+  --accent: #5560e0; --accent-soft: #dfe2fa; --bar: #5560e0; --bar-2: #afb4f0;
+  --accent-strong: #3f49c0; --on-accent: #fff; --sw-edge: var(--text-3);
+  --h1: #ecedfb; --h2: #d2d5f7; --h3: #babff2; --h4: #a5abef; --h5: #9097eb; --h6: #7e87e8; --h7: #6d76e4; --h8: #5b66e1; --h9: #454eb7; --h10: #363c8d;
+  --good: #086b2a; --warn: #8a4e00; --bad: #b32d2a;
+  /* filled buttons and link text use --accent-strong / --on-accent (accent stays for bars, rings, fills); --sw-edge: the
+     outline that lifts yellow, orange and green off a light card to 3:1; hype 1-10 (--h1…): the digit is --text on 1-7,
+     --on-accent on 8-10 */
   --c-red: #e5312f; --c-orange: #f08a24; --c-yellow: #e8c51c; --c-green: #3fae49;
   --c-blue: #2e7fd8; --c-violet: #8a4fd6; --c-magenta: #d63a9c;
   --radius: 10px; --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
+:root[data-look="graphite"] {
+  --bg: #f6f6f4; --surface: #fcfcfb; --surface-2: #f0efec; --line: #e2e1dc; --line-strong: #c9c8c1;
+  --text: #0b0b0b; --text-2: #52514e; --text-3: #6b6a64;
+  --accent: #2a78d6; --accent-soft: #dce9f9; --bar: #2a78d6; --bar-2: #9cc0ec;
+  --accent-strong: #2466b8; --on-accent: #fff; --sw-edge: var(--text-3);
+  --h1: #eef3fa; --h2: #dbe7f6; --h3: #c3d7f0; --h4: #a6c4ea; --h5: #86afe3; --h6: #6699da; --h7: #4886d4; --h8: #2f74cc; --h9: #1f61b8; --h10: #154e9c;
+  --good: #0a7d32; --warn: #a15c00; --bad: #c0322f;
+}
+:root[data-look="puppi3"] {
+  --bg: #fff6ee; --surface: #ffffff; --surface-2: #ffeede; --line: #eedfd6; --line-strong: #d8c6c4;
+  --text: #23142e; --text-2: #6d5a7c; --text-3: #76638a;
+  --accent: #ff1a75; --accent-soft: #ffe0ec; --bar: #ff1a75; --bar-2: #ff98c1;
+  --accent-strong: #c8005a; --on-accent: #fff; --sw-edge: var(--text-3);
+  --h1: #fff0f6; --h2: #fcd0e6; --h3: #f4b5da; --h4: #e89dd4; --h5: #da86d1; --h6: #c973d1; --h7: #b563d4; --h8: #9a4cd9; --h9: #6f3fb3; --h10: #4e3293;
+  --good: #3f7a00; --warn: #a85400; --bad: #c4261c;
+}
+:root[data-look="studio"] {
+  --bg: #f4f0e8; --surface: #fbf9f4; --surface-2: #ece6da; --line: #ddd5c6; --line-strong: #c2b7a3;
+  --text: #1c1814; --text-2: #554d43; --text-3: #6a6156;
+  --accent: #0f8a80; --accent-soft: #d5ebe7; --bar: #0f8a80; --bar-2: #91c7c0;
+  --accent-strong: #0a6b63; --on-accent: #fff; --sw-edge: var(--text-3);
+  --h1: #e2f1f0; --h2: #bcdedc; --h3: #99cdc9; --h4: #79bdb8; --h5: #5aafa8; --h6: #3da098; --h7: #209289; --h8: #0e8177; --h9: #0b645d; --h10: #094f49;
+  --good: #326a0e; --warn: #8f4f00; --bad: #b8302a;
+}
+:root[data-look="goth"] {
+  --bg: #f3eff1; --surface: #fbf9fa; --surface-2: #ebe4e8; --line: #ddd2d8; --line-strong: #bfaeb8;
+  --text: #140b10; --text-2: #4e3f48; --text-3: #65545e;
+  --accent: #a3123f; --accent-soft: #f6dce4; --bar: #a3123f; --bar-2: #d391a6;
+  --accent-strong: #8a0f35; --on-accent: #fff; --sw-edge: var(--text-3);
+  --h1: #f7ecef; --h2: #ebd0da; --h3: #deb7c8; --h4: #d19fba; --h5: #c38bae; --h6: #b478a7; --h7: #a669a1; --h8: #9a5d9f; --h9: #7e3f94; --h10: #632987;
+  --good: #2f6b1f; --warn: #8f4f00; --bad: #b3261e;
+}
+:root[data-look="baddie"] {
+  --bg: #ebecef; --surface: #f9f9fb; --surface-2: #e1e3e8; --line: #d3d6dd; --line-strong: #a9adb8;
+  --text: #09090b; --text-2: #44464f; --text-3: #5a5d68;
+  --accent: #d4009b; --accent-soft: #fbdcf1; --bar: #d4009b; --bar-2: #e889d0;
+  --accent-strong: #a8007b; --on-accent: #fff; --sw-edge: var(--text-3);
+  --h1: #faebed; --h2: #f3cbd5; --h3: #eeaec2; --h4: #e893b3; --h5: #e378a6; --h6: #df5a9c; --h7: #da3993; --h8: #d61d8f; --h9: #ac0275; --h10: #860062;
+  --good: #1f6b2c; --warn: #8a4c00; --bad: #b3102e;
+}
+:root[data-look="bubblegum"] {
+  --bg: #fdeef6; --surface: #ffffff; --surface-2: #fbe1ee; --line: #f4cfe2; --line-strong: #e4a3c6;
+  --text: #2a0a1e; --text-2: #6b3557; --text-3: #7f4a6b;
+  --accent: #e0218a; --accent-soft: #fdd5ea; --bar: #e0218a; --bar-2: #f19bca;
+  --accent-strong: #b3106c; --on-accent: #fff; --sw-edge: var(--text-3);
+  --h1: #ffeff8; --h2: #fdcee8; --h3: #fab1d8; --h4: #f495c9; --h5: #ed7abb; --h6: #e561ac; --h7: #dc499d; --h8: #d12b8b; --h9: #aa156c; --h10: #850d55;
+  --good: #16693a; --warn: #8a4600; --bad: #b4142c;
+}
+:root[data-look="contrast"] {
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f0f0f0; --line: #8a8a8a; --line-strong: #000000;
+  --text: #000000; --text-2: #1f1f1f; --text-3: #333333;
+  --accent: #0040c0; --accent-soft: #dce6ff; --bar: #0040c0; --bar-2: #8ca9e3;
+  --accent-strong: #0036a3; --on-accent: #fff; --sw-edge: #000000;
+  --h1: #f0f4fb; --h2: #d8e1f5; --h3: #c1d1f0; --h4: #acc1eb; --h5: #99b2e6; --h6: #86a4e1; --h7: #7597dd; --h8: #0d49c3; --h9: #0037a6; --h10: #002c85;
+  --good: #005c1c; --warn: #6e3a00; --bad: #9e000a;
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --bg: #0a0f1e; --surface: #111830; --surface-2: #19223f; --line: #232d4d; --line-strong: #36426c;
+    --text: #e8ecf8; --text-2: #b4bdd8; --text-3: #8e98b6;
+    --accent: #8b96ff; --accent-soft: #1f2756; --bar: #8b96ff; --bar-2: #48518d;
+    --accent-strong: #9aa4ff; --on-accent: #0a0f2e; --sw-edge: transparent;
+    --h1: #22254b; --h2: #282c59; --h3: #2f3367; --h4: #373c79; --h5: #40468c; --h6: #4a51a2; --h7: #555ebc; --h8: #6a74e8; --h9: #8691ff; --h10: #adb5ff;
+    --good: #4cc477; --warn: #e3a33b; --bad: #ef6b68;
+  }
+  :root[data-look="graphite"]:not([data-theme="light"]) {
     --bg: #111110; --surface: #1a1a19; --surface-2: #242422; --line: #2e2e2b; --line-strong: #45443f;
     --text: #f0efec; --text-2: #c3c2b7; --text-3: #96958d;
     --accent: #5b9ef0; --accent-soft: #1d2f47; --bar: #3987e5; --bar-2: #2a4f7c;
@@ -22,9 +92,65 @@
     --h1: #1b2533; --h2: #1d2f47; --h3: #20395c; --h4: #244673; --h5: #29548b; --h6: #2f63a4; --h7: #336cb3; --h8: #4685d4; --h9: #5b9ef0; --h10: #8cbcf6;
     --good: #4cc477; --warn: #e3a33b; --bad: #ef6b68;
   }
+  :root[data-look="puppi3"]:not([data-theme="light"]) {
+    --bg: #140c1f; --surface: #1d1330; --surface-2: #251a3a; --line: #3a2e4a; --line-strong: #574a66;
+    --text: #fff4e8; --text-2: #c3b2d6; --text-3: #a593ba;
+    --accent: #ff1a75; --accent-soft: #3a1638; --bar: #ff1a75; --bar-2: #83164f;
+    --accent-strong: #ff4f94; --on-accent: #170d22; --sw-edge: transparent;
+    --h1: #4d122a; --h2: #571935; --h3: #622144; --h4: #702a57; --h5: #7b366b; --h6: #894483; --h7: #96549f; --h8: #a466c0; --h9: #b981ef; --h10: #c8adff;
+    --good: #b5e83a; --warn: #ffb85c; --bad: #ff6a55;
+  }
+  :root[data-look="studio"]:not([data-theme="light"]) {
+    --bg: #161412; --surface: #1f1c19; --surface-2: #2a2622; --line: #34302b; --line-strong: #4c463e;
+    --text: #f2ede4; --text-2: #c9c0b2; --text-3: #9e9587;
+    --accent: #3cbfb3; --accent-soft: #16322f; --bar: #3cbfb3; --bar-2: #2c655e;
+    --accent-strong: #4ccabe; --on-accent: #062421; --sw-edge: transparent;
+    --h1: #0d312d; --h2: #0f3935; --h3: #11413d; --h4: #144b46; --h5: #175752; --h6: #1b655e; --h7: #1f736c; --h8: #29988e; --h9: #42b7ac; --h10: #8fd4ce;
+    --good: #8fcf5a; --warn: #e8a64a; --bad: #ef7468;
+  }
+  :root[data-look="goth"]:not([data-theme="light"]) {
+    --bg: #0c0a0d; --surface: #151116; --surface-2: #1e1820; --line: #2c2330; --line-strong: #463a4b;
+    --text: #f1e9ef; --text-2: #c7b8c4; --text-3: #9d8c9a;
+    --accent: #d6335f; --accent-soft: #3a1220; --bar: #d6335f; --bar-2: #6c2037;
+    --accent-strong: #ec5e84; --on-accent: #16060c; --sw-edge: transparent;
+    --h1: #4a0d1e; --h2: #55112a; --h3: #631739; --h4: #721d4c; --h5: #812562; --h6: #912f7f; --h7: #a13d9f; --h8: #ac5eb9; --h9: #b981d0; --h10: #cba8e4;
+    --good: #6fcf8a; --warn: #e8a64a; --bad: #ff7a59;
+  }
+  :root[data-look="baddie"]:not([data-theme="light"]) {
+    --bg: #050506; --surface: #0e0e11; --surface-2: #17171c; --line: #26262d; --line-strong: #4a4c55;
+    --text: #f4f5f8; --text-2: #c8cbd3; --text-3: #9a9eaa;
+    --accent: #ff2bc2; --accent-soft: #3a0d2f; --bar: #ff2bc2; --bar-2: #7a1b61;
+    --accent-strong: #ff5ad0; --on-accent: #14020f; --sw-edge: transparent;
+    --h1: #490915; --h2: #570b1f; --h3: #690e2b; --h4: #7d113b; --h5: #92154f; --h6: #ac1a67; --h7: #ca1f85; --h8: #e023a1; --h9: #ff44ce; --h10: #ff8ae8;
+    --good: #4fe08a; --warn: #ffb347; --bad: #ff4d6a;
+  }
+  :root[data-look="bubblegum"]:not([data-theme="light"]) {
+    --bg: #1c0717; --surface: #280b21; --surface-2: #34102b; --line: #4a1c3f; --line-strong: #6e3360;
+    --text: #fff0f8; --text-2: #f0c4dd; --text-3: #cc98b7;
+    --accent: #ff5cb8; --accent-soft: #4a1238; --bar: #ff5cb8; --bar-2: #892f65;
+    --accent-strong: #ff7cc6; --on-accent: #2a0520; --sw-edge: transparent;
+    --h1: #4c0b2f; --h2: #5a1038; --h3: #681543; --h4: #7a1c4f; --h5: #8d235e; --h6: #a22d6f; --h7: #bc3781; --h8: #dc469a; --h9: #fc63b9; --h10: #ff9dd5;
+    --good: #7fe3b0; --warn: #ffc95c; --bad: #ff7b7b;
+  }
+  :root[data-look="contrast"]:not([data-theme="light"]) {
+    --bg: #000000; --surface: #000000; --surface-2: #1a1a1a; --line: #8a8a8a; --line-strong: #ffffff;
+    --text: #ffffff; --text-2: #eeeeee; --text-3: #d0d0d0;
+    --accent: #ffd60a; --accent-soft: #332b00; --bar: #ffd60a; --bar-2: #736005;
+    --accent-strong: #ffd60a; --on-accent: #000000; --sw-edge: transparent;
+    --h1: #221d01; --h2: #292302; --h3: #312a02; --h4: #3c3202; --h5: #473c03; --h6: #544603; --h7: #635304; --h8: #b29607; --h9: #d7b408; --h10: #ffda25;
+    --good: #5ff58a; --warn: #ffb84d; --bad: #ff8f8a;
+  }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --bg: #0a0f1e; --surface: #111830; --surface-2: #19223f; --line: #232d4d; --line-strong: #36426c;
+  --text: #e8ecf8; --text-2: #b4bdd8; --text-3: #8e98b6;
+  --accent: #8b96ff; --accent-soft: #1f2756; --bar: #8b96ff; --bar-2: #48518d;
+  --accent-strong: #9aa4ff; --on-accent: #0a0f2e; --sw-edge: transparent;
+  --h1: #22254b; --h2: #282c59; --h3: #2f3367; --h4: #373c79; --h5: #40468c; --h6: #4a51a2; --h7: #555ebc; --h8: #6a74e8; --h9: #8691ff; --h10: #adb5ff;
+  --good: #4cc477; --warn: #e3a33b; --bad: #ef6b68;
+}
+:root[data-look="graphite"][data-theme="dark"] {
   --bg: #111110; --surface: #1a1a19; --surface-2: #242422; --line: #2e2e2b; --line-strong: #45443f;
   --text: #f0efec; --text-2: #c3c2b7; --text-3: #96958d;
   --accent: #5b9ef0; --accent-soft: #1d2f47; --bar: #3987e5; --bar-2: #2a4f7c;
@@ -32,14 +158,63 @@
   --h1: #1b2533; --h2: #1d2f47; --h3: #20395c; --h4: #244673; --h5: #29548b; --h6: #2f63a4; --h7: #336cb3; --h8: #4685d4; --h9: #5b9ef0; --h10: #8cbcf6;
   --good: #4cc477; --warn: #e3a33b; --bad: #ef6b68;
 }
+:root[data-look="puppi3"][data-theme="dark"] {
+  --bg: #140c1f; --surface: #1d1330; --surface-2: #251a3a; --line: #3a2e4a; --line-strong: #574a66;
+  --text: #fff4e8; --text-2: #c3b2d6; --text-3: #a593ba;
+  --accent: #ff1a75; --accent-soft: #3a1638; --bar: #ff1a75; --bar-2: #83164f;
+  --accent-strong: #ff4f94; --on-accent: #170d22; --sw-edge: transparent;
+  --h1: #4d122a; --h2: #571935; --h3: #622144; --h4: #702a57; --h5: #7b366b; --h6: #894483; --h7: #96549f; --h8: #a466c0; --h9: #b981ef; --h10: #c8adff;
+  --good: #b5e83a; --warn: #ffb85c; --bad: #ff6a55;
+}
+:root[data-look="studio"][data-theme="dark"] {
+  --bg: #161412; --surface: #1f1c19; --surface-2: #2a2622; --line: #34302b; --line-strong: #4c463e;
+  --text: #f2ede4; --text-2: #c9c0b2; --text-3: #9e9587;
+  --accent: #3cbfb3; --accent-soft: #16322f; --bar: #3cbfb3; --bar-2: #2c655e;
+  --accent-strong: #4ccabe; --on-accent: #062421; --sw-edge: transparent;
+  --h1: #0d312d; --h2: #0f3935; --h3: #11413d; --h4: #144b46; --h5: #175752; --h6: #1b655e; --h7: #1f736c; --h8: #29988e; --h9: #42b7ac; --h10: #8fd4ce;
+  --good: #8fcf5a; --warn: #e8a64a; --bad: #ef7468;
+}
+:root[data-look="goth"][data-theme="dark"] {
+  --bg: #0c0a0d; --surface: #151116; --surface-2: #1e1820; --line: #2c2330; --line-strong: #463a4b;
+  --text: #f1e9ef; --text-2: #c7b8c4; --text-3: #9d8c9a;
+  --accent: #d6335f; --accent-soft: #3a1220; --bar: #d6335f; --bar-2: #6c2037;
+  --accent-strong: #ec5e84; --on-accent: #16060c; --sw-edge: transparent;
+  --h1: #4a0d1e; --h2: #55112a; --h3: #631739; --h4: #721d4c; --h5: #812562; --h6: #912f7f; --h7: #a13d9f; --h8: #ac5eb9; --h9: #b981d0; --h10: #cba8e4;
+  --good: #6fcf8a; --warn: #e8a64a; --bad: #ff7a59;
+}
+:root[data-look="baddie"][data-theme="dark"] {
+  --bg: #050506; --surface: #0e0e11; --surface-2: #17171c; --line: #26262d; --line-strong: #4a4c55;
+  --text: #f4f5f8; --text-2: #c8cbd3; --text-3: #9a9eaa;
+  --accent: #ff2bc2; --accent-soft: #3a0d2f; --bar: #ff2bc2; --bar-2: #7a1b61;
+  --accent-strong: #ff5ad0; --on-accent: #14020f; --sw-edge: transparent;
+  --h1: #490915; --h2: #570b1f; --h3: #690e2b; --h4: #7d113b; --h5: #92154f; --h6: #ac1a67; --h7: #ca1f85; --h8: #e023a1; --h9: #ff44ce; --h10: #ff8ae8;
+  --good: #4fe08a; --warn: #ffb347; --bad: #ff4d6a;
+}
+:root[data-look="bubblegum"][data-theme="dark"] {
+  --bg: #1c0717; --surface: #280b21; --surface-2: #34102b; --line: #4a1c3f; --line-strong: #6e3360;
+  --text: #fff0f8; --text-2: #f0c4dd; --text-3: #cc98b7;
+  --accent: #ff5cb8; --accent-soft: #4a1238; --bar: #ff5cb8; --bar-2: #892f65;
+  --accent-strong: #ff7cc6; --on-accent: #2a0520; --sw-edge: transparent;
+  --h1: #4c0b2f; --h2: #5a1038; --h3: #681543; --h4: #7a1c4f; --h5: #8d235e; --h6: #a22d6f; --h7: #bc3781; --h8: #dc469a; --h9: #fc63b9; --h10: #ff9dd5;
+  --good: #7fe3b0; --warn: #ffc95c; --bad: #ff7b7b;
+}
+:root[data-look="contrast"][data-theme="dark"] {
+  --bg: #000000; --surface: #000000; --surface-2: #1a1a1a; --line: #8a8a8a; --line-strong: #ffffff;
+  --text: #ffffff; --text-2: #eeeeee; --text-3: #d0d0d0;
+  --accent: #ffd60a; --accent-soft: #332b00; --bar: #ffd60a; --bar-2: #736005;
+  --accent-strong: #ffd60a; --on-accent: #000000; --sw-edge: transparent;
+  --h1: #221d01; --h2: #292302; --h3: #312a02; --h4: #3c3202; --h5: #473c03; --h6: #544603; --h7: #635304; --h8: #b29607; --h9: #d7b408; --h10: #ffda25;
+  --good: #5ff58a; --warn: #ffb84d; --bad: #ff8f8a;
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { accent-color: var(--accent); }  /* checkboxes, radios and sliders in the look's colour */
 body { display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
 a { color: var(--accent-strong); text-decoration: none; }
 /* keyboard focus: one ring everywhere (rows draw theirs inside, below) */
 :where(a, button, summary, select, input, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* on --accent-soft, muted text needs --text-2 to stay at 4.5:1 */
-.jobbar, .fchip, tr.sel, nav a.on, .list a.on, .drop.over { --text-3: var(--text-2); }
+.jobbar, .fchip, tr.sel, nav a.on, .list a.on, .drop.over, .wsync { --text-3: var(--text-2); }
 a:hover { text-decoration: underline; }
 h1, h2, h3 { margin: 0; line-height: 1.25; }
 h2 { font-size: 20px; margin-bottom: 4px; overflow-wrap: anywhere; }
@@ -73,6 +248,29 @@ header { position: sticky; top: 0; z-index: 20; background: var(--surface); bord
 /* the View menu: rows of real buttons (↑ ↓ between rows, ← → along one, Escape closes) */
 .viewmenu div.vrow { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 7px 14px; }
 .viewmenu .vrow > span { font-size: 12px; color: var(--text-2); }
+/* View → Theme's tiles (core.js lookHtml): each paints its look from --l0…--l5 (light) or --d0…--d5 (dark):
+   page, card, accent, hype 3, 6, 9 */
+.viewmenu div.looks { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.viewmenu .looks .lrow { display: flex; justify-content: center; gap: 6px; }
+.viewmenu .looks .lrow > .look { flex: 0 0 calc((100% - (var(--cols, 4) - 1) * 6px) / var(--cols, 4)); }
+.viewmenu .look { --p0: var(--l0); --p1: var(--l1); --p2: var(--l2); --p3: var(--l3); --p4: var(--l4); --p5: var(--l5);
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; padding: 0; border: 0; border-radius: 8px;
+  background: none; color: var(--text-2); font-size: 11px; line-height: 1.25; text-align: center; }
+.viewmenu .look:hover { background: none; color: var(--text); }
+.viewmenu .look.on { color: var(--text); font-weight: 600; }
+.viewmenu .look .pic { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 8px; gap: 3px; height: 40px; padding: 5px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: var(--p0); }
+.viewmenu .look:hover .pic { border-color: var(--text-3); }
+.viewmenu .look.on .pic { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.viewmenu .look .pic i { grid-column: 1 / -1; border-radius: 3px; background: linear-gradient(var(--p2), var(--p2)) 4px 50% / 55% 4px no-repeat, var(--p1);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p2) 18%, transparent); }
+.viewmenu .look .pic b { border-radius: 2px; background: var(--p3); }
+.viewmenu .look .pic b + b { background: var(--p4); }
+.viewmenu .look .pic b + b + b { background: var(--p5); }
+:root[data-theme="dark"] .viewmenu .look { --p0: var(--d0); --p1: var(--d1); --p2: var(--d2); --p3: var(--d3); --p4: var(--d4); --p5: var(--d5); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .viewmenu .look { --p0: var(--d0); --p1: var(--d1); --p2: var(--d2); --p3: var(--d3); --p4: var(--d4); --p5: var(--d5); }
+}
 .viewmenu div.vrow .note { font-size: 11px; color: var(--text-2); }
 .viewmenu div.seg-toggle { flex-wrap: wrap; border-radius: 8px; }
 .viewmenu .seg-toggle button { padding: 4px 10px; }
@@ -90,7 +288,7 @@ nav a:hover { background: var(--surface-2); text-decoration: none; }
 nav a.on { background: var(--accent-soft); color: var(--accent-strong); }
 .spacer { flex: 1; }
 select, input, button { font: inherit; color: inherit; }
-select, input[type=text], input[type=number], input[type=search] {
+select, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button]) {  /* every text-like field (url, datetime-local, none), same weight as input[type=text] */
   background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 8px; min-width: 0; }
 input[type=number] { width: 80px; }
 button { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
@@ -467,8 +665,8 @@ dialog.write label.inline { white-space: normal; }
 }
 label.approved { background: color-mix(in srgb, var(--good) 10%, transparent); border-radius: 6px; }
 .apgroup h4 { margin: 0 0 4px; font-size: 13px; }
-.fixbox { border-left: 3px solid #ffd23f; background: color-mix(in srgb, #ffd23f 9%, transparent); border-radius: 0 8px 8px 0; padding: 8px 10px; }
-.fixbox .fix { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, #ffd23f 25%, transparent); }
+.fixbox { border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); border-radius: 0 8px 8px 0; padding: 8px 10px; }
+.fixbox .fix { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--warn) 25%, transparent); }
 .fixbox .fix:last-child { border-bottom: 0; } .fixbox .fix > * { min-width: 0; } .fixbox .fix > input { flex: none; }  /* a long list of bars doesn't widen a phone's panel */
 #approve button.useas { font-size: 12px; padding: 1px 6px; }
 .usemenu { position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px;
@@ -590,7 +788,11 @@ details.fold .sub:first-child { margin-top: 0; }
 .wsync { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 12px 14px; margin: 4px 0 6px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); border-radius: var(--radius); }
 .wsync .ws-t { font-weight: 700; font-size: 15px; }
-.wsync .ws-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; } .wsync .chip { font-size: 11px; }
+.wsync .ws-chips { margin-top: 4px; font-size: 12px; color: var(--text-2); }  /* what the sync covers: plain words, not chips (they read as buttons) */
+.wsync .ws-lbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-right: 6px; }  /* as the sections' h4 */
+/* Upkeep: where things stand, under Sync everything's title */
+.wsync .ws-status { display: flex; gap: 2px 14px; flex-wrap: wrap; margin: 2px 0 4px; font-size: 12px; color: var(--text-2); }
+.wsync .ws-status b { color: var(--text); font-weight: 600; } .wsync .ws-status .wait b { color: var(--accent-strong); }
 .wsync .act { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
 .wsync .act button.mini { margin-left: 0; }
 .wsec { margin-top: 18px; }
@@ -600,9 +802,9 @@ details.fold > .wsec:first-of-type { margin-top: 4px; }
 .wsec-h .tail { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 .wsec-h .tail button.mini { margin-left: 0; }
 .wsec .step, .wsec .step:first-child { padding: 10px 0; }
-.info { display: inline-grid; place-items: center; width: 15px; height: 15px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--line-strong);
-  font: 700 10px/1 system-ui, -apple-system, sans-serif; color: var(--text-2); cursor: help; margin-left: 3px; vertical-align: 1px; }
-.info:hover { border-color: var(--text-3); color: var(--text); }
+.info { display: inline-grid; place-items: center; width: 15px; height: 15px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--accent-strong);
+  font: 700 10px/1 system-ui, -apple-system, sans-serif; color: var(--accent-strong); cursor: help; margin-left: 3px; vertical-align: 1px; }  /* accent: grey was easy to miss */
+.info:hover { background: var(--accent-soft); }
 @media (max-width: 760px) { .wsync { grid-template-columns: minmax(0, 1fr); } .wsync .act { justify-content: flex-start; } }
 .scale { display: grid; grid-template-columns: repeat(7, 1fr); position: relative; height: 26px; border-radius: 6px; overflow: hidden; }
 .scale div { height: 100%; }
@@ -761,7 +963,7 @@ nav .dot, .whydot { display: inline-block; width: 7px; height: 7px; border-radiu
 #setupnote li { display: flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; }
 #setupnote li + li::before { content: ""; width: 18px; height: 1px; margin: 0 8px; background: var(--line-strong); }
 #setupnote .ic { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1px solid var(--text-3); }
-#setupnote li.done .ic { background: var(--good); border-color: var(--good); color: var(--surface); }
+#setupnote li.done .ic { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }  /* the filled one stays the step you're on */
 #setupnote li.now { color: var(--text); font-weight: 600; }
 #setupnote li.now .ic { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 #setupnote .say { flex: 1 1 240px; min-width: 0; color: var(--text-2); text-align: right; }
@@ -790,8 +992,8 @@ nav .dot, .whydot { display: inline-block; width: 7px; height: 7px; border-radiu
 .parts-wait.failed::before { display: none; }
 .parts-wait[hidden] { display: none; }
 #dk-play.waiting { display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: progress; }
-#dk-play.waiting::before { content: ""; width: 11px; height: 11px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
-  border-top-color: #fff; animation: spin .8s linear infinite; }
+#dk-play.waiting::before { content: ""; width: 11px; height: 11px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor; animation: spin .8s linear infinite; }
 #loop-pads.listening button.lp { animation: breathe 1.6s ease-in-out infinite; }
 .counting::before { content: ""; display: inline-block; vertical-align: -2px; margin-right: 6px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -805,7 +1007,7 @@ pre.log { max-height: 280px; overflow: auto; font-family: var(--mono); font-size
 .step:last-child { border-bottom: 0; padding-bottom: 0; }
 .step .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700;
   border: 1.5px solid var(--line-strong); color: var(--text-3); }
-.step.done .ic { background: var(--good); border-color: var(--good); color: var(--on-accent); }
+.step.done .ic { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }  /* done in the look's accent */
 .step.todo .ic { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); }
 .step.blocked > div:nth-child(2), .step.blocked > div:nth-child(2) :is(.muted, b) { color: var(--text-3); }
 .step .st { font-weight: 600; }
