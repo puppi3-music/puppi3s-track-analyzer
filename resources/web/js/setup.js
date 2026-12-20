@@ -170,8 +170,16 @@ async function stemsDialog() {
     ${moves ? `<div style="margin-top:10px"><b>Stems to relink</b> <span class="small muted">(renamed to the name the track has now)</span></div><ul class="stems">${moves}</ul>` : ""}
     ${amb ? `<div style="margin-top:10px"><b>More than one track fits</b> <span class="small muted">(pick one, or leave it)</span></div><ul class="stems">${amb}</ul>` : ""}
     ${nothing ? `<div style="margin-top:10px"><b>Nothing to repair:</b> every stem Traktor made is where its track looks for it.</div>` : ""}
-    ${left ? `<div style="margin-top:10px"><b>Stems no track uses</b> <span class="small muted">(${plural(c.leftovers.length, "file")}; kept unless you tick them and send them to the Trash)</span></div><ul class="stems">${left}</ul>` : ""}`,
+    ${left ? `<div style="margin-top:10px"><b>Stems no track uses</b> <span class="small muted">(${plural(c.leftovers.length, "file")}; kept unless you tick them and send them to the Trash)</span></div><ul class="stems">${left}</ul>` : ""}
+    ${soundSection(c.sound)}
+    ${await makeSection(c.make)}`,
     `${nothing ? "" : `<button class="primary" data-go>Preview…</button>`}${left ? `<button data-trash-go disabled>Send to Trash…</button>` : ""}`);
+  makeWire(dlg, c.make);
+  dlg.querySelector("[data-snd-go]")?.addEventListener("click", async e => {
+    const b = e.target; b.disabled = true;
+    try { const j = await startJob("stems_sound", {}, false, closeOnRun(dlg)); if (j.error) throw new Error(j.error); dlg.close(); }
+    catch (x) { b.disabled = false; dlg.querySelector("[data-snd-msg]").innerHTML = `<span class="err">${esc(forPage(x.message))}</span>`; }
+  });
   const picks = () => [...dlg.querySelectorAll("[data-move]:checked")].map(b => b.dataset.move)
     .concat([...dlg.querySelectorAll('input[type="radio"]:checked')].map(b => b.value).filter(Boolean));
   const trash = () => [...dlg.querySelectorAll("[data-trash]:checked")].map(b => b.dataset.trash);
@@ -182,6 +190,114 @@ async function stemsDialog() {
   const reload = () => getSetup(true).then(route);
   go?.addEventListener("click", () => { const only = picks(); dlg.close(); writeDialog("stems_fix", { only }, reload); });
   bin?.addEventListener("click", () => { const only = trash(); dlg.close(); writeDialog("stems_trash", { only }); });
+}
+// How the stems sound (stemsmake.rs, `stems --sound`): each linked track's stem file listened to against the track,
+// kept per track until either file changes: fine, off Traktor's time of the track (a stem that drops its lead-in plays
+// late or early against the grid), or not matching it (made from another version). Only listed: remade where they
+// were made.
+function soundSection(S) {
+  if (!S) return "";
+  const APP = DJ();
+  const n = S.fine + S.off.length + S.unfit.length, all = n + S.unchecked;
+  if (!all) return "";
+  const row = (r, what) => `<li><span class="fname" title="${esc(r.path)}">${esc(r.file)}</span> <span class="small">${what}</span> <span class="small muted">· ${esc(r.maker)}</span></li>`;
+  const off = S.off.map(r => row(r, `${r.ms > 0 ? "late" : "early"} by ${Math.abs(r.ms).toFixed(1)} ms`)).join("");
+  const unfit = S.unfit.map(r => row(r, esc(r.why))).join("");
+  return `<div data-sound style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px"><b>How they sound</b>
+    <div class="small muted">Each stem file played against its track: does it line up on ${APP}'s grid, and is it made from this version of the track? Judged by the sound, not by file dates.</div>
+    <div style="margin-top:6px">${n ? `${S.fine} of ${plural(n, "stem")} checked ${S.fine === 1 ? "is" : "are"} fine.${S.unchecked ? ` <span class="muted">${S.unchecked} more not checked yet, or changed since.</span>` : ""}`
+      : `${plural(S.unchecked, "stem")} not checked yet.`}</div>
+    ${off ? `<div style="margin-top:6px"><b>Off the track's time</b> <span class="small muted">(the stems play against the grid this far out)</span></div><ul class="stems">${off}</ul>` : ""}
+    ${unfit ? `<div style="margin-top:6px"><b>Not matching the track</b> <span class="small muted">(made from another version of it?)</span></div><ul class="stems">${unfit}</ul>` : ""}
+    ${off || unfit ? `<div class="small muted">Remake them where they were made: NUO Stems' in NUO Stems; ${APP}'s own with Make stems for ${APP} below (also replace ${APP}'s own).</div>` : ""}
+    ${S.unchecked ? `<div style="margin-top:6px"><button data-snd-go data-tip="The app plays each stem file against its track and measures it: nothing for you to listen to, and nothing is changed">Check them all</button> <span class="small muted">about ${aboutTime(S.unchecked * 1.3)}, in the jobs tray; the app measures each, nothing is changed</span> <span class="small" data-snd-msg role="status"></span></div>` : ""}</div>`;
+}
+// Make stems for Traktor (stemsmake.rs, `stems --make`): our stem files where Traktor looks for each track's stems,
+// for the tracks without one; Traktor's own replaced when ticked (each original kept in "Stems backup" until Keep);
+// NUO Stems' and ours never touched. Made at the best quality there (Best+, else Best); a run of the next few tracks or
+// all of them, in the jobs tray: it waits while Traktor is open, and one undo takes it back.
+let MAKE_Q = [];
+async function makeSection(M) {
+  if (!M) return "";
+  const APP = DJ();
+  let st; try { st = await getSetup(); } catch (e) { st = null; }
+  MAKE_Q = (st?.stems_cache?.qualities || []).filter(q => q.key !== "traktor");
+  const first = (MAKE_Q.find(q => q.key === "best+" && q.ready) || MAKE_Q.find(q => q.key === "best" && q.ready))?.key;
+  const left = [M.nuo && `${M.nuo} by NUO Stems`, M.ours && `${M.ours} made here`, M.other && `${M.other} by another app`,
+    M.in_folders && `${M.in_folders} in ${APP}'s samples or recordings folders`].filter(Boolean);
+  const none = !M.fill && !M.traktor_own;
+  return `<div data-make style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px"><b>Make stems for ${APP}</b>
+    <div class="small muted">Stems made here, written where ${APP} looks for each track's stems: they load in a stem deck like its own.</div>
+    <div style="margin-top:6px">${M.fill ? `${plural(M.fill, "track")} ${M.fill === 1 ? "has" : "have"} no stem file.` : `Every track ${APP} has analysed has a stem file.`}
+      ${M.relink_first ? `<span class="small muted">(${plural(M.relink_first, "more")} only ${M.relink_first === 1 ? "needs its" : "need their"} stem relinked: above.)</span>` : ""}</div>
+    ${M.fill_tracks?.length ? `<ul class="stems">${M.fill_tracks.map(t => `<li><span class="fname" title="${esc(t.path)}">${esc(t.file)}</span></li>`).join("")}${M.fill > M.fill_tracks.length ? `<li class="small muted">and ${M.fill - M.fill_tracks.length} more</li>` : ""}</ul>` : ""}
+    ${M.traktor_own ? `<label class="inline" style="display:block;margin-top:4px"><input type="checkbox" data-mk-replace ${M.fill ? "" : "checked"}> also replace ${APP}'s own stems on ${plural(M.traktor_own, "track")}</label>
+      <div class="small muted" style="margin-left:1.6em">In a blind test ours scored 4.1 of 5, ${APP}'s own 1.9. Each original waits in "Stems backup" until you press Keep the new stems.</div>` : ""}
+    ${left.length ? `<div class="small muted" style="margin-top:4px">Left alone: ${left.join(", ")}.</div>` : ""}
+    ${M.kept ? `<div class="small" style="margin-top:4px">${plural(M.kept, "original")} from an earlier run ${M.kept === 1 ? "waits" : "wait"} in "Stems backup".</div>` : ""}
+    ${none ? "" : `<div style="margin-top:8px">Stems: ${MAKE_Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="mk-q" value="${esc(q.key)}" ${q.key === first ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="small muted">(${q.ready ? esc(q.model) : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ")}</div>
+    <div class="small" data-mk-note style="margin-top:4px"></div>
+    <div style="margin-top:8px">This run: <select data-mk-limit><option value="">all of them</option><option value="25">the next 25</option><option value="5">the next 5</option></select>
+      <button data-mk-go>Make stems</button> <span class="small" data-mk-msg role="status"></span></div>`}</div>`;
+}
+function makeWire(dlg, M) {
+  const APP = DJ();
+  const box = dlg.querySelector("[data-make]"); if (!box || !M) return;
+  const q = s => box.querySelector(s), go = q("[data-mk-go]"); if (!go) return;
+  const note = () => {
+    const k = box.querySelector('input[name="mk-q"]:checked')?.value, Q = MAKE_Q.find(x => x.key === k);
+    const n = M.fill + (q("[data-mk-replace]")?.checked ? M.traktor_own : 0), lim = +q("[data-mk-limit]").value || n, run = Math.min(n, lim);
+    const mins = n ? M.fill_minutes / Math.max(1, M.fill) * run : 0;  // the tracks without stems' average length
+    go.disabled = !Q || !run;
+    q("[data-mk-note]").innerHTML = !Q ? `<span class="err">Download SW or SubRoformer on the Setup tab, under "Stems on the GPU", first.</span>`
+      : `${plural(run, "track")}: about ${aboutTime(stemsSecs(mins, Q) + mins * 3)} and ${mega(mins * 12e6)}, track by track in the jobs tray. ${APP} can stay open while the stems are made; the files are written once it's closed.`
+        + (k === "fast" ? " <b>Fast stems are the roughest:</b> Best or Best+ are worth the wait for stems you play out." : "");
+  };
+  box.querySelectorAll("input, select").forEach(el => el.onchange = note);
+  note();
+  go.onclick = async () => {
+    const o = { quality: box.querySelector('input[name="mk-q"]:checked').value };
+    if (q("[data-mk-replace]")?.checked) o.replace = true;
+    if (q("[data-mk-limit]").value) o.limit = +q("[data-mk-limit]").value;
+    go.disabled = true; q("[data-mk-msg]").textContent = "Starting…";
+    try { const j = await startJob("tk_stems_make", o, false, closeOnRun(dlg)); if (j.error) throw new Error(j.error); dlg.close(); }
+    catch (e) { go.disabled = false; q("[data-mk-msg]").innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; }
+  };
+}
+// The same for one track, from its player (deck.js): stems for a track Traktor has none for, or (`better`) in place of
+// Traktor's own, its file kept in "Stems backup" until Keep the new stems
+async function makeForTraktorDialog(t, better) {
+  if (jobRunning()) return toast(`Wait for <b>${esc(JOB.job.label)}</b> to finish first.`);
+  let st; try { st = await getSetup(); } catch (e) { return toast(esc(e.message)); }
+  const Q = (st?.stems_cache?.qualities || []).filter(q => q.key !== "traktor");
+  const first = (Q.find(q => q.key === "best+" && q.ready) || Q.find(q => q.key === "best" && q.ready))?.key;
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
+  dlg.innerHTML = `<h3>${better ? "Better stems" : "Stems"} for Traktor: ${esc(t.title || t.path.split(/[\\/]/).pop())}</h3>
+    <p class="small">Made here and written where Traktor looks for this track's stems: a stem deck loads them like its own, on the track itself (no second entry).${better
+      ? ` Traktor's own stem file for it waits in "Stems backup" until you press <b>Keep the new stems</b> (Setup tab, Stem links in Traktor). In a blind test ours scored 4.1 of 5, Traktor's own 1.9.` : ""} One undo takes it back.</p>
+    <div>Stems: ${Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="mt-q" value="${esc(q.key)}" ${q.key === first ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}</label>`).join(" ")}</div>
+    <div class="small" data-note style="margin-top:6px"></div>
+    <div class="filters" style="margin-top:12px"><button class="primary" data-go>Make stems</button><button data-close>Cancel</button> <span class="small" data-msg role="status"></span></div>`;
+  const q = s => dlg.querySelector(s), go = q("[data-go]"), msg = q("[data-msg]");
+  dlg.addEventListener("close", () => dlg.remove());
+  q("[data-close]").onclick = () => dlg.close();
+  const note = () => {
+    const k = q('input[name="mt-q"]:checked')?.value, P = Q.find(x => x.key === k), mins = (t.duration_sec || 360) / 60;
+    go.disabled = !P;
+    q("[data-note]").innerHTML = !P ? `<span class="err">Download SW or SubRoformer on the Setup tab, under "Stems on the GPU", first.</span>`
+      : `About ${aboutTime(stemsSecs(mins, P) + mins * 3)}, in the jobs tray. Traktor can stay open while the stems are made; the file is written once it's closed.`
+        + (k === "fast" ? " <b>Fast stems are the roughest:</b> Best or Best+ are worth the wait for stems you play out." : "");
+  };
+  dlg.querySelectorAll('input[name="mt-q"]').forEach(el => el.onchange = note);
+  note();
+  go.onclick = async () => {
+    const o = { quality: q('input[name="mt-q"]:checked').value, paths: [t.path] };
+    if (better) o.replace = true;
+    go.disabled = true; msg.textContent = "Starting…";
+    try { const j = await startJob("tk_stems_make", o, false, closeOnRun(dlg)); if (j.error) throw new Error(j.error); dlg.close(); }
+    catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; }
+  };
+  dlg.showModal();
 }
 // The user's own stems model (gpu.rs, BS-RoFormer SW: no licence; Download SW fetches it from its uploader's page):
 // the one file it takes, dropped or chosen, copied to the server and built into a model there by a job, which deletes
@@ -573,49 +689,70 @@ async function pageSetup(main, at) {
       + jb("su-sc-all", "Make for all scanned tracks…", false, (!q0?.ready || !sc.tracks) && "disabled", "Download a stems model and scan your music first")
       + jb("su-sc-move", "Move folder…") + (SC.tracks ? jb("su-sc-clear", "Clear…") : ""));
   })();
-  // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview
-  const w = (id, title, body, extra = "", disabled, fields = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div>
+  // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview;
+  // `more` (the rest of what it does) waits behind an ⓘ, so each row reads in one line
+  const info = more => more ? ` <span class="info" tabindex="0" role="note" aria-label="${esc(more)}" data-tip="${esc(more)}">i</span>` : "";
+  const w = (id, title, body, extra = "", disabled, fields = "", more = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}${info(more)}</div></div>
     <div class="act">${act(id, fields, `${extra}<button id="${id}" ${disabled || ""}>Preview…</button>`)}</div></div>`;
-  const undo = (id, title, body, button) => `<div class="step"><div class="ic">↶</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div><div class="act"><button id="${id}">${button}</button></div></div>`;
+  // an undo sits in its section's header, as a small button; what it puts back is its tip
+  const undo = (id, label, tip) => `<button class="mini" id="${id}" data-tip="${esc(tip)}">${label}</button>`;
   const noScan = !sc.tracks && "disabled";
   const W = {
-    tag: w("wr-tag", "Genre tags in your files", `Writes each track's genre into the file's genre tag, for Lexicon, other players, and the next step. Not needed if you only want genres in ${APP}: tick "only in ${APP}" in the next step instead.
-        ${st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} changed so far; their original tags are saved.` : ""}`,
+    tag: w("wr-tag", "Genre tags in your files", `Writes each track's genre into the file, for Lexicon, other players and the next row.`,
         st.tags.tagged_files ? `<button id="wr-untag">Put original tags back…</button>` : "", noScan,
-        `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>`),
-    sync: w("wr-sync", `Sync everything into ${APP}`, `New and moved tracks, genres and colours, hype, approved cues, grid fixes, crates, saved loop samples and the stems you exported as DJ tools. A preview comes first: tick which steps to write. One undo for all of it. Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`,
-        "", (noScan || !LIB) && "disabled"),
-    copy: dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Everything ${OTHER} has: tracks ${APP} lacks, genres and colours (${OTHER}'s win where it has one; empty ones never erase), hot cues into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}, its playlists in a "From ${OTHER} (Track Analyzer)" folder, and its samples. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`,
-        "", !LIB && "disabled") : "",
-    traktor: w("wr-traktor", `Genres, colours and ${LISTS} in ${APP}`, `Puts the genre tags into ${APPLIB}, sets the predicted colour on tracks you haven't coloured (yours are never changed),
-        and adds a "Genres (Track Analyzer)" folder of ${LISTS}.`, "", (noScan || !LIB) && "disabled",
+        `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>`,
+        `Not needed if you only want genres in ${APP}: tick "only in ${APP}" on the next row instead.`),
+    copy: dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Tracks, genres, colours, hot cues, playlists and samples ${APP} lacks.`,
+        "", !LIB && "disabled", "",
+        `${OTHER}'s genres and colours win where it has one; empty ones never erase. Hot cues go into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}. Its playlists land in a "From ${OTHER} (Track Analyzer)" folder. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`) : "",
+    traktor: w("wr-traktor", `Genres, colours and ${LISTS} in ${APP}`, `Genre tags, colours for uncoloured tracks, and a "Genres (Track Analyzer)" folder of ${LISTS}.`,
+        "", (noScan || !LIB) && "disabled",
         `<label class="inline small"><input type="checkbox" id="wr-colours" ${SF.colours ? "checked" : ""}> colours too</label>
-         <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`),
-    hype: w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment${dj.app === "rekordbox" ? "" : " (an old Hype in Comment 2 is moved)"}, so you can sort and search by it in ${APP}.`,
-        `<button id="wr-hype-rm" ${LIB ? "" : "disabled"}>Take it out…</button>`, (!sc.hype || !LIB) && "disabled"),
-    capply: cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and gives the uncoloured ones their predicted colour${cm.model ? "" : " (from the starter scale)"}. Colours you set are never changed.`, "", !LIB && "disabled") : "",
-    recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "Recolours the few tracks whose colour clearly disagrees with how they sound (gap 2.5+ colours, confidence 75%+; the Colours tab lists them). Tracks you keep always are skipped.", "", !LIB && "disabled") : "",
-    syncUndo: st.sync_undo ? undo("wr-sync-undo", `Undo the last sync to ${APP}`, "Puts back every step of it at once.", "Undo sync…") : "",
-    copyUndo: st.copy_undo ? undo("wr-copy-undo", `Undo the last copy from ${OTHER}`, "Puts back every step of it at once.", "Undo copy…") : "",
-    stems: st.stems ? `<div class="step"><div class="ic">→</div><div><div class="st">Stem links in ${APP}</div><div class="small muted">Finds stems ${APP} lost track of (after a file's tags changed, its stem stays in the folder under the old name) and links them back, with a tick for each. Stem files are renamed, never deleted, unless you send ones no track uses to the Trash.</div></div>
+         <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`,
+        "Colours you set are never changed."),
+    hype: w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment, so you can sort and search by it.`,
+        `<button id="wr-hype-rm" ${LIB ? "" : "disabled"}>Take it out…</button>`, (!sc.hype || !LIB) && "disabled", "",
+        dj.app === "rekordbox" ? "" : "An old Hype in Comment 2 is moved."),
+    capply: cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and colours the uncoloured ones${cm.model ? "" : " (from the starter scale)"}.`, "", !LIB && "disabled", "",
+        "Colours you set are never changed.") : "",
+    recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "The few tracks whose colour clearly disagrees with how they sound.", "", !LIB && "disabled", "",
+        "Gap 2.5+ colours, confidence 75%+; the Colours tab lists them. Tracks you keep always are skipped.") : "",
+    stems: st.stems ? `<div class="step"><div class="ic">→</div><div><div class="st">Stem links in ${APP}</div><div class="small muted">Finds stems ${APP} lost track of and links them back, with a tick for each.${info(`After a file's tags change, its stem stays in the folder under the old name. Stem files are renamed, never deleted, unless you send ones no track uses to the Trash. It also makes stems for tracks without any, in ${APP}'s own place for them.`)}</div></div>
       <div class="act"><button id="wr-stems">Check and repair…</button></div></div>` : "",
-    stemsUndo: st.stems?.undo ? undo("wr-stems-undo", "Undo the stem repair", "Gives the stem files their old names back and puts the collection back as it was before.", "Undo repair…") : "",
-    undo: st.traktor_backup ? undo("wr-undo", `Undo the last change to ${APP}`, `Last backup: <span class="mono">${esc(st.traktor_backup)}</span>`, "Undo…") : "",
+    syncUndo: st.sync_undo ? undo("wr-sync-undo", "Undo the last sync…", "Puts back every step of the last sync at once.") : "",
+    copyUndo: st.copy_undo ? undo("wr-copy-undo", "Undo the last copy…", `Puts back every step of the last copy from ${OTHER} at once.`) : "",
+    stemsUndo: !st.stems?.undo ? "" : st.stems.undo_kind === "make"
+      ? undo("wr-stems-undo", "Undo the stems made…", `Deletes the stem files it made (one changed since is kept), moves ${APP}'s own back and clears the stems flags it set.`)
+      : undo("wr-stems-undo", "Undo the stem repair…", "Gives the stem files their old names back and puts the collection back as it was before."),
+    stemsKeep: st.stems?.kept ? undo("wr-stems-keep", "Keep the new stems…", `${st.stems.kept} of ${APP}'s own stem file${st.stems.kept === 1 ? "" : "s"} replaced by ours ${st.stems.kept === 1 ? "waits" : "wait"} in "Stems backup" in case you undo. Keeping the new stems deletes ${st.stems.kept === 1 ? "it" : "them"}.`) : "",
+    undo: st.traktor_backup ? undo("wr-undo", "Undo the last change…", `Puts ${APPLIB} back as it was before the last write. Last backup: ${st.traktor_backup}`) : "",
   };
-  // the old backups: in sight until the choice is made, if there are any to delete; then one of the other rows
+  // the old backups: in sight until the choice is made, if there are any to delete; then a row of the Backups section
   const bk = st.backups, bkAsk = bk && bk.keep == null && bk.spare > 0;
   const bkRow = !bk || (bk.keep == null && !bk.spare) ? ""
     : `<div class="step"><div class="ic">${bkAsk ? "○" : "✓"}</div><div><div class="st">Old backups of ${APPLIB}</div><div class="small muted">${bkAsk
         ? `${plural(bk.count, "backup")} from the analyzer ${bk.count === 1 ? "takes" : "take"} ${mega(bk.bytes)} in Traktor's folder. Undo only needs the newest. Choose how many to keep: nothing is deleted until you do.`
-        : `${bk.keep === "all" ? "Keeps all of them." : `Keeps the newest ${bk.keep} of each kind; every write deletes older ones.`} Now ${plural(bk.count, "backup")}, ${mega(bk.bytes)}.`}</div></div>
+        : `${bk.keep === "all" ? "Keeps all of them." : `Keeps the newest ${bk.keep} of each kind; every write deletes older ones.`}`}</div></div>
       <div class="act"><button id="wr-backups">${bkAsk ? "Tidy up…" : "Change…"}</button></div></div>`;
-  // Simple: only Sync everything and its undo; the other rows under "More ways to write", named in its line
-  const moreWrites = rows => {
-    const names = [...rows.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
-    return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary><div class="steps">${rows}</div></details>`;
+  // a section: a small heading, where it stands, its undo buttons on the right; left out when it has nothing
+  const sec = (title, state, tail, rows) => !rows && !tail ? "" : `<div class="wsec"><div class="wsec-h"><h4>${title}</h4>${state ? `<span class="small muted">${state}</span>` : ""}${tail ? `<span class="tail">${tail}</span>` : ""}</div>${rows ? `<div class="steps">${rows}</div>` : ""}</div>`;
+  // Sync everything on top, with what it covers: most of the sections below are its parts, one at a time
+  const syncBox = `<div class="wsync"><div><div class="ws-t">Sync everything into ${APP}</div>
+      <div class="small muted">Everything below in one go. A preview comes first: tick which steps to write. One undo for all of it.${info(`Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`)}</div>
+      <div class="ws-chips">${["New and moved tracks", "Genres", "Colours", "Hype", "Approved cues", "Grid fixes", "Crates", "Loop samples", "Stems as DJ tools"].map(c => `<span class="chip">${c}</span>`).join("")}</div></div>
+    <div class="act">${W.syncUndo}<button id="wr-sync" class="primary" ${(noScan || !LIB) ? "disabled" : ""}>Preview…</button></div></div>`;
+  const backups = sec("Backups", bk?.count ? `${plural(bk.count, "backup")}, ${mega(bk.bytes)}` : "", W.undo, bkRow);
+  const sections = sec("Genres", st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} tagged, original tags saved` : "", "", W.tag + W.traktor)
+    + sec("Colours", cm.model ? "Your own colour scale" : cm.starter ? "The starter scale" : "", "", W.capply + W.recolour)
+    + sec("Hype", sc.hype ? `${plural(sc.hype, "track")} with a hype score` : "", "", W.hype)
+    + sec("Stems", "", W.stemsUndo + W.stemsKeep, W.stems)
+    + sec(`From ${OTHER}`, "", W.copyUndo, W.copy);
+  // Simple: Sync everything (and the backups question, while it's open) in sight; the sections under "More ways to write", named in its line
+  const moreWrites = html => {
+    const names = [...html.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
+    return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary>${html}</details>`;
   };
-  const writes = simple ? `<div class="steps">${W.sync}${W.syncUndo}${bkAsk ? bkRow : ""}</div>${moreWrites(W.tag + W.copy + W.traktor + W.hype + W.capply + W.recolour + W.stems + W.copyUndo + W.stemsUndo + W.undo + (bkAsk ? "" : bkRow))}`
-    : `<div class="steps">${W.tag}${W.sync}${W.copy}${W.traktor}${W.hype}${W.capply}${W.recolour}${W.stems}${W.syncUndo}${W.copyUndo}${W.stemsUndo}${W.undo}${bkRow}</div>`;
+  const writes = simple ? `${syncBox}${bkAsk ? backups : ""}${moreWrites(sections + (bkAsk ? "" : backups))}` : syncBox + sections + backups;
   const intoApp = `<div class="card"><h3>Into your files and ${APP}</h3>
       <div class="note" style="margin:0 0 6px">Every change shows a preview first and nothing is written until you press Write. ${APPLIB} is backed up before each write, and you can undo it.</div>
       ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:8px 0">${untested}</div>` : ""}
@@ -803,9 +940,12 @@ async function pageSetup(main, at) {
   on("su-own-check", () => {
     const O = st.gpu.own;
     const what = `This makes sure ${O.name}'s stems come out the same on the GPU as on the CPU (a short test sound on each), so Best+ uses the GPU only when they're right, and times it for Make stems' estimates. Nothing in your library changes.`;
-    if (O.device === "CPU" || confirm(O.coreml_mb  // on the CPU it opens in seconds
-      ? `Check ${O.name} on this Mac?\n\n${what}\n\nThe first time, macOS compiles it for the GPU: about 4 minutes, up to 11 GB of memory, and ${mega(O.coreml_mb * 1e6)} on disk. After that it opens in seconds.`
-      : `Check ${O.name} on this computer?\n\n${what}\n\nComparing the GPU with the CPU takes up to 11 GB of memory, and a minute or more.`)) go("own_check", {});
+    // it compares the GPU with the CPU again even when that was done before (a GPU that failed then is tried again), so
+    // it always asks; only with the CPU chosen is there nothing to compare, and it opens in seconds
+    const again = "It compares them again even if it was checked before, so a GPU that failed then is tried again.";
+    if (st.gpu.choice === "cpu" || confirm(O.coreml_mb
+      ? `Check ${O.name} on this Mac?\n\n${what} ${again}\n\nComparing takes about 30 s and up to 8 GB of memory. The first time, macOS also compiles it for the GPU: about 4 minutes, up to 11 GB of memory, and ${mega(O.coreml_mb * 1e6)} on disk.`
+      : `Check ${O.name} on this computer?\n\n${what} ${again}\n\nComparing the GPU with the CPU takes up to 11 GB of memory, and a minute or more.`)) go("own_check", {});
   });
   on("su-own-remove", () => {
     const O = st.gpu.own;
@@ -870,6 +1010,7 @@ async function pageSetup(main, at) {
   on("wr-backups", () => backupsDialog(st.backups));
   on("wr-stems", stemsDialog);
   on("wr-stems-undo", () => writeDialog("stems_undo", {}, () => getSetup(true).then(route)));
+  on("wr-stems-keep", () => writeDialog("tk_stems_keep", {}, () => getSetup(true).then(route)));
   on("wr-sync", DO.sync);
   on("wr-sync-undo", () => writeDialog("sync_undo", {}, () => getSetup(true).then(route)));
   on("wr-copy", () => writeDialog("copy", {}, () => getSetup(true).then(route)));
