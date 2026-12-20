@@ -564,6 +564,7 @@ fn a_traktor_stem_file() {
         }
         n += l.len();
     }
+    drop(r); // closed: Windows won't delete an open file (the undo below)
     assert!((0..1024).contains(&(n - t.stereo.len() / 2)), "{n} vs {}", t.stereo.len() / 2);
 
     let sync = |more: &[&str]| {

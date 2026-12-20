@@ -394,6 +394,10 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   at the end, after the scan of new and changed files (7 minutes on a test collection where a sync tool had touched
   440 files' dates). What the scan reads is read first, and its refusal is returned then (`colorapply::run`). Checked by
   audit-sync's `locks` (the step's time).
+- **Undo last export on Windows** (2026-12-20, PR #98's Windows CI): a file the undo couldn't delete (open in
+  another app: Windows won't delete an open file; in the test, its own audio::Reader) was counted as "changed since
+  and kept" and dropped from the record, so no undo could take it back. It's said as "couldn't be deleted" now and stays
+  in the record for an undo again. Test: stems_export.rs `a_traktor_stem_file` closes its reader first.
 - **Bug check of Make stems for Traktor** (2026-12-20, 2.1 stems, before any release). Keep each:
   - a `stems --make` run that wrote nothing (stopped while waiting for Traktor, or every track skipped) saved an empty
     record over the last run's: that run's undo was lost, its originals left in `Stems backup/`. The record is saved

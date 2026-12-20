@@ -343,7 +343,8 @@ pub(super) fn last_run() -> Json {
 }
 
 /// `--undo`: the last run's files that are as it wrote them are deleted (a file changed since, or replaced by a later
-/// export, is kept), then the folders it made, once empty.
+/// export, is kept), then the folders it made, once empty. One that can't be deleted (open in another app: Windows
+/// won't delete an open file) stays in the record, so an undo again retries it.
 fn undo(dry: bool) -> Result<(), Error> {
     let mut runs = load_runs();
     let Some(last) = runs.pop() else {
@@ -351,6 +352,7 @@ fn undo(dry: bool) -> Result<(), Error> {
         return Ok(());
     };
     let (mut gone, mut kept, mut missing) = (0usize, 0usize, 0usize);
+    let mut busy: Vec<Json> = vec![];
     if let Some(Json::List(files)) = field(&last, "files") {
         for f in files {
             let Some(Json::Str(p)) = field(f, "path") else { continue };
@@ -361,7 +363,7 @@ fn undo(dry: bool) -> Result<(), Error> {
                     if dry || std::fs::remove_file(p).is_ok() {
                         gone += 1;
                     } else {
-                        kept += 1;
+                        busy.push(f.clone());
                     }
                 }
                 Ok(_) => kept += 1,
@@ -377,6 +379,15 @@ fn undo(dry: bool) -> Result<(), Error> {
                 dirs_gone += 1;
             }
         }
+        if !busy.is_empty() {
+            let mut left = last.clone();
+            if let Json::Object(o) = &mut left
+                && let Some((_, v)) = o.iter_mut().find(|(k, _)| k == "files")
+            {
+                *v = Json::List(busy.clone());
+            }
+            runs.push(left);
+        }
         save_runs(&runs)?;
     }
     let mut also = vec![];
@@ -385,6 +396,9 @@ fn undo(dry: bool) -> Result<(), Error> {
     }
     if missing > 0 {
         also.push(format!("{missing} already gone"));
+    }
+    if !busy.is_empty() {
+        also.push(format!("{} couldn't be deleted (open in another app?): undo again to retry", busy.len()));
     }
     if dirs_gone > 0 {
         also.push(format!("{dirs_gone} empty folder{} it made removed", if dirs_gone == 1 { "" } else { "s" }));
