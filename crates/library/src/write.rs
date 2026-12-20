@@ -542,7 +542,7 @@ pub fn tags_match(entry: &str, path: &str) -> bool {
 }
 
 /// `_stamp_key(stamp)`; a stamp Python's int() or unpacking would fail on goes back to Python.
-fn stamp_key(s: &str) -> Result<Vec<i128>> {
+pub fn stamp_key(s: &str) -> Result<Vec<i128>> {
     let bad = || Error::Unsupported("stamp".into());
     let parts: Vec<&str> = s.split(' ').collect();
     if parts.len() != 2 {
