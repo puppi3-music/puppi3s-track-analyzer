@@ -459,7 +459,7 @@ fn traktors(path: &Path) -> Option<Found> {
 /// The panel's player (/api/stems/info): the stems it plays (for_player's), their model and quality
 /// (`traktor` for Traktor's), who `made` them and when (`here`: made by a model of ours), and `lost` when they're
 /// Traktor's from a stem file Traktor itself no longer links to the track (its AUDIO_ID names another or none: the
-/// file was rewritten; Setup's Check and repair… links it back when its artist, title and length still match). `stems` null when it has none yet, with `traktor` true when Traktor has a stem file for it
+/// file was rewritten; Upkeep's Check and repair… links it back when its artist, title and length still match). `stems` null when it has none yet, with `traktor` true when Traktor has a stem file for it
 /// that isn't lined up yet (the player then asks `line_up_one`), or `unfit` why it can't be (found before; neither file
 /// changed), `several` the number of Traktor's stem files that could be its (Check and repair… asks which), or `gone`
 /// when Traktor flags it as having stems and there's no file for it. `waiting`: a `stems --make` run's, not in Traktor

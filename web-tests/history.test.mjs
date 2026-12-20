@@ -37,7 +37,7 @@ test("a track's last analysis, and what a new one changed", () => {
 });
 
 test("where to see what a job did", () => {
-  assert.equal(H.see("sync", true)[1], "#setup/changes");
+  assert.equal(H.see("sync", true)[1], "#upkeep/changes");
   assert.equal(H.see("grids_check", false)[1], "#tracks?q=grid:off");
   assert.equal(H.see("setup", false), null);
   assert.equal(H.see("update", true), null);

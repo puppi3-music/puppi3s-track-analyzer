@@ -501,7 +501,7 @@ pub(super) struct TkStems {
 pub(super) enum TkFound {
     /// the one its AUDIO_ID names: Traktor's own link
     Linked(PathBuf),
-    /// the one orphan with its artist, title and length: a link Traktor lost (Setup's Check and repair… links it back)
+    /// the one orphan with its artist, title and length: a link Traktor lost (Upkeep's Check and repair… links it back)
     Lost(PathBuf),
     /// more than one orphan fits (Check and repair… asks which)
     Several(usize),

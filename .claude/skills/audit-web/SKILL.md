@@ -73,6 +73,10 @@ Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rech
 - Fixed 2026-12-06 (docs/UX.md 17-15): terminal commands in errors the page shows (`forPage`; check every new `exit` message a
   page endpoint can give); Colours as two errors before any colours are learned; `route()` on a width change (Hype);
   form fields without an accessible name; small text under 4.5:1 on a highlighted row.
+- Themes sweep 2026-12-20 (8 looks × light/dark, every tab, panel, View menu, dialogs): every text ≥ 4.5:1; the only colours the same
+  in every look are meant to be (--c-* swatches, waveform, pads, loop orange, logo, Theme tiles). Fixed: `.fixbox` was a fixed yellow
+  (now --warn); url, datetime-local and type-less inputs kept the browser's box (the input rule is `input:not([type=checkbox], …)`,
+  one :not list so its weight stays (0,1,1)); heat cells at 55% were 4.47:1 in High contrast dark (now 50%). Disabled buttons ~3.3:1 (exempt).
 - Fixed 2026-12-06 (bug check before 2.0.0b1): covers drawn over the Tracks table's sticky head (`th` needs a z-index); a menu
   left on screen when its page was drawn anew, or its button needing two clicks (close menus with `closeMenus()`, never
   `.remove()`); a `//` comment that swallowed the statement after it (the panel's BPM ±); a long bar list widening a phone's panel.

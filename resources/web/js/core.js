@@ -2,7 +2,20 @@ const COLOURS = ["Red", "Orange", "Yellow", "Green", "Blue", "Violet", "Magenta"
 const DJ = () => S.libs?.app_name || "Traktor";  // the DJ app chosen on the Setup tab
 const S = { lib: "native", libs: null, tracks: {}, trackSort: { key: "track", dir: 1 }, page: "overview" };
 try { S.lib = localStorage.getItem("ta-lib") || "native"; } catch (e) {}
-try { const t = localStorage.getItem("ta-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+try { const t = localStorage.getItem("ta-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}  // the mode: light, dark or (none) the system's
+// View → Theme (style.css' blocks): none picked, or one this version doesn't know, is Midnight
+// [id, name, light swatch, dark swatch]: the swatch is the look's --bg --surface --bar --h3 --h6 --h9 (copied from style.css)
+const LOOKS = [
+  ["midnight", "Midnight", "#eef1f8 #f8f9fd #5560e0 #babff2 #7e87e8 #454eb7", "#0a0f1e #111830 #8b96ff #2f3367 #4a51a2 #8691ff"],
+  ["graphite", "Graphite", "#f6f6f4 #fcfcfb #2a78d6 #c3d7f0 #6699da #1f61b8", "#111110 #1a1a19 #3987e5 #20395c #2f63a4 #5b9ef0"],
+  ["puppi3", "Puppi3", "#fff6ee #ffffff #ff1a75 #f4b5da #c973d1 #6f3fb3", "#140c1f #1d1330 #ff1a75 #622144 #894483 #b981ef"],
+  ["studio", "Studio", "#f4f0e8 #fbf9f4 #0f8a80 #99cdc9 #3da098 #0b645d", "#161412 #1f1c19 #3cbfb3 #11413d #1b655e #42b7ac"],
+  ["goth", "Goth Girl", "#f3eff1 #fbf9fa #a3123f #deb7c8 #b478a7 #7e3f94", "#0c0a0d #151116 #d6335f #631739 #912f7f #b981d0"],
+  ["baddie", "Goth Baddie", "#ebecef #f9f9fb #d4009b #eeaec2 #df5a9c #ac0275", "#050506 #0e0e11 #ff2bc2 #690e2b #ac1a67 #ff44ce"],
+  ["bubblegum", "Bubblegum", "#fdeef6 #ffffff #e0218a #fab1d8 #e561ac #aa156c", "#1c0717 #280b21 #ff5cb8 #681543 #a22d6f #fc63b9"],
+  ["contrast", "High contrast", "#ffffff #ffffff #0040c0 #c1d1f0 #86a4e1 #0037a6", "#000000 #000000 #ffd60a #312a02 #544603 #d7b408"],
+];
+try { const p = localStorage.getItem("ta-look"); if (LOOKS.some(([id]) => id === p)) document.documentElement.dataset.look = p; } catch (e) {}
 
 // ---------- helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -79,6 +92,7 @@ const guessMark = () => `<span class="guess" data-tip="${GUESS_TIP()}">?</span>`
 if (SNAP) {
   $("#mode").innerHTML = `· snapshot<span class="snapdate"> of ${esc(SNAP.made)}</span>`; $("#mode").dataset.tip = `A snapshot of ${SNAP.made}: it can't change anything`;
   document.querySelector('#nav a[href="#files"]').remove();
+  document.querySelector('#nav a[href="#upkeep"]').remove();
   document.querySelector('#nav a[href="#setup"]').remove();
   document.querySelector("footer [data-guide]").href = "https://puppi3-music.github.io/puppi3s-track-analyzer/";  // no server behind it
 } else { $("#mode").textContent = "· local"; $("#mode").className = "local"; }
@@ -367,12 +381,18 @@ document.addEventListener("mousemove", e => {
 
 // ---------- header (docs/UX.md L2) ----------
 // One row: the name, the tabs, the Tracks search and View. View holds what the page shows (a tempo view), Simple /
-// Full, the Tracks rows (A9), cover art (L4), the theme, Export snapshot and the key list: rows of real buttons, ↑ ↓ between rows,
+// Full, the Tracks rows (A9), cover art (L4), the theme and light/dark, Export snapshot and the key list: rows of real buttons, ↑ ↓ between rows,
 // ← → along one, Escape closes. When the row would wrap, fitHeader() folds the name to the logo (.tight).
 function setTheme(t) {  // "" follows the system
   const root = document.documentElement;
   if (t) root.dataset.theme = t; else delete root.dataset.theme;
   try { if (t) localStorage.setItem("ta-theme", t); else localStorage.removeItem("ta-theme"); } catch (e) {}
+  viewFill();
+}
+function setLook(p) {  // kept even when it's the default, so a later default doesn't move it
+  if (!LOOKS.some(([id]) => id === p)) return;
+  document.documentElement.dataset.look = p;
+  try { localStorage.setItem("ta-look", p); } catch (e) {}
   viewFill();
 }
 function setLib(id) {
@@ -400,6 +420,22 @@ function setKeynote(v) {  // View → Keys: how the page names keys (query.js); 
   viewFill(); route(); if (openWant) reopen(openWant);
 }
 let viewMenu = null;
+// View → Theme: a tile per look, a small picture of it in the mode now showing (style.css .looks swaps --l* for --d*).
+// Rows as even as they go, at most 4 a row, the longer rows first (8 → 4 4, 9 → 3 3 3, 10 → 4 3 3, 17 → 4 4 3 3 3)
+function lookRows(n) {
+  const rows = Math.ceil(n / 4), each = Math.floor(n / rows);
+  return Array.from({ length: rows }, (_, i) => each + (i < n % rows ? 1 : 0));
+}
+// each row its own centred strip; a tile is one column of the longest row wide, so a shorter row centres under it
+function lookHtml(on) {
+  const sizes = lookRows(LOOKS.length), tile = ([id, name, l, d]) => {
+    const v = [...l.split(" ").map((c, i) => `--l${i}: ${c}`), ...d.split(" ").map((c, i) => `--d${i}: ${c}`)].join("; ");
+    return `<button role="menuitemradio" aria-checked="${id === on}" class="look${id === on ? " on" : ""}" data-look="${id}" style="${v}"><span class="pic" aria-hidden="true"><i></i><b></b><b></b><b></b></span>${esc(name)}</button>`;
+  };
+  let at = 0;
+  return `<div class="vrow" role="group" aria-label="Theme"><span aria-hidden="true">Theme</span><div class="looks" style="--cols: ${sizes[0] || 1}">${sizes.map(k =>
+    `<div class="lrow">${LOOKS.slice(at, at += k).map(tile).join("")}</div>`).join("")}</div></div>`;
+}
 function viewHtml() {
   const L = S.libs, seg = (key, label, opts, on, note = "") => `<div class="vrow" role="group" aria-label="${label}"><span aria-hidden="true">${label}</span>
     <div class="seg-toggle">${opts.map(([v, text]) => `<button role="menuitemradio" aria-checked="${v === on}" class="${v === on ? "on" : ""}" data-${key}="${esc(v)}">${text}</button>`).join("")}</div>${note ? `<div class="note">${note}</div>` : ""}</div>`;
@@ -409,7 +445,8 @@ function viewHtml() {
     + seg("rows", "Track rows", [["comfortable", "Comfortable"], ["compact", "Compact"]], ROWS, "Compact: one line a track; the rest shows on hover.")
     + seg("keynote", "Keys", Object.entries(KEYNOTES), KEYNOTE, `${["8A", "1m", "Am"].join(", ")}: the wheel and every key on the page. Typing a key takes any of them.`)
     + seg("art", "Cover art", [["on", "Show"], ["off", "Hide"]], COVERS ? "on" : "off")
-    + seg("theme", "Theme", [["", "System"], ["light", "Light"], ["dark", "Dark"]], document.documentElement.dataset.theme || "")
+    + lookHtml(document.documentElement.dataset.look || "midnight")
+    + seg("theme", "Light or dark", [["", "System"], ["light", "Light"], ["dark", "Dark"]], document.documentElement.dataset.theme || "")
     + `<div class="sep" role="separator"></div>`
     + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/export" download>Export snapshot<span class="small muted">every tab in one HTML file</span></a>`)
     + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/guide/" target="_blank" rel="noopener">Guide<span class="small muted">how to do each thing</span></a>`)
@@ -451,7 +488,7 @@ document.addEventListener("click", e => {
   const m = e.target.closest(".viewmenu"); if (!m) return;
   const b = e.target.closest("button, a"); if (!b) return;
   const d = b.dataset;
-  if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("art" in d) setCovers(d.art === "on"); else if ("keynote" in d) setKeynote(d.keynote); else if ("theme" in d) setTheme(d.theme);
+  if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("art" in d) setCovers(d.art === "on"); else if ("keynote" in d) setKeynote(d.keynote); else if ("theme" in d) setTheme(d.theme); else if ("look" in d) setLook(d.look);
   else viewClose();  // Export downloads; Keyboard keys opens its list (the click goes on to its handler)
 });
 document.addEventListener("keydown", e => {  // before the page-wide keys: none of them acts in the menu
@@ -527,7 +564,7 @@ $("#tabmore").addEventListener("click", e => {
 // panel follows), ? shows the list of keys. The rows' own keys are on the Tracks table (tracks.js), the panel's in
 // deck.js. None acts while typing in a field, over a dialog, or with ⌘ / Ctrl / Alt held (the browser's own).
 // The list's switch turns these off ("ta-keys" = "off"); the rows' and the panel's keys stay.
-const GO_KEYS = { KeyO: "overview", KeyT: "tracks", KeyH: "hype", KeyC: "colours", KeyV: "tempo", KeyM: "mixes", KeyF: "files", KeyS: "setup" };
+const GO_KEYS = { KeyO: "overview", KeyT: "tracks", KeyH: "hype", KeyC: "colours", KeyV: "tempo", KeyM: "mixes", KeyF: "files", KeyU: "upkeep", KeyS: "setup" };
 let keysOn = true;
 try { keysOn = localStorage.getItem("ta-keys") !== "off"; } catch (e) {}
 let gAt = 0;  // when G was pressed: the next key within 1.5 s picks the tab
@@ -547,7 +584,7 @@ document.addEventListener("keydown", e => {
   else if ((e.code === "KeyJ" || e.code === "KeyK") && !e.shiftKey && stepRow(e.code === "KeyJ" ? 1 : -1)) e.preventDefault();
 });
 function goTab(page) {
-  if (SNAP && (page === "files" || page === "setup")) return;  // a snapshot has neither
+  if (SNAP && (page === "files" || page === "upkeep" || page === "setup")) return;  // a snapshot has neither
   if (location.hash.slice(1).split(/[/?]/)[0] !== page) location.hash = "#" + page;
 }
 function focusSearch() { if (S.page !== "tracks") return openPalette(); $("#q").focus(); $("#q").select(); }  // the header's field: Tracks' filter there, the palette elsewhere
@@ -570,8 +607,8 @@ function stepRow(dir, start) {  // from this track (the panel's ‹ ›), else t
   return true;
 }
 const KEY_LIST = () => [
-  ["Anywhere", [[[MAC ? "⌘" : "Ctrl", "K"], SNAP ? "Find a track or a tab" : "Find anything: tracks, tabs, saved views, things to do"], [["/"], "The search at the top: Tracks' filter there, the same as above elsewhere"], [["G", "then", "O", "T", "H", "C", "V", "M", ...(SNAP ? [] : SIMPLE() ? ["S"] : ["F", "S"])],
-    `Go to a tab by its letter: Overview, Tracks, Hype, Colours, Tempo view (V), Mixes${SNAP ? "" : SIMPLE() ? ", Setup" : ", Files, Setup"}`], [["?"], "This list"]]],
+  ["Anywhere", [[[MAC ? "⌘" : "Ctrl", "K"], SNAP ? "Find a track or a tab" : "Find anything: tracks, tabs, saved views, things to do"], [["/"], "The search at the top: Tracks' filter there, the same as above elsewhere"], [["G", "then", "O", "T", "H", "C", "V", "M", ...(SNAP ? [] : SIMPLE() ? ["U", "S"] : ["F", "U", "S"])],
+    `Go to a tab by its letter: Overview, Tracks, Hype, Colours, Tempo view (V), Mixes${SNAP ? "" : SIMPLE() ? ", Upkeep, Setup" : ", Files, Upkeep, Setup"}`], [["?"], "This list"]]],
   ["A list of tracks", [[["J", "K"], "Next / previous track (with the panel open, it follows; its ‹ › do the same)"], [["↓", "↑"], "The same, on the Tracks tab"],
     [["Page Up", "Page Down", "Home", "End"], "A screen up or down, the first or last (Tracks)"], [["Enter"], "Open the track's panel"], ...(SNAP ? [] : [[["X"], "Tick the track (Tracks)"],
     [[MAC ? "⌘ click" : "Ctrl click"], "Tick a track without opening it (Tracks, Colours)"], [["Shift click"], "Tick every track from the last one clicked"]])]],

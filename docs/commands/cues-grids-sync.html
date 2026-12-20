@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cues, grids and sync · Command reference · Puppi3's Track Analyzer</title>
 <link rel="stylesheet" href="ref.css">
-<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); } catch (e) {} })(document.documentElement);</script>
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); var p = localStorage.getItem('ta-look'); if (p) d.setAttribute('data-look', p); } catch (e) {} })(document.documentElement);</script>
 </head>
 <body>
 <header class="gbar"><div class="gbar-in">
@@ -60,7 +60,7 @@
   <li>Everything that writes makes a backup first and has <code>--dry-run</code> and an undo.</li>
   <li><code>stems</code> is for Traktor 4 only (Mac and Windows). Its check is fine with Traktor open; <code>--fix</code> and <code>--undo</code> refuse while it runs.</li>
 </ul>
-<p>On the web page, all of this lives on the Setup tab (<b>Your cue points</b>, <b>Check the beat grids</b>, <b>Sync everything into …</b>, <b>Stem links in Traktor</b>) and in each track's panel. The guide's <a href="../GUIDE.html#cues">Cue points like mine</a>, <a href="../GUIDE.html#grids">Beat grids that sit on the kicks</a>, <a href="../GUIDE.html#sync">Everything into my DJ app in one go</a> and <a href="../GUIDE.html#stems">Traktor lost my stems</a> walk through it.</p>
+<p>On the web page, all of this lives on the Setup tab (<b>Your cue points</b>, <b>Check the beat grids</b>), the Upkeep tab (<b>Sync everything into …</b>, <b>Stem links in Traktor</b>) and in each track's panel. The guide's <a href="../GUIDE.html#cues">Cue points like mine</a>, <a href="../GUIDE.html#grids">Beat grids that sit on the kicks</a>, <a href="../GUIDE.html#sync">Everything into my DJ app in one go</a> and <a href="../GUIDE.html#stems">Traktor lost my stems</a> walk through it.</p>
 
 <h2 id="cues-train"><code>cues train</code></h2>
 <p>Learns from the tracks you cued yourself which bars you cue and where you put your mix loop, and how long you make your loops.</p>
@@ -285,7 +285,7 @@ dj-track-analyzer sync --undo</pre></div>
 <ul class="facts">
   <li class="stop"><b>Quit Traktor</b> for <code>--fix</code> and <code>--undo</code> (not for the check or <code>--dry-run</code>); <code>--make</code> waits for it to quit before it writes</li>
   <li><b>Changes:</b> <code>--fix</code>: stem file names and the tracks' stems flag in collection.nml (backup first); <code>--trash</code>: sends stem files to the Trash; <code>--make</code>: stem files in Traktor's stems folder and their stems flag (backup first; Traktor's own replaced only with <code>--replace-traktors</code>, kept in <code>Stems backup</code>); <code>--keep</code>: deletes those originals; <code>--sound</code>: nothing</li>
-  <li><b>Undo:</b> <code>stems --undo</code> takes back the last fix or the last <code>--make</code>, or <b>Undo the stem repair…</b> / <b>Undo the stems made…</b> in the Setup tab's <b>Stems</b> heading; stems sent to the Trash: put them back from there</li>
+  <li><b>Undo:</b> <code>stems --undo</code> takes back the last fix or the last <code>--make</code>, or <b>Undo the stem repair…</b> / <b>Undo the stems made…</b> in the Upkeep tab's <b>Stems</b> heading; stems sent to the Trash: put them back from there</li>
   <li><b>Needs:</b> Traktor's stems folder (its setting, found by itself)</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer stems
@@ -307,7 +307,7 @@ dj-track-analyzer stems --sound</pre></div>
   <li><code>--make</code> writes a stem file made here (AAC 320: the track and its drums, bass, other and vocals, lined up to Traktor's time of the track) for each track with no stem file, at the name Traktor looks for, and sets its stems flag. Tracks: the files given, <code>--playlist</code>, else the whole collection; <code>--limit</code> per run. Traktor hasn't analysed a track yet: it has no stem name, load it once in Traktor. Tracks in Traktor's samples and recordings folders are left out, unless named on their own as files. Stems not made yet are made first (as <a href="library.html#stems-cache">stems-cache --make</a>); the stem files and flags are written only while Traktor is closed. <code>--replace-traktors</code> also replaces the stem files Traktor made itself (each original moved to <code>Stems backup</code> beside its stems folder). NUO Stems' and this app's are never replaced. A stem that only needs relinking is left to <code>--fix</code>.</li>
   <li><code>--undo</code> after <code>--make</code> deletes the files it made (one changed since is kept), moves the originals back, and clears only the stems flags it set: it doesn't put an old collection.nml back. Only the last run; <code>--keep</code> deletes the originals in <code>Stems backup</code> (the last run's undo with them, if it replaced any).</li>
   <li><code>--sound</code> lines each track's stem file up with the track by its sound and lists the ones off Traktor's time of the track (in ms: a stem that left an MP3's lead-in out plays about 50 ms early against the grid) and the ones that don't match it (made from another version). Kept per track until the track's audio or its stem file changes, so it measures only what's new; about a second a track. Nothing is changed.</li>
-  <li>On the web page: <b>Stem links in Traktor → Check and repair…</b> on the Setup tab, with a tick per stem (clear moves ticked, the rest left), <b>Send to Trash…</b> for left-over ones you tick, <b>How they sound</b> (<b>Check them all</b>) and <b>Make stems for Traktor</b>.</li>
+  <li>On the web page: <b>Stem links in Traktor → Check and repair…</b> on the Upkeep tab, with a tick per stem (clear moves ticked, the rest left), <b>Send to Trash…</b> for left-over ones you tick, <b>How they sound</b> (<b>Check them all</b>) and <b>Make stems for Traktor</b>.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>

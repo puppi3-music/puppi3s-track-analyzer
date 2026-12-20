@@ -170,6 +170,7 @@ pub fn libraries(_: &Ctx, _: &Query) -> J {
 /// The header's file-times warning: Traktor tracks whose file a sync tool (Syncthing) touched since Traktor read it,
 /// so a deck load re-reads its tags and brings back the file's genre and comment; and, with a tempo view loaded,
 /// tracks that already lost the view's values that way. What `traktor --restamp` would fix (its preview, no write).
+/// `why`: how many of `moved` by reason, `tracks`: the first 30 ({name, why}; `tt::RestampPass::stamped_tracks`).
 pub fn restamp_status(_: &Ctx, _: &Query) -> J {
     let none = || Ok(obj(vec![("moved", Json::Int(0)), ("view_back", Json::Int(0))]));
     if tk::app()? != "traktor" {
@@ -179,7 +180,12 @@ pub fn restamp_status(_: &Ctx, _: &Query) -> J {
     let text = library::traktor::read_text(&path)?;
     let p = super::restamp_text(&path, &text)?;
     let view = tk::tempo_view_in(&path)?.and_then(|st| jget(&st, "bpm").cloned()).unwrap_or(Json::Null);
+    let count = |why: &str| Json::Int(p.stamped_tracks.iter().filter(|t| t.1 == why).count() as i64);
+    let tracks = p.stamped_tracks.iter().take(30)
+        .map(|(name, why)| obj(vec![("name", Json::Str(name.clone())), ("why", Json::Str((*why).into()))])).collect();
     Ok(obj(vec![("moved", Json::Int(p.stamped)), ("view_back", Json::Int(p.view_back.len() as i64)),
+                ("why", obj(vec![("file", count("file")), ("traktor", count("traktor")), ("none", count("none"))])),
+                ("tracks", Json::List(tracks)),
                 ("examples", Json::List(p.view_back.iter().take(3).cloned().map(Json::Str).collect())), ("view", view)]))
 }
 
@@ -2392,6 +2398,12 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     let app = tk::app()?;
     st.push(("sync_undo".into(), Json::Bool(super::sync_undoable(&home.join(super::SYNC_LAST), &app))));
     st.push(("copy_undo".into(), Json::Bool(super::sync_undoable(&home.join(super::COPY_LAST), &app))));
+    // when the last sync into this DJ app wrote (its record's time; none after its undo): Upkeep's "Last synced"
+    let last = home.join(super::SYNC_LAST);
+    let last_sync = library::jobs::sync_record_of(&last.display().to_string(), &app).unwrap_or(false)
+        .then(|| std::fs::metadata(&last).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok())
+        .flatten().map_or(Json::Null, |d| s(crate::web::local_stamp(d.as_secs() as i64)));
+    st.push(("last_sync".into(), last_sync));
     st.push(("models".into(), obj(vec![("ready", Json::Bool(models_present() && super::tflib::found())), ("maest", Json::Bool(maest_present())),
                                        ("folder", s(models_dir().display().to_string()))])));
     let tools = ["ffmpeg", "rubberband"];

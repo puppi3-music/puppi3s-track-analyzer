@@ -86,7 +86,7 @@ function stemsUi() {
   const L = STEMS.list, row = box.closest(".padrow");
   row.hidden = L === null || !STEMS.can;
   if (row.hidden) return;
-  const I = STEMS.info || {}, repair = `<button class="mini" data-repair data-tip="Setup's Stem links in Traktor: links Traktor's stems back to their tracks">Check and repair…</button>`;
+  const I = STEMS.info || {}, repair = `<button class="mini" data-repair data-tip="Upkeep's Stem links in Traktor: links Traktor's stems back to their tracks">Check and repair…</button>`;
   const make = `<button class="mini" id="dk-mktk" data-tip="Stems made here, written where Traktor looks for this track's stems">Make stems for Traktor…</button>`;
   if (I.app === "rekordbox") {  // Rekordbox splits a track live on the deck and reads no stem file: nothing of ours to play
     box.innerHTML = `<span class="dim small">Rekordbox makes its stems live on the deck. For an acapella or instrumental as a track of its own: Export stems… → DJ tools.</span>`;
@@ -231,7 +231,7 @@ function deckAttach(c, box) {
   box.querySelector("#dk-stems")?.addEventListener("click", e => {
     const mk = e.target.closest("#dk-mktk, #dk-better");
     if (mk) return makeForTraktorDialog({ path: DECK.path, title: DECK.c?.title || DECK.c?.filename, duration_sec: DECK.box?._wave?.dur }, mk.id === "dk-better");
-    if (e.target.closest("[data-repair]")) { location.hash = "#setup/stemlinks"; return; }
+    if (e.target.closest("[data-repair]")) { location.hash = "#upkeep/stemlinks"; return; }
     const on = e.target.closest("[data-stem]"), solo = e.target.closest("[data-solo]");
     if (!on && !solo) return;
     if (on) { const n = on.dataset.stem; STEMS.solo = null; if (STEMS.off.has(n)) STEMS.off.delete(n); else STEMS.off.add(n); }

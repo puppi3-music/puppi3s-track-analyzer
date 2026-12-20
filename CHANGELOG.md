@@ -42,7 +42,7 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
 - **DJ tools into your DJ app:** Sync everything has a new **Stems** step. It adds the DJ tools to Traktor or Rekordbox
   in a "Track Analyzer stems" playlist, with their track's BPM and key, and in Traktor its beat grid, locked. As with
   every sync, there's a preview, a backup and one undo.
-- **Stems Traktor lost track of:** on the Setup tab, **Stem links in Traktor → Check and repair…** links Traktor 4's
+- **Stems Traktor lost track of:** on the Upkeep tab, **Stem links in Traktor → Check and repair…** links Traktor 4's
   generated stems back to their tracks after it lost them, with a preview, a backup and an undo (`stems --fix`).
 - **Better stems for Traktor:** the same dialog's **Make stems for Traktor** writes stems made here where Traktor 4
   looks for each track's own, so a stem deck plays them as if Traktor had made them: for tracks with none, and when you
@@ -63,9 +63,8 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
   or its path. Once it's analysed, the files show with the mix.
 - Fixed: a loop at the very start of an MP3 (within its first 50 ms) was cut up to 51 ms late, in the player and in a
   saved loop. It starts where your DJ app starts it now.
-- The Setup tab's **Into your files** card has sections: **Sync everything** on top with the parts it covers, then
-  Genres, Colours, Hype, Stems, From Rekordbox and Backups, each with its undo buttons in its heading. Rows say what
-  they do in one line; the **i** beside each has the rest.
+- On the Upkeep tab, **Fix and tidy** has a **Stems** section: **Stem links in Traktor**, with its undo and **Keep the
+  new stems** in its heading. **Sync everything** covers the DJ tools too.
 - Fixed: with a tempo view loaded, **Colour new and uncoloured tracks** (`colors apply`) refused only after scanning for
   new and changed files, which can take minutes. It says so at once.
 

@@ -764,7 +764,7 @@ DJ tools in the DJ app.
   originals moved back, and only the flags that run set cleared (`library::stems::clear_has_stems`) where the stem
   file is gone, with a new backup. It doesn't put an old collection.nml back, so nothing Traktor saved since is lost.
   Only the last run: earlier runs' originals stay in the backup until Keep.
-- **Keep** (`stems --keep`, Setup's "Keep the new stems", job `tk_stems_keep`): deletes every original in
+- **Keep** (`stems --keep`, Upkeep's "Keep the new stems", job `tk_stems_keep`): deletes every original in
   `Stems backup/`; the last run's undo goes with it when that run replaced any.
 - **The maker tag** records the track's full AUDIO_ID (`traktorAudioId`), for 5-4's check.
 - Tests: `crates/app/tests/stems_export.rs` `stems_made_for_traktor` (counts, refusal of --quality traktor, fill +

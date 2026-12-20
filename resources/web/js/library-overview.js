@@ -27,7 +27,17 @@ async function stampNote() {
   n.hidden = !(d.moved + d.view_back) || gone;
   if (n.hidden) return;
   const tracks = k => `${k} track${k > 1 ? "s" : ""}`;
-  n.innerHTML = (d.moved ? `<b>Traktor will read the tags of ${tracks(d.moved)} again when you load ${d.moved > 1 ? "them" : "it"} into a deck</b>: something such as Syncthing touched ${d.moved > 1 ? "their files" : "its file"} since. The file's own genre and comment then come back${d.view ? `, and the track leaves the ${esc(d.view)} BPM view's genre Smartlists` : " over the ones the analyzer wrote"}.` : "")
+  // why each is counted (webread.rs restamp_status): the file's time is later (a sync tool touched it), Traktor's
+  // date is later (Traktor changed the entry, the file untouched), or the entry has no date
+  const why = d.why || {file: d.moved, traktor: 0, none: 0}, list = d.tracks || [];
+  const names = w => {
+    const got = list.filter(t => t.why === w).map(t => esc(t.name.replace(/\.[^.]+$/, "")));
+    return got.length ? ` (${got.slice(0, 3).join("; ")}${why[w] > Math.min(got.length, 3) ? "; …" : ""})` : "";
+  };
+  const one = k => k === 1;
+  n.innerHTML = (why.file ? `<b>Traktor will read the tags of ${tracks(why.file)} again when you load ${one(why.file) ? "it" : "them"} into a deck</b>${names("file")}: something such as Syncthing touched ${one(why.file) ? "its file" : "their files"} since. The file's own genre and comment then come back${d.view ? `, and the track leaves the ${esc(d.view)} BPM view's genre Smartlists` : " over the ones the analyzer wrote"}.` : "")
+    + (why.traktor ? ` <b>${tracks(why.traktor)} ${one(why.traktor) ? "has" : "have"} a later date in Traktor than ${one(why.traktor) ? "its file" : "their files"}</b>${names("traktor")}: Traktor changed ${one(why.traktor) ? "the track" : "them"} itself, the ${one(why.traktor) ? "file wasn't" : "files weren't"} touched. Traktor may read ${one(why.traktor) ? "its" : "their"} tags again at a deck load; Fix gives ${one(why.traktor) ? "it the file's date" : "them their files' dates"}, so it won't.` : "")
+    + (why.none ? ` <b>${tracks(why.none)} ${one(why.none) ? "has" : "have"} no date in Traktor</b>${names("none")}: Traktor may read ${one(why.none) ? "its" : "their"} tags at the next deck load; Fix gives ${one(why.none) ? "it the file's date" : "them their files' dates"}.` : "")
     + (d.view_back ? ` <b>${tracks(d.view_back)} already lost the ${esc(d.view)} BPM view's values that way</b> (${d.examples.map(esc).join("; ")}${d.view_back > d.examples.length ? "; …" : ""}).` : "")
     + ` <button id="stamp-fix">Fix…</button> <span class="small muted">Quit Traktor first.</span>`
     + `<button class="banner-x" title="Hide until these numbers change" aria-label="Hide">×</button>`;
@@ -118,13 +128,13 @@ function navCounts() {
 
 // ---------- router ----------
 const SKELS = { overview: "tiles", tracks: "table", hype: "table", colours: "table" };  // the shape each tab loads in (L6)
-const PAGES = { overview: pageOverview, tracks: pageTracks, hype: pageHype, colours: pageColours, tempo: pageTempo, mixes: pageMixes, files: pageFiles, setup: pageSetup };
+const PAGES = { overview: pageOverview, tracks: pageTracks, hype: pageHype, colours: pageColours, tempo: pageTempo, mixes: pageMixes, files: pageFiles, upkeep: pageUpkeep, setup: pageSetup };
 async function route() {
   const hash = location.hash.slice(1) || "overview", at = hash.startsWith("tracks") ? hash.indexOf("?") : -1;  // #tracks/<path>?q=… (A3)
   const [page, ...rest] = (at < 0 ? hash : hash.slice(0, at)).split("/");
   S.hashQuery = at < 0 ? null : new URLSearchParams(hash.slice(at + 1));
   const was = S.page;
-  S.page = PAGES[page] && !(SNAP && (page === "files" || page === "setup")) ? page : "overview";  // a snapshot has neither
+  S.page = PAGES[page] && !(SNAP && (page === "files" || page === "upkeep" || page === "setup")) ? page : "overview";  // a snapshot has none of them
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + S.page));
   if (was && was !== S.page && docked() && panelOpen()) closeDrawer();  // another tab: as a click outside a floating panel (A6)
   closeMenus(".viewmenu, .inpanel");  // what opened the others is drawn anew

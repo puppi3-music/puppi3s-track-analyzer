@@ -60,12 +60,18 @@ fn sync_undoable_follows_the_chosen_app() {
     let lib = library();
     let web = lib.web();
     let undoable = || at(&setup(&web), "sync_undo").truthy();
+    // Upkeep's "Last synced": the record's time, only while it's this app's sync
+    let last_sync = || match at(&setup(&web), "last_sync") { Json::Str(t) => Some(t.clone()), Json::Null => None, j => panic!("last_sync: {j:?}") };
     assert!(!undoable()); // no sync yet
+    assert_eq!(last_sync(), None);
     let last = lib.data.join("sync-last.json");
     std::fs::write(&last, "not json").unwrap();
     assert!(!undoable());
+    assert_eq!(last_sync(), None);
     std::fs::write(&last, "{\"app\": \"traktor\", \"steps\": []}").unwrap();
     assert!(!undoable()); // nothing to put back
+    let t = last_sync().expect("a Traktor sync's time");
+    assert!(regex::Regex::new(r"^\d{4}-\d\d-\d\d \d\d:\d\d$").unwrap().is_match(&t), "{t}");
     let backup = lib.nml.with_file_name(format!("{BACKUP_PREFIX}20261201-120000"));
     std::fs::copy(&lib.nml, &backup).unwrap();
     let step = Json::Object(vec![("step".into(), Json::Str("genres".into())), ("backup".into(), Json::Str(backup.to_str().unwrap().into()))]);
@@ -73,6 +79,7 @@ fn sync_undoable_follows_the_chosen_app() {
     assert!(undoable());
     lib.choose_rekordbox(&lib.master_db(&[], None, &[]));
     assert!(!undoable()); // that sync was Traktor's
+    assert_eq!(last_sync(), None);
 }
 
 #[test]

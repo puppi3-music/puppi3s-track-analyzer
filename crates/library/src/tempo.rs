@@ -668,6 +668,9 @@ pub struct RestampPass {
     pub text: String,
     /// entries whose MODIFIED now holds their file's mtime again
     pub stamped: i64,
+    /// those entries, (file name, why): "file" (the file's time is later: a sync tool touched it), "traktor" (Traktor's
+    /// date is later: Traktor changed the entry, the file untouched), "none" (the entry had no date)
+    pub stamped_tracks: Vec<(String, &'static str)>,
     /// view tracks given the view's genre, colour or comment again: "name: field value" each
     pub view_back: Vec<String>,
     /// files whose title, artist, album or comment changed since Traktor read them: left alone (their names)
@@ -693,12 +696,21 @@ fn put_back(field: &str, now: Option<&str>, yours: Option<&str>, view: Option<&s
 /// `unload_pass` takes them), a field Traktor already put back to yours gets the view's value again. A field you
 /// changed in Traktor to anything else stays (docs/notes/tempo-lexicon-mixes.md).
 pub fn restamp_pass(t: &str, view: &HashMap<String, Vec<Change>>) -> TkResult<RestampPass> {
-    let (mut stamped, mut view_back, mut tags_changed) = (0, vec![], vec![]);
+    let (mut stamped, mut stamped_tracks, mut view_back, mut tags_changed) = (0, vec![], vec![], vec![]);
     let text = w::each_entry(t, |entry| {
         let Some((key, paths)) = loc_key(entry) else { return Ok(entry.to_string()) };
+        let old = tk::entry_stamp(entry);
         let (mut entry, how) = w::stamp_if_unchanged(entry, &paths)?;
         match how {
-            "stamped" => stamped += 1,
+            "stamped" => {
+                stamped += 1;
+                let why = match (&old, tk::entry_stamp(&entry)) {
+                    (Some(o), Some(n)) if w::stamp_key(o)? > w::stamp_key(&n)? => "traktor",
+                    (Some(_), _) => "file",
+                    (None, _) => "none",
+                };
+                stamped_tracks.push((first_name(&paths)?.to_string(), why));
+            }
             "tags_changed" => {
                 tags_changed.push(first_name(&paths)?.to_string());
                 return Ok(entry);
@@ -720,7 +732,7 @@ pub fn restamp_pass(t: &str, view: &HashMap<String, Vec<Change>>) -> TkResult<Re
         Ok(entry)
     })?
     .ok_or_else(|| Error::Unsupported("no COLLECTION".into()))?;
-    Ok(RestampPass { text, stamped, view_back, tags_changed })
+    Ok(RestampPass { text, stamped, stamped_tracks, view_back, tags_changed })
 }
 
 #[cfg(test)]
@@ -830,6 +842,7 @@ mod tests_e2 {
             let t = format!(r#"<NML><COLLECTION ENTRIES="1"><ENTRY MODIFIED_DATE="2026/1/3" MODIFIED_TIME="7" TITLE="t"><LOCATION DIR="{dir}" FILE="a.mp3" VOLUME=""></LOCATION><INFO GENRE="{genre}" COMMENT="Bought"></INFO></ENTRY></COLLECTION></NML>"#);
             let p = restamp_pass(&t, &view).unwrap();
             assert_eq!(p.stamped, 1, "{genre}");
+            assert_eq!(p.stamped_tracks, [("a.mp3".to_string(), "file")]); // the entry's 2026/1/3 is before the file
             assert!(p.tags_changed.is_empty());
             let (date, time) = stamp.split_once(' ').unwrap();
             assert!(p.text.contains(&format!(r#"MODIFIED_DATE="{date}" MODIFIED_TIME="{time}""#)), "{}", p.text);
@@ -838,6 +851,12 @@ mod tests_e2 {
             assert_eq!(p.view_back, [if back { "a.mp3: genre Trance, comment Bought · Hype 06" } else { "a.mp3: comment Bought · Hype 06" }]);
             let again = restamp_pass(&p.text, &view).unwrap(); // a second run finds nothing to do
             assert_eq!((again.stamped, again.view_back.len()), (0, 0));
+        }
+        // why each was stamped: Traktor's own later date (the file untouched), or no date at all
+        for (stamp, why) in [(r#" MODIFIED_DATE="2099/1/1" MODIFIED_TIME="7""#, "traktor"), ("", "none")] {
+            let t = format!(r#"<NML><COLLECTION ENTRIES="1"><ENTRY{stamp} TITLE="t"><LOCATION DIR="{dir}" FILE="a.mp3" VOLUME=""></LOCATION><INFO GENRE="House"></INFO></ENTRY></COLLECTION></NML>"#);
+            let p = restamp_pass(&t, &HashMap::new()).unwrap();
+            assert_eq!(p.stamped_tracks, [("a.mp3".to_string(), why)], "{}", p.text);
         }
         std::fs::remove_dir_all(&d).ok();
     }

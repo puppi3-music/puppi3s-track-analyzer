@@ -9,7 +9,7 @@ name: app
 
 on:
   push:
-    branches: [main, rust-rewrite]
+    branches: [main, rust-rewrite, "release-*"]
     paths: ["crates/**", "dsp/**", "Cargo.*",
             "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
             "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
@@ -53,11 +53,13 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      # a cache per profile, so one profile's folders aren't carried along in the other's
+      # a cache per profile, so one profile's folders aren't carried along in the other's. release-test's is shared with
+      # tests.yml's job (shared-key), which builds this and the tests too: only that job saves it
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-          key: ${{ inputs.profile || 'release-test' }}
+          shared-key: ${{ inputs.profile || 'release-test' }}
+          save-if: ${{ (inputs.profile || 'release-test') != 'release-test' }}
       - uses: ilammy/msvc-dev-cmd@v1  # dumpbin and lib for the import libraries
         if: runner.os == 'Windows'
       - name: Build and unit tests

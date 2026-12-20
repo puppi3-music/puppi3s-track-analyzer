@@ -314,7 +314,7 @@ async function exportStemsDialog(tracks) {
     const k = profile().key, tk = DJ() === "Traktor";
     q("[data-pnote]").textContent = k === "four" || k === "full" ? "Files that add up to the track: for a DAW, a remix or a stem player."
       : k === "ableton" ? "A folder per track: drag it into Live's Arrangement, the stems line up from the start."
-      : k === "traktor" ? `One .stem.mp4 per track: the track and its four stems, to take elsewhere (another computer's Traktor, Mixxx). Not added to ${DJ()}: it would be the track twice.${tk ? " To give your tracks these stems in Traktor, use Make stems for Traktor (Setup tab, Stem links in Traktor)." : " Only Traktor reads stem files."}`
+      : k === "traktor" ? `One .stem.mp4 per track: the track and its four stems, to take elsewhere (another computer's Traktor, Mixxx). Not added to ${DJ()}: it would be the track twice.${tk ? " To give your tracks these stems in Traktor, use Make stems for Traktor (Upkeep tab, Stem links in Traktor)." : " Only Traktor reads stem files."}`
       : `Tracks of their own to mix like any other. Sync everything's Stems step adds them to ${DJ()} with the track's ${tk ? "BPM, key and beat grid (locked)" : "BPM and key"}, in a "Track Analyzer stems" playlist.${tk ? "" : ` ${DJ()}'s own stems mode splits a track live; it doesn't read stem files.`}`;
   };
   dlg.querySelectorAll('input[name="ex-p"]').forEach(r => r.onchange = () => { pnote(); drawFormats(); plan(); });
@@ -374,7 +374,8 @@ function endToast(j) {
 // Draw the Setup page again in place (no "Loading…", so it doesn't jump).
 function rerenderSetup() {
   const me = S.routeId;
-  if (S.page === "setup") pageSetup($("#main")).catch(e => { if (me === S.routeId) $("#main").innerHTML = errBox(e); });  // not over another tab
+  const draw = S.page === "setup" ? pageSetup : S.page === "upkeep" ? pageUpkeep : null;  // Upkeep draws from the same /api/setup
+  if (draw) draw($("#main")).catch(e => { if (me === S.routeId) $("#main").innerHTML = errBox(e); });  // not over another tab
 }
 // The Tempo view tab, the same way: after a load, a switch back or a scan its button and numbers are the old ones
 function rerenderTempo() {
@@ -421,12 +422,12 @@ function jobBar() {
   if (j.running) {
     bar.className = "jobbar"; bar.hidden = false;
     bar.innerHTML = `<b>${esc(j.label)}${j.dry_run ? " (preview)" : ""}</b>${j.queued?.length ? `<span class="muted" data-tip="${esc(["Then:", ...j.queued].join("\n"))}">${j.queued.length} more to go</span>` : ""}${failedNote()}${progressBar(j)}<span class="muted jobnow" data-tip="${esc(j.live?.trim() || jobLast(j) || "")}">${progressText(j, j.dry_run || /^update/.test(j.action) ? "" : " · you can keep browsing")}${j.live ? ` · ${esc(j.live.trim())}` : jobLast(j) ? ` · ${esc(jobLast(j))}` : ""}</span>
-      ${S.page !== "setup" ? `<a href="#setup">Show</a>` : ""}<button id="jb-stop" ${j.stopping ? "disabled" : ""}>${j.stopping ? "Stopping…" : j.queued?.length ? "Stop all" : "Stop"}</button>`;
+      ${S.page !== "setup" && S.page !== "upkeep" ? `<a href="#setup">Show</a>` : ""}<button id="jb-stop" ${j.stopping ? "disabled" : ""}>${j.stopping ? "Stopping…" : j.queued?.length ? "Stop all" : "Stop"}</button>`;
     $("#jb-stop").onclick = () => postJSON("/api/jobs/stop", {}).then(jobPoll, jobPoll);  // ended meanwhile: the bar catches up
   } else if (JOB.flash && JOB.flash.id === j.id && (j.error || JOB.failed.length)) {  // one that ended well has a toast
     bar.className = `jobbar ${j.error ? "bad" : "good"}`; bar.hidden = false;
     bar.innerHTML = `<span>${j.error === "Stopped." ? `<b>${esc(j.label)}</b> stopped.${jobResumes(j) ? " It carries on where it stopped next time." : ""}` : j.error ? `<b>${esc(j.label)}</b> stopped: ${esc(forPage(j.error))}` : `<b>✓ ${esc(j.label)}</b> finished`}</span>${failedNote()}
-      ${S.page !== "setup" ? `<a href="#setup">Details</a>` : ""}<button id="jb-x">OK</button>`;
+      ${S.page !== "setup" && S.page !== "upkeep" ? `<a href="#setup">Details</a>` : ""}<button id="jb-x">OK</button>`;
     $("#jb-x").onclick = () => { JOB.flash = null; JOB.failed = []; jobBar(); };
   } else bar.hidden = true;
 }
