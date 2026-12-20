@@ -46,3 +46,7 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   first chunk. Splitting the time attention by band AFTER the scale: 8.3 GB but other bytes (ORT no longer fuses the
   scale into FusedMatMul). What worked: splitting it BEFORE the scale (`dsp/sw_own_graph.py`, 7.9 GB, same bytes and
   speed). Not found: why ORT keeps ~5 GB of tensors alive after their last use (its own plan says 0.9 GB at once).
+- Stems, another model's vocals with SW's other stems (2026-12-19, blind, 6 tracks, docs/notes/stems.md "NUO Stems
+  against ours"): SubRoformer's vocals worse than SW's own (15 to 5, p 0.04; the add-up spreads the vocal difference
+  into the other stems); Kim's Mel-Band RoFormer vocals even (3 to 2), leaving the synth in on a track without vocals.
+  Not built: it would double Best+'s time. Replacing NUO Stems' files in Traktor with SW: no audible gain (12 to 14).

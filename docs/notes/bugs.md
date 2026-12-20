@@ -394,6 +394,32 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   at the end, after the scan of new and changed files (7 minutes on a test collection where a sync tool had touched
   440 files' dates). What the scan reads is read first, and its refusal is returned then (`colorapply::run`). Checked by
   audit-sync's `locks` (the step's time).
+- **Bug check of Make stems for Traktor** (2026-12-20, 2.1 stems, before any release). Keep each:
+  - a `stems --make` run that wrote nothing (stopped while waiting for Traktor, or every track skipped) saved an empty
+    record over the last run's: that run's undo was lost, its originals left in `Stems backup/`. The record is saved
+    only when the run wrote or replaced a file.
+  - a failed write whose original couldn't be moved back dropped it from the record; an undo whose original couldn't be
+    moved back deleted the record (and Keep would then delete that original). Both keep it recorded now.
+  - `stems --make` ended with the link check's counts, all zeros ("Stems: 0 of N tracks linked…"): they're said only
+    for an answer with the check's own `linked`. Test: stems_export.rs `stems_made_for_traktor`.
+  - a track named that isn't in Traktor's collection (the player's Make stems for Traktor…) gave "Nothing to write."
+    with no reason: counted as `not_in_collection` and said. Test: the same.
+- **Bug check of the stems engine, the GPU layer, the cache and the model files** (2026-12-20, 2.1 stems, before any
+  release; crates/separate, accel, stems' cache, own_model.rs, model_files.rs, gpu.rs, parts.rs). The engine (front
+  ends, chunks, add-up) held up. Keep each:
+  - a stems cache move that stopped halfway (a drive unplugged, a copy the wrong size) couldn't be done again: the new
+    folder "isn't empty", so the entries already there sat where the app doesn't look. `Cache::move_to` takes a folder
+    holding only a stems cache now, skips entries already whole there and replaces a stopped copy; it also takes a new
+    folder with Finder's `.DS_Store` (or Explorer's `desktop.ini`, `Thumbs.db`), which was refused, and refuses itself
+    or a folder inside it (its entries would count as moved and be deleted). Test: stems `put_read_evict_clear_move`.
+  - Download SW stopped while building left the 700 MB checkpoint in `models/`, seen nowhere (`add_own` ends the
+    process, so `download_own` never deleted it): it's deleted there now.
+  - devices.json was written through one `devices.json.part` for every process, so the page and a terminal's batch
+    writing at once could rename a mix of both, read as nothing remembered (every GPU checked again). Each process
+    has its own temporary file now.
+  - loop parts on Demucs kept a failed open for the process (every loop part failed until the page restarted); only
+    an opened separator is kept now, as SC-Former's already was.
+  - smaller: Clear compiled models said "about 35-50 s per model" with SW added (about 4 minutes); a stale comment.
 - **Bug check of the stems exports and the player's stems** (2026-12-18, 2.1 stems, before any release). Keep each:
   - a long artist and title cut the stem's name off the file names, so a track's files had one name ("put {stem} in
     it"): the title, then the artist, is cut to leave room (`export::fitted`); a template whose own text leaves none

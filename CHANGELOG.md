@@ -25,10 +25,12 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
   has (its own, or NUO Stems') instead: lined up with each track and read where they are, nothing copied; opening a
   track in its panel lines up its own the first time, by itself (a second or two). A track
   with several kinds of stems uses Best+, then Best, then Traktor's, then Fast.
-- **Stems in the track's player:** mute a stem or hear it alone, in loops too, at the track's own tempo or a tempo
-  view's (stretched with key lock as they play, a few seconds to start). A line says who made them and when (this
-  app's quality and model; for Traktor's, NUO Stems with its version, or Traktor), **Remake…** makes them again with
-  this app's models, and the player says why a track has none, or when Traktor has lost its link to the stem file.
+- **Stems in the track's player:** the four stems your DJ app plays (in Traktor, the track's stem file, or the stems
+  Make stems for Traktor is about to write): mute a stem or hear it alone, in loops too, at the track's own tempo or a
+  tempo view's (stretched with key lock as they play, a few seconds to start). A line says who made them and when
+  (this app's quality and model; for Traktor's, NUO Stems with its version, or Traktor). **Make stems for Traktor…**
+  when Traktor has none, **Better stems…** in place of Traktor's own; the player says why a track has none, or when
+  Traktor has lost its link to the stem file. With Rekordbox (it makes its stems live on the deck), none.
 - **Export stems…** writes each track's stems as files: four stems, every stem, a folder per track for Ableton Live, or
   DJ tools (an instrumental, an acapella, drums + bass and a drumless version). FLAC, WAV or AIFF add up to the track
   exactly; ALAC, AAC, MP3 and Opus are there on the Full page. The files are named and tagged with the track's BPM and
@@ -42,12 +44,28 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
   every sync, there's a preview, a backup and one undo.
 - **Stems Traktor lost track of:** on the Setup tab, **Stem links in Traktor → Check and repair…** links Traktor 4's
   generated stems back to their tracks after it lost them, with a preview, a backup and an undo (`stems --fix`).
+- **Better stems for Traktor:** the same dialog's **Make stems for Traktor** writes stems made here where Traktor 4
+  looks for each track's own, so a stem deck plays them as if Traktor had made them: for tracks with none, and when you
+  tick it, in place of Traktor's own (in a blind test on a test collection, BS-RoFormer SW's scored 4.1 of 5,
+  Traktor's own 1.9, NUO Stems' the same as ours). NUO Stems' files are never replaced, and tracks in Traktor's samples and recordings folders get none. Traktor can stay open while the
+  stems are made; the files go in once it's closed. A replaced original waits in `Stems backup` until **Keep the new
+  stems**, and one undo takes a run back (`stems --make`, `--undo`, `--keep`). Not tried on Windows yet 🧪.
+- **Traktor stem files:** Export stems has a **Traktor stem file** profile: the track and its four stems in one
+  `.stem.mp4` (AAC 320), lined up to Traktor's time of the track, to take to another computer or app. The sync leaves it out (the
+  track would be in Traktor twice): **Make stems for Traktor** gives the track itself stems.
+- **How Traktor's stems sound:** **How they sound** in the Stem links dialog plays each track's stem file against the
+  track and lists the ones off its time or made from another version of it, judged by the sound, not file dates
+  (`stems --sound`).
+- Fixed: the beat grid check called a stem file Traktor made itself 48 ms off its track when it lines up.
 - A scan leaves out the folders exported stems go in.
 - Downloads on the Setup tab show a moving bar with the time left (the bar stood still and showed curl's raw output).
 - `mixes --transcode` takes a recording that isn't analysed yet: `--recording` and its name in Traktor's Recordings folder,
   or its path. Once it's analysed, the files show with the mix.
 - Fixed: a loop at the very start of an MP3 (within its first 50 ms) was cut up to 51 ms late, in the player and in a
   saved loop. It starts where your DJ app starts it now.
+- The Setup tab's **Into your files** card has sections: **Sync everything** on top with the parts it covers, then
+  Genres, Colours, Hype, Stems, From Rekordbox and Backups, each with its undo buttons in its heading. Rows say what
+  they do in one line; the **i** beside each has the rest.
 - Fixed: with a tempo view loaded, **Colour new and uncoloured tracks** (`colors apply`) refused only after scanning for
   new and changed files, which can take minutes. It says so at once.
 
