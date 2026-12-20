@@ -465,11 +465,12 @@ fn own_stems_model() {
     let (ok, out) = cli(&["--own-model", file.to_str().unwrap()]);
     assert!(ok && out.contains("BS-RoFormer SW: added in ") && out.contains("[100/100"), "{out}");
     assert!(std::fs::read(&built).unwrap() == model && std::fs::read(&file).unwrap() == ckpt);
-    // --check-own: the page's check is remembered; with it forgotten and the GPU's stems wrong (faked), the CPU and why
+    // --check-own: checked against the CPU again although the page's check is remembered (on a Mac: no GPU here
+    // otherwise); then the GPU's stems wrong (faked): the CPU and why
     let compiled = lib.home.join("Library/Caches/track-analyzer/coreml/sw");
     let (ok, out) = cli(&["--check-own"]);
     assert!(ok && out.contains(if mac { "Checking BS-RoFormer SW on Auto. First, macOS compiles it for this Mac's GPU (about 4 minutes, up to 11 GB of memory, once)…" } else { "Checking BS-RoFormer SW on Auto…" })
-        && out.contains("; opened in ") && !out.contains("checked now"), "{out}");
+        && out.contains("; opened in ") && out.contains("checked now") == mac, "{out}");
     assert!(out.contains(if mac { "Details: CoreML (" } else { "Details: CPU; WebGPU not used: the WebGPU plugin isn't at " }), "{out}");
     assert_eq!(compiled.is_dir(), mac);
     let _ = std::fs::remove_file(lib.data.join("devices.json"));

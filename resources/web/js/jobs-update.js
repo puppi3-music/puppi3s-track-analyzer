@@ -215,6 +215,7 @@ async function exportStemsDialog(tracks) {
   const SC = st.stems_cache, EX = st.stems_exports; if (!SC || !EX) return toast("Stems need the app's decoder, which this build doesn't have.");
   const simple = SIMPLE(), Q = SC.qualities.filter(q => !simple || q.key !== "best+" || q.ready), P = EX.profiles, F = EX.formats;
   const fmt = k => F.find(f => f.key === k), prof = k => P.find(p => p.key === k);
+  const fits = (p, f) => (p.key === "traktor") === (f.key === "stem");  // a Traktor stem file only for its own profile (export.rs fits)
   // the DJ app open (stems made only while it's closed), and how many of the tracks have stem files in Traktor
   const [running, TQ] = await Promise.all([api("app-running").then(r => r.running).catch(() => false), traktorStems({ tracks })]);
   TQ.secs_per_minute = 0;  // nothing to make: an export reads them as they are
@@ -246,14 +247,15 @@ async function exportStemsDialog(tracks) {
   // the formats: Simple the profile's and its smaller one; Full every one, with a lossy one's bit rate, the rate and the names
   const drawFormats = () => {
     const p = profile(), box = q("[data-formats]");
-    const want = [p.format, p.smaller].includes(pick.format) || (!simple && fmt(pick.format)) ? pick.format : p.format;
+    const own = [...new Set([p.format, p.smaller])], FF = F.filter(f => fits(p, f));
+    const want = own.includes(pick.format) || (!simple && FF.some(f => f.key === pick.format)) ? pick.format : p.format;
     if (simple) {
-      box.innerHTML = `Format: ${[p.format, p.smaller].map(k => `<label class="inline"><input type="radio" name="ex-f" value="${esc(k)}" ${k === want ? "checked" : ""}> ${esc(fmt(k).label)}${k === p.smaller ? ' <span class="small muted">(smaller files)</span>' : ""}</label>`).join(" ")}`;
+      box.innerHTML = `Format: ${own.map(k => `<label class="inline"><input type="radio" name="ex-f" value="${esc(k)}" ${k === want ? "checked" : ""}> ${esc(fmt(k).label)}${k === p.smaller ? ' <span class="small muted">(smaller files)</span>' : ""}</label>`).join(" ")}`;
     } else {
       const rates = [96, 128, 160, 192, 256, 320];
-      box.innerHTML = `<label class="inline">Format <select data-f>${F.map(f => `<option value="${esc(f.key)}" ${f.key === want ? "selected" : ""}>${esc(f.label)}${f.key === p.format ? " (the profile's)" : ""}${f.lossy ? " · adds up only approximately" : ""}</option>`).join("")}</select></label>
+      box.innerHTML = `<label class="inline">Format <select data-f>${FF.map(f => `<option value="${esc(f.key)}" ${f.key === want ? "selected" : ""}>${esc(f.label)}${f.key === p.format ? " (the profile's)" : ""}${f.lossy && f.key !== "stem" ? " · adds up only approximately" : ""}</option>`).join("")}</select></label>
         <label class="inline" data-kbps style="display:none"> at <select data-b>${rates.map(r => `<option>${r}</option>`).join("")}</select> kbps</label>
-        <div class="small" style="margin-top:6px"><label class="inline" data-tip="The track's own rate keeps the files adding up to it exactly">Rate <select data-r><option value="source">the track's own</option><option value="44100" ${pick.rate === "44100" ? "selected" : ""}>44.1 kHz</option></select></label>
+        <div class="small" style="margin-top:6px"><label class="inline" data-rate ${p.key === "traktor" ? "hidden" : ""} data-tip="The track's own rate keeps the files adding up to it exactly">Rate <select data-r><option value="source">the track's own</option><option value="44100" ${pick.rate === "44100" ? "selected" : ""}>44.1 kHz</option></select></label>
         <label class="inline" style="margin-left:1.5em" data-tip="{artist}, {title}, {bpm}, {camelot}, {key}, {stem}, {profile}: the parts between &quot; - &quot; that come out empty are left out">Names <input type="text" data-t value="${esc(pick.template || "")}" placeholder="${esc(EX.template)}" style="width:24em" spellcheck="false"></label></div>`;
       const kb = () => { const f = fmt(q("[data-f]").value); q("[data-kbps]").style.display = f.lossy ? "" : "none"; if (f.lossy) q("[data-b]").value = String(pick.format === f.key && pick.bitrate || f.kbps); };
       q("[data-f]").onchange = () => { kb(); plan(); }; kb();
@@ -269,7 +271,7 @@ async function exportStemsDialog(tracks) {
     else {
       o.format = q("[data-f]").value;
       if (fmt(o.format).lossy) o.bitrate = +q("[data-b]").value;
-      if (q("[data-r]").value !== "source") o.rate = q("[data-r]").value;
+      if (q("[data-r]").value !== "source" && !q("[data-rate]").hidden) o.rate = q("[data-r]").value;
       if (q("[data-t]").value.trim()) o.template = q("[data-t]").value;
       if (to) o.to = to;
     }
@@ -294,7 +296,7 @@ async function exportStemsDialog(tracks) {
       + (r.there ? ` ${plural(r.there, "file")} there already ${r.there === 1 ? "is" : "are"} replaced when the app wrote ${r.there === 1 ? "it" : "them"}; a track whose name is taken by another file is skipped.` : "")
       + (r.need ? ` <b>${plural(r.need, "track")} ${r.need === 1 ? "has" : "have"} no ${esc(r.quality)} stems yet:</b> made first, about ${aboutTime(needSecs)}.` : "")
       + (r.no_traktor ? ` <b>${plural(r.no_traktor, "track")} ${r.no_traktor === 1 ? "has" : "have"} no stem file in Traktor:</b> skipped; pick Fast or Best for ${r.no_traktor === 1 ? "it" : "them"}.` : "")
-      + (fmt(o.format).lossy ? ` <b>${esc(fmt(o.format).label)} adds up to the track only approximately:</b> for a remix or a set, pick a lossless format.`
+      + (o.format === "stem" ? "" : fmt(o.format).lossy ? ` <b>${esc(fmt(o.format).label)} adds up to the track only approximately:</b> for a remix or a set, pick a lossless format.`
         : o.quality === "traktor" ? ` <b>Traktor's stems are AAC:</b> they add up to the track only approximately, whatever the format.` : "");
     const run = q("[data-running]"); if (run) run.hidden = !need;
     const batt = q("[data-batt]"), long = need && SC.on_battery && needSecs > SC.battery_minutes * 60;
@@ -312,6 +314,7 @@ async function exportStemsDialog(tracks) {
     const k = profile().key, tk = DJ() === "Traktor";
     q("[data-pnote]").textContent = k === "four" || k === "full" ? "Files that add up to the track: for a DAW, a remix or a stem player."
       : k === "ableton" ? "A folder per track: drag it into Live's Arrangement, the stems line up from the start."
+      : k === "traktor" ? `One .stem.mp4 per track: the track and its four stems, to take elsewhere (another computer's Traktor, Mixxx). Not added to ${DJ()}: it would be the track twice.${tk ? " To give your tracks these stems in Traktor, use Make stems for Traktor (Setup tab, Stem links in Traktor)." : " Only Traktor reads stem files."}`
       : `Tracks of their own to mix like any other. Sync everything's Stems step adds them to ${DJ()} with the track's ${tk ? "BPM, key and beat grid (locked)" : "BPM and key"}, in a "Track Analyzer stems" playlist.${tk ? "" : ` ${DJ()}'s own stems mode splits a track live; it doesn't read stem files.`}`;
   };
   dlg.querySelectorAll('input[name="ex-p"]').forEach(r => r.onchange = () => { pnote(); drawFormats(); plan(); });
@@ -358,7 +361,7 @@ async function jobEnded(j) {
   if (!j.dry_run && /^tempo_/.test(j.action)) rerenderTempo();  // a stopped scan too: it keeps the tracks it did
   if (j.action === "analyze_mix" && !j.error) refreshMixes();  // also a queued one, or the 2nd of several
   // the panel's player: its stems now (an export makes the stems it lacks; a link repaired or undone changes what it says of Traktor's)
-  if (/^stems_(make|resume|clear|folder|export|fix|undo|trash)$/.test(j.action) && DECK.path) stemsLoad(DECK.path);
+  if (/^(tk_)?stems_(make|resume|clear|folder|export|fix|undo|trash|keep)$/.test(j.action) && DECK.path) stemsLoad(DECK.path);
 }
 // A job that ended well: what it did (or its warning), and where to see it. It waits for someone to be there
 function endToast(j) {
@@ -451,7 +454,8 @@ function exampleText(x) {
 }
 // a recolour's result without what the colour review says about the model
 // a stem repair's result without the check's counts (the dialog before it showed them): what it changes
-const STEMS_SAID = { stems_fix: ["track_changes", "relinked", "flags_set"], stems_undo: ["moved_back"], stems_trash: ["would_trash", "trashed"] };
+const STEMS_SAID = { stems_fix: ["track_changes", "relinked", "flags_set"], stems_undo: ["moved_back", "deleted", "kept", "flags_cleared"], stems_trash: ["would_trash", "trashed"],
+  tk_stems_keep: ["deleted"] };
 const stemsResult = (act, r) => {
   if (!STEMS_SAID[act] || !r) return r;
   const out = Object.fromEntries(Object.entries(r).filter(([k]) => STEMS_SAID[act].includes(k) || ["dry_run", "changed", "backup"].includes(k)));
@@ -596,7 +600,9 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
       ${!nothing && j.result?.from && j.result?.to ? `<div><b>${act === "update_undo" ? "Back to" : "From"} version ${esc(j.result.from)} to ${esc(j.result.to)}.</b></div>` : ""}
       ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `${act === "names" ? "Tags that already have something in them are left alone, and you can undo this here afterwards." : "Names you changed since are left alone."}${DJ() === "Traktor" ? ` Traktor's collection is backed up first.${j.result?.track_changes?.some(f => f.changes.some(c => c.in === "Traktor")) ? " The names Traktor shows change only where the table says <b>In Traktor</b>." : " The names Traktor shows stay as they are."}` : ""}`
         : act === "stems_fix" ? "The stem files are renamed in their folder, never copied or deleted, and Traktor's collection is backed up first: you can undo both here afterwards."
-        : act === "stems_undo" ? "The stem files get their old names back and Traktor's collection goes back to before the repair. It refuses if Traktor saved the collection since."
+        : act === "stems_undo" ? (st?.stems?.undo_kind === "make" ? "The stem files it made are deleted (one changed since is kept), Traktor's own go back from \"Stems backup\", and only the stems flags it set are cleared. Traktor must be closed."
+          : "The stem files get their old names back and Traktor's collection goes back to before the repair. It refuses if Traktor saved the collection since.")
+        : act === "tk_stems_keep" ? "Traktor's own stem files waiting in \"Stems backup\" are deleted for good; the stems made here stay. The last run of Make stems for Traktor can't be undone after this."
         : act === "stems_trash" ? "They go to the Trash, where you can drag one back out if you need it. Traktor's collection doesn't change."
         : TOUCHES_TRAKTOR.has(act) ? `A backup of ${(act === "tempo_native" && st?.tempo?.loaded_app ? st.tempo.loaded_app === "Rekordbox" : st?.dj_app?.app === "rekordbox") ? "Rekordbox's library" : "Traktor's collection"} is made first, and you can undo it here afterwards.`
         : act === "update" ? "Your data folder (scans, models, training, settings) isn't touched. The app's own files are backed up first, so you can go back to this version. The page then starts again with the new version."

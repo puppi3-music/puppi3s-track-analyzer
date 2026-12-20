@@ -320,6 +320,13 @@ top-level name declared twice.
   tick never means every move. Left-over stems: unticked, their own `stems_trash` job, which refuses without `only`.
   `stemsResult` (jobs-update.js) trims the check's counts from the write dialog. UNDO: stems_fix → stems_undo (in
   SAYS_UNDONE; Recent changes offers it while stems-last.json names this collection). Test: crates/app/tests/stems.rs.
+  Phase 5 (2026-12-20): /api/stems also has `make` (`stemsmake::counts`) and `sound` (`sound_kept`, nothing measured);
+  the dialog's `soundSection` ("How they sound", "Check them all" = job `stems_sound`) and `makeSection`/`makeWire`
+  ("Make stems for Traktor": quality radios, the replace tick, "This run" select, job `tk_stems_make` via `startJob`,
+  the jobs tray, not writeDialog: it runs for hours). Setup's row JSON adds `undo_kind` ("make": its own Undo row
+  wording and writeDialog note) and `kept` (the **Keep the new stems…** button in the Stems heading, `writeDialog("tk_stems_keep")`). UNDO:
+  tk_stems_make → stems_undo. Those sections read the DJ app's name from `DJ()`: `APP` is the Setup render's local.
+  Tests: crates/app/tests/stems_export.rs `stems_made_for_traktor`, `the_stems_sound_check`.
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists

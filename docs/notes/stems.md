@@ -90,6 +90,43 @@ the score against each item's mean, over the 55 items scored for every version:
 - Scorer's notes: on tracks without vocals every version leaves some sound in vocals; SC-Former puts drums in other and
   vocals, and synth in vocals.
 
+### NUO Stems against ours (Phase 5-0, 2026-12-19)
+
+The same blind test (`stems_ab.py`; `logs/stems21/tools/ab5_prep.py` feeds it the app's own exports, so no model runs
+there but Kim's): 6 tracks of the test collection (5 with vocals in the excerpt, 1 acid track without), 25 s with
+vocals and low end, every stem scored 1-5. Four versions, all added up: NUO Stems' files (`mel_vocals_bs_others`,
+AAC 320, lined up by `--quality traktor`), SW, SW with SubRoformer's vocals, SW with Kim's Mel-Band RoFormer vocals
+(MIT, `KimberleyJSN/melbandroformer`; vocals only, the rest = mix − vocals). Mean score:
+
+| Version | Drums | Bass | No drums | Other | Vocals | All |
+|---|---|---|---|---|---|---|
+| NUO Stems | 4.17 | 4.00 | 3.83 | 3.67 | 3.83 | 3.90 |
+| SW | 3.83 | 4.17 | 4.17 | 3.67 | 3.40 | 3.86 |
+| SW, SubRoformer's vocals | 3.17 | 3.50 | 3.67 | 3.50 | 2.50 | 3.27 |
+| SW, Kim's vocals | 3.83 | 4.33 | 4.17 | 4.00 | 3.50 | 3.97 |
+
+- **SW is as good as NUO's stems, not better:** item by item 12 better, 14 worse (sign test p 0.85); SW with Kim's
+  vocals 13 to 12 (p 1.0). So replacing NUO's stems in Traktor with ours gains nothing audible.
+- **Another model's vocals don't help SW.** SubRoformer's are worse (SW beats it 15 to 5, p 0.04; buzzing and synth
+  in the vocals), and they pull the other stems down too: the add-up step spreads the difference between the two
+  vocals over drums, bass and other. Kim's vocals are about even with SW's own (3 to 2), better on three vocal tracks
+  and worst of all on the track without vocals (it leaves the synth in). Not worth a second model run per track.
+
+**Traktor's own stems against ours** (Phase 5-0b, 2026-12-19): Traktor 4.5 made its own stems for 3 of those tracks
+(2 vocal, the acid one; NUO's files moved aside meanwhile and put back byte for byte). AAC ~250 kbps, no encoder tag.
+Same blind test, three versions:
+
+| Version | Drums | Bass | No drums | Other | Vocals | All |
+|---|---|---|---|---|---|---|
+| Traktor's own | 2.33 | 1.33 | 2.33 | 1.33 | 2.00 | 1.87 |
+| SW | 4.67 | 4.33 | 4.00 | 3.33 | 4.00 | 4.07 |
+| SubRoformer | 2.33 | 2.67 | 4.33 | 4.00 | 3.33 | 3.33 |
+
+- **Ours are clearly better than Traktor's own:** SW better on all 15 items (sign test p 0.0001), SubRoformer 13 to 2
+  (p 0.01). For a Traktor 4 user without NUO Stems, our stems in Traktor's place are a real upgrade, so Phase 5 writes
+  them over Traktor's own (not over NUO's unless asked). SW against SubRoformer: 8 to 4 (p 0.39), SubRoformer weaker
+  on drums and bass.
+
 ## Devices (Phase 1, 2026-12-15)
 
 ONNX Runtime 1.32 (Python), the networks only (each model's STFT stays outside), fp32, one chunk at batch 1, after the
@@ -237,6 +274,14 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
 - **Setup tab:** step 12 "Stems on the GPU" in Extra tools: the line, Auto / CPU only / GPU (POST /api/gpu/device),
   the plugin's state and **Download plugin** (`install webgpu`, Linux and Windows), **Check now** (`gpu --check`),
   and on macOS the compiled models' size with **Clear compiled models…** (`gpu --clear-cache`).
+- **Check now checks again** (2026-12-20, the user's choice): `gpu --check` opens with `accel::Config::recheck`, so each
+  GPU is compared with the CPU again whatever devices.json remembers, and the new outcome is remembered. Until then a
+  remembered outcome stood until the driver or the app's version changed: a GPU that failed once (even a single failure
+  during a run) stayed on the CPU with no way to try it again, and a remembered pass skipped the comparison Check now
+  says it makes. Opens for stems, loop parts and exports still go by devices.json; a device that failed during a run in
+  the same process is still passed over (a reopen after it mustn't take it again). Test: app tests/gpu.rs.
+  Check SW… (`--check-own`) checks again too (the user's pick, same day); its dialog always asks first (about 30 s and
+  up to 8 GB for the comparison, the compile's 4 minutes the first time), unless the CPU is chosen (nothing to compare).
 - **What a check says** (`gpu.rs` `checking`, `report`; 2026-12-18, after the user asked whether Check now gave the
   feedback it should): first what a check does ("This check makes sure stems come out right on the GPU: …"); per
   model "Checking X on Auto…" (". First, macOS compiles it for this Mac's GPU (about 35-50 s / 4 minutes, up to 11 GB
@@ -616,9 +661,20 @@ DJ tools in the DJ app.
   JSON with `nuoStemsVersion`, `algorithm` and `datetime`; FFmpeg writes `Lavf…`; Traktor's own separation writes the
   file with macOS's Core Media and no tags, so a file with no tag is taken as Traktor's ("no maker recorded"). In a test
   collection's 512 stem files: 509 NUO Stems (4.0.0-beta.61 to 4.2.0, all `mel_vocals_bs_others`), 3 with no tag. For
-  ours: the quality, the model and the cache entry's `made` time. **Remake…** opens Make stems with `now` (deck.js), and
-  `stemPicks` (jobs-update.js) offers only qualities that rank above it in `for_parts`'s order (Best+, Best, Traktor's,
-  Fast), since the job skips only stems of the same model and a lower-ranked one would never play. The kept TkStems
+  ours: the quality, the model and the cache entry's `made` time. (The player's Remake… went 12-20, with the rule
+  below; `stemPicks` still ranks qualities for Make stems' `now`.)
+- **The player plays what the DJ app plays** (2026-12-20, the user: "it should play what's in the selected app, or
+  what is being prepared for it… if the user isn't going to be using it, then why show it"; and "always 4 stems": no
+  DJ app plays 6). `stemcache::for_player`, for /api/stems/info and both stem cuts (`stem_wav`, webmedia's
+  `stem_stretched`); loop parts and exports keep `for_parts`. Traktor: a `stems --make` run's stems while it waits to
+  write the track's file (`stemsmake::WAITING`, `stems-waiting.json`: each track with its cache key, saved every 5 s
+  while it waits and at each track, removed by Drop at the end; older than 120 s = a run that's gone), folded to four
+  (`Found::four`: Other sums every stem but drums, bass and vocals, as the stem file does; `version` gets "+four" so
+  stretched pieces never mix with the six's); else the track's Traktor stem file, lined up. Cache stems alone: none
+  ("Traktor has no stems for this track" + Make stems for Traktor… for that track, `stems --make FILE`). Traktor's
+  own file (no maker tag): `traktors_own`, the player's Better stems… (`--replace-traktors` for the one track).
+  Rekordbox (`tk::app()`): `app: "rekordbox"`, no stems row, one line (it splits live, reads no stem file; searched
+  12-20, nothing documents it keeping or reading stems). The kept TkStems
   reloads when the collection file changes, not when the stems folder does: a new orphan shows up after the next
   collection write.
   `stemcache::for_parts` returns a `Found` (made stems in the cache, or Traktor's file through
@@ -646,3 +702,88 @@ DJ tools in the DJ app.
   stem files: a 5-stream ALAC file made by `audio::mux`, one late by its AUDIO_ID, one early found as an orphan, checked
   sample for sample);
   `library::tracks` unit tests (the copied entry, the lock, the playlist).
+
+### Traktor stem files (Phase 5-1, 5-2, 2026-12-19)
+- **Traktor's own and NUO's files, read from real ones.** Traktor's own: Apple AAC about 250 kbps, `elst` media time
+  2112 (Apple's AAC delay), `ftyp` mp42, mdat before moov, every `tkhd` enabled, alternate group 0, no tags; the stems
+  in Traktor's time of the track (an MP3 track's lead 2257 samples, 51.2 ms, as `grids::audio_offset` gives it; a
+  FLAC's 0). NUO Stems: AAC 320 CBR, brand `M4A `, moov first, only the mix enabled; 2112 samples of lead-in it doesn't
+  state (no `elst`, no iTunSMPB), so its MP3 tracks' lead is 4369; no level change (peaks over 0 dBFS kept).
+- **Ours** (`stems::stemfile::write`, `--profile traktor`, format `stem`): the mix (every stem added) then the four
+  profile's Drums, Bass, Other, Vocals, AAC 320 without PNS, at the track's rate up to 48 kHz. The encoder's own 1024
+  priming plus 1088 zeros timed before 0, so FFmpeg's mov muxer states 2112 in each `elst` (it takes the lead-in from the
+  first packet's time, not from `initial_padding`); the track's Traktor offset put in front (or cut), so sample 0 is
+  Traktor's time 0, as in its own files. Brand `M4A `, moov first, alternate group 0, only the mix enabled; title,
+  artist, the track's tags, cover; `©too` our JSON (app version, model, quality, time, samples, rate:
+  `stemfile::maker`, told apart by `stemfile::is_ours`, which also lets an export replace its own file);
+  `moov/udta/stem` Traktor 4.5's JSON as it writes it (compressor and limiter off; NI's four colours).
+- **Measured on a real MP3 track** (SW's stems): the mix 2257 samples after the track (Traktor's own lead), the mix and
+  the four stems summed each about -25 dB from the track as waveforms (AAC 320 on music; -55 dB on the tests' tones).
+  66 MB for 6:08 (five streams at 320 kbps).
+- **Five encoders at once**, a thread each (FFmpeg's AAC encoder uses one core): 56 s → 16 s for that track on an M1
+  Pro, the audio bytes the same (mdat's SHA-256 checked).
+- **The file's end:** `elst` states the track's length and FFmpeg's own tool stops there; `audio::Reader` leaves the
+  lead-in out but not the last frame's padding (under 1024 samples after the end). A `--quality traktor` export cuts to
+  the track's length anyway.
+- **Words and steps:** `--format stem` only with `--profile traktor` and back; `--rate 44100` refused (the file keeps
+  the track's rate); `--quality traktor` with `--profile traktor` refused (Traktor's stems are a stem file already).
+  The sync leaves stem files out (12-20, after a check put a track in Traktor twice): a second entry
+  for a track clutters the collection, and stems for Traktor go on the track itself (`stems --make`). The export
+  doesn't hand them to the sync, and `dj_tools()` drops any `.stem.mp4` an earlier build remembered. The profile is
+  for taking stems to another computer or app. The player's "made by" line
+  names this app, the model and the quality.
+
+### Stems made for Traktor (Phase 5-3, 2026-12-20)
+- **`stems --make`** (`crates/app/src/stemsmake.rs`; the page: the Stem links dialog's "Make stems for Traktor", job
+  `tk_stems_make`): our stem file (`stems::stemfile`) written at `<stems folder>/<shard>/<ID>.stem.mp4` for each track
+  with an AUDIO_ID and no stem file there, and the track's FLAGS bit 64 set. `--replace-traktors` also replaces
+  Traktor's own (a file there with no `©too`), each original moved first to `Stems backup/<shard>/` beside the stems
+  folder. NUO Stems' (`©too` names nuoStemsVersion), ours (`stemfile::is_ours`) and other apps' are never touched. Tracks in
+  Traktor's samples and recordings folders (`skip_folders`: Browser.Dir.Loops and the recordings folders, as the scan
+  leaves out; 12-20, the user) are counted as `in_folders` and left out, unless named alone as FILE (the player's button).
+  Checked in Traktor 4.5 (12-20, one track at Best+): loads with no analysing, on the grid, clean. NUO Stems 4.2 lists
+  the track as having no stems: it counts only its own files (its data folder has no stems list, only `queue.json`;
+  most likely its `©too` nuoStemsVersion). Never fake NUO's tag. If NUO remakes it there, the undo keeps NUO's file
+  (only `Maker::Ours` deleted) and its flag (cleared only where no file is left).
+  First full `--sound` on a test collection (12-20): 509 of 510 fine, 1 NUO 4.1.0 file 26.1 ms late = one MP3 frame
+  (1152). Its MP3 has an `Info` frame written by Lavf with no encoder-delay block (86 such tracks; the 4 others whose
+  Traktor offset is the same, by NUO 4.0.0-beta.61 and 4.1.0-alpha.4, line up): most likely that NUO build decoded the
+  Info frame as audio. Remake it in NUO Stems; ours never replace NUO's. A
+  track whose stem is only lost (an orphan the fix would relink) is left to the fix. Tracks: the ones named (FILE,
+  `--playlist`), else the whole collection, in its order; `--limit N` per run.
+- **Why only Traktor's own:** a blind test on a test collection scored SW's stems 4.1 of 5 against Traktor's own 1.9,
+  and level with NUO Stems' (3.9 each): docs/notes/stems.md above.
+- **Quality:** Best+ when SW is there, else Best; Fast only when asked (a line says it's the roughest).
+- **Order:** the plan (counts, disk, the drive's free space with 15 GB kept); the stems made first where missing
+  (`stemcache::make`: its checks, its wait while the DJ app is open unless --run-anyway); then each file written only
+  while Traktor is closed (`wait_traktor_closed`, polling `tk::running_state`), the record (`stems-last.json`,
+  `kind: make`) saved after each file; then the flags set on the collection as it is then (Traktor may have saved it
+  meanwhile), with a backup (`collection.nml.before-stems-*`). Stopped while waiting at the end: the files stay, the
+  words say Fix sets the flags.
+- **Undo** (`stems --undo`, the last run of either kind): our files deleted (one that isn't ours any more kept), the
+  originals moved back, and only the flags that run set cleared (`library::stems::clear_has_stems`) where the stem
+  file is gone, with a new backup. It doesn't put an old collection.nml back, so nothing Traktor saved since is lost.
+  Only the last run: earlier runs' originals stay in the backup until Keep.
+- **Keep** (`stems --keep`, Setup's "Keep the new stems", job `tk_stems_keep`): deletes every original in
+  `Stems backup/`; the last run's undo goes with it when that run replaced any.
+- **The maker tag** records the track's full AUDIO_ID (`traktorAudioId`), for 5-4's check.
+- Tests: `crates/app/tests/stems_export.rs` `stems_made_for_traktor` (counts, refusal of --quality traktor, fill +
+  replace + flag, NUO's untouched, the page's counts and row, nothing left to do, undo, --limit, keep).
+
+### The stem check: how they sound (Phase 5-4, 2026-12-20)
+- **`stems --sound [FILE…]`** (`stemsmake::sound`; the page: the Stem links dialog's "How they sound", job
+  `stems_sound`): each linked track's stem file (one at its ID's name) lined up with the track (`stemexport::lined_up`:
+  the cross-correlation at 30 % and 60 %, kept in traktor-stems.json by the stem's size and mtime and the track's audio
+  id, so an unchanged pair isn't measured again and a touched date isn't a change). Verdicts: fine (within 2 samples of
+  Traktor's time), off by so many ms, or not matching (another version of the track, too short, drifting). Only
+  listed (the user's choice): remade where they were made. About a second a track on an M1 Pro.
+- **Traktor's time of a stem file** (`stemexport::traktor_lag`): the track's offset (`grids::audio_offset`, at the
+  stem's rate) plus 2112 when the file states no lead-in (`tags::mp4_lead_in`: no edit list, NUO Stems' files), since
+  Traktor drops AAC's 2112 then and FFmpeg doesn't; nothing more when it states one (Traktor's own, ours), which both
+  drop. FFmpeg writes an edit list stating 0 for ALAC, so a test stand-in for NUO's files has its `edts` renamed `free`.
+- **The dialog** shows what's kept (`sound_kept`, nothing measured): fine, off, not matching, not checked yet or changed
+  since, with a "Check them all" button.
+- Checked on four real tracks of a test collection (two MP3, two FLAC; NUO's): all fine, which confirms the rule on
+  real files.
+- Tests: `crates/app/tests/stems_export.rs` `the_stems_sound_check` (fine, 48 ms early, not matching; kept the second
+  time; the dialog's counts with a changed stem file); `crates/stems/tests/stemfile.rs` (ours state 2112).

@@ -281,17 +281,19 @@ dj-track-analyzer sync --undo</pre></div>
 </tbody></table></div>
 
 <h2 id="stems"><code>stems</code></h2>
-<p>Finds the stems Traktor 4 lost track of and links them back. Traktor names a track's stem file after the track's audio fingerprint, and nothing in the collection points at the file. When a file changes (new tags, a sync tool rewriting it) and Traktor reads it again, the fingerprint changes: the stem stays in the stems folder under its old name, and the track shows no stems.</p>
+<p>Finds the stems Traktor 4 lost track of and links them back; makes stems for tracks without any, where Traktor looks for them (<code>--make</code>); and listens to each stem file against its track (<code>--sound</code>). Traktor names a track's stem file after the track's audio fingerprint, and nothing in the collection points at the file. When a file changes (new tags, a sync tool rewriting it) and Traktor reads it again, the fingerprint changes: the stem stays in the stems folder under its old name, and the track shows no stems.</p>
 <ul class="facts">
-  <li class="stop"><b>Quit Traktor</b> for <code>--fix</code> and <code>--undo</code> (not for the check or <code>--dry-run</code>)</li>
-  <li><b>Changes:</b> <code>--fix</code>: stem file names and the tracks' stems flag in collection.nml (backup first); <code>--trash</code>: sends stem files to the Trash</li>
-  <li><b>Undo:</b> <code>stems --undo</code>, or <b>Undo the stem repair</b> on the Setup tab; stems sent to the Trash: put them back from there</li>
+  <li class="stop"><b>Quit Traktor</b> for <code>--fix</code> and <code>--undo</code> (not for the check or <code>--dry-run</code>); <code>--make</code> waits for it to quit before it writes</li>
+  <li><b>Changes:</b> <code>--fix</code>: stem file names and the tracks' stems flag in collection.nml (backup first); <code>--trash</code>: sends stem files to the Trash; <code>--make</code>: stem files in Traktor's stems folder and their stems flag (backup first; Traktor's own replaced only with <code>--replace-traktors</code>, kept in <code>Stems backup</code>); <code>--keep</code>: deletes those originals; <code>--sound</code>: nothing</li>
+  <li><b>Undo:</b> <code>stems --undo</code> takes back the last fix or the last <code>--make</code>, or <b>Undo the stem repair…</b> / <b>Undo the stems made…</b> in the Setup tab's <b>Stems</b> heading; stems sent to the Trash: put them back from there</li>
   <li><b>Needs:</b> Traktor's stems folder (its setting, found by itself)</li>
 </ul>
 <div class="cmd"><pre>dj-track-analyzer stems
 dj-track-analyzer stems --fix --dry-run
 dj-track-analyzer stems --fix
-dj-track-analyzer stems --undo</pre></div>
+dj-track-analyzer stems --undo
+dj-track-analyzer stems --make --replace-traktors --limit 25
+dj-track-analyzer stems --sound</pre></div>
 <ul>
   <li>The check prints how many tracks have their stems, then the stem files no track uses, sorted into three kinds:
     <ul>
@@ -302,7 +304,10 @@ dj-track-analyzer stems --undo</pre></div>
   <li><code>--fix</code> renames each clear move to the name its track has now and sets the track's stems flag, also on tracks that have their stem and only lack the flag. Files are renamed, never deleted; a stems flag is never cleared.</li>
   <li><code>--trash</code> sends left-over stems to the Trash (the Recycle Bin on Windows). It doesn't touch the collection, and the undo doesn't bring them back.</li>
   <li><code>--undo</code> gives the last fix's files their old names back and puts collection.nml back. It refuses if Traktor saved the collection since; <code>--force</code> restores anyway and loses those changes.</li>
-  <li>On the web page: <b>Stem links in Traktor → Check and repair…</b> on the Setup tab, with a tick per stem (clear moves ticked, the rest left) and <b>Send to Trash…</b> for left-over ones you tick.</li>
+  <li><code>--make</code> writes a stem file made here (AAC 320: the track and its drums, bass, other and vocals, lined up to Traktor's time of the track) for each track with no stem file, at the name Traktor looks for, and sets its stems flag. Tracks: the files given, <code>--playlist</code>, else the whole collection; <code>--limit</code> per run. Traktor hasn't analysed a track yet: it has no stem name, load it once in Traktor. Tracks in Traktor's samples and recordings folders are left out, unless named on their own as files. Stems not made yet are made first (as <a href="library.html#stems-cache">stems-cache --make</a>); the stem files and flags are written only while Traktor is closed. <code>--replace-traktors</code> also replaces the stem files Traktor made itself (each original moved to <code>Stems backup</code> beside its stems folder). NUO Stems' and this app's are never replaced. A stem that only needs relinking is left to <code>--fix</code>.</li>
+  <li><code>--undo</code> after <code>--make</code> deletes the files it made (one changed since is kept), moves the originals back, and clears only the stems flags it set: it doesn't put an old collection.nml back. Only the last run; <code>--keep</code> deletes the originals in <code>Stems backup</code> (the last run's undo with them, if it replaced any).</li>
+  <li><code>--sound</code> lines each track's stem file up with the track by its sound and lists the ones off Traktor's time of the track (in ms: a stem that left an MP3's lead-in out plays about 50 ms early against the grid) and the ones that don't match it (made from another version). Kept per track until the track's audio or its stem file changes, so it measures only what's new; about a second a track. Nothing is changed.</li>
+  <li>On the web page: <b>Stem links in Traktor → Check and repair…</b> on the Setup tab, with a tick per stem (clear moves ticked, the rest left), <b>Send to Trash…</b> for left-over ones you tick, <b>How they sound</b> (<b>Check them all</b>) and <b>Make stems for Traktor</b>.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -311,7 +316,16 @@ dj-track-analyzer stems --undo</pre></div>
 <tr><td><code>--fix</code></td><td>Relinks every stem that fits one track and sets the missing stems flags.</td><td class="def">off: check only</td></tr>
 <tr><td><code>--only IDS</code></td><td>With <code>--fix</code>: only these moves, <code>OLD=NEW</code> pairs of stem IDs as the check lists them, comma-separated; also moves where more than one track fits. With <code>--trash</code>: only these left-over stem IDs.</td><td class="def">all clear ones</td></tr>
 <tr><td><code>--trash</code></td><td>Sends left-over stems (no track to go to, or the track has a new stem) to the Trash.</td><td class="def">off</td></tr>
-<tr><td><code>--undo</code></td><td>Moves the last fix's stems back and puts collection.nml back.</td><td class="def">off</td></tr>
+<tr><td><code>--undo</code></td><td>Moves the last fix's stems back and puts collection.nml back; after <code>--make</code>: its files deleted, the originals back, its flags cleared.</td><td class="def">off</td></tr>
+<tr><td><code>--make</code></td><td>Makes stem files for tracks without one, where Traktor looks for them, and sets their stems flag.</td><td class="def">off</td></tr>
+<tr><td><code>FILE…</code>, <code>--playlist NAME</code></td><td>With <code>--make</code> or <code>--sound</code>: only these tracks.</td><td class="def">every track</td></tr>
+<tr><td><code>--quality fast|best|best+</code></td><td>With <code>--make</code>: which model makes the stems.</td><td class="def">best+ if downloaded, else best</td></tr>
+<tr><td><code>--replace-traktors</code></td><td>With <code>--make</code>: also replaces the stem files Traktor made itself, each kept in <code>Stems backup</code>.</td><td class="def">off</td></tr>
+<tr><td><code>--limit N</code></td><td>With <code>--make</code>: at most this many tracks this run.</td><td class="def">all</td></tr>
+<tr><td><code>--run-anyway</code></td><td>With <code>--make</code>: makes the stems while Traktor or Rekordbox is open (the files still wait for Traktor to quit).</td><td class="def">off</td></tr>
+<tr><td><code>--on-battery</code></td><td>With <code>--make</code>: goes on on battery.</td><td class="def">off</td></tr>
+<tr><td><code>--keep</code></td><td>Deletes the originals <code>--replace-traktors</code> kept in <code>Stems backup</code>.</td><td class="def">off</td></tr>
+<tr><td><code>--sound</code></td><td>Lists the stem files off their track's time or not matching it.</td><td class="def">off</td></tr>
 <tr><td><code>--force</code></td><td>With <code>--undo</code>: puts collection.nml back even if Traktor changed it since. Those changes are lost.</td><td class="def">off</td></tr>
 <tr><td><code>--dry-run</code></td><td>Shows what would change without touching anything.</td><td class="def">off</td></tr>
 <tr><td><code>--nml PATH</code></td><td>Uses this <code>collection.nml</code> instead of the one chosen on the Setup tab or found automatically.</td><td class="def">found</td></tr>
@@ -329,6 +343,7 @@ dj-track-analyzer stems --undo</pre></div>
 <tr><td><code>--json</code></td><td>sync</td><td class="def">off</td></tr>
 <tr><td><code>--nml PATH</code></td><td>cues, grids, sync, stems</td><td class="def">found</td></tr>
 <tr><td><code>--fix</code></td><td>stems</td><td class="def">off</td></tr>
+<tr><td><code>--make</code>, <code>--keep</code>, <code>--sound</code>, <code>--replace-traktors</code>, <code>--limit N</code></td><td>stems</td><td class="def">off</td></tr>
 <tr><td><code>--only STEPS</code></td><td>sync; stems (<code>--only IDS</code>)</td><td class="def">all</td></tr>
 <tr><td><code>--trash</code></td><td>stems</td><td class="def">off</td></tr>
 <tr><td><code>--rescan</code></td><td>cues scan, grids check</td><td class="def">off</td></tr>

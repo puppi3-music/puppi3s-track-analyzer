@@ -43,6 +43,8 @@ MODELS = {  # name: (model type, config, checkpoint)
     'subroformer': ('sub_roformer', 'subroformer_base_4stem.yaml', 'sub_roformer_base_4stem.ckpt'),
     'subroformer-p': ('sub_roformer', 'subroformer_base_4stem_silu.yaml', 'sub_roformer_base_4stem_silu.ckpt'),
     'sw': ('bs_roformer', 'BS-Rofo-SW-Fixed.yaml', 'BS-Rofo-SW-Fixed.ckpt'),
+    # vocals only (and the rest as "other"): Kim's Mel-Band RoFormer, MIT, huggingface.co/KimberleyJSN/melbandroformer
+    'kim': ('mel_band_roformer', 'config_vocals_mel_band_roformer_kj.yaml', 'MelBandRoformer.ckpt'),
 }
 
 
@@ -106,7 +108,11 @@ class Model:
                 return (y * d + m).cpu().numpy()
             from utils.model_utils import demix
             out = demix(s.conf, s.net, resample(mix, SR, s.sr), s.device, s.kind)
-            return np.stack([fit(resample(np.asarray(out[k]), s.sr, SR), n) for k in s.sources])
+            got = {k: fit(resample(np.asarray(out[k]), s.sr, SR), n) for k in s.sources if k in out}
+            left = [k for k in s.sources if k not in got]   # a one-target model (kim): the rest is the mix minus it
+            assert len(left) <= 1, (s.name, left)
+            for k in left: got[k] = mix - sum(got.values())
+            return np.stack([got[k] for k in s.sources])
 
 
 class Saved:

@@ -283,7 +283,7 @@ pub const SCFORMER: StemModel = StemModel {
     },
 };
 
-/// SubRoformer perceptual (SiLU), 48 kHz: the Best stems (nothing uses it yet, so the page doesn't offer it).
+/// SubRoformer perceptual (SiLU), 48 kHz: the Best stems (the Setup tab's Download SubRoformer).
 pub const SUBROFORMER_P: StemModel = StemModel {
     key: "subroformer",
     id: "subroformer-p",

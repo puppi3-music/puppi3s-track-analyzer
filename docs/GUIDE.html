@@ -33,6 +33,7 @@
     <a class="sub" href="#grids">Fix my beat grids</a>
     <a class="sub" href="#make-stems">Make stems for my tracks</a>
     <a class="sub" href="#stems">Traktor lost my stems</a>
+    <a class="sub" href="#traktor-stems">Better stems for Traktor</a>
     <a class="sub" href="#check-key">Check a key by ear</a>
     <a class="sub" href="#genres">Give my tracks genres</a>
     <a class="sub" href="#my-genres">My own genres</a>
@@ -71,6 +72,7 @@
   <li><a href="#export-stems">Export stems for Ableton</a></li>
   <li><a href="#dj-stems">Stems for any DJ app</a></li>
   <li><a href="#stems">Traktor lost my stems</a></li>
+  <li><a href="#traktor-stems">Better stems for Traktor</a></li>
   <li><a href="#check-key">Check a key by ear</a></li>
   <li><a href="#genres">Give my tracks genres</a></li>
   <li><a href="#my-genres">My own genres</a></li>
@@ -209,7 +211,7 @@
   <p><b>Hype:</b> on the same tab, <b>Hype in Traktor's Comment</b>. It rewrites every track's hype, because new tracks shift the ranking a little.</p>
 </div></details>
 <details id="new-tracks-undo"><summary>I changed my mind</summary><div>
-  <p>Before opening Traktor, press <b>Undo…</b> at <b>Undo the last change to Traktor</b>, at the bottom of the Setup tab. Each press undoes one write, newest first.</p>
+  <p>Before opening Traktor, press <b>Undo the last change…</b> in the <b>Backups</b> heading, near the bottom of the Setup tab. Each press undoes one write, newest first.</p>
 </div></details>
 </div>
 
@@ -246,7 +248,7 @@
   <p>Steps with nothing to do are listed, not written.</p>
 </div></details>
 <details id="sync-undo"><summary>I changed my mind</summary><div>
-  <p>Press <b>Undo sync…</b> at <b>Undo the last sync to Traktor</b> on the Setup tab. It puts back every step at once, and refuses if the DJ app saved its library since.</p>
+  <p>Press <b>Undo the last sync…</b> beside <b>Sync everything into Traktor</b> on the Setup tab. It puts back every step at once, and refuses if the DJ app saved its library since.</p>
 </div></details>
 <details id="sync-copy"><summary>I use both Traktor and Rekordbox</summary><div>
   <p><b>Copy Rekordbox into Traktor</b> (or the other way round) brings over what the other app has. It shows on the Setup tab when the other app's library is found, and copies:</p>
@@ -316,7 +318,7 @@
   <p>They stay there, marked <b>recoloured</b> (or <b>colour removed</b>), until you retrain. <b>Retrain colours</b> is the same as <b>Update training</b> on the Setup tab: it learns from your new colours, lists the tracks the new model disagrees with, and refreshes your tempo views' colours.</p>
 </div></details>
 <details id="check-colours-undo"><summary>I changed my mind, or it won't write</summary><div>
-  <p>To take it back: on the Setup tab, press <b>Undo…</b> at <b>Undo the last change to Traktor</b>.</p>
+  <p>To take it back: on the Setup tab, press <b>Undo the last change…</b> in the <b>Backups</b> heading.</p>
   <p>It won't write while Traktor is open, if any track is recoloured. With a tempo view loaded, switch back first (Tempo view tab).</p>
 </div></details>
 </div>
@@ -409,7 +411,7 @@
   <p>Use the Tracks filter <b>Cues approved, not written to Traktor yet</b>.</p>
 </div></details>
 <details id="cues-undo"><summary>I changed my mind</summary><div>
-  <p>Writing makes a backup first. Press <b>Undo</b> right after it, or <b>Undo…</b> at <b>Undo the last change to Traktor</b> on the Setup tab.</p>
+  <p>Writing makes a backup first. Press <b>Undo</b> right after it, or <b>Undo the last change…</b> in the Setup tab's <b>Backups</b> heading.</p>
 </div></details>
 </div>
 
@@ -475,12 +477,13 @@
   <p>About 42 MB per minute of audio (4 stems), 63 MB with Best+'s 6. The cache keeps up to 50 GB; past that, the stems of the tracks used least recently go first (they're made again when asked for). Change the limit under <b>Stems cache</b>, or press <b>Move folder…</b> to keep them on another drive. A batch that would leave the drive with less than 15 GB free isn't started: below about 12 GB a Mac starts deleting files it may, CoreML's compiled models among them.</p>
 </div></details>
 <details id="make-stems-hear"><summary>Hear them</summary><div>
+  <p>The player plays the stems your DJ app plays, always four, never stems made only for an export. In Traktor, those are the track's stem file, whoever made it (Traktor, NUO Stems or this app); while <b>Make stems for Traktor</b> waits for Traktor to close, the stems it's about to write (the line says "waiting to go into Traktor"). Rekordbox makes its stems live on the deck and reads no stem file, so with Rekordbox the player has none, and says so.</p>
   <p>Open the track's panel: once it has stems, its player has <b>play stems</b> and a button per stem. Click one to mute it, <b>S</b> to hear it alone; loops play the same way. With <b>at 145 BPM</b> on, the stems play at that tempo too, with key lock: they're stretched as they play, so they take a few seconds to start, and again after a jump.</p>
-  <p>Under the buttons, a line says who made the stems and when: this app, with the quality and model, or for Traktor's the app that made the file (NUO Stems with its version, or Traktor). <b>Remake…</b> makes them again with one of this app's models, and offers only the qualities whose stems would take their place: the player uses Best+, then Best, then Traktor's, then Fast. If Traktor itself has lost its link to the stem file (the track's file changed since), the line says so, and <b>Check and repair…</b> takes you to the Setup tab's <b>Stem links in Traktor</b>. When a track has no stems, the player says why: Traktor's stem doesn't fit it (made from another version), several of Traktor's stem files could be its own, or Traktor marks it as having stems and none is there.</p>
+  <p>Under the buttons, a line says who made the stems and when: this app, with the quality and model, or for Traktor's the app that made the file (NUO Stems with its version, or Traktor). When they're Traktor's own (its roughest), <b>Better stems…</b> makes this app's for the track and puts them in place of Traktor's, which wait in "Stems backup" until you keep the new ones (<a href="#traktor-stems">Better stems for Traktor</a>). If Traktor itself has lost its link to the stem file (the track's file changed since), the line says so, and <b>Check and repair…</b> takes you to the Setup tab's <b>Stem links in Traktor</b>. When a track has no stems, the player says why, with <b>Make stems for Traktor…</b> where that helps: Traktor has none, Traktor's stem doesn't fit it (made from another version), several of Traktor's stem files could be its own, or Traktor marks it as having stems and none is there.</p>
 </div></details>
 <details id="make-stems-traktor"><summary>Stems Traktor already has</summary><div>
-  <p>If Traktor made stems for a track (its own, or NUO Stems' made for it), pick <b>Traktor's</b> in the dialog and press <b>Use Traktor's stems</b>: each is lined up with its track by its sound, a second or two per track and with no stems model, and read where it is: nothing is copied, no disk is used, and Traktor's files aren't changed. The player, loop parts and exports then use them. They're AAC inside Traktor's file, so they add up to the track only approximately; Fast or Best make ones that add up exactly. Tracks without a stem file in Traktor are skipped, and the dialog says how many. When Traktor makes a track's stems again, line it up again. You don't have to do this first: when you open a track that Traktor has stems for, its player lines them up by itself (a second or two, once).</p>
-  <p>A track with stems of several kinds uses the best: Best+, then Best, then Traktor's, then Fast. Making Fast stems never pushes Traktor's aside.</p>
+  <p>If Traktor made stems for a track (its own, or NUO Stems' made for it), pick <b>Traktor's</b> in the dialog and press <b>Use Traktor's stems</b>: each is lined up with its track by its sound, a second or two per track and with no stems model, and read where it is: nothing is copied, no disk is used, and Traktor's files aren't changed. Loop parts and exports then use them. They're AAC inside Traktor's file, so they add up to the track only approximately; Fast or Best make ones that add up exactly. Tracks without a stem file in Traktor are skipped, and the dialog says how many. When Traktor makes a track's stems again, line it up again. You don't have to do this first: when you open a track that Traktor has stems for, its player lines them up by itself (a second or two, once).</p>
+  <p>For loop parts and exports, a track with stems of several kinds uses the best: Best+, then Best, then Traktor's, then Fast. Making Fast stems never pushes Traktor's aside.</p>
 </div></details>
 <details id="make-stems-cli"><summary>From the command line</summary><div>
   <p><code>dj-track-analyzer stems-cache --make --playlist "Friday" --quality best</code>; see <a href="commands/library.html#stems-cache">stems-cache</a>.</p>
@@ -527,7 +530,7 @@
   <p><b>Traktor</b>: each file gets the track's grid, BPM and key, and is locked, so Traktor's analysis doesn't make a new grid from an acapella's or a drum loop's beats. A track that has no grid in Traktor gives its stems none, and the preview names them: check their grids. <b>Rekordbox</b>: each file gets the track's BPM and key, and Rekordbox makes the grid when it analyses it. An acapella's grid can come out wrong, so check those, and set the grid by hand where it's off.</p>
 </div></details>
 <details id="dj-stems-apps"><summary>Rekordbox's, Serato's and Engine DJ's own stems</summary><div>
-  <p>Rekordbox (its STEMS mode) and Serato DJ Pro (Serato Stems) split a track into stems live on the deck, and Engine DJ (4.2 and later) makes its own on the computer. None of them reads stem files, so exported stems play in them as tracks of their own, which is what DJ tools are for: an acapella over another track, say. Traktor's own stem decks read <code>.stem.mp4</code> files, which the analyzer doesn't write yet.</p>
+  <p>Rekordbox (its STEMS mode) and Serato DJ Pro (Serato Stems) split a track into stems live on the deck, and Engine DJ (4.2 and later) makes its own on the computer. None of them reads stem files, so exported stems play in them as tracks of their own, which is what DJ tools are for: an acapella over another track, say. Traktor's own stem decks read <code>.stem.mp4</code> files: the <b>Traktor stem file</b> profile writes one per track (the track and its four stems), to take to another computer or app (the sync leaves it out: it would be the track twice in Traktor); to give your own tracks these stems, put them where Traktor looks for each track's own (<a href="#traktor-stems">Better stems for Traktor</a>).</p>
 </div></details>
 <details id="dj-stems-lossy"><summary>MP3 or AAC</summary><div>
   <p>On the Full page you can export the DJ tools as MP3 or AAC to save space. An MP3 starts a little later in Traktor than the track it came from (about 50 ms, the encoder's lead-in); the Stems step moves the grid by that much, so the beats still line up.</p>
@@ -555,7 +558,36 @@
   <p>It renames stem files and sets the stems flag. It never deletes a stem (only the ones you send to the Trash go there) and never clears a flag. collection.nml is backed up first. A track that only lacked the flag gets it back too.</p>
 </div></details>
 <details id="stems-undo"><summary>I changed my mind</summary><div>
-  <p><b>Undo the stem repair</b> on the Setup tab gives the files their old names back and puts the collection back. Stems you sent to the Trash come back from the Trash (the Recycle Bin on Windows), not with the undo.</p>
+  <p><b>Undo the stem repair…</b> in the Setup tab's <b>Stems</b> heading gives the files their old names back and puts the collection back. Stems you sent to the Trash come back from the Trash (the Recycle Bin on Windows), not with the undo.</p>
+</div></details>
+</div>
+
+<h3 id="traktor-stems" class="task">Better stems for Traktor</h3>
+<p>Give Traktor 4 stems made with this app's best models, for tracks that have none or only Traktor's own, so a stem deck plays them as if Traktor had made them. And check, before a gig, that every track's stems line up with it. Traktor only.</p>
+<p class="glance"><span><b>Needs</b> Traktor's stems folder, and SW or SubRoformer (<a href="#make-stems">Make stems for my tracks</a>)</span> <span><b>Takes</b> about a minute a track with SW on a recent Mac</span> <span><b>Undo</b> yes, the last run</span></p>
+<ol class="do">
+  <li>On the Setup tab, press <b>Check and repair…</b> beside <b>Stem links in Traktor</b>. Under <b>Make stems for Traktor</b> it says how many tracks have no stem file.</li>
+  <li>To replace the stems Traktor made itself too, tick <b>also replace Traktor's own stems</b>. NUO Stems' and this app's are always left alone, and so are the tracks in Traktor's samples and recordings folders (one-shots and sets).</li>
+  <li>NUO Stems shows a track with these stems as having none: it only counts its own files. Traktor plays them all the same. Making that track's stems in NUO Stems puts NUO's in their place; an undo here then leaves NUO's file alone.</li>
+  <li>Pick the stems (<b>Best+</b> when you have SW) and how many this run: all of them, or the next 25 to try it first.</li>
+  <li>Press <b>Make stems</b>. The job makes them track by track; Traktor can stay open meanwhile, and the files go in once you quit it.</li>
+  <li>Open Traktor and load one of the tracks into a stem deck.</li>
+</ol>
+<div class="folds">
+<details id="traktor-stems-why"><summary>Are they better?</summary><div>
+  <p>In a blind test on a test collection, stems made with BS-RoFormer SW scored 4.1 of 5, Traktor's own 1.9, and NUO Stems' the same as ours (3.9 each). So the app replaces only Traktor's own when you ask, and never NUO's.</p>
+</div></details>
+<details id="traktor-stems-sound"><summary>Check them before a gig</summary><div>
+  <p><b>How they sound</b>, in the same dialog, plays each track's stem file against the track and lists the ones that are off the track's time (a stem that left an MP3's lead-in out plays about 50 ms early against the grid) and the ones made from another version of the track, with who made each. Press <b>Check them all</b>: about a second a track the first time, then only tracks or stems that changed. It goes by the sound, so a sync tool that only touches your files doesn't make them all look out of date. Remake the ones it lists where they were made.</p>
+</div></details>
+<details id="traktor-stems-safe"><summary>What it changes</summary><div>
+  <p>It writes stem files into Traktor's stems folder and sets each track's stems flag; collection.nml is backed up first. A stem of Traktor's it replaces is moved to <code>Stems backup</code> beside the stems folder, where it stays until you press <b>Keep the new stems…</b> in the Setup tab's <b>Stems</b> heading. Each stem file is about 12 MB a minute of track.</p>
+</div></details>
+<details id="traktor-stems-undo"><summary>I changed my mind</summary><div>
+  <p><b>Undo the stems made…</b> in the Setup tab's <b>Stems</b> heading deletes the files the last run made, moves Traktor's own back and clears only the stems flags it set; nothing Traktor saved since is lost. An earlier run's originals wait in <code>Stems backup</code> until you keep the new stems.</p>
+</div></details>
+<details id="traktor-stems-cli"><summary>From the terminal</summary><div>
+  <p><code>dj-track-analyzer stems --make --replace-traktors --limit 25</code>, <code>stems --sound</code>, <code>stems --undo</code>, <code>stems --keep</code>; see <a href="commands/cues-grids-sync.html#stems">stems</a>.</p>
 </div></details>
 </div>
 
@@ -638,7 +670,7 @@
 </div></details>
 <details id="genres-undo"><summary>I changed my mind</summary><div>
   <p><b>In your files:</b> <b>Put original tags back…</b> on the Setup tab.</p>
-  <p><b>In Traktor:</b> <b>Undo…</b> on the <b>Undo the last change to Traktor</b> row.</p>
+  <p><b>In Traktor:</b> <b>Undo the last change…</b> in the Setup tab's <b>Backups</b> heading.</p>
 </div></details>
 </div>
 
@@ -680,7 +712,7 @@
   <p>They stay off until there are 30 example tracks with at least 10 in each genre. Add examples to weak genres and press <b>Learn again</b>; only new tracks are listened to.</p>
 </div></details>
 <details id="my-genres-tested"><summary>Is it safe for my Traktor collection?</summary><div>
-  <p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and press <b>Undo…</b> on the Setup tab's <b>Undo the last change to Traktor</b> row.</p>
+  <p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and press <b>Undo the last change…</b> in the Setup tab's <b>Backups</b> heading.</p>
 </div></details>
 </div>
 
@@ -1003,10 +1035,10 @@
 <div class="table-wrap"><table>
 <thead><tr><th>If you…</th><th>Undo in the page</th><th>From a terminal</th><th>Notes</th></tr></thead>
 <tbody>
-<tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo…</b> on Setup's "Undo the last change to Traktor"</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
+<tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo the last change…</b> in Setup's Backups heading</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
 <tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Setup)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes, genres and keys you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
 <tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from the data folder's <code>rekordbox-backups/</code>. Loading a tempo view and switching back aren't undone this way: see the tempo view row.</td></tr>
-<tr><td>Repaired stem links in Traktor</td><td><b>Undo the stem repair</b> (Setup)</td><td><code>stems --undo</code></td><td>Gives the stem files their old names back and restores collection.nml. Traktor must be closed. Refuses if Traktor saved the file since; <code>--force</code> restores all the same and loses what Traktor saved. Stems sent to the Trash aren't part of it: put them back from the Trash.</td></tr>
+<tr><td>Repaired stem links in Traktor</td><td><b>Undo the stem repair…</b> (Setup, Stems heading)</td><td><code>stems --undo</code></td><td>Gives the stem files their old names back and restores collection.nml. Traktor must be closed. Refuses if Traktor saved the file since; <code>--force</code> restores all the same and loses what Traktor saved. Stems sent to the Trash aren't part of it: put them back from the Trash.</td></tr>
 <tr><td>Wrote hype into Comment</td><td><b>Take it out…</b> (Setup)</td><td><code>hype --traktor --remove</code></td><td>Takes only the Hype part out of Comment; your own text stays.</td></tr>
 <tr><td>Changed one track with <b>✎ Edit</b></td><td><b>Undo</b> under the track, right after saving</td><td><code>edit "&lt;track&gt;" --clear colour</code> (or <code>genre</code>, <code>hype</code>, <code>bpm</code>), or <code>traktor --undo</code></td><td>The DJ app must be closed. A backup is made first; <code>--clear</code> goes back to the analysis, <code>traktor --undo</code> to the backup.</td></tr>
 <tr><td>Wrote a set or crates as playlists in a terminal</td><td>(terminal only; crates from <b>Sync everything</b> go with <b>Undo sync…</b>)</td><td><code>set --remove "&lt;name&gt;"</code> / <code>crates --remove</code></td><td>The DJ app must be closed. Takes out only those playlists, so it works while a tempo view is loaded too; the folder goes when it's empty. In Traktor, <code>traktor --undo</code> doesn't undo these.</td></tr>
@@ -1070,6 +1102,7 @@
 <tbody>
 <tr><td>Mac: "Apple could not verify …" the first time you open the app</td><td>It isn't signed with a paid Apple certificate. Press <b>Done</b>, then <b>System Settings → Privacy &amp; Security</b>, scroll down, <b>Open Anyway</b> (on macOS 14: right-click the app, <b>Open</b>). Only the first time</td></tr>
 <tr><td>Traktor shows a track without stems, although you made them</td><td>The stem is probably still on disk under its old name: see <a href="#stems">Traktor lost my stems</a></td></tr>
+<tr><td>A track's stems play early or late against its grid in Traktor</td><td>Its stem file is off the track's time: <a href="#traktor-stems-sound">check them</a> and remake the ones listed</td></tr>
 <tr><td>Windows: "Windows protected your PC" when you run the setup</td><td>It isn't signed with a paid Microsoft certificate. Choose <b>More info → Run anyway</b></td></tr>
 <tr><td>The page is empty after installing, but you used 1.x</td><td>1.x kept its data in its zip folder's <code>data/</code>. Quit the analyzer, copy everything in that <code>data/</code> into the <a href="#storage">data folder</a>, and start it again (README's <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#updating">Updating</a>, "From 1.x")</td></tr>
 <tr><td>"Traktor is running. Quit Traktor first" (or Rekordbox)</td><td>Quit the DJ app fully (⌘Q on a Mac), then press <b>Check again</b> in the dialog (or run the command again)</td></tr>
@@ -1090,7 +1123,7 @@
 <tr><td>"0:35 of 5:45 couldn't be read: the file may be damaged or cut short"</td><td>BPM, key and the rest come from the part that could be read. Get the file again (often an unfinished download), then scan again</td></tr>
 <tr><td>"Interrupted: the analyzer was started again while this ran"</td><td>The page can't tell how that job ended. Check what it did (<b>Recent changes</b> on the Setup tab for a write), then run it again if it isn't done. A scan carries on where it stopped</td></tr>
 <tr><td>A run seems slow</td><td>The first scan takes about half an hour per 500 tracks, and so does a <code>--rescan</code>; later ones only do new and changed files. The first colour training listens to every track once more. <b>Stop</b> (or Ctrl-C) is safe: run it again and it carries on where it stopped</td></tr>
-<tr><td>Smartlists look wrong in Traktor</td><td>Quit Traktor, press <b>Undo…</b> on Setup's "Undo the last change to Traktor" (<code>traktor --undo</code>), then report what you saw</td></tr>
+<tr><td>Smartlists look wrong in Traktor</td><td>Quit Traktor, press <b>Undo the last change…</b> in Setup's Backups heading (<code>traktor --undo</code>), then report what you saw</td></tr>
 <tr><td>Anything else</td><td>Copy the job's log from the Setup tab (and its <b>Everything it reported</b>), or rerun the command with <code>2>&amp;1 | tee logs/error.txt</code>, and include it when you report it</td></tr>
 </tbody></table></div>
 

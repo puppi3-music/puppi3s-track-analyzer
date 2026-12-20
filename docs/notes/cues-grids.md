@@ -99,7 +99,10 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   6 unclear. Cache: the NORMAL cache.db `gridcheck` (own sqlite connection, so a view's swapped CACHE_DB doesn't
   matter), keyed path+BPM+grid+VERSION.
   Stems (`find_stem`: Browser.Dir.GeneratedStems, matched by artist+title tags; `stem_check`: cross-correlation of
-  the stem's stream 0 with the decoded track; a stem lines up when lag = audio_offset + AAC_PRIMING 2112): NUO Stems
+  the stem's stream 0 with the decoded track; a stem lines up when lag = audio_offset + AAC_PRIMING 2112 for a file
+  that states no lead-in (no edit list: NUO Stems'; Traktor drops 2112 anyway, FFmpeg doesn't), lag = audio_offset for
+  one that states it (Traktor's own, ours: FFmpeg drops it too; `tags::mp4_lead_in`, fixed 2026-12-20, which had
+  called every such stem 48 ms off)): NUO Stems
   left the MP3 lead-in (2257) out of 42 stems from LAME 3.100 MP3s (not all LAME 3.100), whose grids had been set on
   the stem (Traktor: one grid per track, cues/grid shared by time with the stem; user checked). Remaking with NUO
   4.1.0 lined Timeless's up. Web: /api/grid (measure + stem check, `lead_in`: an MP3 with offset 2257 read within 5 ms

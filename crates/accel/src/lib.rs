@@ -10,7 +10,7 @@
 //! - A device passed over is named in `DeviceInfo::fallbacks` with its reason in plain words; the CPU never fails
 //!   over, so work never stops because of a GPU.
 //! - A GPU that fails during a run: the caller calls `failed` and opens again, which skips that device until the
-//!   fingerprint or the app's version changes.
+//!   fingerprint or the app's version changes, or a check asked for (`Config::recheck`) finds it working.
 //!
 //! TRACK_ANALYZER_ACCEL_FAIL=<device>:<open|check|run>[,…] fakes failures (tests); `onnx` writes small stand-in
 //! models for them.
@@ -126,6 +126,9 @@ pub struct Config {
     /// Where a line goes before a slow step that needs explaining (macOS deleted its compiled copy, so CoreML compiles
     /// the model again; the GPU compared with the CPU) and after a long compile: the app's job log. None: not said.
     pub say: Option<fn(&str)>,
+    /// Check every GPU again, whatever devices.json remembers (the Setup tab's Check now), and remember the new outcome.
+    /// A device that failed during a run in this process is still passed over: a reopen after it mustn't take it again.
+    pub recheck: bool,
 }
 
 /// A model to open.
@@ -697,9 +700,11 @@ fn remember(cfg: &Config, model: &str, dev: Device, sha: &str, fp: &str, adapter
     set(&mut e, "app", Json::Str(cfg.app_version.clone()));
     set(&mut per_model, dev.name(), e);
     set(&mut all, model, per_model);
-    let tmp = p.with_extension("json.part");
-    if std::fs::write(&tmp, pyjson::dumps_indent(&all, false) + "\n").is_ok() {
-        let _ = std::fs::rename(&tmp, p);
+    // this process's own temporary file: FILE only orders this process's threads, and two processes (the page and a
+    // terminal's batch) writing one shared `.part` at once could rename a mix of both, which reads as nothing remembered
+    let tmp = p.with_extension(format!("json.part-{}", std::process::id()));
+    if std::fs::write(&tmp, pyjson::dumps_indent(&all, false) + "\n").and_then(|_| std::fs::rename(&tmp, p)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -749,7 +754,7 @@ fn try_gpu(model: &Model, dev: Device, sha: &str, cfg: &Config, cpu_ref: &mut Op
     if FAILED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(m, d)| m == model.id && *d == dev) {
         return Err("it failed during a run".into());
     }
-    let mem = recall(cfg, model.id, dev, sha, &fp);
+    let mem = if cfg.recheck { None } else { recall(cfg, model.id, dev, sha, &fp) };
     if let Some(m) = mem.as_ref().filter(|m| !m.ok) {
         return Err(m.reason.clone());
     }

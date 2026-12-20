@@ -162,6 +162,10 @@ fn size(action: &str, r: &Json) -> String {
             "grids" => n(r, "tracks").map(|k| format!("{k} beat grid{}", if k == 1 { "" } else { "s" })).into_iter().collect(),
             "stems_fix" => [("relinked", "stem relinked", "stems relinked"), ("flags_set", "stems flag set", "stems flags set")].iter()
                 .filter_map(|(k, one, many)| n(r, k).map(|c| format!("{c} {}", if c == 1 { one } else { many }))).collect(),
+            "tk_stems_make" => [("written", "stem file made", "stem files made"), ("replaced_files", "of Traktor's own replaced", "of Traktor's own replaced"),
+                                ("flags_set", "stems flag set", "stems flags set")].iter()
+                .filter_map(|(k, one, many)| n(r, k).map(|c| format!("{c} {}", if c == 1 { one } else { many }))).collect(),
+            "tk_stems_keep" => n(r, "deleted").map(|k| format!("{k} original stem file{} deleted", if k == 1 { "" } else { "s" })).into_iter().collect(),
             "stems_trash" => n(r, "trashed").map(|k| format!("{k} stem file{} to the Trash", if k == 1 { "" } else { "s" })).into_iter().collect(),
             _ => COUNTS.iter().filter_map(|(k, one, many)| n(r, k).map(|c| format!("{c} {}", if c == 1 { one } else { many }))).collect(),
         }

@@ -608,8 +608,8 @@ fn stem_stretched(c: &Ctx, path: &str, stem: &str, bpm: f64, start: f64, len: f6
     if !(60.0..=250.0).contains(&bpm) {
         return value_err("BPM out of range");
     }
-    let Some(f) = super::stemcache::for_parts(Path::new(path)) else {
-        return value_err("This track has no stems yet: Make stems in its panel first.");
+    let Some(f) = super::stemcache::for_player(Path::new(path)) else {
+        return value_err(super::stemcache::NO_PLAYER_STEMS);
     };
     if !f.stems.iter().any(|x| x == stem) {
         return value_err(format!("no stem {stem:?} (it has {})", f.stems.join(", ")));

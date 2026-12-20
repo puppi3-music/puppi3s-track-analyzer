@@ -29,6 +29,18 @@ macro_rules! say {
 pub(super) const FOLDER: &str = "stems_export_folder";
 /// The runs `--undo` takes back, the newest last
 const RUNS: &str = "stems-exports.json";
+
+/// Traktor's own stems asked for as a stem file: they are one already.
+const TK_AS_STEM_FILE: &str = "Traktor's stems are a Traktor stem file already: for a stem file, pick Fast, Best or Best+ \
+                               (or another profile for Traktor's stems).";
+
+/// Now in UTC, ISO 8601 ("2026-12-19T12:00:00Z"), for a stem file's encoder JSON.
+pub(super) fn utc_now() -> String {
+    match library::localtime::gm(library::localtime::now()).map(|t| library::localtime::fields(&t)) {
+        Some([y, mo, d, h, mi, se]) => format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{se:02}Z"),
+        None => String::new(),
+    }
+}
 const KEEP_RUNS: usize = 20;
 
 /// Music/Track Analyzer Stems in the user's home (the data folder's when there's no home).
@@ -65,13 +77,14 @@ fn subfolder(p: &ex::Profile) -> &'static str {
         "four" => "Four stems",
         "full" => "Every stem",
         "ableton" => "Ableton",
+        "traktor" => "Traktor stem files",
         _ => "DJ tools",
     }
 }
 
 /// The track's tags and name fields: artist and title from the file (else its name), genre, BPM and key from the
 /// collection as the list shows them (Traktor's first; the file's genre when it has none), the file's cover.
-fn track_of(con: &mut Con, p: &str) -> Track {
+pub(super) fn track_of(con: &mut Con, p: &str) -> Track {
     let path = Path::new(p);
     let f = tags::TagFile::open(path, true).ok().flatten();
     let tag = |k: &str| f.as_ref().and_then(|f| f.get(k)).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
@@ -103,7 +116,7 @@ fn track_of(con: &mut Con, p: &str) -> Track {
 
 /// A file the app wrote (it has the stem's tag): one an export may replace.
 fn ours(p: &Path) -> bool {
-    tags::TagFile::open(p, true).ok().flatten().and_then(|f| f.get_custom(ex::STEM_TAG)).is_some()
+    ::stems::stemfile::is_ours(p) || tags::TagFile::open(p, true).ok().flatten().and_then(|f| f.get_custom(ex::STEM_TAG)).is_some()
 }
 
 /// `d` and those of its parents that aren't there, the deepest first: the folders writing into `d` makes.
@@ -219,7 +232,9 @@ pub(super) fn dj_tools() -> Vec<DjTool> {
             Some(Json::Int(i)) => *i as f64,
             _ => 0.0,
         };
-        Path::new(path).is_file().then(|| DjTool { path: path.clone(), source: source.clone(), shift_ms })
+        // a Traktor stem file an earlier version remembered: left out (the track twice in the collection)
+        (Path::new(path).is_file() && !path.to_lowercase().ends_with(".stem.mp4"))
+            .then(|| DjTool { path: path.clone(), source: source.clone(), shift_ms })
     }).collect()
 }
 
@@ -328,7 +343,8 @@ pub(super) fn last_run() -> Json {
 }
 
 /// `--undo`: the last run's files that are as it wrote them are deleted (a file changed since, or replaced by a later
-/// export, is kept), then the folders it made, once empty.
+/// export, is kept), then the folders it made, once empty. One that can't be deleted (open in another app: Windows
+/// won't delete an open file) stays in the record, so an undo again retries it.
 fn undo(dry: bool) -> Result<(), Error> {
     let mut runs = load_runs();
     let Some(last) = runs.pop() else {
@@ -336,6 +352,7 @@ fn undo(dry: bool) -> Result<(), Error> {
         return Ok(());
     };
     let (mut gone, mut kept, mut missing) = (0usize, 0usize, 0usize);
+    let mut busy: Vec<Json> = vec![];
     if let Some(Json::List(files)) = field(&last, "files") {
         for f in files {
             let Some(Json::Str(p)) = field(f, "path") else { continue };
@@ -346,7 +363,7 @@ fn undo(dry: bool) -> Result<(), Error> {
                     if dry || std::fs::remove_file(p).is_ok() {
                         gone += 1;
                     } else {
-                        kept += 1;
+                        busy.push(f.clone());
                     }
                 }
                 Ok(_) => kept += 1,
@@ -362,6 +379,15 @@ fn undo(dry: bool) -> Result<(), Error> {
                 dirs_gone += 1;
             }
         }
+        if !busy.is_empty() {
+            let mut left = last.clone();
+            if let Json::Object(o) = &mut left
+                && let Some((_, v)) = o.iter_mut().find(|(k, _)| k == "files")
+            {
+                *v = Json::List(busy.clone());
+            }
+            runs.push(left);
+        }
         save_runs(&runs)?;
     }
     let mut also = vec![];
@@ -370,6 +396,9 @@ fn undo(dry: bool) -> Result<(), Error> {
     }
     if missing > 0 {
         also.push(format!("{missing} already gone"));
+    }
+    if !busy.is_empty() {
+        also.push(format!("{} couldn't be deleted (open in another app?): undo again to retry", busy.len()));
     }
     if dirs_gone > 0 {
         also.push(format!("{dirs_gone} empty folder{} it made removed", if dirs_gone == 1 { "" } else { "s" }));
@@ -384,6 +413,7 @@ fn smaller(p: &ex::Profile) -> &'static str {
     match p.key {
         "ableton" => "wav24",
         "dj-tools" => "aiff16",
+        "traktor" => "stem",
         _ => "flac16",
     }
 }
@@ -408,9 +438,16 @@ impl Asked {
     /// `names`: what the names' template is called where it was typed ("--template"; the dialog's "Names").
     fn check(profile: &str, format: &str, bitrate: Option<f64>, rate: &str, template: &str, names: &str) -> Result<Asked, Error> {
         let profile = ex::profile(if profile.is_empty() { "four" } else { profile })
-            .ok_or_else(|| fail(format!("--profile takes four, full, ableton or dj-tools, not {profile:?}")))?;
+            .ok_or_else(|| fail(format!("--profile takes four, full, ableton, dj-tools or traktor, not {profile:?}")))?;
         let format = ex::format(if format.is_empty() { profile.format } else { format })
             .ok_or_else(|| fail(format!("--format: no format {format:?}")))?;
+        if !ex::fits(profile, format) {
+            return Err(fail(if profile.key == "traktor" {
+                format!("--profile traktor writes Traktor stem files only: leave --format out (or --format stem), not {}", format.key)
+            } else {
+                format!("--format stem is for --profile traktor (a Traktor stem file), not {}", profile.key)
+            }));
+        }
         let top = if format.key == "mp3" { 320.0 } else { 512.0 };
         let kbps = match bitrate {
             None => None,
@@ -420,6 +457,7 @@ impl Asked {
         };
         let rate = match rate {
             "" | "source" => None,
+            "44100" if format.key == "stem" => return Err(fail("--rate: a Traktor stem file keeps the track's own rate (48 kHz at most): leave --rate out")),
             "44100" => Some(44_100),
             r => return Err(fail(format!("--rate takes source or 44100, not {r:?}"))),
         };
@@ -429,7 +467,8 @@ impl Asked {
     }
 
     fn options(&self) -> ex::Options<'_> {
-        ex::Options { profile: self.profile, format: self.format, kbps: self.kbps, rate: self.rate, template: &self.template, replace: true }
+        ex::Options { profile: self.profile, format: self.format, kbps: self.kbps, rate: self.rate, template: &self.template, replace: true,
+                      offset: 0, maker: "" }
     }
 }
 
@@ -484,7 +523,7 @@ pub(super) fn traktor_stem(p: &str) -> Option<PathBuf> {
 
 /// Who made Traktor's stem file `f`, and when, for the player's "made by" line. NUO Stems names itself, its version
 /// and its algorithm in the file's encoder tag (JSON, with the time it made it); another app's encoder tag is given as
-/// it is (FFmpeg's "Lavf…" named); a file with none (Traktor's own separation writes it with macOS's Core Media, no tags) is taken as Traktor's.
+/// it is (FFmpeg's "Lavf…" named); ours names this app, its model and quality; a file with none (Traktor's own separation writes it with macOS's Core Media, no tags) is taken as Traktor's.
 /// `when`: NUO's ISO time, else the file's (seconds since 1970).
 pub(super) fn stem_maker(f: &Path) -> (String, Json) {
     let mtime = || std::fs::metadata(f).and_then(|m| m.modified()).ok()
@@ -499,6 +538,11 @@ pub(super) fn stem_maker(f: &Path) -> (String, Json) {
         if let Some(ver) = get("nuoStemsVersion") {
             let how = get("algorithm").map_or(String::new(), |a| format!(" ({a})"));
             return (format!("NUO Stems {ver}{how}"), get("datetime").map_or_else(mtime, s));
+        }
+        if let Some(ver) = get("trackAnalyzerVersion") {  // ours (stems::stemfile::maker)
+            let how: Vec<String> = ["model", "quality"].iter().filter_map(|k| get(k)).filter(|t| !t.is_empty()).collect();
+            let how = if how.is_empty() { String::new() } else { format!(" ({})", how.join(", ")) };
+            return (format!("Track Analyzer {ver}{how}"), get("datetime").map_or_else(mtime, s));
         }
     }
     let too: String = too.chars().take(60).collect();
@@ -736,6 +780,35 @@ pub(super) fn unfit(p: &str, stem: &Path) -> Option<String> {
     (kept_still(p, v, true)? == stem).then(|| why.clone())
 }
 
+/// The lag `line_up` finds when the stem file is in Traktor's time of its track, at the stem's rate: the track's
+/// Traktor offset (`grids::audio_offset`), plus AAC's 2112 when the file states no lead-in (NUO Stems': Traktor drops
+/// it, the reader doesn't; docs/notes/cues-grids.md "Stems").
+pub(super) fn traktor_lag(p: &str, stem: &Path, l: &LinedUp) -> i64 {
+    let off = super::grids::audio_offset(p).unwrap_or(0);
+    let off = (off as f64 * f64::from(l.rate) / f64::from(l.track_rate.max(1))).round() as i64;
+    off + if tags::mp4_lead_in(stem).is_some() { 0 } else { 2112 }
+}
+
+/// Every kept line-up, read once (for `kept_for`).
+pub(super) fn kept_line_ups() -> Vec<(String, Json)> {
+    lined_all()
+}
+
+/// What's kept for the track at `p` and its stem file `stem` in `all` (`kept_line_ups`): its line-up, or why it has
+/// none; None when nothing is kept or either file changed since.
+pub(super) fn kept_for(all: &[(String, Json)], p: &str, stem: &Path) -> Option<Result<LinedUp, String>> {
+    let key = nfc(p);
+    let (_, j) = all.iter().find(|(k, _)| *k == key)?;
+    let Json::Object(v) = j else { return None };
+    if kept_still(p, v, true)? != stem {
+        return None;
+    }
+    if let Some((_, Json::Str(why))) = v.iter().find(|(n, _)| n == "unfit") {
+        return Some(Err(why.clone()));
+    }
+    lined_check(p, j, false).map(|l| Ok(l.at))
+}
+
 /// How many tracks' line-ups are kept and still good (the Setup tab's Stems cache step).
 pub(super) fn lined_count() -> usize {
     lined_all().iter().filter(|(k, v)| lined_check(k, v, false).is_some()).count()
@@ -844,6 +917,9 @@ pub(super) fn plan_json(b: &[(String, Json)]) -> Result<Json, Error> {
     let dir = if to.is_empty() { folder() } else { PathBuf::from(crate::py_path(&to)) }.join(subfolder(asked.profile));
     let mut con = super::db()?;
     let free = || host::free_bytes(&dir.ancestors().find(|a| a.exists()).unwrap_or(&dir).to_path_buf()).map_or(Json::Null, |f| Json::Int(f as i64));
+    if st("quality") == TRAKTOR && asked.profile.key == "traktor" {
+        return Err(fail(TK_AS_STEM_FILE));
+    }
     if st("quality") == TRAKTOR {
         let tk = TkStems::load();
         let (mut bytes, mut names, mut taken, mut have) = (0u64, vec![], 0usize, 0usize);
@@ -917,6 +993,9 @@ pub(super) fn command(ns: &Namespace) -> R {
         }
     };
     let dir = root.join(subfolder(profile));
+    if text(ns, "quality") == TRAKTOR && profile.key == "traktor" {
+        return Err(fail(TK_AS_STEM_FILE));
+    }
     let (paths, missing) = stemcache::selection(ns)?;
     if missing > 0 {
         say!("{missing} of the tracks asked for aren't on disk; left out.");
@@ -943,7 +1022,9 @@ pub(super) fn command(ns: &Namespace) -> R {
     say!("Exporting {} track{}{} as {} ({}{}) into {}.", paths.len(), if paths.len() == 1 { "" } else { "s" },
          if tk.is_some() { " from Traktor's stems" } else { "" }, profile.label,
          format.label, match kbps { Some(k) => format!(", {k} kbps"), None => String::new() }, dir.display());
-    if format.lossy() {
+    if format.key == "stem" {
+        // a stem file is for Traktor's stem decks, AAC as Traktor's own: nothing to warn about
+    } else if format.lossy() {
         say!("{} adds up to the track only approximately: for a remix or a DJ set, pick a lossless format.", format.label);
     } else if tk.is_some() {
         say!("Traktor's stems are AAC: they add up to the track only approximately, whatever the format.");
@@ -966,6 +1047,9 @@ pub(super) fn command(ns: &Namespace) -> R {
         }
     }
     let o = asked.options();
+    // a stem file's encoder JSON: the model and quality that made its stems, and this app's version
+    let model_of = made.as_ref().map(|(b, picked, _)| (picked.sidecar.model.clone(), b.quality.label().to_string()));
+    let version = super::webjobs::installed_version().unwrap_or_default();
     let mut con = super::db()?;
     let cancel = || crate::workers::stopped();
     crate::workers::STOP.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -1051,6 +1135,14 @@ pub(super) fn command(ns: &Namespace) -> R {
             Some((f, lead)) => ex::Source::StemFile { path: f, lead: *lead },
             None => ex::Source::Cache(&c),
         };
+        // a stem file: in Traktor's time of the track, and who made it
+        let maker = match &model_of {
+            Some((model, quality)) if profile.key == "traktor" => ::stems::stemfile::maker(
+                &version, model, quality, &utc_now(), None, entry.samples, entry.rate),
+            _ => String::new(),
+        };
+        let offset = if profile.key == "traktor" { super::grids::audio_offset(p).unwrap_or(0) } else { 0 };
+        let o = ex::Options { offset, maker: &maker, ..asked.options() };
         match ex::export_from(&src, &entry, &track, &o, &dir, &cancel) {
             Ok(x) => {
                 let b: u64 = x.files.iter().map(|f| f.bytes).sum();
@@ -1061,6 +1153,8 @@ pub(super) fn command(ns: &Namespace) -> R {
                     let shifted: Vec<(PathBuf, f64)> = x.files.iter().map(|f| (f.path.clone(), grid_shift(p, track_rate, &f.path, x.rate, format.codec))).collect();
                     remember_dj(p, &shifted)?;
                 }
+                // a Traktor stem file isn't given to the sync: as a track of its own it would be the track twice in
+                // the collection (stems for Traktor go on the track itself: `stems --make`)
                 for f in x.files {
                     here.insert(same_name(&f.path), name.to_string());
                     let t = mtime_ns(&f.path);
@@ -1113,8 +1207,10 @@ pub(super) fn command(ns: &Namespace) -> R {
         return Err(fail(format!("Nothing was exported: {} of {} tracks couldn't be (the first, {n}: {why}).", skipped.len(), paths.len())));
     }
     host::progress(paths.len(), paths.len(), 0.0);
-    say!("Exported {tracks} track{} ({} files, {}) into {} in {}{}. Undo last export takes them back.", if tracks == 1 { "" } else { "s" },
-         run.files.len(), gb(bytes), dir.display(), analysis::fmt_time(started.elapsed().as_secs_f64()), skipped_line(skipped.len()));
+    let n = run.files.len();
+    say!("Exported {tracks} track{} ({n} file{}, {}) into {} in {}{}. Undo last export takes {} back.", if tracks == 1 { "" } else { "s" },
+         if n == 1 { "" } else { "s" }, gb(bytes), dir.display(), analysis::fmt_time(started.elapsed().as_secs_f64()), skipped_line(skipped.len()),
+         if n == 1 { "it" } else { "them" });
     Ok(Done::Code(ExitCode::SUCCESS))
 }
 

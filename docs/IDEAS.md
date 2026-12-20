@@ -38,6 +38,7 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 | What a track needs you to decide (key, beat grid, colour, cues) in one **Corrections** box, with a count over the track list and filters to find them (`todo:any`) | the web page | ✅ |
 | Loop ideas saved as WAV samples in Traktor's sample folder, cut on Traktor's timeline | the web page | ✅ |
 | Link back stems Traktor 4 lost after a file changed; send left-over stems to the Trash | `stems`, or **Stem links in Traktor** on the Setup tab | ✅ |
+| Make stems for Traktor where it looks for a track's own (replacing Traktor's own when asked); list stems off their track's time or made from another version | `stems --make`, `stems --sound`, or **Stem links in Traktor** on the Setup tab | ✅ |
 
 ## Ideas
 
@@ -68,7 +69,8 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 - 💡 **Missing-tag filler.** Fill empty BPM/key/genre tags from the analysis.
 - 💡 **Genre clean-up.** Compare existing genre tags with the analysed genres and list the biggest mismatches.
 - ✅ **Stem repair (2.1.0).** Traktor 4 loses the link between a track and its generated stem when the track's file changes and Traktor reads it again: the stem's name is a hash of the track's AUDIO_ID, so a new fingerprint orphans it (docs/notes/core.md, "Generated stems"). `stems` and the Setup tab's **Stem links in Traktor → Check and repair…** match each orphan to its track (artist, title, length), rename it to the name the current AUDIO_ID gives and set the stems flag, with a preview, backup and undo; unclear matches are picked by hand, left-over stems can go to the Trash.
-- 💡 **Stem check: out of date or offset.** The grid check already finds a track's stem and measures whether it lines up. A Setup step could also list stems older than their track's file, or offset, so they can be remade before a gig. Later, maybe: make missing stems with our own demucs and place them the same way.
+- ✅ **Stem check and stems made for Traktor (2.1.0).** **Stem links in Traktor** lists each track's stem file that's off the track's time or made from another version of it, judged by the sound (`stems --sound`), and makes stems for tracks without any, where Traktor looks for them, replacing Traktor's own when asked (`stems --make`); NUO Stems' are never replaced (as good as ours in a blind test).
+- 💡 **A "traktor_instrumental" stem layout.** Traktor's four stem slots don't have to be drums, bass, other and vocals: kick, bass, music and hats would suit instrumental techno, where the vocals slot is empty. It needs a model that splits the drums (kick from hats), which none of ours does; Traktor's stem JSON names and colours each slot, so the file side is ready.
 - 🛠️ **Samples in Sync everything.** Loops saved from the page used to go only to Traktor's sample folder. Plan:
   - ✅ **Stage A (done):** a `samples` sync step. It drops `saved_sample` rows whose WAV is gone. For Traktor, it adds the WAVs to the collection plus a "Track Analyzer loops" playlist. For Rekordbox, it copies them to `~/Music/rekordbox/Sampler/Track Analyzer loops/` and adds them as `djmdContent` rows. Preview, backup and one undo, as for the other steps.
   - **Check after A:** do the loops show in Rekordbox's sampler browser ("All Samples")?

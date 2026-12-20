@@ -75,7 +75,7 @@ async function stemsLoad(path) {  // what the track has: asked once per track, a
     if (STEMS.path !== path) return;
     STEMS.lining = false;
   }
-  STEMS.can = r != null; STEMS.list = r?.stems || []; STEMS.info = r;
+  STEMS.can = r != null; STEMS.list = r?.stems || []; STEMS.info = r;  // what the DJ app plays: always four (stemcache.rs for_player)
   if (STEMS.on && !STEMS.list.length) deckPrefetch();  // no stems to play: the track's own stretch after all
   // a stem alone that this track hasn't got (another model's: guitar, piano) would leave every stem silent
   if (STEMS.solo && STEMS.list.length && !STEMS.list.includes(STEMS.solo)) { STEMS.solo = null; stemsMix(); }
@@ -87,21 +87,26 @@ function stemsUi() {
   row.hidden = L === null || !STEMS.can;
   if (row.hidden) return;
   const I = STEMS.info || {}, repair = `<button class="mini" data-repair data-tip="Setup's Stem links in Traktor: links Traktor's stems back to their tracks">Check and repair…</button>`;
+  const make = `<button class="mini" id="dk-mktk" data-tip="Stems made here, written where Traktor looks for this track's stems">Make stems for Traktor…</button>`;
+  if (I.app === "rekordbox") {  // Rekordbox splits a track live on the deck and reads no stem file: nothing of ours to play
+    box.innerHTML = `<span class="dim small">Rekordbox makes its stems live on the deck. For an acapella or instrumental as a track of its own: Export stems… → DJ tools.</span>`;
+    return;
+  }
   if (!L.length) {
     // why there are none: Traktor's doesn't fit, several of Traktor's could be its, or Traktor flags stems that aren't there
     const why = STEMS.err ? `<span class="err small">Traktor's stems couldn't be used: ${esc(STEMS.err)}</span>`
       : I.several ? `<span class="small">${I.several} of Traktor's stem files could be this track's (same artist, title and length).</span> ${repair}`
       : I.gone ? `<span class="small">Traktor marks this track as having stems, but no stem file is linked to it or matches its artist, title and length.</span>`
-      : `<span class="dim small">None made yet.</span>`;
+      : `<span class="dim small">Traktor has no stems for this track.</span>`;
     box.innerHTML = STEMS.lining ? `<span class="dim small">Lining up Traktor's stems for this track (a second or two, once)…</span>`
-      : `${why} <button class="mini" id="dk-mkstems">Make stems…</button>`;
+      : `${why}${STEMS.err || I.several ? "" : ` ${make}`}`;
     return;
   }
   const bpm = deckBpm();
   box.innerHTML = `<label class="inline small" data-tip="Play its stems in place of the track: turn each on or off, or S for one alone${bpm ? `. At ${bpm} BPM they're stretched as they play (a few seconds to start, and at each jump)` : ""}"><input type="checkbox" id="dk-stems-on" ${STEMS.on ? "checked" : ""}> play stems</label>`
     + L.map(n => `<span class="seg"><button class="stem${stemHeard(n) ? "" : " off"}" data-stem="${esc(n)}" aria-pressed="${stemHeard(n)}" data-tip="${esc(stemName(n))}: on or off">${esc(stemName(n))}</button><button class="mini${STEMS.solo === n ? " solo" : ""}" data-solo="${esc(n)}" aria-pressed="${STEMS.solo === n}" aria-label="${esc(stemName(n))} alone" data-tip="${STEMS.solo === n ? "All of them again" : `${esc(stemName(n))} alone`}">S</button></span>`).join("")
-    + `<button class="mini" id="dk-mkstems" data-tip="Make this track's stems again with one of this app's models">Remake…</button>`
-    + (I.made ? `<div class="stem-made small muted">${stemsMade(I.made)}${I.lost ? ` · <span class="warn-text">Traktor has lost its link to this stem file</span> ${repair}` : ""}</div>` : "");
+    + (I.traktors_own ? `<button class="mini" id="dk-better" data-tip="Traktor's own stems are its roughest: these are made here with this app's best model, and Traktor's file waits in &quot;Stems backup&quot; until you keep the new ones">Better stems…</button>` : "")
+    + (I.made ? `<div class="stem-made small muted">${stemsMade(I.made)}${I.waiting ? ` · <b>waiting to go into Traktor</b> (written once it's closed)` : ""}${I.lost ? ` · <span class="warn-text">Traktor has lost its link to this stem file</span> ${repair}` : ""}</div>` : "");
 }
 // "Traktor's stems · made by NUO Stems 4.0.0 (…), 20 Feb 2026" or "Made here · Best (SubRoformer), 18 Dec 2026":
 // stemcache.rs made_by (`when`: seconds since 1970, or NUO's own ISO time)
@@ -224,7 +229,8 @@ function deckAttach(c, box) {
   });
   box.querySelector("#dk-stems")?.addEventListener("change", e => { if (e.target.id === "dk-stems-on") stemsSwitch(e.target.checked); });
   box.querySelector("#dk-stems")?.addEventListener("click", e => {
-    if (e.target.closest("#dk-mkstems")) return makeStemsDialog({ tracks: [{ path: DECK.path, duration_sec: DECK.box?._wave?.dur }], now: STEMS.list?.length ? STEMS.info?.quality : undefined });
+    const mk = e.target.closest("#dk-mktk, #dk-better");
+    if (mk) return makeForTraktorDialog({ path: DECK.path, title: DECK.c?.title || DECK.c?.filename, duration_sec: DECK.box?._wave?.dur }, mk.id === "dk-better");
     if (e.target.closest("[data-repair]")) { location.hash = "#setup/stemlinks"; return; }
     const on = e.target.closest("[data-stem]"), solo = e.target.closest("[data-solo]");
     if (!on && !solo) return;

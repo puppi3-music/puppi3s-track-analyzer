@@ -1043,7 +1043,10 @@ pub(super) fn stem_check(p: &str) -> Result<Json, Error> {
     if lags.is_empty() || lags.iter().max().unwrap() - lags.iter().min().unwrap() > 2 {
         return Ok(obj(Json::Null, Json::Null, Some("couldn't line the stem up with the track".into())));
     }
-    let d = lags[0] - AAC_PRIMING - audio_offset(p).map_err(Error::Unsupported)?;
+    // FFmpeg drops the lead-in a file states (Traktor's own stem files, ours) as Traktor does; one that states none
+    // (NUO Stems') it keeps, where Traktor drops AAC's 2112 anyway
+    let priming = if tags::mp4_lead_in(&stem).is_some() { 0 } else { AAC_PRIMING };
+    let d = lags[0] - priming - audio_offset(p).map_err(Error::Unsupported)?;
     Ok(obj(Json::Float(analysis::np::py_round((d * 1000) as f64 / sr, 1)), Json::Bool(d.abs() <= 2), None))
 }
 
