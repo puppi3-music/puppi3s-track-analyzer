@@ -56,8 +56,10 @@ fn gpu_check_fallbacks_and_reasons() {
     assert!(out.contains("✓ Demucs runs on the GPU (CoreML, Apple ") && out.contains(": its stems match the CPU's."), "{out}");
     assert!(out.contains("  Details: CoreML (") && out.contains("(checked now); opened in "), "{out}");
     assert!(devices().contains(r#""ok": true"#), "{}", devices());
+    // Check now again: compiled already (no compile said), but checked against the CPU again all the same
     let out = gpu(&["--check"], &[]);
-    assert!(out.contains("Checking Demucs on Auto…") && out.contains("✓ Demucs runs on the GPU (CoreML") && !out.contains("checked now"), "compiled and checked already: {out}");
+    assert!(out.contains("Checking Demucs on Auto…") && out.contains("  Comparing its stems on the GPU with the CPU's"), "{out}");
+    assert!(out.contains("✓ Demucs runs on the GPU (CoreML") && out.contains("(checked now)"), "checked again: {out}");
     // the device line, read from devices.json without opening anything (no dB: the stand-in's stems match the CPU's
     // bit for bit, an infinite SNR, which devices.json keeps as null)
     let out = gpu(&[], &[]);
@@ -72,12 +74,12 @@ fn gpu_check_fallbacks_and_reasons() {
     assert!(out.contains(verdict), "the first device passed over, in words: {out}");
     let j = store::pyjson::loads(&devices()).unwrap();
     assert_eq!(get(at(at(&j, "htdemucs"), "coreml"), "ok"), Some(&Json::Bool(false)));
-    // remembered: the next run passes CoreML over without the fake, and the line says so
-    let out = gpu(&["--check"], &[]);
-    assert!(out.contains(&format!("Details: CPU; {bad}")) && out.contains(verdict), "{out}");
+    // remembered: the line says so (nothing opened)
     let out = gpu(&[], &[]);
     assert!(out.contains("Stems run on the CPU (slower): the GPU isn't used.") && out.contains("CoreML (") && out.contains("isn't used: its stems didn't match"), "{out}");
-    let web = lib.web_with(&[], &[("TRACK_ANALYZER_DEMUCS_MODEL", model.as_os_str())]);
+    // the page's Check now checks again, still faked to fail
+    let fake = std::ffi::OsStr::new("coreml:check");
+    let web = lib.web_with(&[], &[("TRACK_ANALYZER_DEMUCS_MODEL", model.as_os_str()), ("TRACK_ANALYZER_ACCEL_FAIL", fake)]);
     let st = web.get("/api/setup");
     let g = at(&st, "gpu");
     assert_eq!(str_of(at(g, "line")), "on the CPU (slower): the GPU isn't used");
@@ -89,6 +91,12 @@ fn gpu_check_fallbacks_and_reasons() {
     assert!(!log.contains("gpu --") && !log.contains("Stems run "), "no command line, and the status is the tab's own: {log}");
     assert_eq!(str_of(at(at(&j, "result"), "warning")), &verdict[4..]);
     drop(web);
+    // a GPU remembered as failing is tried again by Check now: working now, it's used and remembered so
+    let out = gpu(&["--check"], &[]);
+    assert!(out.contains("✓ Demucs runs on the GPU (CoreML") && out.contains("(checked now)"), "tried again: {out}");
+    let j = store::pyjson::loads(&devices()).unwrap();
+    assert_eq!(get(at(at(&j, "htdemucs"), "coreml"), "ok"), Some(&Json::Bool(true)));
+    assert!(gpu(&[], &[]).contains("Stems run on the GPU (CoreML"));
 
     // CoreML failing to open (faked): passed over, remembered with the error
     std::fs::remove_file(lib.data.join("devices.json")).unwrap();

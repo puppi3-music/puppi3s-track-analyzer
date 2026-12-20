@@ -291,6 +291,7 @@ fn config_quiet() -> demucs::Config {
         plugin_missing: None,
         app_version: super::webjobs::installed_version().unwrap_or_default(),
         say: Some(host::log),
+        recheck: false,
     }
 }
 
@@ -357,7 +358,8 @@ fn clear_caches() -> Result<(), Error> {
             Err(e) => host::log(&format!("  couldn't delete {}: {e}", p.display())),
         }
     }
-    say!("Cleared the compiled models: {} freed. The next stems made compile again (about 35-50 s per model, once).", mb(freed));
+    let sw = own::built(own_model().0, &host::home().join("models")).map_or("", |_| "; SW about 4 minutes");
+    say!("Cleared the compiled models: {} freed. The next stems made compile again (about 35-50 s per model{sw}, once).", mb(freed));
     Ok(())
 }
 
@@ -394,7 +396,8 @@ pub(super) fn download(m: &'static StemModel, log: &dyn Fn(&str)) -> Result<Path
 }
 
 /// `gpu --check`: each stems model in use (the downloaded ones; Demucs only while loop parts use it) opened on the
-/// chosen device as stems open it, the GPU checked against the CPU when devices.json doesn't already say, and timed;
+/// chosen device as stems open it, each GPU checked against the CPU again whatever devices.json says (`recheck`: a GPU
+/// that failed once, even during a run, is tried again here, and the new outcome remembered), and timed;
 /// `report` says each in words. None there: said, with the button to press. Ok: the warnings for the page (a GPU
 /// passed over).
 fn check() -> Result<Vec<String>, Error> {
@@ -410,7 +413,7 @@ fn check() -> Result<Vec<String>, Error> {
     for m in mf::STEM_MODELS.iter().filter(|m| super::parts::stem_model_ok(m)) {
         checking(m.name, m.id, want, "about 35-50 s");
         let t = std::time::Instant::now();
-        let cfg = config(want, &log);
+        let cfg = demucs::Config { recheck: true, ..config(want, &log) };
         let sep = with_clock(|| separate::Separator::open(&m.path(&models), want, &cfg)).map_err(fail)?;
         let secs = t.elapsed().as_secs_f64();
         // how long a minute of audio takes here, for the stems cache's estimates (stemcache.rs)
@@ -422,7 +425,7 @@ fn check() -> Result<Vec<String>, Error> {
         let p = super::parts::demucs_model(&log).map_err(fail)?;
         checking("Demucs", demucs::MODEL_ID, want, "about 35-50 s");
         let t = std::time::Instant::now();
-        let cfg = config(want, &log);
+        let cfg = demucs::Config { recheck: true, ..config(want, &log) };
         let sep = with_clock(|| demucs::Separator::open(&p, want, &cfg)).map_err(fail)?;
         warned.extend(report("Demucs", &sep.info(), t.elapsed().as_secs_f64(), None, want, from));
         opened += 1;
@@ -559,6 +562,11 @@ fn add_own(file: &Path, downloaded: bool) -> Result<(), Error> {
         !crate::workers::stopped()
     });
     if crate::workers::stopped() && built.as_ref().is_err_and(|e| e == own::STOPPED) {
+        // Download's copy goes, built or not (download_own can't: this ends the process), so 700 MB aren't left
+        // unseen in the models folder
+        if downloaded {
+            let _ = std::fs::remove_file(file);
+        }
         host::exit_interrupted();
     }
     let p = built.map_err(|e| Error::Py(format!("SystemExit: {e}")))?;
@@ -568,7 +576,8 @@ fn add_own(file: &Path, downloaded: bool) -> Result<(), Error> {
 
 /// `gpu --download sw`: the own model's checkpoint fetched from its uploader's page (OwnModel::url, pinned to one
 /// commit) into the models folder, built as `--own-model` builds it (its size and sha256 checked first), then deleted,
-/// built or not. Stopped while it downloads: the `.part` stays, and Download goes on from there.
+/// built or not (stopped while building too: `add_own`). Stopped while it downloads: the `.part` stays, and Download
+/// goes on from there.
 fn download_own() -> Result<(), Error> {
     let m = own_model().0;
     let fail = |e: String| Error::Py(format!("SystemExit: {e}"));
@@ -608,7 +617,8 @@ fn download_own() -> Result<(), Error> {
     r
 }
 
-/// `gpu --check-own`: the own model opened on the chosen device as stems would open it.
+/// `gpu --check-own`: the own model opened on the chosen device as stems would open it, each GPU checked against the
+/// CPU again whatever devices.json says (as `check`).
 fn check_own() -> Result<Vec<String>, Error> {
     let log = |m: &str| host::log(m);
     let m = own_model().0;
@@ -619,7 +629,8 @@ fn check_own() -> Result<Vec<String>, Error> {
     say!("This check {WHAT_A_CHECK_DOES}");
     checking(m.name, m.key, want, "about 4 minutes, up to 11 GB of memory");
     let t = std::time::Instant::now();
-    let cfg = config(want, &log);
+    // checked again whatever devices.json says, as Check now does (the page's dialog asks first: it's the heavy one)
+    let cfg = demucs::Config { recheck: true, ..config(want, &log) };
     let sep = with_clock(|| separate::Separator::open(&p, want, &cfg)).map_err(fail)?;
     let secs = t.elapsed().as_secs_f64();
     let per = timed(&sep).map_err(fail)?;
@@ -726,6 +737,7 @@ pub(super) fn config(device: Device, log: &dyn Fn(&str)) -> demucs::Config {
         plugin_missing: None,
         app_version: super::webjobs::installed_version().unwrap_or_default(),
         say: Some(host::log),
+        recheck: false,
     };
     if mf::webgpu_source().is_none() && cfg!(target_os = "macos") {
         cfg.plugin_missing = Some("it has no plugin on macOS (CoreML is the GPU here)".into());

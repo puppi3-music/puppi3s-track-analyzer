@@ -36,7 +36,7 @@ const BATTERY: &str = "stems_battery_minutes";
 const DEFAULT_LIMIT_GB: f64 = 50.0;
 const DEFAULT_BATTERY_MIN: f64 = 10.0;
 /// The free space a batch leaves on the drive (macOS purges below about 12 GB; docs/notes/stems.md)
-const KEEP_FREE: u64 = 15_000_000_000;
+pub(super) const KEEP_FREE: u64 = 15_000_000_000;
 /// What a stem takes per minute of audio, float WavPack on the 2^-23 grid (check33: 10.5 MB; a little over)
 const MB_PER_STEM_MINUTE: f64 = 11.0;
 const QUEUE: &str = "stems-queue.json";
@@ -244,6 +244,11 @@ pub(super) struct Found {
     /// stem file can be at another
     pub(super) track_rate: u32,
     held: Held,
+    /// Folded to a stem file's four (`four`): the cache's stems each of `stems` sums (SW's other, guitar and piano are
+    /// Other); empty when `stems` are the cache's own
+    fold: Vec<Vec<String>>,
+    /// The stems of a `stems --make` run waiting for Traktor to close (stemsmake::WAITING), not in Traktor yet
+    pub(super) waiting: bool,
 }
 
 enum Held {
@@ -254,7 +259,38 @@ enum Held {
 
 impl Found {
     pub(super) fn cached(model: &'static str, e: ::stems::Entry, c: ::stems::Cache) -> Found {
-        Found { model, stems: e.stems.clone(), rate: e.rate, samples: e.samples, track_rate: e.rate, held: Held::Cache(e, c) }
+        Found { model, stems: e.stems.clone(), rate: e.rate, samples: e.samples, track_rate: e.rate, held: Held::Cache(e, c),
+                fold: vec![], waiting: false }
+    }
+
+    /// As the four stems of a stem file (stems::export::STEM_FILE_STEMS): what a DJ app plays. Other sums every stem
+    /// that isn't drums, bass or vocals, as the stem file Make stems for Traktor writes does; a stem the model doesn't
+    /// make is left out. Traktor's stem file is four already.
+    pub(super) fn four(mut self) -> Found {
+        if matches!(self.held, Held::Traktor(..)) {
+            return self;
+        }
+        let solo = ["drums", "bass", "vocals"];
+        let (mut names, mut fold) = (vec![], vec![]);
+        for n in ::stems::export::STEM_FILE_STEMS {
+            let parts: Vec<String> = self.stems.iter().filter(|s| if n == "other" { !solo.contains(&s.as_str()) } else { s.as_str() == n })
+                .cloned().collect();
+            if !parts.is_empty() {
+                names.push(n.to_string());
+                fold.push(parts);
+            }
+        }
+        self.stems = names;
+        self.fold = fold;
+        self
+    }
+
+    /// The cache's stems `stem` is made of: itself, or those `four` folded into it.
+    fn parts(&self, stem: &str) -> Vec<String> {
+        match self.stems.iter().position(|s| s == stem) {
+            Some(i) if !self.fold.is_empty() => self.fold[i].clone(),
+            _ => vec![stem.to_string()],
+        }
     }
 
     /// Who made these stems and when, for the player's "made by" line: a quality of ours, its model and the time it
@@ -271,7 +307,7 @@ impl Found {
     /// file written again): the cache entry and when it was made, or the stem file's size, date and lead. For what's
     /// kept of them in memory (webmedia.rs's stretched pieces).
     pub(super) fn version(&self) -> String {
-        match &self.held {
+        let v = match &self.held {
             Held::Cache(e, _) => format!("{}@{}", e.id, e.made),
             Held::Traktor(f, lead) => {
                 let m = std::fs::metadata(f).ok();
@@ -279,11 +315,16 @@ impl Found {
                     .map_or(0, |d| d.as_nanos());
                 format!("{}@{date}+{lead}", m.map_or(0, |m| m.len()))
             }
-        }
+        };
+        if self.fold.is_empty() { v } else { v + "+four" }
     }
 
     /// `n` samples of `stem` from the track's sample `from` (fewer at its end), left and right.
     pub(super) fn read(&self, stem: &str, from: usize, n: usize) -> Result<[Vec<f32>; 2], String> {
+        sum(self.parts(stem).iter().map(|p| self.read_one(p, from, n)))
+    }
+
+    fn read_one(&self, stem: &str, from: usize, n: usize) -> Result<[Vec<f32>; 2], String> {
         match &self.held {
             Held::Cache(e, c) => {
                 let mut r = audio::Reader::open(&c.stem_file(e, stem)).map_err(|x| format!("the cached {stem} stem: {x}"))?;
@@ -297,12 +338,16 @@ impl Found {
 
     /// The whole of `stem`, left and right.
     pub(super) fn whole(&self, stem: &str) -> Result<[Vec<f32>; 2], String> {
+        sum(self.parts(stem).iter().map(|p| self.whole_one(p)))
+    }
+
+    fn whole_one(&self, stem: &str) -> Result<[Vec<f32>; 2], String> {
         match &self.held {
             Held::Cache(e, c) => {
                 let d = audio::decode(&c.stem_file(e, stem)).map_err(|x| format!("the cached {stem} stem: {x}"))?;
                 Ok([d.stereo.iter().step_by(2).copied().collect(), d.stereo.iter().skip(1).step_by(2).copied().collect()])
             }
-            Held::Traktor(..) => self.read(stem, 0, self.samples),
+            Held::Traktor(..) => self.read_one(stem, 0, self.samples),
         }
     }
 
@@ -314,7 +359,32 @@ impl Found {
     }
 }
 
-/// The stems the player, loop parts and exports use for `path`, the best it has: made with the defaults (overlap 2,
+/// The player's words when it has no stems to play (stem_wav, webmedia's stretched stems).
+pub(super) const NO_PLAYER_STEMS: &str = "Traktor has no stems for this track: Make stems for Traktor in its player first (Rekordbox makes its own on the deck).";
+
+/// Stems added up, sample by sample (the longest's length: a stem file's last frame can run short).
+fn sum(parts: impl Iterator<Item = Result<[Vec<f32>; 2], String>>) -> Result<[Vec<f32>; 2], String> {
+    let mut out: Option<[Vec<f32>; 2]> = None;
+    for p in parts {
+        let p = p?;
+        match &mut out {
+            None => out = Some(p),
+            Some(o) => {
+                for (a, b) in o.iter_mut().zip(p) {
+                    if b.len() > a.len() {
+                        a.resize(b.len(), 0.0);
+                    }
+                    for (x, y) in a.iter_mut().zip(b) {
+                        *x += y;
+                    }
+                }
+            }
+        }
+    }
+    out.ok_or_else(|| "no stems".to_string())
+}
+
+/// The stems loop parts and exports use for `path`, the best it has: made with the defaults (overlap 2,
 /// added up) by BS-RoFormer SW, then SubRoformer; then Traktor's, lined up (Make stems' Traktor's); then SC-Former's
 /// (Fast: below Traktor's, so making Fast stems never pushes Traktor's aside). Nothing is read when the track's stems
 /// were never made or lined up; a file changed since they were made (a tag written, a date touched) is read once for
@@ -338,24 +408,71 @@ pub(super) fn for_parts(path: &Path) -> Option<Found> {
         .or_else(|| made(fast))
 }
 
+/// What the panel's player plays for `path`: the stems the DJ app has or is about to get, always four, never the
+/// cache's for their own sake (a stem the app won't play isn't worth hearing). Traktor: the stems of a `stems --make`
+/// run waiting to write the track's stem file (folded to four as that file will be), else the track's stem file, lined
+/// up. Rekordbox (and every other DJ app) makes its stems live on the deck and reads no stem file: none.
+pub(super) fn for_player(path: &Path) -> Option<Found> {
+    if !traktor_is_the_app() {
+        return None;
+    }
+    waiting(path).or_else(|| traktors(path))
+}
+
+fn traktor_is_the_app() -> bool {
+    tk::app().map_or(true, |a| a != "rekordbox")
+}
+
+/// The stems a `stems --make` run has for `path` and is waiting to write (stemsmake::WAITING): while the run is alive
+/// (it saves the list every few seconds while it waits, and after each file).
+fn waiting(path: &Path) -> Option<Found> {
+    let p = host::home().join(super::stemsmake::WAITING);
+    let age = std::fs::metadata(&p).ok()?.modified().ok()?.elapsed().map_or(0, |d| d.as_secs());
+    if age > super::stemsmake::WAITING_ALIVE_SECS {
+        return None;
+    }
+    let j = store::pyjson::loads(&std::fs::read_to_string(&p).ok()?).ok()?;
+    let want = library::text::nfc(&path.to_string_lossy());
+    let Some(Json::List(l)) = field(&j, "tracks") else { return None };
+    let t = l.iter().find(|t| matches!(field(t, "path"), Some(Json::Str(x)) if library::text::nfc(x) == want))?;
+    let txt = |k: &str| match field(t, k) { Some(Json::Str(x)) => Some(x.clone()), _ => None };
+    let key = ::stems::Key { audio: txt("audio")?, model: txt("model")?, model_sha: txt("model_sha")?,
+                             overlap: match field(t, "overlap") { Some(Json::Int(n)) => *n as u32, _ => return None },
+                             add_up: !matches!(field(t, "add_up"), Some(Json::Bool(false))) };
+    let sw = super::gpu::own_model().0;
+    let model = [sw.key, SUBROFORMER_P.id, SCFORMER.id].into_iter().find(|m| *m == key.model)?;
+    let c = cache();
+    let e = c.has(&key)?;
+    let mut f = Found::cached(model, e, c).four();
+    f.waiting = true;
+    Some(f)
+}
+
 /// Traktor's stems for `path`, read where they are, when its line-up is remembered and both files are as they were.
 fn traktors(path: &Path) -> Option<Found> {
     let l = super::stemexport::lined(&path.to_string_lossy())?;
     Some(Found { model: TRAKTOR, stems: ::stems::export::STEM_FILE_STEMS.iter().map(|s| s.to_string()).collect(),
-                 rate: l.at.rate, samples: l.at.samples, track_rate: l.at.track_rate, held: Held::Traktor(l.stem, l.at.lead) })
+                 rate: l.at.rate, samples: l.at.samples, track_rate: l.at.track_rate, held: Held::Traktor(l.stem, l.at.lead),
+                 fold: vec![], waiting: false })
 }
 
-/// The panel's player (/api/stems/info): the stems the track has (for_parts's), their model and quality
+/// The panel's player (/api/stems/info): the stems it plays (for_player's), their model and quality
 /// (`traktor` for Traktor's), who `made` them and when (`here`: made by a model of ours), and `lost` when they're
 /// Traktor's from a stem file Traktor itself no longer links to the track (its AUDIO_ID names another or none: the
 /// file was rewritten; Setup's Check and repair… links it back when its artist, title and length still match). `stems` null when it has none yet, with `traktor` true when Traktor has a stem file for it
 /// that isn't lined up yet (the player then asks `line_up_one`), or `unfit` why it can't be (found before; neither file
 /// changed), `several` the number of Traktor's stem files that could be its (Check and repair… asks which), or `gone`
-/// when Traktor flags it as having stems and there's no file for it.
+/// when Traktor flags it as having stems and there's no file for it. `waiting`: a `stems --make` run's, not in Traktor
+/// yet; `traktors_own`: the stem file is Traktor's own (the player offers better ones). `app` "rekordbox": no stems
+/// row, as Rekordbox makes its stems live on the deck.
 pub(super) fn stems_info(path: &str) -> Json {
     use super::stemexport::TkFound;
-    match for_parts(Path::new(path)) {
+    if !traktor_is_the_app() {
+        return obj(vec![("stems", Json::Null), ("app", s("rekordbox"))]);
+    }
+    match for_player(Path::new(path)) {
         Some(f) => {
+            let own = matches!(&f.held, Held::Traktor(stem, _) if super::stemsmake::maker(stem) == super::stemsmake::Maker::Traktor);
             let (by, when) = f.made_by();
             let lost = match &f.held {
                 Held::Traktor(stem, _) => !matches!(super::stemexport::traktor_stem_how(path), TkFound::Linked(l) if l == *stem),
@@ -365,7 +482,7 @@ pub(super) fn stems_info(path: &str) -> Json {
             obj(vec![("stems", Json::List(f.stems.iter().map(|n| s(n.as_str())).collect())), ("model", s(f.model)),
                      ("quality", s(quality)),
                      ("made", obj(vec![("here", Json::Bool(f.model != TRAKTOR)), ("by", s(by)), ("when", when)])),
-                     ("lost", Json::Bool(lost))])
+                     ("lost", Json::Bool(lost)), ("waiting", Json::Bool(f.waiting)), ("traktors_own", Json::Bool(own))])
         }
         None => {
             let how = super::stemexport::traktor_stem_how(path);
@@ -394,8 +511,8 @@ pub(super) fn line_up_one(path: &str) -> Result<Json, Error> {
 /// app's time (the app's decode + the track's offset, as /api/loop cuts the track), 32-bit float WAV at the stem's
 /// rate, silence where it runs past either end; a stem at a time, read up to the stretch (no more held).
 pub(super) fn stem_wav(path: &str, stem: &str, start: f64, len: f64) -> Result<Vec<u8>, Error> {
-    let Some(f) = for_parts(Path::new(path)) else {
-        return Err(Error::Py("ValueError: This track has no stems yet: Make stems in its panel first.".into()));
+    let Some(f) = for_player(Path::new(path)) else {
+        return Err(Error::Py(format!("ValueError: {}", NO_PLAYER_STEMS)));
     };
     if !f.stems.iter().any(|n| n == stem) {
         return Err(Error::Py(format!("ValueError: no stem {stem:?} (it has {})", f.stems.join(", "))));
@@ -1010,7 +1127,20 @@ fn run(b: &mut Batch, picked: &Picked, opt: &separate::Options, c: &::stems::Cac
         host::progress(i - 1, b.total, left);
         host::log(&format!("[{i}/{}  ~{} left] {}", b.total, analysis::fmt_time(left), library::write::path_name(&p)));
         let t = std::time::Instant::now();
-        match ::stems::make(c, Path::new(&p), &sep, &picked.sha, opt, Some(lim), &stopped, &mut |_, _| {}) {
+        // how far into this track, after each chunk: the page's job bar shows it live (a line ending in \r)
+        let mut meter = |done: usize, all: usize| {
+            if all == 0 || done >= all {
+                return;
+            }
+            let (f, s) = (done as f64 / all as f64, t.elapsed().as_secs_f64());
+            let left = if done > 0 { format!(" · ~{} left", analysis::fmt_time(s / f - s)) } else { String::new() };
+            eprint!("  {}% of its stems made{left}\r", (f * 100.0).round());
+        };
+        let r = ::stems::make(c, Path::new(&p), &sep, &picked.sha, opt, Some(lim), &stopped, &mut meter);
+        if !host::job_mode() {
+            eprint!("\x1b[K"); // the meter's line cleared
+        }
+        match r {
             Ok(e) => {
                 made += 1;
                 let took = t.elapsed().as_secs_f64();
@@ -1105,5 +1235,30 @@ fn print_status(st: &Json) {
     if let Json::Object(q) = f("queue") {
         let g = |k: &str| q.iter().find(|(n, _)| n == k).and_then(|(_, v)| number(v)).unwrap_or(0.0);
         say!("A stopped batch has {} of {} tracks left: stems-cache --resume goes on with it.", g("left") as i64, g("total") as i64);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SW's six as the player hears them: a stem file's four, Other summing other, guitar and piano, sample by sample.
+    #[test]
+    fn six_stems_play_as_four() {
+        let dir = std::env::temp_dir().join(format!("four-{}", std::process::id()));
+        let c = ::stems::Cache::new(&dir);
+        let names: Vec<String> = ["bass", "drums", "other", "vocals", "guitar", "piano"].iter().map(|s| s.to_string()).collect();
+        let stems: Vec<::stems::Stereo> = (0..6).map(|i| [vec![0.01 * (i + 1) as f32; 100], vec![-0.02 * (i + 1) as f32; 100]]).collect();
+        let key = ::stems::Key { audio: "a".into(), model: "sw".into(), model_sha: "s".into(), overlap: 2, add_up: true };
+        let e = c.put(&key, &names, &stems, 44_100, None).unwrap();
+        let f = Found::cached("sw", e, c).four();
+        assert_eq!(f.stems, ["drums", "bass", "other", "vocals"]);
+        let [l, r] = f.read("other", 10, 20).unwrap();
+        assert_eq!(l.len(), 20);
+        assert!((l[0] - (0.03 + 0.05 + 0.06)).abs() < 1e-4 && (r[0] + (0.06 + 0.10 + 0.12)).abs() < 1e-4, "{} {}", l[0], r[0]);
+        let [l, _] = f.read("drums", 0, 5).unwrap();
+        assert!((l[0] - 0.02).abs() < 1e-4, "drums alone: {}", l[0]);
+        assert!(f.version().ends_with("+four"), "the stretched pieces kept apart from the six's");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

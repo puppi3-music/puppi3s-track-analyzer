@@ -2347,6 +2347,9 @@ mod stemcache;
 #[path = "stemexport.rs"]
 mod stemexport;
 #[cfg(feature = "ffmpeg")]
+#[path = "stemsmake.rs"]
+mod stemsmake;
+#[cfg(feature = "ffmpeg")]
 use stemexport::{DjTool, dj_tools};
 
 /// A build without the decoder exports no stems.

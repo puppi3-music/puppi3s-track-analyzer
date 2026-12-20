@@ -21,8 +21,8 @@ pub(crate) fn stems_dir(coll: &Path) -> Result<Option<PathBuf>, Error> {
 }
 
 /// A stem file found, with its names as the file has them (shown on the page).
-struct Found {
-    file: StemFile,
+pub(crate) struct Found {
+    pub(crate) file: StemFile,
     /// the ID its name says, also for one in the wrong shard folder (whose `file.id` names no track)
     name_id: String,
     artist: String,
@@ -50,16 +50,16 @@ fn stem_files(root: &Path) -> Vec<Found> {
     out
 }
 
-struct Scan {
-    coll: PathBuf,
-    root: PathBuf,
-    text: String,
-    entries: Vec<st::Entry>,
-    files: Vec<Found>,
-    check: st::Check,
+pub(crate) struct Scan {
+    pub(crate) coll: PathBuf,
+    pub(crate) root: PathBuf,
+    pub(crate) text: String,
+    pub(crate) entries: Vec<st::Entry>,
+    pub(crate) files: Vec<Found>,
+    pub(crate) check: st::Check,
 }
 
-fn scan(nml: Option<&str>) -> Result<Scan, Error> {
+pub(crate) fn scan(nml: Option<&str>) -> Result<Scan, Error> {
     let coll = tk::find_collection(nml)?;
     let Some(root) = stems_dir(&coll)? else {
         return tk::exit("Traktor has no stems folder yet (Preferences → File Management → Generated Stems), or it isn't there");
@@ -78,7 +78,7 @@ fn scan(nml: Option<&str>) -> Result<Scan, Error> {
     Ok(Scan { coll, root, text, entries, files, check })
 }
 
-fn target(root: &Path, id: &str) -> PathBuf {
+pub(crate) fn target(root: &Path, id: &str) -> PathBuf {
     root.join(st::shard_of_id(id).unwrap_or_default()).join(format!("{id}{}", st::STEM_EXT))
 }
 
@@ -153,7 +153,7 @@ fn picked(sc: &Scan, only: &str) -> Result<Vec<Move>, Error> {
 }
 
 /// A rename that makes the shard folder first; never over a file that's there.
-fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     if to.exists() {
         return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{} is there already", to.display())));
     }
@@ -237,6 +237,12 @@ pub(crate) fn last(coll: &Path) -> Option<Json> {
 fn undo(ns: &Namespace, dry: bool) -> Result<Json, Error> {
     let coll = tk::find_collection(opt(ns, "nml"))?;
     let Some(rec) = last(&coll) else { return tk::exit("nothing to undo: no stem fix recorded for this collection") };
+    if matches!(field(&rec, "kind"), Some(Json::Str(k)) if k == "make") {
+        #[cfg(feature = "ffmpeg")]
+        return super::stemsmake::undo(&rec, &coll, dry);
+        #[cfg(not(feature = "ffmpeg"))]
+        return tk::exit("Undoing stems made for Traktor needs the app's decoder, which this build doesn't have.");
+    }
     let moves: Vec<(PathBuf, PathBuf)> = match field(&rec, "moves") {
         Some(Json::List(l)) => l.iter().filter_map(|p| match p {
             Json::List(p) => match p.as_slice() {
@@ -344,13 +350,26 @@ pub fn check_route(_: &crate::web::Ctx, _: &crate::web::Query) -> Result<Json, E
     let sc = scan(None)?;
     let mut out = report(&sc);
     out.push(("undo".into(), Json::Bool(last(&sc.coll).is_some())));
+    #[cfg(feature = "ffmpeg")]
+    out.push(("make".into(), super::stemsmake::counts(&sc)));
+    #[cfg(feature = "ffmpeg")]
+    out.push(("sound".into(), super::stemsmake::sound_kept(&sc)));
     Ok(Json::Object(out))
 }
 
 /// Setup's row: null without Traktor's stems folder; else {folder, undo}. No scan: that's the dialog's.
 pub(crate) fn row(coll: &Path) -> Json {
     match stems_dir(coll) {
-        Ok(Some(d)) => obj(vec![("folder", s(d.display().to_string())), ("undo", Json::Bool(last(coll).is_some()))]),
+        Ok(Some(d)) => {
+            let rec = last(coll);
+            let kind = rec.as_ref().and_then(|r| match field(r, "kind") { Some(Json::Str(k)) => Some(k.clone()), _ => None }).unwrap_or_else(|| "fix".into());
+            #[cfg(feature = "ffmpeg")]
+            let kept = super::stemsmake::kept(&d);
+            #[cfg(not(feature = "ffmpeg"))]
+            let kept = 0;
+            obj(vec![("folder", s(d.display().to_string())), ("undo", Json::Bool(rec.is_some())), ("undo_kind", s(kind)),
+                     ("kept", Json::Int(kept as i64))])
+        }
         _ => Json::Null,
     }
 }
@@ -365,8 +384,27 @@ fn opt<'a>(ns: &'a Namespace, k: &str) -> Option<&'a str> {
 /// The `stems` command.
 pub(super) fn stems(ns: &Namespace) -> R {
     let dry = truthy(ns, "dry_run");
+    let making = truthy(ns, "make") || truthy(ns, "keep");
+    #[cfg(not(feature = "ffmpeg"))]
+    if making {
+        return tk::exit("Making stems for Traktor needs the app's decoder, which this build doesn't have.");
+    }
     let out = if truthy(ns, "undo") {
         undo(ns, dry)?
+    } else if truthy(ns, "sound") {
+        #[cfg(feature = "ffmpeg")]
+        {
+            super::stemsmake::sound(ns)?
+        }
+        #[cfg(not(feature = "ffmpeg"))]
+        return tk::exit("Listening to the stems needs the app's decoder, which this build doesn't have.");
+    } else if making {
+        #[cfg(feature = "ffmpeg")]
+        {
+            if truthy(ns, "keep") { super::stemsmake::keep(ns, dry)? } else { super::stemsmake::make(ns, dry)? }
+        }
+        #[cfg(not(feature = "ffmpeg"))]
+        unreachable!()
     } else if truthy(ns, "trash") {
         trash(ns, dry)?
     } else if truthy(ns, "fix") {
@@ -374,8 +412,9 @@ pub(super) fn stems(ns: &Namespace) -> R {
     } else {
         Json::Object(report(&scan(opt(ns, "nml"))?))
     };
+    // the check's own counts (report's): stems --make's answer has a "tracks" count too, and nothing to say here
     if let Json::Object(o) = &out
-        && o.iter().any(|(k, _)| k == "tracks")
+        && o.iter().any(|(k, _)| k == "linked")
     {
         say_check(o);
     }

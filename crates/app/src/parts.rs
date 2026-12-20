@@ -180,21 +180,27 @@ fn sosfilt(x: &[f32]) -> Vec<f64> {
 /// WebGPU plugin when it would be tried (gpu::config). Its device line goes to the log.
 #[cfg(feature = "ffmpeg")]
 fn separator() -> Result<std::sync::Arc<demucs::Separator>, PyErr> {
-    type Opened = (demucs::Device, Result<std::sync::Arc<demucs::Separator>, String>);
+    type Opened = (demucs::Device, std::sync::Arc<demucs::Separator>);
     static SEP: Mutex<Option<Opened>> = Mutex::new(None);
     let device = super::gpu::device().0;
     let mut g = SEP.lock().unwrap_or_else(|e| e.into_inner());
-    if g.as_ref().is_none_or(|(d, _)| *d != device) {
-        let open = || -> Result<std::sync::Arc<demucs::Separator>, String> {
-            let p = demucs_model(&|m| eprintln!("{m}"))?;
-            let cfg = super::gpu::config(device, &|m| eprintln!("{m}"));
-            let sep = demucs::Separator::open(&p, device, &cfg)?;
-            eprintln!("Stems: {}", sep.info().summary());
-            Ok(std::sync::Arc::new(sep))
-        };
-        *g = Some((device, open()));
+    if let Some((d, s)) = g.as_ref()
+        && *d == device
+    {
+        return Ok(s.clone());
     }
-    g.as_ref().map(|(_, r)| r.clone()).unwrap_or_else(|| Err("not opened".into())).map_err(|e| format!("RuntimeError: {e}"))
+    // only an opened one is kept: a failed open (a download that didn't come) is tried again next time, as
+    // loop_separator does, instead of failing every loop part until the page restarts
+    let open = || -> Result<std::sync::Arc<demucs::Separator>, String> {
+        let p = demucs_model(&|m| eprintln!("{m}"))?;
+        let cfg = super::gpu::config(device, &|m| eprintln!("{m}"));
+        let sep = demucs::Separator::open(&p, device, &cfg)?;
+        eprintln!("Stems: {}", sep.info().summary());
+        Ok(std::sync::Arc::new(sep))
+    };
+    let sep = open().map_err(|e| format!("RuntimeError: {e}"))?;
+    *g = Some((device, sep.clone()));
+    Ok(sep)
 }
 
 /// The loop ideas' separator, opened once per process, model and device, as `separator`.

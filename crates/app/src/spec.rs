@@ -50,8 +50,8 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::pos("files").nargs(Nargs::Star).metavar("FILE").help("these tracks"));
         p.add(Arg::opt(&["--playlist"], "playlist").help("the tracks of this playlist (Traktor's or Rekordbox's)"));
         p.add(Arg::flag(&["--all"], "all").help("every scanned track"));
-        p.add(Arg::opt(&["--profile"], "profile").choices(&["four", "full", "ableton", "dj-tools"]).default(Json::Str("four".into())).help("four (default): drums, bass, music, vocals. full: every stem the model makes. ableton: every stem, a folder per track. dj-tools: an instrumental, an acapella, drums + bass and a drumless version, one file each"));
-        p.add(Arg::opt(&["--format"], "format").choices(&["wav16", "wav24", "wav32f", "aiff16", "aiff24", "flac16", "flac24", "alac16", "alac24", "aac", "mp3", "opus"]).help("how the files are stored (default: the profile's: FLAC 24-bit for four and full, 32-bit float WAV for ableton, AIFF 24-bit for dj-tools). aac, mp3 and opus add up to the track only approximately"));
+        p.add(Arg::opt(&["--profile"], "profile").choices(&["four", "full", "ableton", "dj-tools", "traktor"]).default(Json::Str("four".into())).help("four (default): drums, bass, music, vocals. full: every stem the model makes. ableton: every stem, a folder per track. dj-tools: an instrumental, an acapella, drums + bass and a drumless version, one file each. traktor: a Traktor stem file (.stem.mp4) per track, the track and its four stems"));
+        p.add(Arg::opt(&["--format"], "format").choices(&["wav16", "wav24", "wav32f", "aiff16", "aiff24", "flac16", "flac24", "alac16", "alac24", "aac", "mp3", "opus", "stem"]).help("how the files are stored (default: the profile's: FLAC 24-bit for four and full, 32-bit float WAV for ableton, AIFF 24-bit for dj-tools, stem for traktor). aac, mp3 and opus add up to the track only approximately; stem (AAC 320 in a Traktor stem file) is traktor's only format"));
         p.add(Arg::opt(&["--bitrate"], "bitrate").ty(Ty::Int).metavar("KBPS").help("aac, mp3, opus: the bit rate (default 256, 320, 256)"));
         p.add(Arg::opt(&["--rate"], "rate").choices(&["source", "44100"]).default(Json::Str("source".into())).help("source (default): each track's own sample rate, so the files add up to it; 44100: 44.1 kHz (opus is always 48 kHz)"));
         p.add(Arg::opt(&["--to"], "to").metavar("FOLDER").help("write into this folder (default: the exports folder, Music/Track Analyzer Stems), in a subfolder per profile"));
@@ -280,7 +280,17 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--fix"], "fix").help("move each orphan that matches one track (artist, title, length) to that track's stem name and set the track's stems flag, also where only the flag is missing (Traktor closed; undo: --undo)"));
         p.add(Arg::opt(&["--only"], "only").help("--fix: only these moves, OLD=NEW pairs of stem IDs (comma-separated), also ones with more than one way; --trash: only these left-over stem IDs"));
         p.add(Arg::flag(&["--trash"], "trash").help("send left-over orphans (no track to go to, or their track has a new stem) to the Trash"));
-        p.add(Arg::flag(&["--undo"], "undo").help("move the last fix's stems back and put collection.nml back"));
+        p.add(Arg::flag(&["--make"], "make").help("write our stem files where Traktor looks for each track's stems, for tracks without one, and set their stems flag: stems not made yet are made first; the files and flags are written while Traktor is closed (undo: --undo)"));
+        p.add(Arg::pos("files").nargs(Nargs::Star).metavar("FILE").help("--make, --sound: only these tracks (default: every track in the collection)"));
+        p.add(Arg::opt(&["--playlist"], "playlist").help("--make: only this playlist's tracks"));
+        p.add(Arg::opt(&["--quality"], "quality").choices(&["fast", "best", "best+"]).help("--make: which stems (default: best+ when BS-RoFormer SW is there, else best)"));
+        p.add(Arg::flag(&["--replace-traktors"], "replace_traktors").help("--make: also replace the stem files Traktor made itself (never NUO Stems' or this app's), each moved to \"Stems backup\" beside the stems folder first"));
+        p.add(Arg::opt(&["--limit"], "limit").ty(Ty::Int).help("--make: at most this many tracks this run"));
+        p.add(Arg::flag(&["--run-anyway"], "run_anyway").help("--make: make the stems even while Traktor or Rekordbox is open (the files are still written only while Traktor is closed)"));
+        p.add(Arg::flag(&["--on-battery"], "on_battery").help("--make: go on on battery"));
+        p.add(Arg::flag(&["--sound"], "sound").help("listen to each linked track's stem file against the track: fine, off in time, or not matching it (another version of the track); nothing is changed"));
+        p.add(Arg::flag(&["--keep"], "keep").help("delete the originals --make --replace-traktors kept in \"Stems backup\" (the last run can't be undone then)"));
+        p.add(Arg::flag(&["--undo"], "undo").help("take back the last fix (its stems moved back, collection.nml put back) or --make (our files deleted, the originals moved back, the flags it set cleared)"));
         p.add(Arg::flag(&["--force"], "force").help("with --undo: put collection.nml back even if Traktor changed it since (loses those changes)"));
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("show what would change without touching anything"));
     }
