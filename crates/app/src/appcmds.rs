@@ -138,7 +138,11 @@ pub(super) fn fetch_or_unreachable(url: &str, dest: &Path) -> Fetched {
     for cmd in library::model_files::curl_attempts(&ps(&curl), &ps(&tmp), url) {
         let label = if cmd.iter().any(|a| a == "-4") { "curl -4" } else { "curl" };
         let before = part_len();
-        let st = std::process::Command::new(&cmd[0]).args(&cmd[1..]).status();
+        let st = if host::job_mode() {
+            curl_in_job(&cmd, dest, before)
+        } else {
+            std::process::Command::new(&cmd[0]).args(&cmd[1..]).status()
+        };
         let ok = st.as_ref().is_ok_and(|st| st.success());
         if ok && part_len() > 0 && std::fs::rename(&tmp, dest).is_ok() {
             return Fetched::Yes;
@@ -148,6 +152,135 @@ pub(super) fn fetch_or_unreachable(url: &str, dest: &Path) -> Fetched {
         host::log(&format!("    {label} failed, trying another way..."));
     }
     if unreachable { Fetched::Unreachable } else { Fetched::No }
+}
+
+/// curl's meter line ("  4 47.1M    4 2024k    0     0   842k      0  0:00:57  0:00:02  0:00:55 1056k"), None when
+/// it isn't one.
+#[derive(Debug, PartialEq)]
+struct Meter {
+    pct: usize,
+    /// this transfer's size and what came so far, in bytes (curl's k, M and G are 1024s), when curl knows them
+    total: Option<u64>,
+    got: Option<u64>,
+    /// the time left curl says (None: "--:--:--")
+    left: Option<f64>,
+}
+
+fn curl_meter(line: &str) -> Option<Meter> {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    if w.len() < 12 {
+        return None;
+    }
+    let pct: usize = w[0].parse().ok().filter(|p| *p <= 100)?;
+    let bytes = |x: &str| -> Option<u64> {
+        let (n, k) = match x.char_indices().last()? {
+            (i, 'k') => (&x[..i], 1u64 << 10),
+            (i, 'M') => (&x[..i], 1 << 20),
+            (i, 'G') => (&x[..i], 1 << 30),
+            (i, 'T') => (&x[..i], 1 << 40),
+            _ => (x, 1),
+        };
+        n.parse::<f64>().ok().map(|v| (v * k as f64) as u64)
+    };
+    let hms: Vec<f64> = w[10].split(':').map(|x| x.parse::<f64>()).collect::<Result<_, _>>().unwrap_or_default();
+    let left = (hms.len() == 3).then(|| hms[0] * 3600.0 + hms[1] * 60.0 + hms[2]);
+    Some(Meter { pct, total: bytes(w[1]), got: bytes(w[3]), left })
+}
+
+/// What a meter's percent of the whole file gives in curl_in_job: (a progress mark, a log line). The first one is
+/// logged, then every 10 %. With -L each redirect is a transfer of its own (Hugging Face's 302 body: 1 KB), whose
+/// meter reaches 100 % first; the file's transfer starts again from where it stood: a percent below the last one
+/// starts over, and 100 % isn't said here but once curl has succeeded. (A redirect's 100 % froze the page's label at
+/// "100 of 100" for a whole download.)
+#[derive(Default)]
+struct MeterSteps {
+    shown: Option<usize>,
+    logged: Option<usize>,
+}
+
+impl MeterSteps {
+    fn step(&mut self, pct: usize) -> (bool, bool) {
+        if pct >= 100 || self.shown == Some(pct) {
+            return (false, false);
+        }
+        if self.shown.is_some_and(|s| pct < s) {
+            self.logged = None;
+        }
+        self.shown = Some(pct);
+        let log = self.logged.is_none_or(|l| pct >= l + 10);
+        if log {
+            self.logged = Some(pct / 10 * 10);
+        }
+        (true, log)
+    }
+}
+
+/// A curl run in a page's job: its meter read as it goes and turned into the job's progress in MB of the whole file
+/// (the page's bar and "N of M MB", with the time left; `before`: the bytes a download that stopped had already, which
+/// curl's -C - goes on from and leaves out of its own meter) and a log line every 10 %, in place of curl's columns;
+/// its other lines (errors) logged as they are. A meter with no size, or under 1 MB (a redirect's body), shows nothing.
+fn curl_in_job(cmd: &[String], dest: &Path, before: u64) -> std::io::Result<std::process::ExitStatus> {
+    use std::io::Read;
+    let mut child = std::process::Command::new(&cmd[0]).args(&cmd[1..]).stderr(std::process::Stdio::piped()).spawn()?;
+    let name = dest.file_name().map_or(String::new(), |n| n.to_string_lossy().trim_end_matches(".download").to_string());
+    let t = std::time::Instant::now();
+    let mb = |b: u64| (b as f64 / 1e6).round() as usize;
+    let (mut steps, mut shown_mb, mut whole) = (MeterSteps::default(), None, None);
+    let mut take = |seg: &[u8]| {
+        let line = String::from_utf8_lossy(seg);
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('%') || l.starts_with("Dload") {
+            return; // the meter's two heading lines
+        }
+        let Some(m) = curl_meter(l) else {
+            match l.strip_prefix("** Resuming transfer from byte position ").and_then(|b| b.trim().parse::<u64>().ok()) {
+                Some(b) => host::log(&format!("    going on from {} MB, where it stopped", mb(b))),
+                None => host::log(&format!("    {l}")),
+            }
+            return;
+        };
+        let (Some(total), Some(got)) = (m.total, m.got) else { return };
+        if total < 1_000_000 {
+            return;
+        }
+        let (all, done) = (before + total, before + got.min(total));
+        whole = Some(all);
+        let pct = (done as f64 / all as f64 * 100.0) as usize;
+        let (_, log) = steps.step(pct);
+        let spent = t.elapsed().as_secs_f64();
+        let left = m.left.unwrap_or(if got > 0 { spent * (total - got.min(total)) as f64 / got as f64 } else { 0.0 });
+        if shown_mb != Some(mb(done)) || log {
+            shown_mb = Some(mb(done));
+            host::progress(mb(done), mb(all), left);
+        }
+        if log {
+            host::log(&format!("[{}/{} MB  ~{} left] downloading {name}", mb(done), mb(all), analysis::fmt_time(left)));
+        }
+    };
+    if let Some(mut err) = child.stderr.take() {
+        let (mut buf, mut chunk) = (Vec::new(), [0u8; 4096]);
+        while let Ok(n) = err.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            while let Some(i) = buf.iter().position(|&b| b == b'\r' || b == b'\n') {
+                take(&buf[..i]);
+                buf.drain(..=i);
+            }
+        }
+        take(&buf);
+    }
+    let st = child.wait()?;
+    if st.success() {
+        let all = whole.map_or_else(|| dest.with_file_name(format!("{}.part", dest.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())))
+            .metadata().map_or(0, |m| m.len()), |a| a);
+        if all > 0 {
+            host::progress(mb(all), mb(all), 0.0);
+            host::log(&format!("[{0}/{0} MB] downloaded {name}", mb(all)));
+        }
+    }
+    Ok(st)
 }
 
 /// One model file from `url` into `folder`, under a temporary name until its SHA-256 matches the pin
@@ -1192,6 +1325,25 @@ pub(super) fn update(ns: &Namespace) -> R {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn curl_meter_lines() {
+        use super::Meter;
+        assert_eq!(super::curl_meter("  4 47.1M    4 2024k    0     0   842k      0  0:00:57  0:00:02  0:00:55 1056k"),
+                   Some(Meter { pct: 4, total: Some((47.1 * 1048576.0) as u64), got: Some(2024 * 1024), left: Some(55.0) }));
+        assert_eq!(super::curl_meter("  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0"),
+                   Some(Meter { pct: 0, total: Some(0), got: Some(0), left: None }));
+        assert_eq!(super::curl_meter("100  1058  100  1058    0     0   9.9k      0 --:--:-- --:--:-- --:--:-- 10.2k"),
+                   Some(Meter { pct: 100, total: Some(1058), got: Some(1058), left: None }));
+        assert_eq!(super::curl_meter("  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current"), None);
+        assert_eq!(super::curl_meter("curl: (22) The requested URL returned error: 404"), None);
+        // the first percent is logged, then every 10; one below the last starts over (another transfer); 100 is left
+        // to curl's success
+        let mut m = super::MeterSteps::default();
+        let got: Vec<(usize, bool, bool)> = [70, 70, 71, 79, 80, 0, 5, 10, 12, 25, 99, 100].iter().map(|&p| { let (a, b) = m.step(p); (p, a, b) }).collect();
+        assert_eq!(got, [(70, true, true), (70, false, false), (71, true, false), (79, true, false), (80, true, true), (0, true, true),
+                         (5, true, false), (10, true, true), (12, true, false), (25, true, true), (99, true, true), (100, false, false)]);
+    }
+
     /// test_tools.py's rubberband_download_is_checked: a download that isn't the zip installs nothing and leaves a
     /// Rubber Band installed earlier as it was.
     #[test]

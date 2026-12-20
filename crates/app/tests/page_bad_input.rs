@@ -55,7 +55,7 @@ fn numbers_that_arent_any_are_bad_input() {
         for url in [format!("suggest?path={path}&tolerance={n}"), format!("suggest?path={path}&limit={n}"), format!("hype?limit={n}"),
                     format!("hype?bpm={n}"), format!("hype?bpm=126&tolerance={n}"), format!("jobs?since={n}"), format!("wave?path={path}&n={n}"),
                     format!("wave?path={path}&t0={n}&t1=2"), format!("tempo/report?bpm={n}"), format!("tempo/report?limit={n}"),
-                    format!("colours/review?limit={n}"), format!("audio?path={path}&bpm={n}"), format!("deck/stretch?path={path}&bpm={n}"),
+                    format!("colours/review?limit={n}"), format!("audio?path={path}&bpm={n}"), format!("deck/stretch?path={path}&bpm={n}"), format!("deck/ratio?path={path}&bpm={n}"),
                     format!("loop?path={path}&start={n}&len=2"), format!("loop?path={path}&start=1&len={n}")] {
             let (st, r) = web.request("GET", &format!("/api/{url}"), None);
             assert!(st == 400 && r.contains("\"error\""), "{url}: {st} {r}");

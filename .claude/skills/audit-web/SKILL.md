@@ -61,6 +61,15 @@ Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rech
   "Busy with" named the finished job between two queued mixes; timeline time labels clipped to one bar's width
   (`tlAxis`); the no-tracklist note gave terminal flags on the page (`skippedNote`, **Started at**).
 
+- 2026-12-18 (517 tracks, views 135/145/165, with the stems cache and the stems exports in): endpoints as on 12-10 (tracks 40 ms /
+  778 KB, setup ~150 ms, /api/cues 60-90 ms, wave 0.4-0.9 s), errors all ok with eight stems cases added (`stems/lineup`,
+  `stems/export-plan`), hosts refused, no sideways scroll, node ok. An unknown track's `stems/info` and `stems/traktor-stems`
+  answer 200 with nothing in them on purpose.
+  Fixed the same day (docs/notes/bugs.md, "Bug check of the stems exports and the player's stems"; don't reintroduce): the Export
+  dialog's "made first, about …" 60 times too long (`need_minutes` × the quality's seconds per minute); the player's stems row not
+  drawn anew after an export, fix, undo or trash job (`jobEnded`'s list of stems actions); a looped stem clip kept after the stems
+  were made anew (its key holds the model and the made time); `--template` in the dialog's Names error; a playlist name or names
+  template starting with "-" read as an option by the job (`--playlist=`, `--template=`: free text goes as `--opt=value`).
 - Fixed 2026-12-06 (docs/UX.md 17-15): terminal commands in errors the page shows (`forPage`; check every new `exit` message a
   page endpoint can give); Colours as two errors before any colours are learned; `route()` on a width change (Hype);
   form fields without an accessible name; small text under 4.5:1 on a highlighted row.

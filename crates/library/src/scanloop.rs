@@ -478,7 +478,7 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
         let before = files.len();
         files.retain(|f| !skip_dirs.iter().any(|d| under(f, d, WIN)));
         if before - files.len() > 0 {
-            h.log(&format!("Skipping {} files in excluded folders (recordings, samples, --exclude): {}",
+            h.log(&format!("Skipping {} files in excluded folders (recordings, samples, exported stems, --exclude): {}",
                            before - files.len(), skip_dirs.join(", ")))?;
         }
         let old: Vec<String> = known_all(sql)?.into_iter()

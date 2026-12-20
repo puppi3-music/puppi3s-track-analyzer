@@ -6,9 +6,9 @@ mod common;
 use common::*;
 use std::path::Path;
 
-/// `time.strftime("%Y%m%d-%H%M%S")` of now + `ahead` seconds, local time.
-fn stamp(ahead: i64) -> String {
-    let tm = library::localtime::local(library::localtime::now() + ahead).unwrap();
+/// `time.strftime("%Y%m%d-%H%M%S")` of `secs`, local time.
+fn stamp(secs: i64) -> String {
+    let tm = library::localtime::local(secs).unwrap();
     let [y, mo, d, h, mi, s] = library::localtime::fields(&tm);
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
@@ -19,7 +19,8 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 /// pytest froze the clock; here every second of the next minute has the stamp's name freed by an undo
-/// (".restored") and its "-2" taken, so the write's backup is "-3" whichever second it lands in.
+/// (".restored") and its "-2" taken, so the write's backup is "-3" whichever second it lands in. The clock is read
+/// once: read again in the loop, a tick between two names skipped a second, and the write could land in it.
 #[test]
 fn a_name_undo_freed_is_skipped() {
     let lib = library();
@@ -29,8 +30,9 @@ fn a_name_undo_freed_is_skipped() {
     }
     lib.scan();
     let dir = lib.nml.parent().unwrap();
+    let t0 = library::localtime::now();
     for k in -1..60 {
-        let p = format!("{BACKUP_PREFIX}{}", stamp(k));
+        let p = format!("{BACKUP_PREFIX}{}", stamp(t0 + k));
         std::fs::write(dir.join(format!("{p}.restored")), "a").unwrap();
         std::fs::write(dir.join(format!("{p}-2")), "b").unwrap();
     }

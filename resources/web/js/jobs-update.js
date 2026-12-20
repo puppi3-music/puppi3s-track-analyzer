@@ -96,11 +96,41 @@ async function reanalyse(list) {
   const what = HISTORY.changed(was, now);
   toast(`✓ ${name} reanalysed: ${what.length ? esc(what.join(", ")) : "nothing changed"}.`, [], true);
 }
-// Make stems (stemcache.rs): the Tracks tab's selection, or the Setup tab's "all". The quality (Simple: Fast and Best;
-// Full: Best+ too, the overlap and the add-up step), what it would take (the tracks' minutes at the quality's speed on
-// this computer, and the disk), whether the DJ app is open (stems wait for it, track by track, unless made anyway) and
-// the battery (a long batch on battery is asked about first). Tracks with stems already are skipped by the job
+// No stems model downloaded yet: a line that says so, with a way to the Setup tab's Download buttons (#setup/stems)
+const noModelLine = more => `<div class="small" data-nomodel style="margin-top:6px"><b>No stems model yet.</b> Fast and Best need one: <button class="mini" data-gpu>Go to Stems on the GPU</button>${more || ""}</div>`;
+const toGpu = dlg => { const b = dlg.querySelector("[data-gpu]"); if (b) b.onclick = () => { dlg.close(); location.hash = "#setup/stems"; }; };
+// how long making stems takes: minutes of audio × the seconds a minute of it takes at this quality (both stems dialogs)
+const stemsSecs = (minutes, quality) => minutes * quality.secs_per_minute;
 const aboutTime = s => s < 90 ? `${Math.max(5, Math.round(s / 5) * 5)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+// How many of the tracks (or of every scanned one) have a stem file in Traktor (its own or NUO Stems'), and the choice
+// that uses them, a quality of its own ("traktor": read where they are, lined up, or exported; no model)
+async function traktorStems(sel) {
+  let TK = { have: 0 };
+  try { TK = await postJSON("/api/stems/traktor-stems", sel.all ? { all: true } : { paths: sel.tracks.map(t => t.path) }); } catch (e) { /* none */ }
+  return { key: "traktor", label: "Traktor's", ready: TK.have > 0, stems: 4, secs_per_minute: 0.25, have: TK.have, total: TK.total };  // lining up: 1.7 s for an 8-minute MP3 (M1 Pro)
+}
+const traktorRadio = (TQ, name, checked, n) => `<label class="inline" data-tip="${TQ.ready ? "The stem files Traktor already has for these tracks (made by Traktor or NUO Stems), lined up with each track: no model needed. AAC, so they add up to the track only approximately" : `${n === 1 ? "This track has" : "None of these tracks has"} no stem file in Traktor`}"><input type="radio" name="${name}" value="traktor" ${checked ? "checked" : ""} ${TQ.ready ? "" : "disabled"}> Traktor's <span class="small muted">${!TQ.ready ? "(none)" : n === 1 ? "" : `(${TQ.have} of ${TQ.total} tracks)`}</span></label>`;
+// Make stems (stemcache.rs): the Tracks tab's selection, or the Setup tab's "all". The quality (Simple: Fast and Best;
+// Full: Best+ too, the overlap and the add-up step) or Traktor's (lined up and read where they are, nothing made or
+// copied), what it would take (the
+// tracks' minutes at the quality's speed on this computer, and the disk), whether the DJ app is open (stems wait for
+// it, track by track, unless made anyway; a copy doesn't wait) and the battery (a long batch on battery is asked about
+// first). Tracks with stems already are skipped by the job. From the player's Remake… (sel.now: the quality of the
+// stems the track has, "traktor" for Traktor's), only what would take their place there can be picked: the player
+// uses Best+, then Best, then Traktor's, then Fast (stemcache.rs for_parts)
+const STEM_RANK = { fast: 0, traktor: 1, best: 2, "best+": 3 };
+// What the dialog can pick (Q: the qualities shown; TQ: Traktor's): ok(q) when q is ready and would take the place of
+// `now`'s, why(q) when not, tk when Traktor's can, first the pick it opens with (the saved quality, unless its model
+// has gone or it can't: then the first that can, else Traktor's)
+function stemPicks(SC, Q, TQ, now) {
+  if (!(now in STEM_RANK)) now = null;  // stems of a model it doesn't rank: as Make stems
+  const over = k => now == null || STEM_RANK[k] > STEM_RANK[now], ok = q => q.ready && over(q.key);
+  const nowLabel = now === "traktor" ? "Traktor's" : SC.qualities.find(q => q.key === now)?.label || now;
+  const why = q => !q.ready ? q.why || "" : q.key === now ? "The stems it has now" : `Wouldn't take their place: ${nowLabel} stems come first in the player`;
+  const tk = over("traktor");
+  const first = (Q.find(q => q.key === SC.quality && ok(q)) || Q.find(ok) || (TQ.ready && tk ? TQ : null))?.key;
+  return { ok, why, tk, first, nowLabel };
+}
 async function makeStemsDialog(sel, count = 0) {
   if (jobRunning()) return toast(`Wait for <b>${esc(JOB.job.label)}</b> to finish first.`);
   let st; try { st = await getSetup(true); } catch (e) { return toast(esc(e.message)); }
@@ -108,31 +138,41 @@ async function makeStemsDialog(sel, count = 0) {
   const simple = SIMPLE(), Q = SC.qualities.filter(q => !simple || q.key !== "best+" || q.ready);
   const tracks = sel.tracks || [], n = sel.all ? count : tracks.length;
   const mins = sel.all ? null : tracks.reduce((a, t) => a + (t.duration_sec || 0), 0) / 60;
-  let running = false; try { running = (await api("app-running")).running; } catch { /* asked again by the job */ }
+  const [running, TQ] = await Promise.all([api("app-running").then(r => r.running).catch(() => false), traktorStems(sel)]);
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
-  // the saved quality, unless its model has gone: then the first one that's ready
-  const first = (Q.find(q => q.key === SC.quality && q.ready) || Q.find(q => q.ready))?.key;
-  const pick = Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="sd-q" value="${esc(q.key)}" ${q.key === first ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="small muted">(${q.ready ? `${esc(q.model)}, ${q.stems} stems` : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ");
-  dlg.innerHTML = `<h3>Make stems for ${sel.all ? "every scanned track" : plural(n, "track")}</h3>
-    <div>Quality: ${pick}</div>
-    ${simple ? "" : `<div class="small" style="margin-top:6px"><label class="inline" data-tip="Chunks per window: more is slower and a little smoother">Overlap <select data-ov>${[1, 2, 3, 4].map(v => `<option ${v === 2 ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+  const now = sel.now in STEM_RANK ? sel.now : null, { ok, why, tk: tkShown, first, nowLabel } = stemPicks(SC, Q, TQ, now);
+  const pick = Q.map(q => `<label class="inline" ${ok(q) ? "" : `data-tip="${esc(why(q))}"`}><input type="radio" name="sd-q" value="${esc(q.key)}" ${q.key === first ? "checked" : ""} ${ok(q) ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="small muted">(${!q.ready ? `needs ${esc(q.model)}` : ok(q) ? `${esc(q.model)}, ${q.stems} stems` : q.key === now ? "the stems it has now" : `wouldn't play: ${esc(nowLabel)} come first`})</span>` : ""}</label>`).join(" ");
+  dlg.innerHTML = `<h3>${now != null ? "Remake this track's stems" : `Make stems for ${sel.all ? "every scanned track" : plural(n, "track")}`}</h3>
+    ${now != null ? `<div class="small muted" style="margin-bottom:6px">It has ${esc(nowLabel)} stems now. New ones take their place in the player, loop parts and exports${now === "traktor" ? "; Traktor keeps its own stem file" : ""}.${first ? "" : " They're the best this app makes for it already."}</div>` : ""}
+    <div>Quality: ${pick} ${tkShown ? traktorRadio(TQ, "sd-q", first === "traktor", n) : ""}</div>
+    ${Q.some(q => q.ready) ? "" : noModelLine(TQ.ready ? " Traktor's stems work without one." : "")}
+    ${simple ? "" : `<div class="small" data-modelopts style="margin-top:6px"><label class="inline" data-tip="Chunks per window: more is slower and a little smoother">Overlap <select data-ov>${[1, 2, 3, 4].map(v => `<option ${v === 2 ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="inline" data-tip="The stems are made to add up to the track exactly; off keeps them as the model gives them"><input type="checkbox" data-addup checked> add up to the track</label></div>`}
     <div class="small muted" data-est style="margin-top:8px"></div>
-    ${running ? `<div class="small" style="margin-top:6px"><b>${esc(DJ())} is open.</b> Stems wait for it to close, track by track, so your set isn't slowed down. <label class="inline"><input type="checkbox" data-anyway> make them now anyway</label></div>` : ""}
+    ${running ? `<div class="small" data-running style="margin-top:6px"><b>${esc(DJ())} is open.</b> Stems wait for it to close, track by track, so your set isn't slowed down. <label class="inline"><input type="checkbox" data-anyway> make them now anyway</label></div>` : ""}
     <div class="small" data-batt style="margin-top:6px" hidden></div>
     <div class="filters" style="margin-top:12px"><button class="primary" data-go>Make stems</button><button data-close>Cancel</button><span class="small" data-msg role="status"></span></div>`;
   const q = s => dlg.querySelector(s), go = q("[data-go]"), msg = q("[data-msg]");
-  const chosen = () => SC.qualities.find(x => x.key === q('input[name="sd-q"]:checked')?.value);
+  const chosen = () => { const k = q('input[name="sd-q"]:checked')?.value; return k === "traktor" ? TQ : SC.qualities.find(x => x.key === k); };
   dlg.addEventListener("close", () => dlg.remove());
   q("[data-close]").onclick = () => dlg.close();
   const est = () => {
-    const c = chosen(), batt = q("[data-batt]");
+    const c = chosen(), batt = q("[data-batt]"), tk = c?.key === "traktor";
     go.disabled = !c?.ready;
-    if (!c) { q("[data-est]").textContent = "Download SC-Former or SubRoformer on the Setup tab (Stems on the GPU) first."; batt.hidden = true; return; }
-    const secs = mins == null ? null : mins * c.secs_per_minute, disk = mins == null ? null : mins * c.stems * SC.mb_per_stem_minute * 1e6;
-    q("[data-est]").textContent = (secs == null ? "The job says how long it takes before it starts. " : `About ${aboutTime(secs)} and ${mega(disk)} on disk at most. `)
-      + `Tracks that have their stems already are skipped. The cache keeps up to ${mega(SC.limit_gb * 1e9)}${SC.free != null ? `; the drive has ${mega(SC.free)} free` : ""}.`;
-    const long = SC.on_battery && (secs == null || secs > SC.battery_minutes * 60);
+    go.textContent = tk ? "Use Traktor's stems" : "Make stems";
+    // Traktor's have no overlap or add-up, and don't wait for the DJ app
+    for (const sel of ["[data-modelopts]", "[data-running]"]) { const el = q(sel); if (el) el.hidden = tk; }
+    if (!c) { q("[data-est]").textContent = ""; batt.hidden = true; return; }
+    const secs = mins == null ? null : stemsSecs(mins, c), disk = mins == null ? null : mins * c.stems * SC.mb_per_stem_minute * 1e6;
+    const lacking = tk ? TQ.total - TQ.have : 0;
+    q("[data-est]").textContent = tk
+      ? "Lines up the stems Traktor already has with each track, and reads them where they are: nothing is copied, no disk used. The player, loop parts and exports use them (before Fast stems; Best and Best+ come first). They're AAC, so they add up to the track only approximately. "
+        + (secs == null ? "" : `About ${aboutTime(secs)}. `)
+        + (lacking ? `${plural(lacking, "track")} ${lacking === 1 ? "has" : "have"} no stem file in Traktor: skipped (Fast or Best makes theirs). ` : "")
+        + "Tracks lined up already are skipped."
+      : (secs == null ? "The job says how long it takes before it starts. " : `About ${aboutTime(secs)} and ${mega(disk)} on disk at most. `)
+        + `Tracks that have their stems already are skipped. The cache keeps up to ${mega(SC.limit_gb * 1e9)}${SC.free != null ? `; the drive has ${mega(SC.free)} free` : ""}.`;
+    const long = !tk && SC.on_battery && (secs == null || secs > SC.battery_minutes * 60);
     batt.hidden = !long;
     if (long) {
       const was = q("[data-onbatt]")?.checked;
@@ -145,10 +185,12 @@ async function makeStemsDialog(sel, count = 0) {
   go.onclick = async () => {
     const c = chosen(), ov = q("[data-ov]"), add = q("[data-addup]");
     const opts = { quality: c.key, ...(sel.all ? { all: true } : { paths: tracks.map(t => t.path) }) };
-    if (ov && +ov.value !== 2) opts.overlap = +ov.value;
-    if (add && !add.checked) opts.no_add_up = true;
-    if (q("[data-anyway]")?.checked) opts.run_anyway = true;
-    if (q("[data-onbatt]")?.checked) opts.on_battery = true;
+    if (c.key !== "traktor") {
+      if (ov && +ov.value !== 2) opts.overlap = +ov.value;
+      if (add && !add.checked) opts.no_add_up = true;
+      if (q("[data-anyway]")?.checked) opts.run_anyway = true;
+      if (q("[data-onbatt]")?.checked) opts.on_battery = true;
+    }
     go.disabled = true; msg.textContent = "Starting…";
     let j;
     try { j = await startJob("stems_make", opts, false, closeOnRun(dlg)); }
@@ -156,7 +198,143 @@ async function makeStemsDialog(sel, count = 0) {
     if (j.error) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(j.error))}</span>`; return; }
     dlg.close();
   };
-  est(); dlg.showModal();
+  toGpu(dlg); est(); dlg.showModal();
+}
+// Export stems (stemexport.rs): the Tracks tab's selection or the panel's track written as files. The profile (four
+// stems, every stem, an Ableton folder, DJ tools), the format (Simple: the profile's and one smaller; Full: every format,
+// the lossy ones marked, their bit rate, the rate and the names' template), where (the exports folder, set on the Setup
+// tab; Full: elsewhere for this export), the first track's file names and about how much in all, then the job. Stems
+// not made yet are made first, at the quality picked (the DJ app and the battery as for Make stems); or "Traktor's":
+// the stem files Traktor has (its own or NUO Stems'), lined up with each track, nothing made. The choices are kept for
+// next time. Undo last export takes the last one back
+let EXPORT_PICK = {};
+try { EXPORT_PICK = JSON.parse(localStorage.getItem("ta-export") || "{}") || {}; } catch (e) {}
+async function exportStemsDialog(tracks) {
+  if (jobRunning()) return toast(`Wait for <b>${esc(JOB.job.label)}</b> to finish first.`);
+  let st; try { st = await getSetup(true); } catch (e) { return toast(esc(e.message)); }
+  const SC = st.stems_cache, EX = st.stems_exports; if (!SC || !EX) return toast("Stems need the app's decoder, which this build doesn't have.");
+  const simple = SIMPLE(), Q = SC.qualities.filter(q => !simple || q.key !== "best+" || q.ready), P = EX.profiles, F = EX.formats;
+  const fmt = k => F.find(f => f.key === k), prof = k => P.find(p => p.key === k);
+  // the DJ app open (stems made only while it's closed), and how many of the tracks have stem files in Traktor
+  const [running, TQ] = await Promise.all([api("app-running").then(r => r.running).catch(() => false), traktorStems({ tracks })]);
+  TQ.secs_per_minute = 0;  // nothing to make: an export reads them as they are
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
+  const pick = EXPORT_PICK;
+  const firstQ = (pick.quality === "traktor" && TQ.ready ? TQ : Q.find(q => q.key === SC.quality && q.ready) || Q.find(q => q.ready) || (TQ.ready ? TQ : null))?.key;
+  let to = "";  // Full's "Elsewhere…": this export only
+  const one = tracks.length === 1 ? tracks[0] : null;
+  dlg.innerHTML = `<h3>Export stems${one ? `: ${esc(one.title || one.filename)}` : ` for ${plural(tracks.length, "track")}`}</h3>
+    <div class="small muted" style="margin-bottom:8px">Each track's stems as files for a DAW, a DJ app or a player. Stems not made yet are made first.</div>
+    <div data-profiles>${P.map(p => `<label class="inline" style="display:block"><input type="radio" name="ex-p" value="${esc(p.key)}" ${p.key === (prof(pick.profile) ? pick.profile : "four") ? "checked" : ""}> ${esc(p.label)}</label>`).join("")}</div>
+    <div class="small muted" data-pnote style="margin-top:4px"></div>
+    <div data-formats style="margin-top:8px"></div>
+    <div style="margin-top:8px">Stems: ${Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="ex-q" value="${esc(q.key)}" ${q.key === firstQ ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="small muted">(${q.ready ? esc(q.model) : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ")}
+      ${traktorRadio(TQ, "ex-q", firstQ === "traktor", tracks.length)}</div>
+    ${Q.some(q => q.ready) ? "" : noModelLine(TQ.ready ? " Traktor's stems work without one." : "")}
+    <div class="small" data-where style="margin-top:8px"></div>
+    <div class="small muted" data-plan style="margin-top:6px" role="status">…</div>
+    ${running ? `<div class="small" data-running style="margin-top:6px" hidden><b>${esc(DJ())} is open.</b> Stems are made only while it's closed, track by track, so your set isn't slowed down. <label class="inline"><input type="checkbox" data-anyway> make them now anyway</label></div>` : ""}
+    <div class="small" data-batt style="margin-top:6px" hidden></div>
+    <div class="filters" style="margin-top:12px"><button class="primary" data-go>Export</button><button data-close>Cancel</button>
+      ${EX.last ? `<button data-undo data-tip="Delete the files of the last export (${esc(EX.last.when)}, ${plural(EX.last.files, "file")}); a file changed since is kept">Undo last export</button>` : ""}
+      <span class="small" data-msg role="status"></span></div>`;
+  const q = s => dlg.querySelector(s), go = q("[data-go]"), msg = q("[data-msg]");
+  dlg.addEventListener("close", () => dlg.remove());
+  q("[data-close]").onclick = () => dlg.close();
+  const profile = () => prof(q('input[name="ex-p"]:checked').value);
+  const quality = () => { const k = q('input[name="ex-q"]:checked')?.value; return k === "traktor" ? TQ : SC.qualities.find(x => x.key === k); };
+  // the formats: Simple the profile's and its smaller one; Full every one, with a lossy one's bit rate, the rate and the names
+  const drawFormats = () => {
+    const p = profile(), box = q("[data-formats]");
+    const want = [p.format, p.smaller].includes(pick.format) || (!simple && fmt(pick.format)) ? pick.format : p.format;
+    if (simple) {
+      box.innerHTML = `Format: ${[p.format, p.smaller].map(k => `<label class="inline"><input type="radio" name="ex-f" value="${esc(k)}" ${k === want ? "checked" : ""}> ${esc(fmt(k).label)}${k === p.smaller ? ' <span class="small muted">(smaller files)</span>' : ""}</label>`).join(" ")}`;
+    } else {
+      const rates = [96, 128, 160, 192, 256, 320];
+      box.innerHTML = `<label class="inline">Format <select data-f>${F.map(f => `<option value="${esc(f.key)}" ${f.key === want ? "selected" : ""}>${esc(f.label)}${f.key === p.format ? " (the profile's)" : ""}${f.lossy ? " · adds up only approximately" : ""}</option>`).join("")}</select></label>
+        <label class="inline" data-kbps style="display:none"> at <select data-b>${rates.map(r => `<option>${r}</option>`).join("")}</select> kbps</label>
+        <div class="small" style="margin-top:6px"><label class="inline" data-tip="The track's own rate keeps the files adding up to it exactly">Rate <select data-r><option value="source">the track's own</option><option value="44100" ${pick.rate === "44100" ? "selected" : ""}>44.1 kHz</option></select></label>
+        <label class="inline" style="margin-left:1.5em" data-tip="{artist}, {title}, {bpm}, {camelot}, {key}, {stem}, {profile}: the parts between &quot; - &quot; that come out empty are left out">Names <input type="text" data-t value="${esc(pick.template || "")}" placeholder="${esc(EX.template)}" style="width:24em" spellcheck="false"></label></div>`;
+      const kb = () => { const f = fmt(q("[data-f]").value); q("[data-kbps]").style.display = f.lossy ? "" : "none"; if (f.lossy) q("[data-b]").value = String(pick.format === f.key && pick.bitrate || f.kbps); };
+      q("[data-f]").onchange = () => { kb(); plan(); }; kb();
+      [q("[data-b]"), q("[data-r]")].forEach(el => el.onchange = plan);
+      let typing; q("[data-t]").oninput = () => { clearTimeout(typing); typing = setTimeout(plan, 350); };
+    }
+    box.querySelectorAll('input[name="ex-f"]').forEach(r => r.onchange = plan);
+  };
+  const opts = () => {
+    const o = { profile: profile().key, paths: tracks.map(t => t.path) }, c = quality();
+    if (c) o.quality = c.key;
+    if (simple) o.format = q('input[name="ex-f"]:checked').value;
+    else {
+      o.format = q("[data-f]").value;
+      if (fmt(o.format).lossy) o.bitrate = +q("[data-b]").value;
+      if (q("[data-r]").value !== "source") o.rate = q("[data-r]").value;
+      if (q("[data-t]").value.trim()) o.template = q("[data-t]").value;
+      if (to) o.to = to;
+    }
+    return o;
+  };
+  // where and what: the first track's names, about how much, the stems still to make (the DJ app and the battery then)
+  let seq = 0, need = 0, needSecs = 0;
+  const plan = async () => {
+    const me = ++seq, o = opts(), p = profile();
+    q("[data-where]").innerHTML = `Into <span class="mono">${esc(to ? `${to}/${p.folder}` : `${EX.shown}/${p.folder}`)}</span>${simple ? ` <span class="muted">(the Setup tab sets the folder)</span>` : ` <button class="mini" data-else>${to ? "Back to the exports folder" : "Elsewhere…"}</button>`}`;
+    q("[data-else]")?.addEventListener("click", async () => {
+      if (to) { to = ""; return plan(); }
+      let r; try { r = await postJSON("/api/stems/pick-folder", { for: "exports" }); } catch (e) { msg.textContent = forPage(e.message); return; }
+      if (!r.cancelled) { to = r.path; plan(); }
+    });
+    if (!quality()?.ready) { go.disabled = true; q("[data-plan]").textContent = ""; return; }
+    let r; try { r = await postJSON("/api/stems/export-plan", o); } catch (e) { if (me === seq) { go.disabled = true; q("[data-plan]").innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; } return; }
+    if (me !== seq) return;
+    need = r.need; needSecs = stemsSecs(r.need_minutes, quality());
+    const names = r.names.map(n => `<div class="mono" style="margin-left:1em">${esc(n)}</div>`).join("");
+    q("[data-plan]").innerHTML = `${one ? "Its files" : "The first track's files"}:${names}About ${mega(r.bytes)} in all${r.free != null ? `; the drive has ${mega(r.free)} free` : ""}.`
+      + (r.there ? ` ${plural(r.there, "file")} there already ${r.there === 1 ? "is" : "are"} replaced when the app wrote ${r.there === 1 ? "it" : "them"}; a track whose name is taken by another file is skipped.` : "")
+      + (r.need ? ` <b>${plural(r.need, "track")} ${r.need === 1 ? "has" : "have"} no ${esc(r.quality)} stems yet:</b> made first, about ${aboutTime(needSecs)}.` : "")
+      + (r.no_traktor ? ` <b>${plural(r.no_traktor, "track")} ${r.no_traktor === 1 ? "has" : "have"} no stem file in Traktor:</b> skipped; pick Fast or Best for ${r.no_traktor === 1 ? "it" : "them"}.` : "")
+      + (fmt(o.format).lossy ? ` <b>${esc(fmt(o.format).label)} adds up to the track only approximately:</b> for a remix or a set, pick a lossless format.`
+        : o.quality === "traktor" ? ` <b>Traktor's stems are AAC:</b> they add up to the track only approximately, whatever the format.` : "");
+    const run = q("[data-running]"); if (run) run.hidden = !need;
+    const batt = q("[data-batt]"), long = need && SC.on_battery && needSecs > SC.battery_minutes * 60;
+    batt.hidden = !long; go.disabled = false;
+    if (long) {
+      const was = q("[data-onbatt]")?.checked;
+      batt.innerHTML = `<b>On battery.</b> Making the stems takes about ${aboutTime(needSecs)}: plug in, or <label class="inline"><input type="checkbox" data-onbatt ${was ? "checked" : ""}> go on on battery</label>`;
+      q("[data-onbatt]").onchange = () => { go.disabled = !q("[data-onbatt]").checked; };
+      go.disabled = !q("[data-onbatt]").checked;
+    }
+  };
+  // what the profile is for: the DJ tools with the DJ app at hand (Rekordbox, Serato and Engine DJ split stems live
+  // or render their own, and none reads stem files: the parts go in as tracks of their own; docs/notes/stems.md)
+  const pnote = () => {
+    const k = profile().key, tk = DJ() === "Traktor";
+    q("[data-pnote]").textContent = k === "four" || k === "full" ? "Files that add up to the track: for a DAW, a remix or a stem player."
+      : k === "ableton" ? "A folder per track: drag it into Live's Arrangement, the stems line up from the start."
+      : `Tracks of their own to mix like any other. Sync everything's Stems step adds them to ${DJ()} with the track's ${tk ? "BPM, key and beat grid (locked)" : "BPM and key"}, in a "Track Analyzer stems" playlist.${tk ? "" : ` ${DJ()}'s own stems mode splits a track live; it doesn't read stem files.`}`;
+  };
+  dlg.querySelectorAll('input[name="ex-p"]').forEach(r => r.onchange = () => { pnote(); drawFormats(); plan(); });
+  dlg.querySelectorAll('input[name="ex-q"]').forEach(r => r.onchange = plan);
+  q("[data-undo]")?.addEventListener("click", async () => {
+    const L = EX.last;
+    if (!confirm(`Delete the ${plural(L.files, "file")} exported ${L.when} into ${L.folder}?\n\nA file changed since is kept.`)) return;
+    try { await startJob("stems_export_undo", {}, false, closeOnRun(dlg)); } catch (e) { msg.innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; }
+  });
+  go.onclick = async () => {
+    const o = opts();
+    if (need && q("[data-anyway]")?.checked) o.run_anyway = true;
+    if (need && q("[data-onbatt]")?.checked) o.on_battery = true;
+    EXPORT_PICK = { profile: o.profile, format: o.format, bitrate: o.bitrate, rate: o.rate, template: o.template, quality: o.quality === "traktor" ? "traktor" : undefined };
+    try { localStorage.setItem("ta-export", JSON.stringify(EXPORT_PICK)); } catch (e) {}
+    go.disabled = true; msg.textContent = "Starting…";
+    let j;
+    try { j = await startJob("stems_export", o, false, closeOnRun(dlg)); }
+    catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; return; }
+    if (j.error) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(j.error))}</span>`; return; }
+    dlg.close();
+  };
+  toGpu(dlg); pnote(); drawFormats(); plan(); dlg.showModal();
 }
 // Resume a stopped batch: the DJ app open (make them now, or wait for it) and the battery asked about first
 async function stemsGo(action, opts = {}) {
@@ -179,12 +357,16 @@ async function jobEnded(j) {
   if (!j.dry_run) redrawOverview();
   if (!j.dry_run && /^tempo_/.test(j.action)) rerenderTempo();  // a stopped scan too: it keeps the tracks it did
   if (j.action === "analyze_mix" && !j.error) refreshMixes();  // also a queued one, or the 2nd of several
+  // the panel's player: its stems now (an export makes the stems it lacks; a link repaired or undone changes what it says of Traktor's)
+  if (/^stems_(make|resume|clear|folder|export|fix|undo|trash)$/.test(j.action) && DECK.path) stemsLoad(DECK.path);
 }
-// A job that ended well: what it did, and where to see it. It waits for someone to be there
+// A job that ended well: what it did (or its warning), and where to see it. It waits for someone to be there
 function endToast(j) {
   if (AGAIN && j.action === "reanalyse") return;  // reanalyse() says what changed
   const n = j.result?.this_run?.analyzed, see = HISTORY.see(j.action, j.writes), there = see && location.hash.startsWith(see[1]);
-  toast(`✓ <b>${esc(j.label)}</b> finished${n ? `: ${plural(n, "track")} analysed` : ""}.`, see && !there ? [[see[0], () => { location.hash = see[1]; }]] : [], true);
+  const w = j.result?.warning;  // it worked, with something to know (gpu --check: a GPU passed over)
+  toast(w ? `⚠ <b>${esc(j.label)}</b>: ${esc(forPage(w))}` : `✓ <b>${esc(j.label)}</b> finished${n ? `: ${plural(n, "track")} analysed` : ""}.`,
+    see && !there ? [[see[0], () => { location.hash = see[1]; }]] : [], true);
 }
 // Draw the Setup page again in place (no "Loading…", so it doesn't jump).
 function rerenderSetup() {
@@ -196,17 +378,25 @@ function rerenderTempo() {
   const me = S.routeId;
   if (S.page === "tempo") pageTempo($("#main"), location.hash.slice(1).split("/")[1]).catch(e => { if (me === S.routeId) $("#main").innerHTML = errBox(e); });
 }
-function progressBar(j, width) {
+// The job's counter (its marks: done, total and the time left, B7) where it's ahead of its log lines' count, or the
+// job has none: finer than the lines (a download counts every MB, and logs a line every 10 %). A scan's counter says
+// the tracks done while its line names the one under way: there the line's number stays.
+const jobCounter = j => {
   const p = j.progress;
+  return j.total && (!p || (!p.steps && p.total === j.total && j.done >= p.done)) ? { done: j.done, total: j.total } : null;
+};
+function progressBar(j, width) {
+  const p = jobCounter(j) || j.progress;
   return p && p.total ? `<div class="progress" style="${width ? `width:${width}` : ""}"><div style="width:${Math.round(p.done / p.total * 100)}%"></div></div>`
     // the bar is redrawn on every poll: start the sweep where the clock says it is, so it doesn't restart
     : `<div class="progress indet" style="${width ? `width:${width}` : ""}"><div style="animation-delay:-${Math.round(performance.now() % 1400)}ms"></div></div>`;
 }
 // `browse`: the job bar's "you can keep browsing", before what can be cut off
 const progressText = (j, browse = "") => {
-  const p = j.progress;
-  const eta = j.eta_s != null && p?.done === j.done && p?.total === j.total ? ` · ${HISTORY.left(j.eta_s)}` : "";  // the counter's own numbers (B7)
-  if (p && p.total && !p.steps) return `${p.done} of ${p.total}${eta}${browse}${p.what ? ` · ${esc(p.what)}` : ""}`;
+  const p = j.progress, c = jobCounter(j), unit = p?.unit ? ` ${esc(p.unit)}` : "";
+  const eta = j.eta_s != null && c ? ` · ${HISTORY.left(j.eta_s)}` : "";  // the counter's own numbers (B7)
+  if (c) return `${c.done} of ${c.total}${unit}${eta}${browse}${p?.what ? ` · ${esc(p.what)}` : ""}`;
+  if (p && p.total && !p.steps) return `${p.done} of ${p.total}${unit}${browse}${p.what ? ` · ${esc(p.what)}` : ""}`;
   const stage = j.stage ? j.stage[0].toUpperCase() + j.stage.slice(1) : "";
   return `${p && p.total ? `Step ${p.done + 1} of ${p.total}: ` : ""}${esc(stage)}${stage ? " · " : ""}${mmss(j.elapsed)} so far${browse}`;
 };
@@ -336,7 +526,7 @@ async function undoTable(action, box) {
   } catch (e) {}
 }
 // The sync's preview: each step that would change something, ticked, to choose what is written; the rest listed after
-const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", colours: "Colours you accepted or picked", genres: "Genres, and colours for tracks without one", genre_picks: "Genres you accepted (as the Tracks tab shows them; files' tags left as they are)", keys: "Keys you chose", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page" };
+const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", colours: "Colours you accepted or picked", genres: "Genres, and colours for tracks without one", genre_picks: "Genres you accepted (as the Tracks tab shows them; files' tags left as they are)", keys: "Keys you chose", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page", stems: "Stems you exported for DJ tools (acapellas, instrumentals), in a \"Track Analyzer stems\" playlist" };
 const COPY_STEPS = { tracks: "Tracks the other DJ app has and this one doesn't", genres: "Genres (the other DJ app's, where it has one)", colours: "Colours (the other DJ app's, where it has one)", cues: "Hot cues from the other DJ app (free slots only)", grids: "Beat grids from Traktor (replaces Rekordbox's; new, check a few tracks first)", playlists: "Playlists, in a \"From the other DJ app\" folder", samples: "Samples from the other DJ app (its sampler or loops folder)" };
 function syncSteps(r, st, copy) {
   const other = st?.dj_app?.app === "rekordbox" ? "Traktor" : "Rekordbox";

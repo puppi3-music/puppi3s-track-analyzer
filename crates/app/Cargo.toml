@@ -162,6 +162,10 @@ name = "stems_cache"
 required-features = ["stand-in"]
 
 [[test]]
+name = "stems_export"
+required-features = ["stand-in"]
+
+[[test]]
 name = "page_bad_input"
 required-features = ["stand-in"]
 

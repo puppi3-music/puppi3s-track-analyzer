@@ -62,16 +62,23 @@ pub(super) fn saved_mixes(dirs: &[String]) -> Vec<Mix> {
     out
 }
 
-/// Those `--mix` names, by the recording (with or without its folder and ending) or the saved analysis; all when it names none.
+/// Whether a `--mix` name is this mix: its recording (with or without its folder and ending) or its saved analysis.
+fn is(m: &Mix, n: &str) -> bool {
+    let saved = m.saved.to_string_lossy();
+    mixcopies::same(&m.saved, Path::new(n)) || [m.recording.as_str(), &saved].iter().any(|p| {
+        let name = webread::path_name(p);
+        *p == n || name == n || webread::path_stem(name) == n
+    })
+}
+
+/// The first `--mix` name no saved mix has.
+pub(super) fn missing<'a>(all: &[Mix], names: &'a [String]) -> Option<&'a String> {
+    names.iter().find(|n| !all.iter().any(|m| is(m, n)))
+}
+
+/// Those `--mix` names (`is`); all when it names none.
 pub(super) fn only<'a>(all: &'a [Mix], names: &[String]) -> Result<Vec<&'a Mix>, Error> {
-    let is = |m: &Mix, n: &str| {
-        let saved = m.saved.to_string_lossy();
-        mixcopies::same(&m.saved, Path::new(n)) || [m.recording.as_str(), &saved].iter().any(|p| {
-            let name = webread::path_name(p);
-            *p == n || name == n || webread::path_stem(name) == n
-        })
-    };
-    if let Some(n) = names.iter().find(|n| !all.iter().any(|m| is(m, n))) {
+    if let Some(n) = missing(all, names) {
         return Err(Error::Py(format!("SystemExit: No saved mix is called {n}")));
     }
     Ok(all.iter().filter(|m| names.is_empty() || names.iter().any(|n| is(m, n))).collect())

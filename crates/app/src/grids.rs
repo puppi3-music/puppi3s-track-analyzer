@@ -551,7 +551,7 @@ fn suffix(p: &str) -> String {
 }
 
 /// The probe part of traktor.audio_offset (no caches).
-fn probe(p: &str) -> Result<i64, PyErr> {
+pub(super) fn probe(p: &str) -> Result<i64, PyErr> {
     let sx = suffix(p);
     if sx == ".m4a" || sx == ".mp4" {
         let n = media_probe(p, true).and_then(|(sr, pts)| library::py::float(&pts).map(|v| (v * sr as f64).round_ties_even() as i64));
@@ -974,7 +974,7 @@ fn find_tool(name: &str) -> Option<PathBuf> {
 }
 
 /// np.argmax(np.correlate(s, m, "valid")) for len(s) = len(m) + 2w: the lag of the best match (sums in float64).
-fn best_lag(s: &[f32], m: &[f32]) -> usize {
+pub(super) fn best_lag(s: &[f32], m: &[f32]) -> usize {
     let s: Vec<f64> = s.iter().map(|&v| v as f64).collect();
     let m: Vec<f64> = m.iter().map(|&v| v as f64).collect();
     let lags = s.len() - m.len() + 1;

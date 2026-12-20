@@ -125,8 +125,18 @@ fn tracks_into_the_cache() {
     assert_eq!(cache.entries().len(), 4);
 
     // a tag added (and a new modification time): the same audio, the same entry
+    let id = cache.known_audio_id(&f1).expect("remembered when the stems were made");
     std::thread::sleep(std::time::Duration::from_millis(1100));
     wav(&f1, &inter(&common::track(n, 44_100)), 2, 44_100, 16, Some("A title"));
+    // the file changed, so nothing is known without reading it; a look for its stems reads it again, once, and they
+    // are found (they vanished from the player and the loop parts after a tag write, until made again)
+    assert_eq!(cache.known_audio_id(&f1), None);
+    assert_eq!(cache.remembered_audio_id(&f1).as_deref(), Some(&id[..]), "the same audio after a tag write");
+    assert_eq!(cache.known_audio_id(&f1).as_deref(), Some(&id[..]), "remembered again: read once only");
+    let never = dir.join("never.wav");
+    wav(&never, &inter(&common::track(4_410, 44_100)), 2, 44_100, 16, None);
+    assert_eq!(cache.remembered_audio_id(&never), None, "a file without stems isn't read");
+    assert_eq!(cache.known_audio_id(&never), None);
     let k = stems::key(&cache, &f1, &sc.sidecar, "sha", &Options::default()).unwrap();
     assert_eq!(k.id(), e1.id, "a tag changes nothing");
     // a new model file, overlap or add-up: another entry

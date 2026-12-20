@@ -8,9 +8,10 @@ function deckViewBpm() {  // the tempo view the player can stretch to: the one s
 }
 const deckBpm = () => (S.deckStretch ?? S.lib !== "native") ? deckViewBpm() : null;  // on by default in a tempo view
 const DECK_RATIOS = new Map(), DECK_PENDING = new Set();  // "path|bpm" -> stretched time / Traktor time, once the server has the stretched file
-function deckRatio(bpm) {
+function deckRatio(bpm, quick = false) {  // quick: the ratio alone, for stems (stretched as they play: the track's stretch isn't needed)
   if (!bpm) return Promise.resolve(1);
   const key = `${DECK.path}|${bpm}`;
+  if (quick && !DECK_RATIOS.has(key)) return api("deck/ratio", { path: DECK.path, bpm }, { signal: prepFor(DECK.path) }).then(r => r.ratio);
   if (!DECK_RATIOS.has(key)) {
     DECK_PENDING.add(key);  // deckUi shows the spinner while it's in here
     DECK_RATIOS.set(key, api("deck/stretch", { path: DECK.path, bpm }, { signal: prepFor(DECK.path) }).then(r => r.ratio)
@@ -22,7 +23,10 @@ function deckRatio(bpm) {
 function deckPrefetch() {  // stretch as soon as a track opens, so it's usually ready by the first play
   const bpm = deckBpm();
   const path = DECK.path;
-  if (bpm && path) deckRatio(bpm).then(() => { if (DECK.path === path && !DECK.loaded && !DECK.src && !DECK.preparing) deckMsg(`Ready at ${bpm} BPM`); },
+  // not while stems play (they're stretched as they play, and this would take the cores they need) unless this track
+  // has none: stemsLoad asks again once it knows
+  const stems = STEMS.on && STEMS.path === path && STEMS.list?.length !== 0;
+  if (bpm && path && !stems) deckRatio(bpm).then(() => { if (DECK.path === path && !DECK.loaded && !DECK.src && !DECK.preparing) deckMsg(`Ready at ${bpm} BPM`); },
     () => {});  // a failure shows when you press play
 }
 function deckVolume() {  // 0–1, remembered between visits
@@ -41,6 +45,81 @@ async function deckCtx() {  // Web Audio: music (turned down under the click) an
     DECK.music = DECK.ctx.createGain(); DECK.music.connect(DECK.gain);
   }
   if (DECK.ctx.state === "suspended") await DECK.ctx.resume();
+}
+// ---------- stems: the track's cached stems in its place, each on or off, or one alone (stemcache.rs) ----------
+// They come as the click's run does (30 s cuts, a stem each, joined sample-exact) and loops the same way, each stem
+// through its own volume, so turning one off is instant. At a tempo view's BPM each cut is stretched as it's asked for
+// (webmedia.rs stem_stretched: a few seconds, then ahead of the playhead). Which stems are off stays from
+// track to track (vocals off while you look through a crate)
+const STEMS = { on: false, list: null, can: false, path: null, off: new Set(), solo: null, gains: new Map(), lining: false, err: "", info: null };
+const stemsActive = () => STEMS.on && STEMS.list?.length > 0;
+const stemHeard = n => STEMS.solo ? STEMS.solo === n : !STEMS.off.has(n);
+const stemName = n => n.charAt(0).toUpperCase() + n.slice(1);
+function stemGain(n) {
+  let g = STEMS.gains.get(n);
+  if (!g) { g = DECK.ctx.createGain(); g.connect(DECK.music); STEMS.gains.set(n, g); }
+  g.gain.value = stemHeard(n) ? 1 : 0;
+  return g;
+}
+function stemsMix() {  // a 10 ms ramp, so nothing clicks
+  if (DECK.ctx) for (const [n, g] of STEMS.gains) g.gain.setTargetAtTime(stemHeard(n) ? 1 : 0, DECK.ctx.currentTime, 0.01);
+}
+async function stemsLoad(path) {  // what the track has: asked once per track, and again after stems were made
+  STEMS.path = path; STEMS.list = null; STEMS.lining = false; STEMS.err = ""; STEMS.info = null; stemsUi();
+  let r = null; try { r = await api("stems/info", { path }); } catch (e) { /* no row */ }
+  if (STEMS.path !== path) return;
+  if (r && !r.stems && r.unfit) STEMS.err = r.unfit;  // Traktor's stem file was found not to fit before (neither file changed)
+  if (r && !r.stems && r.traktor) {  // Traktor has stems for it, not lined up yet: lined up now, once (stemcache.rs line_up_one)
+    STEMS.can = true; STEMS.list = []; STEMS.lining = true; stemsUi();
+    try { r = await postJSON("/api/stems/lineup", { path }); } catch (e) { STEMS.err = forPage(e.message); }
+    if (STEMS.path !== path) return;
+    STEMS.lining = false;
+  }
+  STEMS.can = r != null; STEMS.list = r?.stems || []; STEMS.info = r;
+  if (STEMS.on && !STEMS.list.length) deckPrefetch();  // no stems to play: the track's own stretch after all
+  // a stem alone that this track hasn't got (another model's: guitar, piano) would leave every stem silent
+  if (STEMS.solo && STEMS.list.length && !STEMS.list.includes(STEMS.solo)) { STEMS.solo = null; stemsMix(); }
+  stemsUi();
+}
+function stemsUi() {
+  const box = DECK.box?.querySelector("#dk-stems"); if (!box) return;
+  const L = STEMS.list, row = box.closest(".padrow");
+  row.hidden = L === null || !STEMS.can;
+  if (row.hidden) return;
+  const I = STEMS.info || {}, repair = `<button class="mini" data-repair data-tip="Setup's Stem links in Traktor: links Traktor's stems back to their tracks">Check and repair…</button>`;
+  if (!L.length) {
+    // why there are none: Traktor's doesn't fit, several of Traktor's could be its, or Traktor flags stems that aren't there
+    const why = STEMS.err ? `<span class="err small">Traktor's stems couldn't be used: ${esc(STEMS.err)}</span>`
+      : I.several ? `<span class="small">${I.several} of Traktor's stem files could be this track's (same artist, title and length).</span> ${repair}`
+      : I.gone ? `<span class="small">Traktor marks this track as having stems, but no stem file is linked to it or matches its artist, title and length.</span>`
+      : `<span class="dim small">None made yet.</span>`;
+    box.innerHTML = STEMS.lining ? `<span class="dim small">Lining up Traktor's stems for this track (a second or two, once)…</span>`
+      : `${why} <button class="mini" id="dk-mkstems">Make stems…</button>`;
+    return;
+  }
+  const bpm = deckBpm();
+  box.innerHTML = `<label class="inline small" data-tip="Play its stems in place of the track: turn each on or off, or S for one alone${bpm ? `. At ${bpm} BPM they're stretched as they play (a few seconds to start, and at each jump)` : ""}"><input type="checkbox" id="dk-stems-on" ${STEMS.on ? "checked" : ""}> play stems</label>`
+    + L.map(n => `<span class="seg"><button class="stem${stemHeard(n) ? "" : " off"}" data-stem="${esc(n)}" aria-pressed="${stemHeard(n)}" data-tip="${esc(stemName(n))}: on or off">${esc(stemName(n))}</button><button class="mini${STEMS.solo === n ? " solo" : ""}" data-solo="${esc(n)}" aria-pressed="${STEMS.solo === n}" aria-label="${esc(stemName(n))} alone" data-tip="${STEMS.solo === n ? "All of them again" : `${esc(stemName(n))} alone`}">S</button></span>`).join("")
+    + `<button class="mini" id="dk-mkstems" data-tip="Make this track's stems again with one of this app's models">Remake…</button>`
+    + (I.made ? `<div class="stem-made small muted">${stemsMade(I.made)}${I.lost ? ` · <span class="warn-text">Traktor has lost its link to this stem file</span> ${repair}` : ""}</div>` : "");
+}
+// "Traktor's stems · made by NUO Stems 4.0.0 (…), 20 Feb 2026" or "Made here · Best (SubRoformer), 18 Dec 2026":
+// stemcache.rs made_by (`when`: seconds since 1970, or NUO's own ISO time)
+function stemsMade(m) {
+  const d = m.when == null ? null : new Date(typeof m.when === "number" ? m.when * 1000 : m.when);
+  const day = d && !isNaN(d) ? `, ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : "";
+  return `${m.here ? "Made here" : "Traktor's stems"} · ${m.here ? "" : "made by "}${esc(m.by)}${day}`;
+}
+function stemsSwitch(on) {  // as the click does: on from the same place, from the stems now (or the track again)
+  STEMS.on = on;
+  if (!on) deckPrefetch();  // the track at a tempo view's BPM again: its stretch
+  const playing = deckPlaying() && !DECK.waiting, t = deckTime(), loop = DECK.loop, active = DECK.active;
+  if (playing) {
+    if (loop) { deckLoop(loop[0], loop[1]); DECK.active = active; }
+    else if (stemsActive() || CLICK.on) deckRun(t);
+    else deckSeek(t, true);
+  }
+  stemsUi(); deckUi();
 }
 // ---------- a click on every beat: scheduled on the same clock as the music, so it's exact to the sample ----------
 const CLICK = { on: false, moved: false, nodes: [], upto: 0, timer: 0, buf: {} };  // moved: on the fix's grid, not the DJ app's
@@ -80,29 +159,36 @@ async function deckRun(t, keep = false) {  // keep: the <audio> element plays on
   if (!keep) DECK.audio.pause();
   deckStopLoop(); DECK.loop = null;
   const ask = DECK.asked = (DECK.asked || 0) + 1, want = DECK.path, bpm = deckBpm(), dur = DECK.box._wave.dur, cuts = [];
+  const stems = stemsActive() ? STEMS.list.slice() : null;  // each cut a buffer per stem, or the track's one
   t = Math.max(0, Math.min(t, dur - 0.1)); DECK.waiting = !keep; deckUi();
   const run = { stop() { for (const s of cuts) try { s.stop(); } catch (e) {} }, disconnect() { for (const s of cuts) s.disconnect(); } };
-  const cut = async a => {
-    const r = await fetch(`/api/loop?path=${encodeURIComponent(want)}&start=${a}&len=${Math.min(RUN_SEC + RUN_FADE, dur - a)}${bpm ? `&bpm=${bpm}` : ""}`, { signal: prepFor(want) });
+  const one = async (a, stem) => {
+    const r = await fetch(`/api/loop?path=${encodeURIComponent(want)}&start=${a}&len=${Math.min(RUN_SEC + RUN_FADE, dur - a)}${stem ? `&stem=${encodeURIComponent(stem)}` : ""}${bpm ? `&bpm=${bpm}` : ""}`, { signal: prepFor(want) });
     if (!r.ok) throw new Error((await readJSON(r)).error);
     return DECK.ctx.decodeAudioData(await r.arrayBuffer());
   };
+  const cut = a => stems ? Promise.all(stems.map(n => one(a, n))) : one(a).then(b => [b]);
   const over = () => { if (DECK.src === run) { deckStopLoop(); DECK.active = null; deckSeek(0, false); } };
-  const add = (buf, a, skip = 0) => {  // a: where the cut starts in the track; skip: seconds into the cut to start at
-    const w = DECK.wa, s = DECK.ctx.createBufferSource(), v = DECK.ctx.createGain(), f = RUN_FADE * w.k;
+  const add = (bufs, a, skip = 0) => {  // a: where the cut starts in the track; skip: seconds into the cut to start at
+    const w = DECK.wa, f = RUN_FADE * w.k, first = !cuts.length;
     let when = w.t0 + (a - w.a) * w.k + skip; const late = DECK.ctx.currentTime + 0.02 - when;  // came too late: in at the right place all the same
     if (late > 0) { when += late; skip += late; }
-    const end = when + buf.duration - skip;
-    if (cuts.length) { v.gain.setValueAtTime(0, when); v.gain.linearRampToValueAtTime(1, when + f); }
-    s.buffer = buf; s.connect(v); v.connect(DECK.music); s.start(when, skip); cuts.push(s);
+    const end = when + bufs[0].duration - skip;
+    const vs = bufs.map((buf, i) => {
+      const s = DECK.ctx.createBufferSource(), v = DECK.ctx.createGain();
+      if (!first) { v.gain.setValueAtTime(0, when); v.gain.linearRampToValueAtTime(1, when + f); }
+      s.buffer = buf; s.connect(v); v.connect(stems ? stemGain(stems[i]) : DECK.music); s.start(when, skip); cuts.push(s);
+      return v;
+    });
+    const s = cuts[cuts.length - bufs.length];
     const next = a + RUN_SEC;
     if (next >= dur - 0.1) { s.onended = over; return; }
-    v.gain.setValueAtTime(1, end - f); v.gain.linearRampToValueAtTime(0, end);
+    for (const v of vs) { v.gain.setValueAtTime(1, end - f); v.gain.linearRampToValueAtTime(0, end); }
     setTimeout(() => { if (DECK.src === run) cut(next).then(b => { if (DECK.src === run) add(b, next); }, () => { s.onended = over; }); },
       Math.max(0, (end - DECK.ctx.currentTime - 12) * 1000));
   };
   try {
-    const k = await deckRatio(bpm);
+    const k = await deckRatio(bpm, !!stems);
     await deckCtx();
     const buf = await cut(t);
     if (DECK.path !== want || DECK.asked !== ask) return;  // another jump or track meanwhile
@@ -114,12 +200,13 @@ async function deckRun(t, keep = false) {  // keep: the <audio> element plays on
     add(buf, t, (a - t) * k);
     deckClick(); deckTick();
   } catch (err) { if (DECK.path !== want || DECK.asked !== ask) return;
-    DECK.waiting = false; if (!aborted(err)) deckMsg(`Couldn't play with the click: ${forPage(err.message)}`); deckUi(); }
+    DECK.waiting = false; if (!aborted(err)) deckMsg(`Couldn't play ${stems ? "the stems" : "with the click"}: ${forPage(err.message)}`); deckUi(); }
 }
 function deckAttach(c, box) {
   if (DECK.path !== c.path) { deckStopLoop(); DECK.audio.pause(); DECK.audio.removeAttribute("src"); DECK.audio.load(); DECK.path = c.path; DECK.loop = null; DECK.loaded = false; DECK.preparing = false; DECK.buf = null; DECK.bufPath = null; DECK.ready = null;
     DECK.waiting = false; DECK.active = null; DECK.asked = (DECK.asked || 0) + 1; CLICK.moved = false; }  // a play still starting for the last track: dropped
   DECK.c = c; DECK.box = box;
+  if (STEMS.path !== c.path) stemsLoad(c.path); else stemsUi();
   box.querySelector("#dk-play")?.addEventListener("click", deckToggle);
   box.querySelector("#dk-vol")?.addEventListener("input", e => deckSetVolume(+e.target.value / 100));
   box.querySelector("#dk-click")?.addEventListener("change", e => {
@@ -133,7 +220,18 @@ function deckAttach(c, box) {
     if (DECK.src) deckStopLoop(); else DECK.audio.pause();
     if (playing) { deckSeek(loop ? loop[0] : t, true, loop); DECK.active = active; }
     else if (DECK.loaded) deckSeek(t, false);
-    deckUi();
+    stemsUi(); deckUi();
+  });
+  box.querySelector("#dk-stems")?.addEventListener("change", e => { if (e.target.id === "dk-stems-on") stemsSwitch(e.target.checked); });
+  box.querySelector("#dk-stems")?.addEventListener("click", e => {
+    if (e.target.closest("#dk-mkstems")) return makeStemsDialog({ tracks: [{ path: DECK.path, duration_sec: DECK.box?._wave?.dur }], now: STEMS.list?.length ? STEMS.info?.quality : undefined });
+    if (e.target.closest("[data-repair]")) { location.hash = "#setup/stemlinks"; return; }
+    const on = e.target.closest("[data-stem]"), solo = e.target.closest("[data-solo]");
+    if (!on && !solo) return;
+    if (on) { const n = on.dataset.stem; STEMS.solo = null; if (STEMS.off.has(n)) STEMS.off.delete(n); else STEMS.off.add(n); }
+    else { const n = solo.dataset.solo; STEMS.solo = STEMS.solo === n ? null : n; }
+    stemsMix();
+    if (!STEMS.on) stemsSwitch(true); else stemsUi();  // touching a stem plays the stems
   });
   if (box._deckBound) { deckUi(); return; }
   box._deckBound = true;
@@ -190,10 +288,32 @@ async function deckLoop(a, b) {
   DECK.audio.pause(); deckStopLoop();
   DECK.loop = [a, b]; const ask = DECK.asked = (DECK.asked || 0) + 1; DECK.waiting = true; deckUi();
   const smooth = smoothLoops(), want = DECK.path, bpm = deckBpm(), key = `${want}|${a}|${b}|${smooth}|${bpm}`;
+  const stems = stemsActive() ? STEMS.list.slice() : null;
   try {
-    const k = await deckRatio(bpm);  // stretched loops are cut from the stretched track, so it's made first
+    const k = await deckRatio(bpm, !!stems);  // stretched loops are cut from the stretched track, so it's made first (stems: stretched as asked)
     if (DECK.path !== want || DECK.asked !== ask) return;
     await deckCtx();
+    if (stems) {  // a clip per stem, each looped through its stem's volume, all on the same start
+      const made = `${STEMS.info?.model}|${STEMS.info?.made?.when}`;  // which stems: after making them again (another model) a kept clip would play the old ones
+      const bufs = await Promise.all(stems.map(async n => {
+        const kn = `${want}|${a}|${b}|${n}|${bpm}|${made}`;
+        if (LOOP_CLIPS.has(kn)) return LOOP_CLIPS.get(kn);
+        const r = await fetch(`/api/loop?path=${encodeURIComponent(want)}&start=${a}&len=${b - a}&stem=${encodeURIComponent(n)}${bpm ? `&bpm=${bpm}` : ""}`, { signal: prepFor(want) });
+        if (!r.ok) throw new Error((await readJSON(r)).error);
+        const clip = await DECK.ctx.decodeAudioData(await r.arrayBuffer());
+        LOOP_CLIPS.set(kn, clip);
+        if (LOOP_CLIPS.size > 40) LOOP_CLIPS.delete(LOOP_CLIPS.keys().next().value);
+        return clip;
+      }));
+      if (DECK.path !== want || DECK.asked !== ask) return;
+      const t0 = DECK.ctx.currentTime + 0.04, srcs = bufs.map((clip, i) => {
+        const s = DECK.ctx.createBufferSource(); s.buffer = clip; s.loop = true; s.connect(stemGain(stems[i])); s.start(t0, 0); return s;
+      });
+      DECK.src = { stop() { for (const s of srcs) try { s.stop(); } catch (e) {} }, disconnect() { for (const s of srcs) s.disconnect(); } };
+      DECK.wa = { t0, a, b, k, bpm }; DECK.waiting = false;
+      deckClick(); deckTick();
+      return;
+    }
     let buf = LOOP_CLIPS.get(key), whole = false;
     if (!buf) {
       try {
@@ -201,7 +321,7 @@ async function deckLoop(a, b) {
         if (!r.ok) throw new Error((await readJSON(r)).error);
         buf = await DECK.ctx.decodeAudioData(await r.arrayBuffer());
         LOOP_CLIPS.set(key, buf);
-        if (LOOP_CLIPS.size > 12) LOOP_CLIPS.delete(LOOP_CLIPS.keys().next().value);
+        if (LOOP_CLIPS.size > 40) LOOP_CLIPS.delete(LOOP_CLIPS.keys().next().value);
       } catch (e) {  // no ffmpeg or a cut that failed: decode the whole track instead (slower, same loop)
         if (aborted(e) || DECK.path !== want) throw e;
         deckMsg("Preparing a gapless loop…");
@@ -229,7 +349,7 @@ function deckSeek(t, play = true, loop = null) {
   if (!DECK.path) return;
   DECK.active = null;
   if (loop) { deckLoop(loop[0], loop[1]); return; }
-  if (play && CLICK.on && DECK.box?._wave) { deckRun(t); return; }
+  if (play && (CLICK.on || stemsActive()) && DECK.box?._wave) { deckRun(t); return; }
   deckStopLoop(); DECK.loop = null;
   const want = DECK.path, ask = DECK.asked = (DECK.asked || 0) + 1;  // a later jump or a cancel wins
   DECK.waiting = play && !(DECK.loaded && DECK.audio.readyState >= 3 && DECK.readyBpm === deckBpm()); deckUi();
@@ -252,7 +372,7 @@ function deckToggle() {
   }
   if (DECK.src) { deckSeek(deckStopLoop(), false); deckUi(); return; }  // pause leaves the loop
   if (!DECK.audio.paused) { DECK.audio.pause(); return; }
-  if (!CLICK.on && DECK.loaded && DECK.readyBpm === deckBpm()) {
+  if (!CLICK.on && !stemsActive() && DECK.loaded && DECK.readyBpm === deckBpm()) {
     DECK.waiting = DECK.audio.readyState < 3; deckUi();
     DECK.audio.play().catch(err => { DECK.waiting = false; deckMsg(err.message); deckUi(); });
     return;
@@ -267,7 +387,7 @@ function deckTick() {
   step();
 }
 DECK.audio.addEventListener("play", deckTick);
-DECK.audio.addEventListener("playing", () => { DECK.waiting = false; deckUi(); if (CLICK.on && !DECK.src) deckRun(deckTime(), true); });  // sound is coming out (the click ticked while it was starting)
+DECK.audio.addEventListener("playing", () => { DECK.waiting = false; deckUi(); if ((CLICK.on || stemsActive()) && !DECK.src) deckRun(deckTime(), true); });  // sound is coming out (the click ticked while it was starting)
 DECK.audio.addEventListener("pause", () => deckUi());
 DECK.audio.addEventListener("canplay", () => { if (DECK.preparing) { DECK.preparing = false; deckUi(); } });
 DECK.audio.addEventListener("ended", () => { DECK.active = null; deckUi(); });
@@ -301,7 +421,7 @@ function deckUi() {
     const tip = DECK.waiting ? "Getting the audio ready; it starts by itself. Click to cancel" : "";
     if (btn.dataset.tip !== tip) btn.dataset.tip = tip;  // this runs every frame while playing: write only what changed
   }
-  const stretching = DECK_PENDING.has(`${DECK.path}|${deckBpm()}`), sw = box.querySelector("#dk-stretching");
+  const stretching = DECK_PENDING.has(`${DECK.path}|${deckBpm()}`) || (DECK.waiting && stemsActive() && !!deckBpm()), sw = box.querySelector("#dk-stretching");
   if (sw) sw.hidden = !stretching;
   const bi = Math.floor((t - c.first_bar_s + 1e-6) / c.bar_seconds), bl = barLabel(c, bi), bt = Math.floor((t - c.first_bar_s - bi * c.bar_seconds) / (c.bar_seconds / 4) + 1e-6) + 1;
   const tm = box.querySelector("#dk-time");

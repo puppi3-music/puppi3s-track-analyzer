@@ -2564,9 +2564,11 @@ name = "stems"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "resample",
  "separate",
  "sha1_smol",
  "store",
+ "tags",
 ]
 
 [[package]]

@@ -39,7 +39,11 @@ About 4 minutes for everything (give the user the `tail -f` line). Check names r
 | `twice` | A second sync or copy writes nothing, for Traktor also after its playlist tree is spelled as Traktor saves it. |
 | `agree` | After a copy, genre, colour, hot cues, grids and playlists are the same in both apps. |
 | `locks` | With a tempo view loaded only playlists go in (sets, the view's crates); every other write refuses, the normal crates stay as they were, and switching back restores the rest. Undo takes out a playlist written over the view (Rekordbox) and never brings the view back. |
+| `stems` | The sync's Stems step: two tracks' stems exported as DJ tools on the copy (from Traktor's stem files, so no model runs), then `sync --only stems`: the preview writes nothing, the files go in with a BPM and a key into "Track Analyzer stems" (Traktor: with their track's grid), nothing of the user's changes, a second run writes nothing, undo is byte for byte. `skip` when no track has Traktor's stems lined up (`data/traktor-stems.json`: **Make stems**, Traktor's, on a track or two). |
 | `backups` | The real backups, looked at only: the last sync's are there, whether undo would go through. |
+
+With a tempo view loaded for real, each write check switches its copy back to normal first (`Lab(app, normal=True)`, an `info` line
+says so); the real library keeps its view. `locks` loads a view on its copy itself.
 
 `ok` passed, `info` is for judging, `skip` didn't run, `FINDING` needs a look. Before reporting a FINDING, look at the
 track or row (`--keep`): it can be the checker. `NOT EXPECTED` = a field outside `MAY`: find out why it's written
@@ -61,6 +65,12 @@ Baselines (2026-12-10, Traktor 520 tracks, Rekordbox 505, about 3.5 min):
 - locks: with a tempo view loaded only playlists go in, in both apps (the user's choice: they're for playing the view);
   a sync writes the view's crates ("@145") and skips the rest, and `tempo native` puts everything else back.
 - agree: all genres, colours, free-slot hot cues (110 into Rekordbox), grids (496) and playlists (44 into Traktor, 21 into Rekordbox) the same.
+- 2026-12-18 (Traktor 518 tracks, Rekordbox 611, a tempo view loaded for real; about 3.5 min): every check as above, 0 findings.
+  agree: 45 playlists into Traktor, 23 into Rekordbox, grids on 515/515, no hot cue had a free slot left to copy. stems: 8 stem
+  files of 2 tracks went in on both apps, second run nothing, undo byte for byte. Under a view `colors apply` refuses in about a
+  second (it scanned first, 7 minutes on this library, then refused: docs/notes/bugs.md). The checker itself: master.db's `-wal`
+  and `-shm` count as left behind only when a command made them (Rekordbox's own come with the copy); Traktor's `_RECORDINGS` and
+  `_LOOPS` lists are left out of `agree` (Traktor's own, never copied).
 - Known findings, not fixed yet: none.
 
 ## 2. Read the code with this checklist
@@ -90,6 +100,7 @@ Read docs/notes/bugs.md's "Traktor and Rekordbox audit" entries first: each line
 - The page's Undo names the backup it means to restore. `sync --undo` undoes the steps newest first, the first one checked like any undo.
 - Every undo goes through `undo_last`, which brings the write's approvals back; a write that uses approvals up keeps them (`keep_written`).
 - A tempo view's own backups are never put back (`undo_allowed`, `rw::mark_view`).
+- The Stems step's counts ("locked", "without a grid") are of the stems that went in, not of every file found.
 
 **Times**
 - MP3: Rekordbox = Traktor − 1,152 samples; other files 0. A cue that would land before 0 is skipped.

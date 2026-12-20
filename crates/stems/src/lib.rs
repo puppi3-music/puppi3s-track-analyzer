@@ -16,6 +16,8 @@
 //! `make` runs a separator (crates/separate) over a track into the cache, a block at a time as the chunks finish, so
 //! memory holds the track and not its stems.
 
+pub mod export;
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -311,6 +313,21 @@ impl Cache {
         }
     }
 
+    /// The audio id of a file whose id was remembered before: `known_audio_id`, and when the file has changed since (a
+    /// tag written, a date touched) it's read again for its id, once: the same audio still has its stems. None for a
+    /// path never remembered (nothing is read), or a file that can't be read.
+    pub fn remembered_audio_id(&self, path: &Path) -> Option<String> {
+        if let Some(id) = self.known_audio_id(path) {
+            return Some(id);
+        }
+        let name = path.to_string_lossy();
+        let before = {
+            let _g = MEMO.lock().unwrap_or_else(|e| e.into_inner());
+            load_memo(&self.root.join("audio-ids.json")).iter().any(|(k, _)| *k == name)
+        };
+        if before { self.audio_id(path).ok() } else { None }
+    }
+
     /// A stem's file in an entry.
     pub fn stem_file(&self, e: &Entry, stem: &str) -> PathBuf {
         self.dir(&e.id).join(format!("{stem}.wv"))
@@ -386,7 +403,7 @@ impl Cache {
                 let _ = std::fs::remove_dir_all(sub.path());
             }
         }
-        n - self.bytes()
+        n.saturating_sub(self.bytes())
     }
 
     /// The cache moved to `to` (an empty or missing folder, e.g. on another drive): entry by entry, each renamed or

@@ -199,3 +199,34 @@ test("a tempo view deleted while it's on screen: back to Own BPM", async () => {
   await assert.rejects(r.run("api('stats', { lib: 'at-145' })"));
   assert.deepEqual([U.lib, r.calls], ["at-145", []]);
 });
+
+test("the job bar follows the counter where it's ahead of the log lines (a download's MB), the line's number otherwise", () => {
+  const box = vm.createContext({ esc: x => String(x ?? ""), HISTORY: { left: s => `${s} s left` }, mmss: s => `${s}s`, performance: { now: () => 0 } });
+  vm.runInContext(part("jobs-update", "const jobCounter =", "// Queued mixes that failed"), box);
+  const text = j => vm.runInContext(`progressText(${JSON.stringify(j)})`, box), bar = j => vm.runInContext(`progressBar(${JSON.stringify(j)})`, box);
+  // a download: its line every 10 %, its counter every MB
+  const dl = { progress: { done: 490, total: 699, eta: "4m", unit: "MB", what: "downloading x.ckpt" }, done: 504, total: 699, eta_s: 200, elapsed: 9 };
+  assert.equal(text(dl), "504 of 699 MB · 200 s left · downloading x.ckpt");
+  assert.match(bar(dl), /width:72%/);
+  // before its first line: the counter alone
+  assert.equal(text({ progress: null, done: 3, total: 699, eta_s: 9, elapsed: 1 }), "3 of 699 · 9 s left");
+  // a scan: the line names track 3 while the counter has 2 done
+  const scan = { progress: { done: 3, total: 17, eta: "2m", what: "a.mp3" }, done: 2, total: 17, eta_s: 100, elapsed: 9 };
+  assert.equal(text(scan), "3 of 17 · a.mp3");
+  assert.match(bar(scan), /width:18%/);
+  // steps: unchanged
+  assert.equal(text({ progress: { done: 1, total: 6, steps: true }, stage: "measuring", done: null, total: null, elapsed: 5 }), "Step 2 of 6: Measuring · 5s so far");
+});
+
+test("the stems dialogs' time: minutes of audio × the seconds a minute takes (an export's was 60 times that)", () => {
+  const box = vm.createContext({});
+  vm.runInContext(part("jobs-update", "const stemsSecs =", "// How many of the tracks") + "; out = { stemsSecs, aboutTime };", box);
+  const { stemsSecs, aboutTime } = box.out;
+  assert.equal(stemsSecs(6, { secs_per_minute: 2.5 }), 15);
+  assert.equal(aboutTime(stemsSecs(6, { secs_per_minute: 2.5 })), "15 s");
+  assert.equal(aboutTime(stemsSecs(480, { secs_per_minute: 2.5 })), "20 min");
+  // both dialogs go through it: neither works the time out on its own
+  const src = read("jobs-update");
+  assert.equal(src.match(/stemsSecs\(/g).length, 2);
+  assert.ok(!/\* \w+(\(\))?\.secs_per_minute/.test(src.replace(/const stemsSecs = .*/, "")));
+});

@@ -33,8 +33,9 @@ const TOUCHES_TRAKTOR: [&str; 20] = ["restamp", "stems_fix", "stems_undo", "name
 const MIX_STEPS: [&str; 6] = ["decoding", "measuring loudness", "running the style model", "moods, instruments",
     "building the timeline", "checking against the tracklist"];
 
+/// `[n/total ~eta left] what`, also with a unit after the total (`[504/699 MB ~3m left]`: a download's).
 static PROGRESS: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"^\s*\[(\d+)/(\d+)(?:\s+~(.+?) left)?\]\s*(.*)").unwrap());
+    LazyLock::new(|| regex::Regex::new(r"^\s*\[(\d+)/(\d+)(?: ([A-Za-z]+))?(?:\s+~(.+?) left)?\]\s*(.*)").unwrap());
 /// A scan's line per track (library::scanloop).
 static SCANNED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\[(\d+)/\d+  ~.+? left\]").unwrap());
 static STAGE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\[\s*[\d.]+s\] (.+)").unwrap());
@@ -508,9 +509,13 @@ fn take_line(j: &mut Job, line: String, cr: bool, after_cr: bool) {
     }
     if let Some(m) = PROGRESS.captures(&line) {
         let int = |k| m.get(k).and_then(|x| x.as_str().parse::<i64>().ok()).map_or(Json::Null, Json::Int);
-        let what = m.get(4).map_or(String::new(), |x| x.as_str().split_whitespace().collect::<Vec<_>>().join(" "));
-        j.progress = obj(vec![("done", int(1)), ("total", int(2)), ("eta", m.get(3).map_or(Json::Null, |x| s(x.as_str()))),
-                              ("what", if what.is_empty() { Json::Null } else { s(what) })]);
+        let what = m.get(5).map_or(String::new(), |x| x.as_str().split_whitespace().collect::<Vec<_>>().join(" "));
+        let mut p = vec![("done", int(1)), ("total", int(2)), ("eta", m.get(4).map_or(Json::Null, |x| s(x.as_str())))];
+        if let Some(u) = m.get(3) {
+            p.push(("unit", s(u.as_str())));
+        }
+        p.push(("what", if what.is_empty() { Json::Null } else { s(what) }));
+        j.progress = obj(p);
     } else if let Some(m) = STAGE.captures(&line) {
         let stage = m[1].to_string();
         if let Some(i) = j.steps.iter().position(|x| stage.starts_with(x.as_str())) {
@@ -1716,6 +1721,9 @@ mod tests {
         assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 1, "total": 6, "eta": null, "steps": true}"#);
         let j = read(&[b"[3/17] what\n"]);
         assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 3, "total": 17, "eta": null, "what": "what"}"#);
+        // a download's, with its unit
+        let j = read(&[b"[504/699 MB  ~3m left] downloading x.ckpt\n"]);
+        assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 504, "total": 699, "eta": "3m", "unit": "MB", "what": "downloading x.ckpt"}"#);
     }
 
     /// docs/UX.md B7: the counter's marks become numbers and stay out of the log; a malformed one is ignored.

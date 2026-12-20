@@ -1796,6 +1796,88 @@ fn samples_step(dry: bool) -> Result<Stats, Error> {
     }
 }
 
+/// The sync's Stems step on Rekordbox (2.1 stems, Phase 4): the files the DJ-tools export wrote that Rekordbox hasn't
+/// got, added with their track's BPM and key (Rekordbox's own, copied from the track's row) and put in the root
+/// playlist "Track Analyzer stems". Rekordbox makes their beat grids when it analyses them.
+fn stems_step(dry: bool) -> Result<Stats, Error> {
+    let files = super::dj_tools();
+    if files.is_empty() {
+        return tk::exit(super::NO_STEMS);
+    }
+    let rd = read_tracks(None)?;
+    let present: HashSet<String> = rd.live.iter().map(|(_, p)| library::text::nfc(p)).collect();
+    let todo: Vec<&super::DjTool> = files.iter().filter(|f| !present.contains(&library::text::nfc(&f.path))).collect();
+    if todo.is_empty() {
+        return tk::exit(format!("every DJ-tools stem is in Rekordbox already ({})", files.len()));
+    }
+    let mut stats: Stats = vec![("added".into(), int(0))];
+    write(None, dry, "adding stems", &mut stats, |s, st, date| {
+        let rows: HashMap<String, String> = by_path(s)?.into_iter().map(|(p, c)| (p, c.id)).collect();
+        let (mut added, mut not_added, mut bare): (Vec<String>, Vec<String>, Vec<String>) = (vec![], vec![], vec![]);
+        let mut ids = vec![];
+        for f in &todo {
+            let tag = tags::TagFile::open(Path::new(&f.path), true).ok().flatten();
+            let title = tag.as_ref().and_then(|t| t.get("title")).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+                .unwrap_or_else(|| path_stem(&f.path));
+            let id = match s.add_content(&f.path, &title, date) {
+                Ok(id) => id,
+                Err(e) => match value_error(&e) {
+                    Some(m) => {
+                        not_added.push(format!("{}: {m}", f.path));
+                        continue;
+                    }
+                    None => return Err(werr(e)),
+                },
+            };
+            let (bpm, key) = match rows.get(&norm(&f.source)) {
+                Some(src) => s.content_bpm_key(src).map_err(werr)?,
+                None => (Val::Null, Val::Null),
+            };
+            if bpm.truthy() {
+                s.set_content(&id, "BPM", &bpm).map_err(werr)?;
+            }
+            if key.truthy() {
+                s.set_content(&id, "KeyID", &key).map_err(werr)?;
+            }
+            if !bpm.truthy() {
+                bare.push(name_of(&f.path));
+            }
+            added.push(f.path.clone());
+            ids.push(id);
+        }
+        if !not_added.is_empty() {
+            tk::put(st, "not_added", strs(&not_added));
+        }
+        tk::put(st, "added", int(added.len()));
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        let (pl, made) = match s.playlists().map_err(werr)?.into_iter()
+            .find(|p| pl_name(p) == Some(super::STEMS_LIST) && p.attribute == PLAYLIST && p.parent.as_deref() == Some("root")) {
+            Some(p) => (p.id, false),
+            None => (s.create_playlist(super::STEMS_LIST, None, None, PLAYLIST, None).map_err(werr)?, true),
+        };
+        let had = s.playlist_tracks(&pl).map_err(werr)?;
+        let mut n = had.len() as i64;
+        for id in &ids {
+            n += 1;
+            s.add_to_playlist(&pl, id, Some(n)).map_err(werr)?;
+        }
+        let was = (!made).then_some(had.len());
+        tk::put_changes(st, vec![], vec![library::changes::list(super::STEMS_LIST, "playlist", was, Some(n as usize))]);
+        let mut note = format!("Each stem gets its track's BPM and key from Rekordbox and goes in the playlist \"{}\". Rekordbox \
+            makes their beat grids when it analyses them: an acapella's or a drum stem's grid can come out wrong, so check \
+            those and set the grid by hand where it's off.", super::STEMS_LIST);
+        if !bare.is_empty() {
+            note += &format!(" {} without a BPM to copy (the track isn't in Rekordbox, or not analysed there): {}.", bare.len(),
+                             bare.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
+        }
+        tk::put(st, "note", Json::Str(note));
+        Ok(true)
+    })?;
+    Ok(stats)
+}
+
 /// cues._apply_rekordbox(db, dry_run, restore, other) with its todo made (todo_plans): plan_for, the preview's
 /// pending tracks, write_cues, the approvals marked written.
 pub(super) fn cues_step(rdb: Option<&str>, dry: bool, todo: Vec<(String, library::cues::Todo)>, pending: &[String], restore: bool) -> Result<Stats, Error> {
@@ -2112,7 +2194,8 @@ pub(super) fn sync(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String
             let tempo = super::view_tempo(view.as_ref());
             crates_build(&ns2, tempo, nml).and_then(|(_, _, cs)| crates_step(&cs, dry))
         }
-        _ => samples_step(dry),
+        "samples" => samples_step(dry),
+        _ => stems_step(dry),
     });
     sync_finish(ns, dry, false, res, out_steps, changed, &written, "rekordbox")
 }

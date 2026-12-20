@@ -41,10 +41,10 @@ echo "== gpu --check on WebGPU"
 r=$(DJTA_STAND_IN="$tmp/none.json" TRACK_ANALYZER_DEMUCS_MODEL="$tmp/stand-in.onnx" TRACK_ANALYZER_DEVICE=webgpu \
     "$app" gpu --check 2>&1) || { echo "$r"; echo "gpu --check failed" >&2; exit 1; }
 echo "$r"
-line=$(echo "$r" | grep '^Stems: ' | head -1)  # the check's (the status after it says it again, shorter)
+line=$(echo "$r" | grep -E '^(✓ |✗ )?Demucs (runs|doesn.t use)' | head -1)  # the check's verdict for the model it ran (gpu.rs `report`)
 case "$line" in
-  "Stems: WebGPU ("*) echo "WebGPU used: $line" ;;
-  *"WebGPU not used: WebGPU found no GPU it can use"*)
+  "✓ Demucs runs on the GPU (WebGPU,"*) echo "WebGPU used: $line" ;;
+  *"no GPU it can use"*)
     msg="WebGPU found no adapter on this machine; the CPU was used ($line)"
     [ -n "$windows" ] || { echo "$msg: on Linux that's a failure (is mesa-vulkan-drivers installed?)" >&2; exit 1; }
     if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=GPU smoke check::$msg"; else echo "warning: $msg"; fi ;;

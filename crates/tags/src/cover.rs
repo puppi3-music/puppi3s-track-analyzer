@@ -45,6 +45,15 @@ pub fn cover(path: &Path) -> Result<Option<Vec<u8>>> {
             Some(mp4::Val::Covers(c)) => pick(c.iter().map(|(d, _)| (FRONT, d.as_slice()))),
             _ => None,
         },
+        // Ogg (Opus, Vorbis): METADATA_BLOCK_PICTURE comments, FLAC PICTURE blocks in base64
+        Some(Kind::OggOpus | Kind::OggVorbis) => match crate::TagFile::open(path, false)?.map(|f| f.tags) {
+            Some(crate::Tags::Ogg(o)) => {
+                let blocks: Vec<Vec<u8>> = o.tags.get("metadata_block_picture").unwrap_or_default().iter()
+                    .filter_map(|v| crate::base64_decode(v)).collect();
+                pick(blocks.iter().filter_map(|b| of_block(b)))
+            }
+            _ => None,
+        },
         _ => None,
     })
 }

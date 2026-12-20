@@ -1,7 +1,8 @@
-//! A stems model built from the user's own checkpoint (2.1 stems, stage 2-6). SW (BS-RoFormer, BS-Rofo-SW-Fixed.ckpt)
-//! has no licence, so we never host or download its weights. The app ships SW's graph without them
+//! A stems model built from a checkpoint the user gives or downloads (2.1 stems, stage 2-6). SW (BS-RoFormer,
+//! BS-Rofo-SW-Fixed.ckpt) has no licence, so we never host or ship its weights. The app ships SW's graph without them
 //! (resources/stems/sw-own-1, made by dsp/sw_own_graph.py). This module writes the full ONNX model from that graph
-//! and the user's copy of the checkpoint.
+//! and the checkpoint: the user's own copy, or the one the Setup tab's Download fetches from its uploader's page
+//! (`OwnModel::url`, pinned to one commit; the sha256 below is checked all the same).
 //!
 //! The checkpoint is never unpickled, and its zip isn't parsed: only one exact file is accepted (size and sha256
 //! pinned). Every entry in that file is stored, not deflated, so each tensor's float32 bytes sit at a fixed offset,
@@ -25,6 +26,10 @@ pub struct OwnModel {
     pub ckpt_name: &'static str,
     pub ckpt_size: u64,
     pub ckpt_sha256: &'static str,
+    /// Where Download fetches the checkpoint (its uploader's page on Hugging Face, pinned to one commit), and that
+    /// page as the page names it
+    pub url: &'static str,
+    pub source: &'static str,
     /// The models folder's subfolder the finished model goes in, and resources/stems/'s folder its graph comes from
     pub folder: &'static str,
     pub onnx: &'static str,
@@ -34,13 +39,16 @@ pub struct OwnModel {
     pub coreml_mb: u32,
 }
 
-/// BS-RoFormer SW: six stems (bass, drums, other, vocals, guitar, piano). No licence: the user's own file only.
+/// BS-RoFormer SW: six stems (bass, drums, other, vocals, guitar, piano). No licence: the user's own file, or the
+/// uploader's copy fetched by the user's Download (never rehosted).
 pub const SW: OwnModel = OwnModel {
     key: "sw",
     name: "BS-RoFormer SW",
     ckpt_name: "BS-Rofo-SW-Fixed.ckpt",
     ckpt_size: 699_412_152,
     ckpt_sha256: "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e",
+    url: "https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/a443a2985534b3bc815ef54a5d446c6a0390f974/BS-Rofo-SW-Fixed.ckpt",
+    source: "huggingface.co/enerjazzer/BS-ROFO-SW-Fixed",
     folder: "sw-own-1",
     onnx: "sw.onnx",
     onnx_size: 700_427_698,
@@ -382,7 +390,7 @@ mod tests {
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
         let model = OwnModel {
             key: "sw", name: "test", ckpt_name: "test.ckpt", ckpt_size: ck.len() as u64,
-            ckpt_sha256: leak(sha(&ck)), folder: "sw-own-1", onnx: "sw.onnx",
+            ckpt_sha256: leak(sha(&ck)), url: "", source: "", folder: "sw-own-1", onnx: "sw.onnx",
             onnx_size: want.len() as u64, onnx_sha256: leak(sha(&want)), coreml_mb: 0,
         };
         let map = format!(
