@@ -243,6 +243,13 @@ impl Lib {
                     break;
                 }
                 if w.answers() && w.ended().is_none() {
+                    // another test's page can hold the port meanwhile (nextest runs each test in its own process, so
+                    // free_port can hand two of them the same one): its answer is taken for ours, then that test's
+                    // library is read (2026-12-20, names on CI's Ubuntu). Its data folder isn't ours: try another port
+                    if w.someone_elses(&self.data) {
+                        ended.push(format!("port {} answered for another test's page", w.port));
+                        break;
+                    }
                     return w;
                 }
                 assert!(t.elapsed() < Duration::from_secs(30), "the page didn't answer in 30 s{}", w.said());
@@ -424,6 +431,26 @@ impl Web {
 
     /// Whether the port answers HTTP (any status). A connection that reached no page reads no status line: on Linux
     /// one to a free local port can even reach itself and read back its own request.
+    /// Whether the page on this port is another test's: its data folder (/api/libraries' `home`) isn't `data`. A page
+    /// that doesn't say (an error, no answer) counts as ours, as before.
+    fn someone_elses(&self, data: &Path) -> bool {
+        let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", self.port)) else {
+            return false;
+        };
+        let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
+        let req = format!("GET /api/libraries HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", self.port);
+        let mut text = String::new();
+        if s.write_all(req.as_bytes()).is_err() || s.read_to_string(&mut text).is_err() || !text.starts_with("HTTP/1.1 200") {
+            return false;
+        }
+        let Some(home) = text.split_once("\r\n\r\n").and_then(|(_, b)| store::pyjson::loads(b).ok())
+            .and_then(|j| match get(&j, "home") { Some(Json::Str(h)) => Some(h.clone()), _ => None }) else {
+            return false;
+        };
+        let same = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        same(Path::new(&home)) != same(data)
+    }
+
     fn answers(&self) -> bool {
         let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", self.port)) else {
             return false;
