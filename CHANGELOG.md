@@ -3,6 +3,12 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## Unreleased
+
+- The Setup tab's **Into your files** card has sections: **Sync everything** on top with the parts it covers, then
+  Genres, Colours, Hype, From Rekordbox and Backups, each with its undo buttons in its heading. Rows say what they do
+  in one line; the **i** beside each has the rest.
+
 ## 2.0.0b2 (2026-12-11)
 
 **This is the second beta of 2.0.** Copies on 2.0.0b1 are offered it on the Setup tab; 1.x isn't: download it below.

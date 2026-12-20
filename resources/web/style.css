@@ -586,6 +586,24 @@ details.fold > summary .hint { font-weight: 400; font-size: 12px; color: var(--t
 details.fold[open] > summary { margin-bottom: 8px; }
 details.fold .sub { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 10px 0 4px; }
 details.fold .sub:first-child { margin-top: 0; }
+/* Setup's write card (setup.js): Sync everything on top, then a section per topic with its undo in the header */
+.wsync { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 12px 14px; margin: 4px 0 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); border-radius: var(--radius); }
+.wsync .ws-t { font-weight: 700; font-size: 15px; }
+.wsync .ws-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; } .wsync .chip { font-size: 11px; }
+.wsync .act { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.wsync .act button.mini { margin-left: 0; }
+.wsec { margin-top: 18px; }
+details.fold > .wsec:first-of-type { margin-top: 4px; }
+.wsec-h { display: flex; align-items: center; min-height: 28px; gap: 4px 10px; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--line-strong); }
+.wsec-h h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.wsec-h .tail { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.wsec-h .tail button.mini { margin-left: 0; }
+.wsec .step, .wsec .step:first-child { padding: 10px 0; }
+.info { display: inline-grid; place-items: center; width: 15px; height: 15px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--line-strong);
+  font: 700 10px/1 system-ui, -apple-system, sans-serif; color: var(--text-2); cursor: help; margin-left: 3px; vertical-align: 1px; }
+.info:hover { border-color: var(--text-3); color: var(--text); }
+@media (max-width: 760px) { .wsync { grid-template-columns: minmax(0, 1fr); } .wsync .act { justify-content: flex-start; } }
 .scale { display: grid; grid-template-columns: repeat(7, 1fr); position: relative; height: 26px; border-radius: 6px; overflow: hidden; }
 .scale div { height: 100%; }
 .scale-marks { position: relative; height: 34px; margin-top: 2px; }

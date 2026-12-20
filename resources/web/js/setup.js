@@ -406,46 +406,63 @@ async function pageSetup(main, at) {
      ${G.checked ? `Checked ${G.checked} of ${G.tracks}: <b>${G.off} off</b>${G.drift ? `, ${G.drift} with a BPM that drifts (not fixable by moving the grid)` : ""}${G.approved ? `, ${G.approved} fix${G.approved > 1 ? "es" : ""} approved, not written yet` : ""}.` : ""}`,
     jb("su-grids", G.checked ? "Update beat-grids" : "Check the beat grids", !G.checked && !!sc.tracks,
       (!sc.tracks || (G.checked && G.checked >= (G.tracks || 0))) && "disabled", !sc.tracks ? "" : "Checking again wouldn't change anything: every grid is checked already, none is new or changed"));
-  // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview
-  const w = (id, title, body, extra = "", disabled, fields = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div>
+  // a write row: `fields` (checkboxes) fold under Options on Simple; `extra` (its other buttons) stays beside Preview;
+  // `more` (the rest of what it does) waits behind an ⓘ, so each row reads in one line
+  const info = more => more ? ` <span class="info" tabindex="0" role="note" aria-label="${esc(more)}" data-tip="${esc(more)}">i</span>` : "";
+  const w = (id, title, body, extra = "", disabled, fields = "", more = "") => `<div class="step"><div class="ic">→</div><div><div class="st">${title}</div><div class="small muted">${body}${info(more)}</div></div>
     <div class="act">${act(id, fields, `${extra}<button id="${id}" ${disabled || ""}>Preview…</button>`)}</div></div>`;
-  const undo = (id, title, body, button) => `<div class="step"><div class="ic">↶</div><div><div class="st">${title}</div><div class="small muted">${body}</div></div><div class="act"><button id="${id}">${button}</button></div></div>`;
+  // an undo sits in its section's header, as a small button; what it puts back is its tip
+  const undo = (id, label, tip) => `<button class="mini" id="${id}" data-tip="${esc(tip)}">${label}</button>`;
   const noScan = !sc.tracks && "disabled";
   const W = {
-    tag: w("wr-tag", "Genre tags in your files", `Writes each track's genre into the file's genre tag, for Lexicon, other players, and the next step. Not needed if you only want genres in ${APP}: tick "only in ${APP}" in the next step instead.
-        ${st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} changed so far; their original tags are saved.` : ""}`,
+    tag: w("wr-tag", "Genre tags in your files", `Writes each track's genre into the file, for Lexicon, other players and the next row.`,
         st.tags.tagged_files ? `<button id="wr-untag">Put original tags back…</button>` : "", noScan,
-        `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>`),
-    sync: w("wr-sync", `Sync everything into ${APP}`, `New and moved tracks, genres and colours, hype, approved cues, grid fixes, crates and saved loop samples. A preview comes first: tick which steps to write. One undo for all of it. Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`,
-        "", (noScan || !LIB) && "disabled"),
-    copy: dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Everything ${OTHER} has: tracks ${APP} lacks, genres and colours (${OTHER}'s win where it has one; empty ones never erase), hot cues into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}, its playlists in a "From ${OTHER} (Track Analyzer)" folder, and its samples. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`,
-        "", !LIB && "disabled") : "",
-    traktor: w("wr-traktor", `Genres, colours and ${LISTS} in ${APP}`, `Puts the genre tags into ${APPLIB}, sets the predicted colour on tracks you haven't coloured (yours are never changed),
-        and adds a "Genres (Track Analyzer)" folder of ${LISTS}.`, "", (noScan || !LIB) && "disabled",
+        `<label class="inline small"><input type="checkbox" id="wr-multi" ${SF.multi ? "checked" : ""}> close runner-up genres too ("Acid Trance; Hard Trance")</label>`,
+        `Not needed if you only want genres in ${APP}: tick "only in ${APP}" on the next row instead.`),
+    copy: dj.other_found ? w("wr-copy", `Copy ${OTHER} into ${APP}`, `Tracks, genres, colours, hot cues, playlists and samples ${APP} lacks.`,
+        "", !LIB && "disabled", "",
+        `${OTHER}'s genres and colours win where it has one; empty ones never erase. Hot cues go into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}. Its playlists land in a "From ${OTHER} (Track Analyzer)" folder. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`) : "",
+    traktor: w("wr-traktor", `Genres, colours and ${LISTS} in ${APP}`, `Genre tags, colours for uncoloured tracks, and a "Genres (Track Analyzer)" folder of ${LISTS}.`,
+        "", (noScan || !LIB) && "disabled",
         `<label class="inline small"><input type="checkbox" id="wr-colours" ${SF.colours ? "checked" : ""}> colours too</label>
-         <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`),
-    hype: w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment${dj.app === "rekordbox" ? "" : " (an old Hype in Comment 2 is moved)"}, so you can sort and search by it in ${APP}.`,
-        `<button id="wr-hype-rm" ${LIB ? "" : "disabled"}>Take it out…</button>`, (!sc.hype || !LIB) && "disabled"),
-    capply: cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and gives the uncoloured ones their predicted colour${cm.model ? "" : " (from the starter scale)"}. Colours you set are never changed.`, "", !LIB && "disabled") : "",
-    recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "Recolours the few tracks whose colour clearly disagrees with how they sound (gap 2.5+ colours, confidence 75%+; the Colours tab lists them). Tracks you keep always are skipped.", "", !LIB && "disabled") : "",
-    syncUndo: st.sync_undo ? undo("wr-sync-undo", `Undo the last sync to ${APP}`, "Puts back every step of it at once.", "Undo sync…") : "",
-    copyUndo: st.copy_undo ? undo("wr-copy-undo", `Undo the last copy from ${OTHER}`, "Puts back every step of it at once.", "Undo copy…") : "",
-    undo: st.traktor_backup ? undo("wr-undo", `Undo the last change to ${APP}`, `Last backup: <span class="mono">${esc(st.traktor_backup)}</span>`, "Undo…") : "",
+         <label class="inline small" data-tip="The analyzer's genres go straight into ${APP}; your files keep their own genre tags. ${APP} may put a file's own genre back when it re-reads that file's tags (after another program changes the file); writing again fixes it."><input type="checkbox" id="wr-only-traktor" ${SF.onlyTraktor ? "checked" : ""}> only in ${APP} (leave my files' tags as they are)</label>`,
+        "Colours you set are never changed."),
+    hype: w("wr-hype", `Hype in ${APP}'s Comment`, `Adds "Hype 07" after anything already in Comment, so you can sort and search by it.`,
+        `<button id="wr-hype-rm" ${LIB ? "" : "disabled"}>Take it out…</button>`, (!sc.hype || !LIB) && "disabled", "",
+        dj.app === "rekordbox" ? "" : "An old Hype in Comment 2 is moved."),
+    capply: cm.model || cm.starter ? w("wr-capply", "Colour new tracks", `Scans tracks that are new in ${APP} and colours the uncoloured ones${cm.model ? "" : " (from the starter scale)"}.`, "", !LIB && "disabled", "",
+        "Colours you set are never changed.") : "",
+    recolour: cm.model ? w("wr-recolour", "Recolour clear disagreements", "The few tracks whose colour clearly disagrees with how they sound.", "", !LIB && "disabled", "",
+        "Gap 2.5+ colours, confidence 75%+; the Colours tab lists them. Tracks you keep always are skipped.") : "",
+    syncUndo: st.sync_undo ? undo("wr-sync-undo", "Undo the last sync…", "Puts back every step of the last sync at once.") : "",
+    copyUndo: st.copy_undo ? undo("wr-copy-undo", "Undo the last copy…", `Puts back every step of the last copy from ${OTHER} at once.`) : "",
+    undo: st.traktor_backup ? undo("wr-undo", "Undo the last change…", `Puts ${APPLIB} back as it was before the last write. Last backup: ${st.traktor_backup}`) : "",
   };
-  // the old backups: in sight until the choice is made, if there are any to delete; then one of the other rows
+  // the old backups: in sight until the choice is made, if there are any to delete; then a row of the Backups section
   const bk = st.backups, bkAsk = bk && bk.keep == null && bk.spare > 0;
   const bkRow = !bk || (bk.keep == null && !bk.spare) ? ""
     : `<div class="step"><div class="ic">${bkAsk ? "○" : "✓"}</div><div><div class="st">Old backups of ${APPLIB}</div><div class="small muted">${bkAsk
         ? `${plural(bk.count, "backup")} from the analyzer ${bk.count === 1 ? "takes" : "take"} ${mega(bk.bytes)} in Traktor's folder. Undo only needs the newest. Choose how many to keep: nothing is deleted until you do.`
-        : `${bk.keep === "all" ? "Keeps all of them." : `Keeps the newest ${bk.keep} of each kind; every write deletes older ones.`} Now ${plural(bk.count, "backup")}, ${mega(bk.bytes)}.`}</div></div>
+        : `${bk.keep === "all" ? "Keeps all of them." : `Keeps the newest ${bk.keep} of each kind; every write deletes older ones.`}`}</div></div>
       <div class="act"><button id="wr-backups">${bkAsk ? "Tidy up…" : "Change…"}</button></div></div>`;
-  // Simple: only Sync everything and its undo; the other rows under "More ways to write", named in its line
-  const moreWrites = rows => {
-    const names = [...rows.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
-    return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary><div class="steps">${rows}</div></details>`;
+  // a section: a small heading, where it stands, its undo buttons on the right; left out when it has nothing
+  const sec = (title, state, tail, rows) => !rows && !tail ? "" : `<div class="wsec"><div class="wsec-h"><h4>${title}</h4>${state ? `<span class="small muted">${state}</span>` : ""}${tail ? `<span class="tail">${tail}</span>` : ""}</div>${rows ? `<div class="steps">${rows}</div>` : ""}</div>`;
+  // Sync everything on top, with what it covers: most of the sections below are its parts, one at a time
+  const syncBox = `<div class="wsync"><div><div class="ws-t">Sync everything into ${APP}</div>
+      <div class="small muted">Everything below in one go. A preview comes first: tick which steps to write. One undo for all of it.${info(`Steps with nothing to transfer are listed, not written. Approved cues deleted in ${APP} since are put back.`)}</div>
+      <div class="ws-chips">${["New and moved tracks", "Genres", "Colours", "Hype", "Approved cues", "Grid fixes", "Crates", "Loop samples"].map(c => `<span class="chip">${c}</span>`).join("")}</div></div>
+    <div class="act">${W.syncUndo}<button id="wr-sync" class="primary" ${(noScan || !LIB) ? "disabled" : ""}>Preview…</button></div></div>`;
+  const backups = sec("Backups", bk?.count ? `${plural(bk.count, "backup")}, ${mega(bk.bytes)}` : "", W.undo, bkRow);
+  const sections = sec("Genres", st.tags.tagged_files ? `${plural(st.tags.tagged_files, "file")} tagged, original tags saved` : "", "", W.tag + W.traktor)
+    + sec("Colours", cm.model ? "Your own colour scale" : cm.starter ? "The starter scale" : "", "", W.capply + W.recolour)
+    + sec("Hype", sc.hype ? `${plural(sc.hype, "track")} with a hype score` : "", "", W.hype)
+    + sec(`From ${OTHER}`, "", W.copyUndo, W.copy);
+  // Simple: Sync everything (and the backups question, while it's open) in sight; the sections under "More ways to write", named in its line
+  const moreWrites = html => {
+    const names = [...html.matchAll(/<div class="st">(.*?)<\/div>/g)].map(m => m[1]);
+    return !names.length ? "" : `<details class="fold" data-more="setup-writes" ${FOLDS.has("setup-writes") ? "open" : ""}><summary><span class="nowrap">More ways to write</span> <span class="hint">${names.join(" · ")}</span></summary>${html}</details>`;
   };
-  const writes = simple ? `<div class="steps">${W.sync}${W.syncUndo}${bkAsk ? bkRow : ""}</div>${moreWrites(W.tag + W.copy + W.traktor + W.hype + W.capply + W.recolour + W.copyUndo + W.undo + (bkAsk ? "" : bkRow))}`
-    : `<div class="steps">${W.tag}${W.sync}${W.copy}${W.traktor}${W.hype}${W.capply}${W.recolour}${W.syncUndo}${W.copyUndo}${W.undo}${bkRow}</div>`;
+  const writes = simple ? `${syncBox}${bkAsk ? backups : ""}${moreWrites(sections + (bkAsk ? "" : backups))}` : syncBox + sections + backups;
   const intoApp = `<div class="card"><h3>Into your files and ${APP}</h3>
       <div class="note" style="margin:0 0 6px">Every change shows a preview first and nothing is written until you press Write. ${APPLIB} is backed up before each write, and you can undo it.</div>
       ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:8px 0">${untested}</div>` : ""}
