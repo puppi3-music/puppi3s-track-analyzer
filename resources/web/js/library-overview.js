@@ -11,6 +11,7 @@ async function loadLibs() {
   }
   libNote();
   stampNote();
+  stemNote();
   LEX_DUE = true;  // lexNote, once refreshSetupNote has read what isn't scanned
   modeSwitch();
 }
@@ -43,6 +44,27 @@ async function stampNote() {
     + `<button class="banner-x" title="Hide until these numbers change" aria-label="Hide">×</button>`;
   $("#stamp-fix").onclick = () => writeDialog("restamp", {}, null, () => stampNote());
   n.querySelector(".banner-x").onclick = () => { n.hidden = true; try { localStorage.setItem("ta-stampnote-x", key); } catch (e) {} };
+}
+// Stem files the stem check found off their track in Traktor (5-6, stemsmake.rs): asking also starts the check when
+// it's due; while it runs, asked again every 15 s. Fix… offers what to do for each (setup.js stemFixDialog).
+let STEMNOTE_T = 0;
+async function stemNote() {
+  const n = $("#stemnote");
+  clearTimeout(STEMNOTE_T);
+  if (SNAP || DJ() !== "Traktor") { n.hidden = true; return; }
+  let d; try { d = await api("stems/flagged"); } catch (e) { return; }
+  if (d.checking != null) STEMNOTE_T = setTimeout(stemNote, 15000);
+  const F = d.flagged || [], key = F.map(r => `${r.stem}:${r.stem_mtime}`).join("|");  // dismissed until the list changes
+  let gone = false; try { gone = localStorage.getItem("ta-stemnote-x") === key; } catch (e) {}
+  n.hidden = !F.length || gone;
+  if (n.hidden || n._key === key) return;  // drawn already: not again (a redraw takes the focus off Fix…)
+  n._key = key;
+  const one = F.length === 1, list = F.slice(0, 3).map(r => `${esc(stemTrack(r))} (${esc(stemShort(r))})`).join("; ");
+  n.innerHTML = `<b>${one ? "A stem file doesn't" : `${F.length} stem files don't`} line up with ${one ? "its track" : "their tracks"} in Traktor</b>: ${list}${F.length > 3 ? "; …" : ""}. `
+    + `<button id="stem-fix">Fix…</button> <span class="small muted"><a href="#upkeep/stemcheck">Upkeep</a> has the check.</span>`
+    + `<button class="banner-x" title="Hide until the list changes" aria-label="Hide">×</button>`;
+  $("#stem-fix").onclick = () => stemFixDialog(F);
+  n.querySelector(".banner-x").onclick = () => { n.hidden = true; try { localStorage.setItem("ta-stemnote-x", key); } catch (e) {} };
 }
 // Tracks in Traktor that Lexicon hasn't imported (its "Sync to Traktor" only goes the other way). Once they're scanned
 // here: until then newNote's is the one to see.

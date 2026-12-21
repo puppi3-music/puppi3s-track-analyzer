@@ -176,6 +176,7 @@ async function stemsDialog() {
     ${await makeSection(c.make)}`,
     `${nothing ? "" : `<button class="primary" data-go>Preview…</button>`}${left ? `<button data-trash-go disabled>Send to Trash…</button>` : ""}`);
   makeWire(dlg, c.make);
+  dlg.querySelector("[data-snd-fix]")?.addEventListener("click", () => { dlg.close(); stemFixDialog([...c.sound.off, ...c.sound.unfit]); });
   dlg.querySelector("[data-snd-go]")?.addEventListener("click", async e => {
     const b = e.target; b.disabled = true;
     try { const j = await startJob("stems_sound", {}, false, closeOnRun(dlg)); if (j.error) throw new Error(j.error); dlg.close(); }
@@ -194,8 +195,7 @@ async function stemsDialog() {
 }
 // How the stems sound (stemsmake.rs, `stems --sound`): each linked track's stem file listened to against the track,
 // kept per track until either file changes: fine, off Traktor's time of the track (a stem that drops its lead-in plays
-// late or early against the grid), or not matching it (made from another version). Only listed: remade where they
-// were made.
+// late or early against the grid), or not matching it (made from another version). Fix… (stemFixDialog) for those.
 function soundSection(S) {
   if (!S) return "";
   const APP = DJ();
@@ -210,7 +210,7 @@ function soundSection(S) {
       : `${plural(S.unchecked, "stem")} not checked yet.`}</div>
     ${off ? `<div style="margin-top:6px"><b>Off the track's time</b> <span class="small muted">(the stems play against the grid this far out)</span></div><ul class="stems">${off}</ul>` : ""}
     ${unfit ? `<div style="margin-top:6px"><b>Not matching the track</b> <span class="small muted">(made from another version of it?)</span></div><ul class="stems">${unfit}</ul>` : ""}
-    ${off || unfit ? `<div class="small muted">Remake them where they were made: NUO Stems' in NUO Stems; ${APP}'s own with Make stems for ${APP} below (also replace ${APP}'s own).</div>` : ""}
+    ${off || unfit ? `<div style="margin-top:6px"><button data-snd-fix>Fix…</button> <span class="small muted">Remake NUO Stems' in NUO Stems, or put ours in their place.</span></div>` : ""}
     ${S.unchecked ? `<div style="margin-top:6px"><button data-snd-go data-tip="The app plays each stem file against its track and measures it: nothing for you to listen to, and nothing is changed">Check them all</button> <span class="small muted">about ${aboutTime(S.unchecked * 1.3)}, in the jobs tray; the app measures each, nothing is changed</span> <span class="small" data-snd-msg role="status"></span></div>` : ""}</div>`;
 }
 // Make stems for Traktor (stemsmake.rs, `stems --make`): our stem files where Traktor looks for each track's stems,
@@ -250,8 +250,8 @@ function makeWire(dlg, M) {
     const n = M.fill + (q("[data-mk-replace]")?.checked ? M.traktor_own : 0), lim = +q("[data-mk-limit]").value || n, run = Math.min(n, lim);
     const mins = n ? M.fill_minutes / Math.max(1, M.fill) * run : 0;  // the tracks without stems' average length
     go.disabled = !Q || !run;
-    q("[data-mk-note]").innerHTML = !Q ? `<span class="err">Download SW or SubRoformer on the Setup tab, under "Stems on the GPU", first.</span>`
-      : `${plural(run, "track")}: about ${aboutTime(stemsSecs(mins, Q) + mins * 3)} and ${mega(mins * 12e6)}, track by track in the jobs tray. ${APP} can stay open while the stems are made; the files are written once it's closed.`
+    q("[data-mk-note]").innerHTML = !Q ? `<div class="err">Download SW or SubRoformer on the Setup tab, under "Stems on the GPU", first.</div>`
+      : `${plural(run, "track")}: about ${aboutTime(stemsSecs(mins, Q) + mins * 3)} and ${mega(mins * 12e6)}, track by track in the jobs tray. While ${APP} is open the job waits for it to close, so your set isn't slowed down, then goes on by itself.`
         + (k === "fast" ? " <b>Fast stems are the roughest:</b> Best or Best+ are worth the wait for stems you play out." : "");
   };
   box.querySelectorAll("input, select").forEach(el => el.onchange = note);
@@ -285,8 +285,8 @@ async function makeForTraktorDialog(t, better) {
   const note = () => {
     const k = q('input[name="mt-q"]:checked')?.value, P = Q.find(x => x.key === k), mins = (t.duration_sec || 360) / 60;
     go.disabled = !P;
-    q("[data-note]").innerHTML = !P ? `<span class="err">Download SW or SubRoformer on the Setup tab, under "Stems on the GPU", first.</span>`
-      : `About ${aboutTime(stemsSecs(mins, P) + mins * 3)}, in the jobs tray. Traktor can stay open while the stems are made; the file is written once it's closed.`
+    q("[data-note]").innerHTML = !P ? `<div class="err">Download SW or SubRoformer on the Setup tab, under "Stems on the GPU", first.</div>`
+      : `About ${aboutTime(stemsSecs(mins, P) + mins * 3)}, in the jobs tray. While Traktor is open the job waits for it to close, so your set isn't slowed down, then goes on by itself.`
         + (k === "fast" ? " <b>Fast stems are the roughest:</b> Best or Best+ are worth the wait for stems you play out." : "");
   };
   dlg.querySelectorAll('input[name="mt-q"]').forEach(el => el.onchange = note);
@@ -294,6 +294,63 @@ async function makeForTraktorDialog(t, better) {
   go.onclick = async () => {
     const o = { quality: q('input[name="mt-q"]:checked').value, paths: [t.path] };
     if (better) o.replace = true;
+    go.disabled = true; msg.textContent = "Starting…";
+    try { const j = await startJob("tk_stems_make", o, false, closeOnRun(dlg)); if (j.error) throw new Error(j.error); dlg.close(); }
+    catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; }
+  };
+  dlg.showModal();
+}
+// What the stem check found (stemsmake.rs verdicts, flagged): "26 ms late in Traktor", or why it doesn't match
+const stemWhat = r => r.what === "off" ? `${Math.abs(r.ms)} ms ${r.ms > 0 ? "late" : "early"} in Traktor` : String(r.why || "").replace(/^its stem file /, "");
+// the same, short: "26.1 ms late", "doesn't match the track"
+const stemShort = r => r.what === "off" ? `${Math.abs(r.ms)} ms ${r.ms > 0 ? "late" : "early"}` : stemWhat(r).replace(/ \(.*\)$/, "");
+// who made it, said without stemexport's "(no maker recorded)" inside the dialog's own brackets
+const stemMaker = r => r.kind === "traktor" ? "Traktor itself" : r.maker;
+const stemTrack = r => String(r.file || r.path.split(/[\\/]/).pop()).replace(/\.[^.]+$/, "");
+// Fix… (5-6): the stem files the check flagged, each with what to do. NUO Stems': remake it there, or ours in its
+// place; Traktor's own and ours: ours (again) in its place; another app's: made again there. Ours go in through
+// tk_stems_make's `flagged` (stems --make --replace-flagged): the file there waits in "Stems backup", one undo.
+async function stemFixDialog(rows) {
+  if (!rows?.length) return toast("No stem file needs fixing.");
+  if (jobRunning()) return toast(`Wait for <b>${esc(JOB.job.label)}</b> to finish first.`);
+  let st; try { st = await getSetup(); } catch (e) { return toast(esc(e.message)); }
+  const Q = (st?.stems_cache?.qualities || []).filter(q => q.key !== "traktor");
+  const first = (Q.find(q => q.key === "best+" && q.ready) || Q.find(q => q.key === "best" && q.ready))?.key;
+  const pick = (r, i) => {
+    const opt = (v, label, on) => `<label class="inline"><input type="radio" name="sf-${i}" value="${v}" ${on ? "checked" : ""}> ${label}</label>`;
+    return r.kind === "nuo" ? opt("nuo", "remake it in NUO Stems", true) + opt("ours", "replace it with ours")
+      : r.kind === "traktor" ? opt("ours", "replace Traktor's own with ours", true) + opt("", "leave it for now")
+      : r.kind === "ours" ? opt("ours", "make ours again", true) + opt("", "leave it for now")
+      : `<span class="small muted">Made by another app: make it again there.</span>`;
+  };
+  const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
+  dlg.innerHTML = `<h3>Fix ${rows.length === 1 ? "a stem file" : `${rows.length} stem files`}</h3>
+    <p class="small">${rows.length === 1 ? "This stem file doesn't" : "These stem files don't"} line up with ${rows.length === 1 ? "its track" : "their tracks"} in Traktor, so a stem deck plays ${rows.length === 1 ? "it" : "them"} off the beat grid.</p>
+    <ul class="sf-list">${rows.map((r, i) => `<li><b>${esc(stemTrack(r))}</b>: ${esc(stemWhat(r))} <span class="small muted">(made by ${esc(stemMaker(r))})</span><div>${pick(r, i)}</div></li>`).join("")}</ul>
+    <div data-ours><div>Our stems: ${Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="sf-q" value="${esc(q.key)}" ${q.key === first ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}</label>`).join(" ")}</div></div>
+    <div class="small" data-note style="margin-top:6px"></div>
+    <div class="filters" style="margin-top:12px"><button class="primary" data-go></button><button data-close>Close</button> <span class="small" data-msg role="status"></span></div>`;
+  const q = s => dlg.querySelector(s), go = q("[data-go]"), msg = q("[data-msg]");
+  const chosen = v => rows.filter((r, i) => q(`input[name="sf-${i}"]:checked`)?.value === v);
+  dlg.addEventListener("close", () => dlg.remove());
+  q("[data-close]").onclick = () => dlg.close();
+  const note = () => {
+    const ours = chosen("ours"), nuo = chosen("nuo"), k = q('input[name="sf-q"]:checked')?.value;
+    q("[data-ours]").hidden = !ours.length;
+    go.hidden = !ours.length; go.disabled = !k;
+    go.textContent = `Replace ${ours.length === 1 ? "it" : ours.length} with ours`;
+    const lines = [];
+    if (nuo.length) lines.push(`<b>In NUO Stems</b>, make the stems again for ${nuo.map(r => `<b>${esc(stemTrack(r))}</b>`).join(", ")}. The new ${nuo.length === 1 ? "file is" : "files are"} checked here by ${nuo.length === 1 ? "itself" : "themselves"}.`);
+    if (ours.length) lines.push(!k ? `<div class="err">Download SW or SubRoformer on the Setup tab, under "Stems on the GPU", first.</div>`
+      : `Ours are made here and go where Traktor looks for ${ours.length === 1 ? "the track's" : "each track's"} stems; the file there now waits in "Stems backup" until you press <b>Keep the new stems</b> (Upkeep tab, Stems). One undo takes them back. In the jobs tray; while Traktor is open the job waits for it to close, then goes on by itself.`
+        + (ours.some(r => r.kind === "nuo") ? ` NUO Stems then lists ${ours.filter(r => r.kind === "nuo").length === 1 ? "that track" : "those tracks"} as having no stems: it counts only its own files.` : "")
+        + (k === "fast" ? " <b>Fast stems are the roughest:</b> Best or Best+ are worth the wait for stems you play out." : ""));
+    q("[data-note]").innerHTML = lines.join("<br>");
+  };
+  dlg.querySelectorAll('input[type="radio"]').forEach(el => el.onchange = note);
+  note();
+  go.onclick = async () => {
+    const o = { quality: q('input[name="sf-q"]:checked').value, paths: chosen("ours").map(r => r.path), flagged: true };
     go.disabled = true; msg.textContent = "Starting…";
     try { const j = await startJob("tk_stems_make", o, false, closeOnRun(dlg)); if (j.error) throw new Error(j.error); dlg.close(); }
     catch (e) { go.disabled = false; msg.innerHTML = `<span class="err">${esc(forPage(e.message))}</span>`; }

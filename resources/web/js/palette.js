@@ -23,6 +23,7 @@ function paletteActions() {
     if (canCues(st)) add("Retrain cues", DO.cues, { also: "learn your cue points update training model", off: busy || (st.cues.model && nothing(st.cues.new, st.cues.switch)) });
     if (canColours(st)) add("Retrain colours", DO.colours, { also: "learn your colour scale update training model colors", off: busy || (st.colours.model && nothing(st.colours.new, st.colours.switch)) });
   }
+  if (st?.stems?.flagged?.length) add("Fix stem files…", () => stemFixDialog(st.stems.flagged), { also: "stems late early off grid nuo traktor", note: plural(st.stems.flagged.length, "stem file") + " to fix", off: busy });
   add("Analyse a mix…", () => mixDialog(), { also: "recording set analyze new" });
   for (const l of L?.libraries || []) if (l.id !== S.lib) add(l.bpm ? `Show tracks as at ${l.bpm} BPM` : "Show tracks at their own BPM", () => setLib(l.id), { also: "tempo view this page shows normal", note: "on this page only" });
   if (L?.loaded_view || L?.lexicon_view) add(`Switch ${viewApps(L).join(" and ")} back to normal…`, tempoNative, { also: `tempo view unload ${L.loaded_view || L.lexicon_view} BPM`, note: "shows what changes first" });

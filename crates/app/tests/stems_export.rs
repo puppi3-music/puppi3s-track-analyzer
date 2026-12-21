@@ -8,6 +8,7 @@
 mod common;
 use common::*;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use store::pyjson::Json;
 
 fn model(lib: &Lib) -> PathBuf {
@@ -761,18 +762,10 @@ fn no_edit_list(p: &Path) {
     std::fs::write(p, d).unwrap();
 }
 
-/// `stems --sound`: three tracks of noise and their stem files in Traktor's folder, written as NUO Stems' are (no
-/// lead-in stated, so Traktor drops AAC's 2112 where the reader doesn't): track 0's in Traktor's time (2112 late as
-/// read), track 1's 2112 early (the lead-in left out: 48 ms off), track 2's another track's audio. The check lists
-/// them; the page's dialog shows what was kept, and a stem file changed since as not checked.
-#[test]
-fn the_stems_sound_check() {
-    let lib = library();
-    if traktor_running() {
-        eprintln!("skipped: Traktor is running on this computer");
-        return;
-    }
-    let m = model(&lib);
+/// The sound check's three tracks of noise, each with a stem file in Traktor's folder written as NUO Stems' are (no
+/// lead-in stated): track 0's in Traktor's time, track 1's 2112 samples early (48 ms), track 2's another track's audio.
+/// The stem files and the tracks' audio.
+fn sound_files(lib: &Lib) -> (Vec<PathBuf>, Vec<[Vec<f32>; 2]>) {
     let root = lib.tmp.0.join("Stems");
     let settings = lib.nml.parent().unwrap().join("Traktor Settings.tsi");
     let tsi = std::fs::read_to_string(&settings).unwrap().replace("</TraktorSettings>",
@@ -803,6 +796,22 @@ fn the_stems_sound_check() {
         made_by(st, nuo);
         assert_eq!(tags::mp4_lead_in(st), None, "written as NUO's are: no lead-in stated");
     }
+    (stems, x)
+}
+
+/// `stems --sound`: three tracks of noise and their stem files in Traktor's folder, written as NUO Stems' are (no
+/// lead-in stated, so Traktor drops AAC's 2112 where the reader doesn't): track 0's in Traktor's time (2112 late as
+/// read), track 1's 2112 early (the lead-in left out: 48 ms off), track 2's another track's audio. The check lists
+/// them; the page's dialog shows what was kept, and a stem file changed since as not checked.
+#[test]
+fn the_stems_sound_check() {
+    let lib = library();
+    if traktor_running() {
+        eprintln!("skipped: Traktor is running on this computer");
+        return;
+    }
+    let m = model(&lib);
+    let (stems, x) = sound_files(&lib);
     let (code, out, j) = stems_cmd(&lib, &m, &["--sound"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(int(at(&j, "fine")), 1, "{out}");
@@ -822,6 +831,76 @@ fn the_stems_sound_check() {
     let snd = at(&web.get("/api/stems"), "sound").clone();
     assert!(int(at(&snd, "fine")) == 1 && int(at(&snd, "unchecked")) == 1 && list(at(&snd, "off")).is_empty()
             && list(at(&snd, "unfit")).len() == 1, "{snd:?}");
+}
+
+/// The stem check by itself (5-6, stemsmake.rs): the page's server measures the stem files when it starts and keeps
+/// the two it finds wrong (track 1's 48 ms early, track 2's another track's) for the notice, Upkeep's row and the
+/// player. Fix's "replace with ours" (`stems --make --replace-flagged`) replaces only a flagged one (NUO's good one
+/// never), the original kept in "Stems backup"; then it isn't flagged any more. Undo puts NUO's back, flagged again.
+/// The check turned off on the page is saved.
+#[test]
+fn the_stem_check_by_itself_and_fix() {
+    let lib = library();
+    if traktor_running() {
+        eprintln!("skipped: Traktor is running on this computer");
+        return;
+    }
+    let m = model(&lib);
+    let (stems, _) = sound_files(&lib);
+    let originals: Vec<Vec<u8>> = stems.iter().map(|p| std::fs::read(p).unwrap()).collect();
+    lib.scan(); // the player plays scanned tracks
+    let web = lib.web_with(&[], &[("TRACK_ANALYZER_STEM_CHECK", std::ffi::OsStr::new("1"))]);
+    let flagged = |web: &Web| -> Vec<Json> {
+        let t = Instant::now();
+        loop {
+            let d = web.get("/api/stems/flagged");
+            if *at(&d, "checking") == Json::Null && lib.data.join("stems-flagged.json").exists() {
+                return list(at(&d, "flagged")).to_vec();
+            }
+            assert!(t.elapsed() < Duration::from_secs(90), "the check didn't end: {d:?}");
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    };
+    let f = flagged(&web);
+    let path = |r: &Json| str_of(at(r, "path")).to_string();
+    let p = |i: usize| lib.files[i].to_str().unwrap().to_string();
+    assert!(f.len() == 2 && f.iter().any(|r| path(r) == p(1) && str_of(at(r, "what")) == "off" && str_of(at(r, "kind")) == "nuo")
+            && f.iter().any(|r| path(r) == p(2) && str_of(at(r, "what")) == "unfit"), "{f:?}");
+    let row = at(&web.get("/api/setup"), "stems").clone();
+    assert!(list(at(&row, "flagged")).len() == 2 && at(&row, "auto").truthy(), "{row:?}");
+    let info = web.get(&format!("/api/stems/info?path={}", qs(&p(1))));
+    let flag = at(&info, "flag");
+    assert!(str_of(at(flag, "what")) == "off" && (num(at(flag, "ms")) + 47.9).abs() < 0.05, "{info:?}");
+    assert_eq!(*at(&web.get(&format!("/api/stems/info?path={}", qs(&p(0)))), "flag"), Json::Null, "track 0's is fine");
+
+    // Fix: ours in place of the flagged ones; a dry run first, then track 1's alone
+    let (code, out, j) = stems_cmd(&lib, &m, &["--make", "--quality", "fast", "--replace-flagged", "--dry-run"]);
+    assert!(code == 0 && int(at(&j, "flagged")) == 2 && int(at(&j, "tracks")) == 2, "{out}");
+    assert!(out.contains("2 tracks whose stem file the check found off or not matching: replaced"), "{out}");
+    let (code, out, j) = stems_cmd(&lib, &m, &["--make", "--quality", "fast", "--replace-flagged", &p(1)]);
+    assert!(code == 0 && int(at(&j, "written")) == 1 && int(at(&j, "replaced_files")) == 1, "{out}");
+    assert!(stems::stemfile::is_ours(&stems[1]), "ours in place of NUO's: {out}");
+    let backup = stems[1].parent().unwrap().parent().unwrap().parent().unwrap().join("Stems backup")
+        .join(stems[1].parent().unwrap().file_name().unwrap()).join(stems[1].file_name().unwrap());
+    assert_eq!(std::fs::read(&backup).unwrap(), originals[1], "NUO's kept in the backup");
+    assert!(std::fs::read(&stems[0]).unwrap() == originals[0] && std::fs::read(&stems[2]).unwrap() == originals[2], "the others untouched");
+    let f = list(at(&web.get("/api/stems/flagged"), "flagged")).to_vec();
+    assert!(f.len() == 1 && path(&f[0]) == p(2), "track 1's isn't flagged any more: {f:?}");
+    let (_, out, j) = stems_cmd(&lib, &m, &["--make", "--quality", "fast", "--replace-flagged", "--dry-run", &p(1)]);
+    assert!(int(at(&j, "tracks")) == 0 && out.contains("none whose stem file the check found off"), "ours isn't flagged: {out}");
+    // without --replace-flagged nothing of NUO's is touched
+    let (_, out, j) = stems_cmd(&lib, &m, &["--make", "--quality", "fast", "--dry-run"]);
+    assert!(int(at(&j, "tracks")) == 0 && int(at(&j, "flagged")) == 0, "{out}");
+
+    let (code, out, _) = stems_cmd(&lib, &m, &["--undo"]);
+    assert!(code == 0 && out.contains("1 original moved back"), "{out}");
+    assert_eq!(std::fs::read(&stems[1]).unwrap(), originals[1]);
+    assert_eq!(list(at(&web.get("/api/stems/flagged"), "flagged")).len(), 2, "NUO's back as it was: flagged again");
+
+    // off on the page: saved
+    let (st, d) = web.post("/api/stems/auto", &body(vec![("on", Json::Bool(false))]));
+    assert!(st == 200 && !at(&d, "auto").truthy(), "{d:?}");
+    assert!(std::fs::read_to_string(lib.data.join("settings.json")).unwrap().contains("\"stems_auto_check\": false"));
 }
 
 const B64: &[u8; 64] =b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

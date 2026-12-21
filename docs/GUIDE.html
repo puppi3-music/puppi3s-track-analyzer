@@ -580,7 +580,7 @@
   <li>To replace the stems Traktor made itself too, tick <b>also replace Traktor's own stems</b>. NUO Stems' and this app's are always left alone, and so are the tracks in Traktor's samples and recordings folders (one-shots and sets).</li>
   <li>NUO Stems shows a track with these stems as having none: it only counts its own files. Traktor plays them all the same. Making that track's stems in NUO Stems puts NUO's in their place; an undo here then leaves NUO's file alone.</li>
   <li>Pick the stems (<b>Best+</b> when you have SW) and how many this run: all of them, or the next 25 to try it first.</li>
-  <li>Press <b>Make stems</b>. The job makes them track by track; Traktor can stay open meanwhile, and the files go in once you quit it.</li>
+  <li>Press <b>Make stems</b>. The job makes them track by track. While Traktor is open it waits, so your set isn't slowed down, and goes on by itself once you quit it.</li>
   <li>Open Traktor and load one of the tracks into a stem deck.</li>
 </ol>
 <div class="folds">
@@ -588,16 +588,17 @@
   <p>In a blind test on a test collection, stems made with BS-RoFormer SW scored 4.1 of 5, Traktor's own 1.9, and NUO Stems' the same as ours (3.9 each). So the app replaces only Traktor's own when you ask, and never NUO's.</p>
 </div></details>
 <details id="traktor-stems-sound"><summary>Check them before a gig</summary><div>
-  <p><b>How they sound</b>, in the same dialog, plays each track's stem file against the track and lists the ones that are off the track's time (a stem that left an MP3's lead-in out plays about 50 ms early against the grid) and the ones made from another version of the track, with who made each. Press <b>Check them all</b>: about a second a track the first time, then only tracks or stems that changed. It goes by the sound, so a sync tool that only touches your files doesn't make them all look out of date. Remake the ones it lists where they were made.</p>
+  <p><b>How they sound</b>, in the same dialog, plays each track's stem file against the track and lists the ones that are off the track's time (a stem that left an MP3's lead-in out plays about 50 ms early against the grid) and the ones made from another version of the track, with who made each. Press <b>Check them all</b>: about a second a track the first time, then only tracks or stems that changed. It goes by the sound, so a sync tool that only touches your files doesn't make them all look out of date. For the ones it lists, <b>Fix…</b> asks what to do with each (below).</p>
+  <p>The page also checks by itself: each new or changed stem file is measured when the page opens and after a scan, a sync or a stems job, while Traktor is closed and no job runs. One that doesn't line up shows in a notice under the tabs, in the track's player and in the Upkeep tab's <b>Stems</b> section. <b>Fix…</b> asks what to do with each: remake NUO Stems' in NUO Stems, or put ours in its place (Traktor's own and ours too). The file there waits in <code>Stems backup</code> like Traktor's own, and <b>Undo the stems made…</b> puts it back. <b>Check new stem files by themselves</b>, in that section, turns it off.</p>
 </div></details>
 <details id="traktor-stems-safe"><summary>What it changes</summary><div>
   <p>It writes stem files into Traktor's stems folder and sets each track's stems flag; collection.nml is backed up first. A stem of Traktor's it replaces is moved to <code>Stems backup</code> beside the stems folder, where it stays until you press <b>Keep the new stems…</b> in the Upkeep tab's <b>Stems</b> heading. Each stem file is about 12 MB a minute of track.</p>
 </div></details>
 <details id="traktor-stems-undo"><summary>I changed my mind</summary><div>
-  <p><b>Undo the stems made…</b> in the Upkeep tab's <b>Stems</b> heading deletes the files the last run made, moves Traktor's own back and clears only the stems flags it set; nothing Traktor saved since is lost. An earlier run's originals wait in <code>Stems backup</code> until you keep the new stems.</p>
+  <p><b>Undo the stems made…</b> in the Upkeep tab's <b>Stems</b> heading deletes the files the last run made, moves the files it replaced back and clears only the stems flags it set; nothing Traktor saved since is lost. An earlier run's originals wait in <code>Stems backup</code> until you keep the new stems.</p>
 </div></details>
 <details id="traktor-stems-cli"><summary>From the terminal</summary><div>
-  <p><code>dj-track-analyzer stems --make --replace-traktors --limit 25</code>, <code>stems --sound</code>, <code>stems --undo</code>, <code>stems --keep</code>; see <a href="commands/cues-grids-sync.html#stems">stems</a>.</p>
+  <p><code>dj-track-analyzer stems --make --replace-traktors --limit 25</code>, <code>stems --sound</code>, <code>stems --make --replace-flagged FILE</code>, <code>stems --undo</code>, <code>stems --keep</code>; see <a href="commands/cues-grids-sync.html#stems">stems</a>.</p>
 </div></details>
 </div>
 

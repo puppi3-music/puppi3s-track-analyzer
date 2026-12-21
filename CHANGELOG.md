@@ -56,6 +56,12 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
 - **How Traktor's stems sound:** **How they sound** in the Stem links dialog plays each track's stem file against the
   track and lists the ones off its time or made from another version of it, judged by the sound, not file dates
   (`stems --sound`).
+- **Stem files checked by themselves:** each new or changed stem file is measured against its track in the background
+  (when the page opens, and after a scan, a sync or a stems job; only while Traktor is closed and no job runs). One that
+  doesn't line up shows in a notice under the tabs, in the track's player and in Upkeep's **Stems** section, with
+  **Fix…**: remake NUO Stems' in NUO Stems, or put ours in its place (Traktor's own and ours too), the file there kept
+  in "Stems backup" with one undo (`stems --make --replace-flagged`). Upkeep's **check new stem files by themselves**
+  turns it off.
 - Fixed: the beat grid check called a stem file Traktor made itself 48 ms off its track when it lines up.
 - A scan leaves out the folders exported stems go in.
 - Downloads on the Setup tab show a moving bar with the time left (the bar stood still and showed curl's raw output).

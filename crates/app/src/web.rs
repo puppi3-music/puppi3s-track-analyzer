@@ -426,6 +426,8 @@ pub fn routes() -> Vec<Route> {
         r("/api/traktor/collection", true, S(ww::set_collection)),
         r("/api/traktor/backups", true, S(crate::native::tidy::set_keep)),
         r("/api/stems", false, G(crate::native::stems::check_route)),
+        r("/api/stems/flagged", false, G(crate::native::stems::flagged_route)),
+        r("/api/stems/auto", true, S(crate::native::stems::auto_route)),
         r("/api/dj-app", true, S(ww::set_dj_app)),
         r("/api/gpu/device", true, S(ww::set_gpu_device)),
         r("/api/stems/settings", true, S(ww::set_stems_cache)),
@@ -832,6 +834,7 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
         }
     };
     std::thread::spawn(crate::native::webread::correction_counts_start); // counting proposed cue corrections now
+    crate::native::stems::auto_check_start(); // new or changed stem files measured in the background (5-6)
     let addr = format!("{host}:{port}");
     let code = rt.block_on(async move {
         let listener = match tokio::net::TcpListener::bind(&addr).await {

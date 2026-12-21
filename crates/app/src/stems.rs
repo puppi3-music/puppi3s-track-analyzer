@@ -357,6 +357,32 @@ pub fn check_route(_: &crate::web::Ctx, _: &crate::web::Query) -> Result<Json, E
     Ok(Json::Object(out))
 }
 
+/// GET /api/stems/flagged (5-6): the stem files the check by itself found off or not matching, whether it's on and
+/// running; the check started when it's due (stemsmake.rs).
+pub fn flagged_route(_: &crate::web::Ctx, _: &crate::web::Query) -> Result<Json, Error> {
+    #[cfg(feature = "ffmpeg")]
+    return super::stemsmake::flagged_route();
+    #[cfg(not(feature = "ffmpeg"))]
+    Ok(obj(vec![("auto", Json::Bool(false)), ("checking", Json::Null), ("flagged", Json::List(vec![]))]))
+}
+
+/// POST /api/stems/auto {on}: the check by itself on or off.
+pub fn auto_route(_: &crate::web::Ctx, b: &[(String, Json)]) -> Result<Json, Error> {
+    #[cfg(feature = "ffmpeg")]
+    return super::stemsmake::auto_route(b);
+    #[cfg(not(feature = "ffmpeg"))]
+    {
+        let _ = b;
+        Err(Error::Py("ValueError: checking the stems needs the app's decoder, which this build doesn't have".into()))
+    }
+}
+
+/// The check by itself, started in the background (the page's start, after a job that may have changed the stems).
+pub fn auto_check_start() {
+    #[cfg(feature = "ffmpeg")]
+    super::stemsmake::auto_check_start();
+}
+
 /// Setup's row: null without Traktor's stems folder; else {folder, undo}. No scan: that's the dialog's.
 pub(crate) fn row(coll: &Path) -> Json {
     match stems_dir(coll) {
@@ -367,8 +393,12 @@ pub(crate) fn row(coll: &Path) -> Json {
             let kept = super::stemsmake::kept(&d);
             #[cfg(not(feature = "ffmpeg"))]
             let kept = 0;
+            #[cfg(feature = "ffmpeg")]
+            let (flagged, auto) = (super::stemsmake::flagged(), super::stemsmake::auto_on());
+            #[cfg(not(feature = "ffmpeg"))]
+            let (flagged, auto) = (vec![], false);
             obj(vec![("folder", s(d.display().to_string())), ("undo", Json::Bool(rec.is_some())), ("undo_kind", s(kind)),
-                     ("kept", Json::Int(kept as i64))])
+                     ("kept", Json::Int(kept as i64)), ("flagged", Json::List(flagged)), ("auto", Json::Bool(auto))])
         }
         _ => Json::Null,
     }

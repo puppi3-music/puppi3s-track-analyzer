@@ -199,7 +199,7 @@ fn save_all(runs: &[Json], dj: &[Json]) -> Result<(), Error> {
 
 /// `j` into `p` through a temporary file of this writer's own (the page's server and a job can both write one of
 /// these files: a shared temporary name would let one rename the other's half-written file, or fail).
-fn write_json(p: &Path, j: &Json) -> std::io::Result<()> {
+pub(super) fn write_json(p: &Path, j: &Json) -> std::io::Result<()> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let tmp = p.with_extension(format!("json.{}-{n}.tmp", std::process::id()));
@@ -731,7 +731,7 @@ pub(super) struct Lined {
     pub(super) at: LinedUp,
 }
 
-fn stamp(p: &Path) -> Option<(i64, i64)> {
+pub(super) fn stamp(p: &Path) -> Option<(i64, i64)> {
     Some((std::fs::metadata(p).ok()?.len() as i64, mtime_ns(p)))
 }
 
@@ -816,6 +816,9 @@ pub(super) fn lined_count() -> usize {
 
 /// Keeps what measuring the track's stem file found (replacing what was kept before): its line-up, or why it has none.
 fn remember(p: &str, stem: &Path, found: &Measured) -> Result<(), String> {
+    // one at a time in this process: the page's background check and its player both keep line-ups (5-6)
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some((ss, sm)) = stamp(stem) else { return Err(format!("{} isn't there any more", stem.display())) };
     let audio = super::stemcache::cache().audio_id(Path::new(p))?;
     let mut all = lined_all();
