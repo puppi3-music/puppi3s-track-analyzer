@@ -3,7 +3,7 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
-## Unreleased
+## 2.0.1 (2026-12-21)
 
 - Fixed: a mix Traktor recorded somewhere other than its Recordings folder (it does that when the folder's drive isn't
   connected) was scanned as a track. A scan now also leaves out every file Traktor lists under its Recordings and Loops,
@@ -15,6 +15,7 @@ module's builds, which installs download by themselves.
   scan, Upkeep's counts, colours apply and the Lexicon check. Copying between the apps leaves out both apps' recordings
   (Traktor's Recordings list too) and sends Traktor's Loops list and Rekordbox's drum captures to the samples step;
   demo tracks aren't copied.
+- Fixed: in the look menu, choosing "High contrast" made its name wrap and its row grow taller.
 
 ## 2.0.0 (2026-12-20)
 
