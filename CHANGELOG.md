@@ -74,26 +74,76 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
 - Fixed: with a tempo view loaded, **Colour new and uncoloured tracks** (`colors apply`) refused only after scanning for
   new and changed files, which can take minutes. It says so at once.
 
-## 2.0.0b2 (2026-12-11)
+## 2.0.0 (2026-12-20)
 
-**This is the second beta of 2.0.** Copies on 2.0.0b1 are offered it on the Setup tab; 1.x isn't: download it below.
-What 2.0 itself brings is in [2.0.0b1's notes](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/v2.0.0b1).
+**2.0 is the analyzer rewritten as one program, with a new page.** The same results, commands and writes to Traktor
+and Rekordbox, in half the time, with nothing else to install. Copies on 1.x are offered it on the Setup tab's update card.
 
-- **Coming from 2.0.0b1?** Press **Update now…**, then scan once more (**Scan Traktor's collection**, **Scan Rekordbox's
-  library** or **Scan folder** on the Setup tab). That scan fits the BPM of the tracks you already have, in about a
-  minute per 500; it doesn't analyse them again. The update card doesn't list this step.
-- **Coming from 1.x?** Try it on a copy of your data, so your 1.x stays as it is:
-  1. Quit 1.x.
-  2. Download the **zip** below and unzip it into a new folder.
-  3. Copy (don't move) the `data` and `logs` folders from your 1.x folder into it.
-  4. Start it. It moves those copies to its own data folder, and your library isn't analysed again. On the Setup tab,
-     press **Download the new analysis models**, then scan once for the BPMs, and after that, if you use tempo views,
-     **Scan your tempo views again**.
-  5. If you'd rather have an installer, install it after that: it finds the same data. (An installer started first
-     begins with an empty library.)
-- **To go back to 1.x:** quit the beta and start 1.x from its old folder. Anything the beta wrote to Traktor, Rekordbox
-  or your files stays; undo it on the beta's Setup tab first if you don't want it.
-- Both versions use the same Traktor or Rekordbox library, so don't run them at the same time.
+- **On an Intel Mac, stay on 1.5: don't press Update now…** 2.0 needs a Mac with Apple silicon (M1 or later).
+- **On Linux, 2.0 needs glibc 2.38 or newer**: Ubuntu 24.04, Debian 13, Fedora 39 and later (1.5 ran from Ubuntu 20.04
+  and Debian 10). On an older system, stay on 1.5 too: 2.0 won't start there.
+- **Updating from 1.x:** the update card installs 2.0 like any release. Your scans and settings stay, your library isn't
+  analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back).
+  The card then offers **Download the new analysis models** (with TensorFlow) and, if you use tempo views, **Scan your
+  tempo views again** (about half an hour each per 500 tracks). Your next scan also fits the BPMs of the tracks you have
+  (below), in about a minute per 500. The update also deletes the files of 1.x that 2.0 doesn't use (its Python tests and
+  lock files); `data/` and `logs/` stay.
+- **Going back to 1.x** is by hand: README's "Back to 1.x" says how. Anything 2.0 wrote to Traktor, Rekordbox or your
+  files stays; undo it on the Upkeep tab first if you don't want it.
+
+**A new page**
+- **Simple or Full.** Simple shows the everyday path and folds the rest away; Full shows everything, as before. New
+  installs start on Simple, a library from 1.x on Full, and **View** (top right) switches. Nothing is removed.
+- **An Upkeep tab** (before Setup) holds everything that writes into your DJ app or your files. **Sync everything**
+  shows when it last wrote and what's waiting; each part also runs on its own (Genres, Colours, Hype, from the other app).
+  **Fix and tidy** has the backups, every undo and what takes a write back, and **Recent changes** what was written. A dot
+  and a count on the tab show when scanned tracks aren't in your DJ app yet, or old backups wait for your choice. Setup is
+  for getting started.
+- **Themes:** **View → Theme** picks one of 8 looks (Midnight, Graphite, Puppi3, Studio, Goth Girl, Goth Baddie,
+  Bubblegum, High contrast), each light and dark.
+- **Previews that say exactly what changes**: a table with a row per track, its cover, and each field's old and new value
+  (colour, genre, hype, cues, beat grid, tags), then the playlists. Every change is listed, not the first few.
+- **Changes waiting to be written** are counted in a bar at the bottom of every tab, with **Review & write…** for a
+  preview first. It writes colours, cues, grid fixes, keys and accepted genres together, with one undo. Undo is on the
+  message that follows, and later under **Recent changes** on the Upkeep tab.
+- **Find anything: ⌘K** (Ctrl+K on Windows and Linux). Tracks, tabs, saved views, actions and your mixes: a mix by its
+  date, its name or a track you played in it.
+- **Filters you can type** in the Tracks search: `bpm:124-128 key:8A~ colour:red`. Each one becomes a chip. **Save view**
+  keeps the filters and sort under a name. The menus list only choices that have tracks with your other filters,
+  and how many.
+- **A Camelot wheel** on Overview in place of the key list: point at a key to see its name and what mixes with it. A solid
+  outline mixes smoothly, a dashed one is a bigger change. Click it to keep it there, then click an outlined key for its
+  tracks, or **Show all**. A track's **Mixes well with** has one too: click an outlined key to list just that key. It says
+  when the key it goes by is unsure.
+- **Keys your way**: **View → Keys** shows them as Camelot (8A), Open Key (1m) or musical notation (Am) on the whole page.
+  Where you type a key, any of the three works.
+- **Overview** says what stands out in your library, each line linking to those tracks, and its number tiles have small
+  charts. Picking a tempo on the Tempo view tab shows it on Overview, Tracks and Hype too, as **View → This page shows**
+  does; when that tempo view has been deleted, the page goes back to **Own BPM**.
+- **Cover art** on the track lists and the track panel (**View** hides it).
+- **What to do next**: until your first sync, a strip under the header names the next step and about how long it takes.
+- **New tracks**: when your DJ app has tracks that aren't scanned yet, a notice names them, with **Scan now**. Then
+  **Review them** lists the ones with no colour in your DJ app yet, to accept the suggested colours of all or some. The
+  notice about tracks missing from Lexicon waits until they're scanned.
+- **Several tracks at once**: tick them to set their colour, accept each one's suggested colour and cues, hold them or
+  analyse them again. ⌘-click (Ctrl-click on Windows and Linux) ticks a row, Shift-click every row from the last one clicked.
+- **The track panel docks** beside the list on a wide window (**Dock**), and ‹ › go to the track before or after.
+  **Reanalyse** in it, beside when it was last analysed, says what changed.
+- **Corrections** in a track's panel, under the waveform: everything the track needs you to decide (key, beat grid, colour,
+  cues) in one box, shown only when there is something. The line over the Tracks list counts them all and links to each
+  kind, and ⌘K finds them (type `todo`).
+- **Beat grid check** is part of the track's player, under its waveform: **Check it closely** zooms in on the grid lines, and
+  **click on the beat** plays a click along with any track.
+- **A tab's yellow dot** is always explained on that tab, beside the same dot. When it's only something new to learn from your colours or cues,
+  **Not now** clears it.
+- **Jobs** say how much time is left.
+- **On a phone**: a tab bar at the bottom, tracks as cards and a full-screen track panel.
+- **Keyboard**: `?` lists the keys, and much more of the page works without a mouse. Small text has more contrast.
+- **Bigger libraries**: with 5,000 tracks, the Tracks tab opens in half a second (on an M1 Pro), and the search keeps up as
+  you type.
+- **A new guide**: it opens on what you want to do ("I bought new tracks", "Fix my beat grids", "Plan a set") and goes
+  step by step, with pictures. **What's on each tab** explains every tab, and the command line has its own page. It
+  comes with the app, offline too: **Guide** at the foot of the page or under **View**.
 
 **Better BPMs**
 - A track's BPM is now fitted to the beat of the whole track. On a test collection of 509 tracks, 506 get the BPM
@@ -106,140 +156,46 @@ What 2.0 itself brings is in [2.0.0b1's notes](https://github.com/puppi3-music/p
 - **Check a key by ear**: where Traktor or Rekordbox and the analyzer heard different keys, a track's panel plays a soft chord
   in each over eight looped bars. Press **Traktor's is right**, **Use ours** or **Neither: use …**; a key you change goes into
   Traktor with the next **Review & write…** (`sync --only keys`). Rekordbox keeps its own, and yours is used here.
-- **Corrections** in a track's panel, under the waveform: everything the track needs you to decide (key, beat grid, colour,
-  cues) in one box, shown only when there is something. The line over the Tracks list counts them all and links to each kind, and ⌘K finds them (type `todo`). **Mixes well with** says when the key it goes by is unsure.
-- **A new guide**: it opens on what you want to do ("I bought new tracks", "Fix my beat grids", "Plan a set") and goes
-  step by step, with more pictures. **What's on each tab** explains every tab, and the command line has its own page.
-  It comes with the app: **Guide** at the foot of the page.
-- **Straight from one tempo view to another** in Traktor: **Switch Traktor to 165 BPM…** on the Tempo view tab, with a
-  preview and an undo back to the view before (`tempo load --switch`, `tempo load --previous`). When the page shows
-  another tempo than your DJ app has, the line under the header offers the button that matches them.
-- **Keys your way**: **View → Keys** shows them as Camelot (8A), Open Key (1m) or musical notation (Am) on the whole page.
-  Where you type a key, any of the three works.
 - **Accept suggestions → Genres** on the Tracks tab: the ticked tracks' genres, as the table shows them, go into
   Traktor or Rekordbox with the next **Review & write…** (your files' tags stay as they are).
+- **Tracks dropping out of a tempo view's genre Smartlists**: Traktor reads a file's tags again when a deck loads it if
+  the file's modified time changed since, and a sync tool such as Syncthing can touch files that way without changing them.
+  A line under the header then says how many tracks that affects and names them, with **Fix…** (Traktor closed, a preview
+  first): it notes the files' current times again and, with a tempo view loaded, gives back the view's values Traktor had
+  read away. A file whose title, artist, album or comment changed is left alone (`traktor --restamp`, undo `traktor --undo`).
+- **Straight from one tempo view to another** in Traktor: **Switch Traktor to 165 BPM…** on the Tempo view tab, with a
+  preview and an undo back to the view before (`tempo load --switch`, `tempo load --previous`). When the page shows another tempo than your DJ app has, the line under
+  the header offers the button that matches them.
+- **Lexicon and tempo views**: the Tempo view step has **Load into Traktor and Lexicon…**, or **Load into Lexicon too…**
+  when Traktor already has the view, and **Switch Traktor and Lexicon back…** (or **Switch Lexicon back…**).
+- **Sets and crates with a tempo view loaded**: both apps take them now. A sync then writes the view's own crates and
+  skips the rest, saying why.
 - **A scan checks beat grids too**: once you've checked your grids before, the tracks a scan analysed get theirs checked
   and are listened to for cue points. Fixes still wait for your approval. Untick **Check beat grids too** beside Setup's
   scan, or use `scan --no-grid-check`, to skip it.
-- **Sets and crates with a tempo view loaded**: both apps take them now. A sync then writes the view's own crates and
-  skips the rest, saying why.
-- **Tidy up old Traktor backups**: every write to Traktor leaves a backup in Traktor's folder, and they piled up (124 of them, 306 MB,
-  on a test collection). Once there are more than 10 of a kind, Setup offers **Tidy up…**: choose how many to keep and see what goes. From
-  then on every write keeps that many. Nothing is deleted before you choose, and undo keeps working.
+- **Old Traktor backups**: every write to Traktor leaves a backup in Traktor's folder, and they piled up (124 of them,
+  306 MB, on a test collection). Once there are more than 10 of a kind, the Upkeep tab offers **Tidy up…**: choose how
+  many to keep and see what goes. From then on every write keeps that many. Nothing is deleted before you choose, and undo keeps working.
+- **Mixes** in the list show their hype and colours as a strip; tick two to compare them: what differs, their numbers and
+  both tracklists, with the tracks in both marked. On Simple, a mix's genres and styles are described in words. A mix
+  analysed without a tracklist says why under its strip. Picking, sorting or comparing keeps the list where it is.
+- **Peak level of a mix**: its true peak, how much to turn it down before uploading, how much of it is at the limit, and
+  where the recording clips (distorts). **Fill in what's missing** measures the mixes you've already analysed, the one
+  you're on or all of them (`mixes --peaks`). **In numbers** on a mix sums it up.
+- **Transcode a mix**: makes a WAV, FLAC or MP3 to upload, at -14 LUFS and without the silence at its ends (or as you set it;
+  `mixes --transcode`). A mix shows the file's loudness and peak beside the recording's and says when it's ready to upload.
+  A FLAC or MP3 you made elsewhere counts too.
+- **Write hype scores** into your DJ app's Comment from the Upkeep tab too, once your tracks have them.
 - **Damaged files**: when part of a file can't be read, the scan, the track's panel and the spreadsheet say how much is missing.
   Tracks you already have get the note when they're analysed again.
 - **Scan folder** names the scanned files your DJ app doesn't have yet: they're left out of writes until you add them there.
-- **Write hype scores from Setup** too, once your tracks have them.
-- **Transcode a mix**: a 16-bit recording gives 16-bit WAV and FLAC files. The FLAC used to come out bigger than the recording.
-- The zip's launchers (`.command` and `.bat`) take `web`'s options: `--no-open` keeps the browser closed, `--port 8800`
-  picks another port.
-
-**Easier to use**
-- Track panel: with several tempo views, the player in the normal library now offers 145 BPM rather than the slowest view.
-- Track panel: new cues and loops are one list now, a line each, in the order they play. Loop ideas are numbered that way too
-  (L1 is the first in the track), with the one most like your own loops marked. Suggestions on cues you already have take
-  one line, and your loops' numbers are orange on the pads and the waveform.
-- Track panel: the playing needle moves smoothly, and the view follows it in the beat grid's close look too. A grid you
-  marked as right says so, with **Take back**.
-- With the track panel docked, the list keeps its place in a wide window and no longer runs under the panel.
-- The Tempo view step on Setup names the BPM it scans, and notes about missing tracks lead to its button.
-- The footer stays at the bottom of the window, and Tracks and the Overview no longer scroll by a stray bit.
-- Error messages on the page name the button to press, not a terminal command.
-
-**Fixed: undo**
-- Undo only takes back the write it names, never a later one or a tempo view's.
-- Undoing a write brings back the cues and grid fixes you had approved for it, ready to write again.
-- Rekordbox: after a write that failed, undo refused to work.
-
-**Fixed: writing to Traktor and Rekordbox**
-- Rekordbox: with a tempo view loaded, a sync, cues or colours could be written over it, and the view's colours were read
-  back as yours. Those now wait until you switch back.
-- Windows: copying between Traktor and Rekordbox (`sync --copy`) left out every genre and colour.
-- Copying between them: playlists deleted or renamed in one app now go from the other's copy too, and your own playlists
-  called "From …" are copied. With Rekordbox chosen, `--nml` is the Traktor collection again.
-- A sync with nothing new writes nothing and makes no backup, and playlists keep their place in their folder.
-- Genre Smartlists still in use stay, and the preview names the ones that go.
-- Traktor: a playlist with ">" in its name was added a second time, and lost a track you had moved.
-- Rekordbox: cues, genres and playlist entries you had deleted were still read. Two samples with the same file name now both
-  reach the sampler.
-
-**Fixed: scanning**
-- A track whose BPM changed in your DJ app keeps its genres in step, and a scan fills in keys that were missing.
-- A file you replaced with another recording kept some of the old one's scores.
-- Colours and your own genres were cleared for files on a drive that wasn't plugged in.
-- A job cut off when the analyzer restarted showed as running for good.
-- When the tempo view on the page has been deleted, the page goes back to **Own BPM**.
-
-## 2.0.0b1 (2026-12-08)
-
-**This is a beta of 2.0.** It isn't offered to 1.x: download it below. Once on it, the update card offers newer betas
-and release candidates, then 2.0.0.
-
-- **Coming from 1.x?** Try it on a copy of your data, so your 1.x stays as it is:
-  1. Quit 1.x.
-  2. Download the **zip** below and unzip it into a new folder.
-  3. Copy (don't move) the `data` and `logs` folders from your 1.x folder into it.
-  4. Start it. It moves those copies to its own data folder, and your library isn't analysed again. The Setup tab then
-     offers **Download the new analysis models** and, if you use tempo views, **Scan your tempo views again**.
-  5. If you'd rather have an installer, install it after that: it finds the same data. (An installer started first
-     begins with an empty library.)
-- **To go back:** quit the beta and start 1.x from its old folder. Anything the beta wrote to Traktor, Rekordbox or your
-  files stays; undo it on the beta's Setup tab first if you don't want it.
-- Both versions use the same Traktor or Rekordbox library, so don't run them at the same time.
-
-**A new page**
-- **Simple or Full.** Simple shows the everyday path and folds the rest away; Full shows everything, as before. New
-  installs start on Simple, a library from 1.x on Full, and **View** (top right) switches. Nothing is removed.
-- **Previews that say exactly what changes**: a table with a row per track, its cover, and each field's old and new value
-  (colour, genre, hype, cues, beat grid, tags), then the playlists. Every change is listed, not the first few.
-- **Find anything: ⌘K** (Ctrl+K on Windows and Linux). Tracks, tabs, saved views, actions and your mixes: a mix by its
-  date, its name or a track you played in it.
-- **Filters you can type** in the Tracks search: `bpm:124-128 key:8A~ colour:red`. Each one becomes a chip. **Save view**
-  keeps the filters and sort under a name. The menus list only choices that have tracks with your other filters,
-  and how many.
-- **A Camelot wheel** on Overview in place of the key list: point at a key to see its name and what
-  mixes with it. A solid outline mixes smoothly, a dashed one is a bigger change. Click it to keep it there, then click
-  an outlined key for its tracks, or **Show all**.
-  A track's **Mixes well with** has one too: click an outlined key to list just that key.
-- **Tempo view**: picking a tempo on that tab shows it on Overview, Tracks and Hype too, as **View → This page shows** does.
-- **Cover art** on the track lists and the track panel (**View** hides it).
-- **Changes waiting to be written** are counted in a bar at the bottom of every tab, with **Review & write…** for a
-  preview first. It writes colours, cues and grid fixes together, with one undo. Undo is on the message that follows, and later under **Recent changes** on Setup.
-- **Overview** says what stands out in your library, each line linking to those tracks, and its number tiles have small
-  charts.
-- **What to do next**: until your first sync, a strip under the header names the next step and about how long it takes.
-- **New tracks**: when your DJ app has tracks that aren't scanned yet, a notice names them, with **Scan now**. The one about
-  tracks missing from Lexicon waits until they're scanned. Then **Review them** lists the ones with no colour in your DJ
-  app yet, to accept the suggested colours of all or some.
-- **Several tracks at once**: tick them to set their colour, accept each one's suggested colour and cues, hold them or
-  analyse them again.
-  ⌘-click (Ctrl-click on Windows and Linux) ticks a row, Shift-click every row from the last one clicked.
-- **Reanalyse one track**: in its panel, beside when it was last analysed. It says what changed.
-- **Mixes** in the list show their hype and colours as a strip; tick two to compare them:
-  what differs, their numbers and both tracklists, with the tracks in both marked. On Simple, a mix's genres and
-  styles are described in words.
-- **Peak level of a mix**: its true peak, how much to turn it down before uploading, how much of it is at the limit, and where the recording clips (distorts). **Fill in what's missing** measures the mixes
-  you've already analysed, the one you're on or all of them (`mixes --peaks`). **In numbers** on a mix sums it up.
-- **Transcode a mix**: makes a WAV, FLAC or MP3 to upload, at -14 LUFS and without the silence at its ends (or as you set it;
-  `mixes --transcode`). A mix shows the file's loudness and peak beside the recording's and says when it's ready to upload. A FLAC
-  or MP3 you made elsewhere counts too.
-- **Beat grid check** is now part of the track's player, under its waveform: **Check it closely** zooms in on the grid lines, and
-  **click on the beat** plays a click along with any track.
-- **The track panel docks** beside the list on a wide window (**Dock**), and ‹ › go to the track before or after.
-- **A tab's yellow dot** is always explained on that tab, beside the same dot. When it's only something new to learn from your
-  colours or cues, **Not now** clears it.
-- **Jobs** say how much time is left.
-- **On a phone**: a tab bar at the bottom, tracks as cards and a full-screen track panel.
-- **The guide comes with the app**: **Guide** at the foot of the page or under **View** opens it, offline too. (The guide online
-  stays 1.5's until 2.0.0.)
-- **Keyboard**: `?` lists the keys, and much more of the page works without a mouse. Small text has more contrast.
-- **Bigger libraries**: with 5,000 tracks, the Tracks tab opens in half a second (on an M1 Pro), and the search keeps up as
-  you type.
 
 **In a terminal**
 - On Simple, `dj-track-analyzer` lists the six everyday commands. `help --all` lists them all, and they all still run.
 - `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
   `--offset`), for an audio upload of the mix.
+- The zip's launchers (`.command` and `.bat`) take `web`'s options: `--no-open` keeps the browser closed, `--port 8800`
+  picks another port.
 
 **One program, nothing to install**
 - The analyzer is rewritten in Rust: one program, `dj-track-analyzer`, with the same results, commands and web page.
@@ -249,10 +205,6 @@ and release candidates, then 2.0.0.
 - The Setup tab's **Download** fetches TensorFlow 2.15 along with the models (79–209 MB depending on the system),
   from Google's own builds. Demucs, which tells vocals and synths in loop ideas, is built in: no `stems` extra, its
   model (174 MB) comes the first time a track's loop ideas open.
-- Updating from 1.x (2.0.0, not this beta): the update card installs 2.0 like any release. Your scans and settings stay, your library
-  isn't analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going
-  back). The card then offers **Download the new analysis models** for TensorFlow and, if you use tempo views, **Scan
-  your tempo views again**.
 - A clone needs Rust to build the program (`sh scripts/app-build.sh`; README's "Build from source").
 
 **Installers**
@@ -263,7 +215,8 @@ and release candidates, then 2.0.0.
 - They aren't signed with a paid certificate, so the first start asks once. Mac: press **Done**, then
   **System Settings → Privacy & Security → Open Anyway**. Windows: **More info → Run anyway**.
 - Updates: the Mac app and the Windows setup update from the Setup tab's card as the zip does, with **Go back to …**.
-  The `.deb` card links the new `.deb` with its `sudo apt install ./….deb` line to type.
+  The `.deb` card links the new `.deb` with its `sudo apt install ./….deb` line to type. On Windows, `update` run in a
+  terminal installs the next time the app starts.
 - Your scans, models, training, settings and logs now live in one data folder for your user, outside the app
   (`~/Library/Application Support/Puppi3's Track Analyzer`, `%LOCALAPPDATA%\Puppi3's Track Analyzer`,
   `~/.local/share/puppi3s-track-analyzer`), shown at the bottom of the Setup tab. A zip's `data/` and `logs/` move
@@ -275,37 +228,79 @@ track)
 - Cue suggestions 17× faster (26 min → 1.5 min), keys 5×, a recorded mix with its tracklist 4.7×, the colour scale
   2.5×, the beat-grid check 1.6×, the first scan 1.2×.
 
-**Fixed**
-- `sync --undo` after writing crates put back the wrong backup and stopped. With many writes in one second, undo could
-  also pick the wrong one.
+**Easier to use**
+- Track panel: with several tempo views, the player in the normal library offers 145 BPM rather than the slowest view.
+- Track panel: new cues and loops are one list, a line each, in the order they play. Loop ideas are numbered that way too
+  (L1 is the first in the track), with the one most like your own loops marked. Suggestions on cues you already have take
+  one line, and your loops' numbers are orange on the pads and the waveform.
+- Track panel: the playing needle moves smoothly, and the view follows it in the beat grid's close look too. A grid you
+  marked as right says so, with **Take back**.
+- With the track panel docked, the list keeps its place in a wide window and doesn't run under the panel.
+- The Tempo view step on Setup names the BPM it scans, and notes about missing tracks lead to its button.
+- The footer stays at the bottom of the window, and Tracks and the Overview don't scroll by a stray bit.
+- Error messages on the page name the button to press, not a terminal command.
+
+**Fixed: undo**
+- Undo only takes back the write it names, never a later one or a tempo view's. With many writes in one second it could
+  pick the wrong one, and `sync --undo` after writing crates put back the wrong backup and stopped.
+- Undoing a write brings back the cues and grid fixes you had approved for it, ready to write again.
+- Rekordbox: after a write that failed, undo refused to work. Undoing cues on the page restored Traktor's collection with
+  Rekordbox chosen.
+
+**Fixed: writing to Traktor and Rekordbox**
+- Rekordbox: with a tempo view loaded, a sync, cues or colours could be written over it, and the view's colours were read
+  back as yours. Those now wait until you switch back.
 - Rekordbox: replacing the genre playlists failed on some Rekordbox 7 libraries, a cue with no time stopped the whole cue
-  write, and two entries for one file lost the first one's cues.
+  write, two entries for one file lost the first one's cues, and cues, genres and playlist entries you had deleted were
+  still read. Two samples with the same file name now both reach the sampler.
+- Windows: copying between Traktor and Rekordbox (`sync --copy`) left out every genre and colour, made Rekordbox's
+  playlists empty and skipped its cues, and a set from a Rekordbox playlist found no tracks.
+- Copying between them: playlists deleted or renamed in one app now go from the other's copy too, and your own playlists
+  called "From …" are copied. With Rekordbox chosen, `--nml` is the Traktor collection again.
+- A sync with nothing new writes nothing and makes no backup, and playlists keep their place in their folder. A sync said
+  "already in" when it couldn't find the library.
+- Genre Smartlists still in use stay, and the preview names the ones that go.
+- Traktor: a playlist with ">" in its name was added a second time, and lost a track you had moved.
 - `set` and `crates --playlist` read Traktor's playlists with Rekordbox chosen.
-- Undoing cues on the page restored Traktor's collection with Rekordbox chosen.
-- A sync said "already in" when it couldn't find the library.
+
+**Fixed: scanning and analysis**
+- A file with a new date or new tags was analysed again when scanned, though it sounded the same. A scan now compares the
+  sound, in a fraction of a second, and analyses only a file whose sound changed. The first scan on 2.0 saves each track's
+  audio fingerprint for this.
+- A track whose BPM changed in your DJ app keeps its genres in step, and a scan fills in keys that were missing.
+- A file you replaced with another recording kept some of the old one's scores.
+- A track whose MAEST scores were saved couldn't be analysed again while the MAEST model was missing or failed to load:
+  its genre now uses EffNet alone until MAEST is back.
+- Colours and your own genres were cleared for files on a drive that wasn't plugged in.
+- Tempo views: stretched tracks were analysed quieter than they are, and colours were pulled to the middle of the scale
+  (**Scan your tempo views again**, above, fixes it). Until then a view keeps its old colours, or shows none once you
+  retrain your colour scale. If a view is loaded, switch back and load it again after its scan, and make any "@145" crate
+  playlists again: both keep the old results until you do. A tempo view's scan could bring back the old tempo's analysis.
 - Colours, **Where in a set**: plays were placed in the order Traktor lists tracks, not the order you played them.
 - Loop ideas could name different instruments for the same loop each time.
-- Tempo views: stretched tracks were analysed quieter than they are, and colours were pulled to the middle of the scale.
-  Scan your views again to fix it (the Setup tab offers it; about half an hour each per 500 tracks). Until then a view
-  keeps its old colours, or shows none once you retrain your colour scale. If a view is loaded, switch back and load it
-  again after its scan, and make any "@145" crate playlists again: both keep the old results until you do.
-- A tempo view's scan could bring back the old tempo's analysis.
 - A tracklist failed when only one track was heard, or on one odd entry in Traktor's History.
 - A data folder with `#` or `?` in its path read as an empty library.
 - A model download that stalled hung the models step for good, and one cut short was kept as if complete. A stalled one
-  now tries again, and every file is checked.
-- A file with a new date or new tags was analysed again when scanned, though it sounded the same. A scan now compares
-  the sound, in a fraction of a second, and analyses only a file whose sound changed. The first scan on 2.0 saves each
-  track's audio fingerprint for this.
-- A scan that failed part-way analysed every track left before saying so.
+  now tries again, and every file is checked. The models come from a copy on GitHub first, a site that can't be reached
+  is tried once, and Setup says when curl is missing.
+- On a computer with less memory, a scan starts only as many analysis workers as fit (one per 4 GB), where too many
+  could run out of memory and lose a track.
+- A scan that failed part-way analysed every track left before saying so. A job cut off when the analyzer restarted
+  showed as running for good.
+- Transcoding a mix: a 16-bit recording gives 16-bit WAV and FLAC files. The FLAC used to come out bigger than the recording.
 
 **Removed**
 - Intel Macs: 2.0 needs a Mac with Apple silicon (M1 or later). On an Intel Mac, stay on 1.5: don't press **Update now…**.
+- Linux older than glibc 2.38 (Ubuntu 22.04, Debian 12 and older): stay on 1.5 there too.
 - The MCP server for local LLMs (`serve`). Running the app with no command now prints the help.
 - The Docker image for running the app (compose's `app` service and `data-docker/`): use the launcher or the `.deb` on
   Linux. An old `data-docker/` folder is left alone; its database and models can be moved to the data folder. The Docker
   test environment (`docker compose run --rm test`) stays.
 - `python -m dj_track_analyzer` and the `stems`, `check` and `test` extras: there's no Python package any more.
+
+**Licences**
+- Demucs' code is MIT, but its weights have no clear licence: its author says he can't grant one because of the music
+  they were trained on. `THIRD-PARTY.md` says so.
 
 ## 1.5.0 (2026-12-01)
 
