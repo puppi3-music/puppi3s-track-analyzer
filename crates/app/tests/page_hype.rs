@@ -7,7 +7,7 @@ use common::*;
 fn the_hype_list_has_every_track_and_least_turns_the_gems_round() {
     let lib = library();
     lib.scan();
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("DELETE FROM tracks", []).unwrap();
     for i in 0..620 {
         c.execute("INSERT INTO tracks (path, filename, type, hype) VALUES (?1, ?1, 'track', ?2)",

@@ -209,7 +209,7 @@ fn a_hand_set_genre_stays() {
 fn needs_a_scanned_collection() {
     let lib = library();
     let folder = setup(&lib, 15, 15);
-    let con = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let con = open_db(lib.data.join("collection.db"));
     con.execute("DELETE FROM tracks WHERE filename LIKE 'House %' AND CAST(substr(filename, 7) AS INT) >= 10", []).unwrap();
     drop(con);
     let r = lib.run(&["train", folder.to_str().unwrap()]);
@@ -221,7 +221,7 @@ fn needs_a_scanned_collection() {
 fn older_trained_genres_are_kept_but_not_used() {
     let lib = library();
     std::fs::create_dir_all(&lib.data).unwrap();
-    let con = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let con = open_db(lib.data.join("collection.db"));
     con.execute_batch("CREATE TABLE tracks (path TEXT PRIMARY KEY, type TEXT, genre TEXT, my_genre TEXT, my_genre_confidence REAL);
         INSERT INTO tracks VALUES ('/m/a.mp3', 'track', 'House', 'Hyperpop', 0.8);
         -- set by hand (Edit puts a hand genre in genre and my_genre): not a trained genre
