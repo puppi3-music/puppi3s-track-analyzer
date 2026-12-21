@@ -128,9 +128,12 @@ struct Counts {
 
 /// The folders whose tracks get no stems: Traktor's samples (Browser.Dir.Loops) and recordings folders, as the scan
 /// leaves them out (2026-12-20, the user: "we shouldn't make stems for tracks in the samples folder").
+/// Traktor's own recordings and loops go too, wherever they were saved (tk::recording_files).
 fn skip_folders(sc: &super::stems::Scan) -> Vec<String> {
-    library::find::recording_dirs(&tk::settings(), sc.coll.to_str(), &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])
-        .unwrap_or_default()
+    let mut skip = library::find::recording_dirs(&tk::settings(), sc.coll.to_str(), &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])
+        .unwrap_or_default();
+    skip.extend(tk::recording_files(sc.coll.to_str()));
+    skip
 }
 
 /// The tracks to write for (the ones asked for, else every track in the collection), in the collection's order;

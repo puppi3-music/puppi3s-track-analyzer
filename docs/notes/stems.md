@@ -739,8 +739,8 @@ DJ tools in the DJ app.
   with an AUDIO_ID and no stem file there, and the track's FLAGS bit 64 set. `--replace-traktors` also replaces
   Traktor's own (a file there with no `©too`), each original moved first to `Stems backup/<shard>/` beside the stems
   folder. NUO Stems' (`©too` names nuoStemsVersion), ours (`stemfile::is_ours`) and other apps' are never touched. Tracks in
-  Traktor's samples and recordings folders (`skip_folders`: Browser.Dir.Loops and the recordings folders, as the scan
-  leaves out; 12-20, the user) are counted as `in_folders` and left out, unless named alone as FILE (the player's button).
+  Traktor's samples and recordings folders (`skip_folders`: Browser.Dir.Loops and the recordings folders, and the files
+  in Traktor's `_RECORDINGS`/`_LOOPS` lists, as the scan leaves out; 12-20, the user) are counted as `in_folders` and left out, unless named alone as FILE (the player's button).
   Checked in Traktor 4.5 (12-20, one track at Best+): loads with no analysing, on the grid, clean. NUO Stems 4.2 lists
   the track as having no stems: it counts only its own files (its data folder has no stems list, only `queue.json`;
   most likely its `©too` nuoStemsVersion). Never fake NUO's tag. If NUO remakes it there, the undo keeps NUO's file

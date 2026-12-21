@@ -49,10 +49,11 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     let (dj, left_out) = scanhost::dj_tracks(nml)?;
     let rec = kept(library::find::recording_dirs(&tk::settings(), nml, &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()]))?;
     let Ok(rec) = rec else { return bad_value() };
+    let rec_files = tk::recording_files(nml);
     // a build without the models can't analyse: what the scan would have to is said before anything is written
     #[cfg(not(feature = "tf"))]
     if let Ok((_, files, _, _)) = &dj
-        && scanloop::todo_count(&mut con, files, &rec, false).or_else(|_| bad_value())? > 0
+        && scanloop::todo_count(&mut con, files, &[rec.clone(), rec_files.clone()].concat(), false).or_else(|_| bad_value())? > 0
     {
         return not_built("TensorFlow");
     }
@@ -88,7 +89,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
             cpu_count: std::thread::available_parallelism().ok().map(|n| n.get() as i64),
         };
         let cp: *mut Con = &mut con;
-        let mut h = Hooks::new(cp, Reads { dj, left_out, rec, info, info_log }, Some(db_path().with_file_name("collection.csv")), true);
+        let mut h = Hooks::new(cp, Reads { dj, left_out, rec, rec_files, info, info_log }, Some(db_path().with_file_name("collection.csv")), true);
         let scan = with_cx(|cx| scanloop::scan(unsafe { &mut *cp }, cx, &mut h, &o));
         crate::workers::release_ctrl_c(); // the scan's `except KeyboardInterrupt` ends with it
         let scan = scan?;

@@ -202,7 +202,8 @@ pub fn lexicon_missing(_: &Ctx, _: &Query) -> J {
         let (files, _) = library::traktor::collection_tracks(&tk::find_collection(None)?, &exts)?;
         let mut files: Vec<String> = files.iter().map(|f| library::pathpy::path_str(f, WIN)).collect::<Result<_, _>>()?;
         library::collection::sort_paths(&mut files, WIN)?;
-        let files: Vec<String> = files.into_iter().filter(|f| !rec.iter().any(|d| f.starts_with(d.as_str()))).collect();
+        let own = tk::recording_files(None);
+        let files: Vec<String> = files.into_iter().filter(|f| !rec.iter().any(|d| f.starts_with(d.as_str())) && !own.contains(f)).collect();
         let known = lexicon_known(&lexicon_library())?;
         let miss: Vec<String> = files.into_iter().filter(|f| !known.contains(&library::text::nfc(f))).collect();
         Ok((miss.iter().take(5).map(|m| library::pathpy::basename(m, WIN).to_string()).collect(), miss.len()))
@@ -2644,7 +2645,8 @@ fn traktor_side(nml: &Path) -> Result<(Vec<String>, Row), Error> {
     exts.sort();
     let (files, missing) = library::traktor::collection_tracks(nml, &exts)?;
     let n = nml.display().to_string();
-    let skip = library::find::recording_dirs(&tk::settings(), Some(&n), &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])?;
+    let mut skip = library::find::recording_dirs(&tk::settings(), Some(&n), &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])?;
+    skip.extend(tk::recording_files(Some(&n))); // as the scan: Traktor's own recordings and loops, wherever they are
     let mut out = vec![];
     for f in files {
         let f = library::pathpy::path_str(&f, WIN)?;

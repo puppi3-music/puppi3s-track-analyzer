@@ -47,6 +47,7 @@ pub(super) struct Hooks {
     /// "Scan: <the other app> left out (...)"
     pub left_out: Option<String>,
     pub rec: Vec<String>,
+    pub rec_files: Vec<String>,
     pub info: TkInfo,
     /// "(<the chosen app>'s BPM/key not used: ...)"
     pub info_log: Option<String>,
@@ -61,7 +62,7 @@ pub(super) struct Hooks {
 
 impl Hooks {
     pub(super) fn new(con: *mut Con, read: Reads, csv: Option<PathBuf>, analyse: bool) -> Hooks {
-        Hooks { con, cache: None, dj: Some(read.dj), left_out: read.left_out, rec: read.rec, info: read.info,
+        Hooks { con, cache: None, dj: Some(read.dj), left_out: read.left_out, rec: read.rec, rec_files: read.rec_files, info: read.info,
                 info_log: read.info_log, csv, analyse, analysed: vec![], pool: Pool::Off }
     }
 }
@@ -126,6 +127,10 @@ impl ScanHooks for Hooks {
 
     fn recording_dirs(&mut self) -> Result<Vec<String>, Error> {
         Ok(self.rec.clone())
+    }
+
+    fn recording_files(&mut self) -> Result<Vec<String>, Error> {
+        Ok(self.rec_files.clone())
     }
 
     fn traktor_info(&mut self) -> Result<(TkInfo, bool), Error> {
@@ -458,6 +463,8 @@ pub(super) struct Reads {
     pub dj: Result<DjTracks, Error>,
     pub left_out: Option<String>,
     pub rec: Vec<String>,
+    /// Traktor's own recordings and loops (tk::recording_files), when left out like `rec`
+    pub rec_files: Vec<String>,
     pub info: TkInfo,
     pub info_log: Option<String>,
 }
@@ -593,6 +600,7 @@ pub(super) fn reads(con: &mut Con, nml: Option<&str>, use_traktor: bool, include
         let Ok(r) = r else { return bad_value() };
         r
     };
+    let rec_files = if include_recordings { vec![] } else { tk::recording_files(nml) };
     let (info, info_log) = traktor_info(con, nml)?;
-    Ok(Reads { dj, left_out, rec, info, info_log })
+    Ok(Reads { dj, left_out, rec, rec_files, info, info_log })
 }

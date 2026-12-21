@@ -73,6 +73,10 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
   new stems** in its heading. **Sync everything** covers the DJ tools too.
 - Fixed: with a tempo view loaded, **Colour new and uncoloured tracks** (`colors apply`) refused only after scanning for
   new and changed files, which can take minutes. It says so at once.
+- Fixed: a mix Traktor recorded somewhere other than its Recordings folder (it does that when the folder's drive isn't
+  connected) was scanned as a track. A scan now also leaves out every file Traktor lists under its Recordings and Loops,
+  wherever it is, and removes the results it saved for them before. Upkeep's counts, the Lexicon check and **Make
+  stems for Traktor** leave them out too. `scan --include-recordings` still scans them.
 
 ## 2.0.0 (2026-12-20)
 

@@ -24,6 +24,10 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   pushed tempos up to 5 BPM high. Vs Traktor on 80 tracks: raw 96% within 1 BPM, with the fit 50%. A robust
   re-anchored fit was no better. Today's fit (2026-12-10, `dsp::bpmfit`) never uses the beats, only the onsets over the whole track:
   don't feed it the ticks.
+- Recordings aren't known by folder alone: when the Recordings folder's drive isn't mounted, Traktor saves the mix
+  elsewhere (2026-12-21: three in /Users/Shared) and the scan analysed them as tracks. The files in Traktor's
+  `_RECORDINGS` and `_LOOPS` lists are left out too (`traktor::own_list_files`, `tk::recording_files`), earlier results
+  removed; the page's counts, the Lexicon check and stems skip them the same way. `--include-recordings` keeps them.
 - Colour confidence used to be 1 − 2·|pos − round(pos)|, which gave the model's hedges (pos ≈ 4.0) confidence 1.0.
 - Smartlist exclusions match the other genre's full name ("Techno" excludes "Melodic House & Techno").
 - `scan --write-tags`: Traktor's BPM/key must be attached to the row before tags are written.
