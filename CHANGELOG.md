@@ -9,10 +9,14 @@ module's builds, which installs download by themselves.
 and Rekordbox, in half the time, with nothing else to install. Copies on 1.x are offered it on the Setup tab's update card.
 
 - **On an Intel Mac, stay on 1.5: don't press Update now…** 2.0 needs a Mac with Apple silicon (M1 or later).
+- **On Linux, 2.0 needs glibc 2.38 or newer**: Ubuntu 24.04, Debian 13, Fedora 39 and later (1.5 ran from Ubuntu 20.04
+  and Debian 10). On an older system, stay on 1.5 too: 2.0 won't start there.
 - **Updating from 1.x:** the update card installs 2.0 like any release. Your scans and settings stay, your library isn't
   analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back).
   The card then offers **Download the new analysis models** (with TensorFlow) and, if you use tempo views, **Scan your
-  tempo views again** (about half an hour each per 500 tracks). Your next scan also fits the BPMs of the tracks you have (below), in about a minute per 500.
+  tempo views again** (about half an hour each per 500 tracks). Your next scan also fits the BPMs of the tracks you have
+  (below), in about a minute per 500. The update also deletes the files of 1.x that 2.0 doesn't use (its Python tests and
+  lock files); `data/` and `logs/` stay.
 - **Going back to 1.x** is by hand: README's "Back to 1.x" says how. Anything 2.0 wrote to Traktor, Rekordbox or your
   files stays; undo it on the Upkeep tab first if you don't want it.
 
@@ -140,7 +144,8 @@ and Rekordbox, in half the time, with nothing else to install. Copies on 1.x are
 - They aren't signed with a paid certificate, so the first start asks once. Mac: press **Done**, then
   **System Settings → Privacy & Security → Open Anyway**. Windows: **More info → Run anyway**.
 - Updates: the Mac app and the Windows setup update from the Setup tab's card as the zip does, with **Go back to …**.
-  The `.deb` card links the new `.deb` with its `sudo apt install ./….deb` line to type.
+  The `.deb` card links the new `.deb` with its `sudo apt install ./….deb` line to type. On Windows, `update` run in a
+  terminal installs the next time the app starts.
 - Your scans, models, training, settings and logs now live in one data folder for your user, outside the app
   (`~/Library/Application Support/Puppi3's Track Analyzer`, `%LOCALAPPDATA%\Puppi3's Track Analyzer`,
   `~/.local/share/puppi3s-track-analyzer`), shown at the bottom of the Setup tab. A zip's `data/` and `logs/` move
@@ -177,7 +182,8 @@ track)
 - Rekordbox: replacing the genre playlists failed on some Rekordbox 7 libraries, a cue with no time stopped the whole cue
   write, two entries for one file lost the first one's cues, and cues, genres and playlist entries you had deleted were
   still read. Two samples with the same file name now both reach the sampler.
-- Windows: copying between Traktor and Rekordbox (`sync --copy`) left out every genre and colour.
+- Windows: copying between Traktor and Rekordbox (`sync --copy`) left out every genre and colour, made Rekordbox's
+  playlists empty and skipped its cues, and a set from a Rekordbox playlist found no tracks.
 - Copying between them: playlists deleted or renamed in one app now go from the other's copy too, and your own playlists
   called "From …" are copied. With Rekordbox chosen, `--nml` is the Traktor collection again.
 - A sync with nothing new writes nothing and makes no backup, and playlists keep their place in their folder. A sync said
@@ -204,13 +210,17 @@ track)
 - A tracklist failed when only one track was heard, or on one odd entry in Traktor's History.
 - A data folder with `#` or `?` in its path read as an empty library.
 - A model download that stalled hung the models step for good, and one cut short was kept as if complete. A stalled one
-  now tries again, and every file is checked.
+  now tries again, and every file is checked. The models come from a copy on GitHub first, a site that can't be reached
+  is tried once, and Setup says when curl is missing.
+- On a computer with less memory, a scan starts only as many analysis workers as fit (one per 4 GB), where too many
+  could run out of memory and lose a track.
 - A scan that failed part-way analysed every track left before saying so. A job cut off when the analyzer restarted
   showed as running for good.
 - Transcoding a mix: a 16-bit recording gives 16-bit WAV and FLAC files. The FLAC used to come out bigger than the recording.
 
 **Removed**
 - Intel Macs: 2.0 needs a Mac with Apple silicon (M1 or later). On an Intel Mac, stay on 1.5: don't press **Update now…**.
+- Linux older than glibc 2.38 (Ubuntu 22.04, Debian 12 and older): stay on 1.5 there too.
 - The MCP server for local LLMs (`serve`). Running the app with no command now prints the help.
 - The Docker image for running the app (compose's `app` service and `data-docker/`): use the launcher or the `.deb` on
   Linux. An old `data-docker/` folder is left alone; its database and models can be moved to the data folder. The Docker
