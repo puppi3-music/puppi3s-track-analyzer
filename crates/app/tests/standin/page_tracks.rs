@@ -1,6 +1,6 @@
 //! The Tracks tab (/api/tracks) on a tempo view (tests/test_view_missing.py ported, docs/RUST-tests.md).
 
-mod common;
+use crate::common;
 use common::*;
 
 /// The note on a tempo view that's behind: tracks of the normal scan the view has no row for yet, counting only

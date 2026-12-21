@@ -2,7 +2,7 @@
 //! already passed over don't (tests/test_stamp.py ported, docs/RUST-tests.md; stamp_key_orders_by_time is a unit
 //! test in library/write.rs).
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::Path;
 

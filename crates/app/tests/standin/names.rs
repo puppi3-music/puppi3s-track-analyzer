@@ -1,7 +1,7 @@
 //! `names`: the DJ app's artist/title into files without those tags, Traktor stamped, and undo (tests/test_names.py
 //! ported, docs/RUST-tests.md).
 
-mod common;
+use crate::common;
 use common::*;
 
 #[test]

@@ -2,7 +2,7 @@
 //! (tests/test_rekordbox_sets.py ported, docs/RUST-tests.md; key_camelot_folded_minor is a unit test in
 //! library/rekordbox.rs).
 
-mod common;
+use crate::common;
 use common::*;
 use rusqlite::types::Value;
 use std::path::{Path, PathBuf};

@@ -468,6 +468,46 @@ pub fn set_setting(collection: &Path, name: &str, value: &str, backup_tag: &str)
     Ok(Some(crate::html::unescape(&t[a..b])))
 }
 
+/// Windows' process list as `tasklist /FO CSV /NH` gives it to `running_from` (exit code, text): one `"<image name>"`
+/// line per process, read through the system's process snapshot (a millisecond; tasklist took 0.4 s on the CI
+/// runners, once per write and per page poll). Where the snapshot fails, tasklist itself; None where that can't start.
+pub fn tasklist() -> Option<(i64, String)> {
+    #[cfg(windows)]
+    if let Some(names) = process_names() {
+        return Some((0, names.iter().map(|n| format!("\"{n}\"\n")).collect()));
+    }
+    let out = std::process::Command::new("tasklist").args(["/FO", "CSV", "/NH"]).output().ok()?;
+    Some((out.status.code().unwrap_or(-1) as i64, String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n")))
+}
+
+/// Every process's image name (PROCESSENTRY32W.szExeFile: tasklist's "Image Name"); None where the snapshot fails.
+#[cfg(windows)]
+fn process_names() -> Option<Vec<String>> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    // SAFETY: the snapshot handle is closed before returning; each entry is written by the system into `e`, whose
+    // dwSize says how large it is, and szExeFile is read only up to its NUL
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut names = vec![];
+        let mut more = Process32FirstW(snap, &mut e) != 0;
+        while more {
+            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            names.push(String::from_utf16_lossy(&e.szExeFile[..n]));
+            more = Process32NextW(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
+        (!names.is_empty()).then_some(names)
+    }
+}
+
 /// `running_state()`'s answer from the process list Python got: tasklist's (windows) or pgrep's exit code and output.
 pub fn running_from(windows: bool, code: i64, stdout: &str) -> Option<bool> {
     if windows {

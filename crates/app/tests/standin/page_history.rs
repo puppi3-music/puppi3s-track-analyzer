@@ -1,7 +1,7 @@
 //! Setup's Recent changes (/api/history, docs/UX.md B7) and a job's counter. The rows' own rules are unit tests in
 //! src/webhistory.rs.
 
-mod common;
+use crate::common;
 use common::*;
 
 fn scanned() -> Lib {

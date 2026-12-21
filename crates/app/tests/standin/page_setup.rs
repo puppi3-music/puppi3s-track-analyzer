@@ -2,7 +2,7 @@
 //! and the page's install and undo-anyway buttons (tests/test_collection_choice.py and test_tools.py's page tests
 //! ported, docs/RUST-tests.md).
 
-mod common;
+use crate::common;
 use common::*;
 
 const NML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no" ?><NML VERSION="20"><COLLECTION ENTRIES="0"></COLLECTION></NML>"#;

@@ -1,7 +1,7 @@
 //! The Colours tab's keep-always list: Forget takes exactly one track off it (tests/test_colour_kept.py ported,
 //! docs/RUST-tests.md), and names its tracks by title and artist (docs/UX.md L4). The Tracks tab's Set colour (A5).
 
-mod common;
+use crate::common;
 use common::*;
 
 /// Marks `paths` on the page: a colour's name picks it, null takes a mark back.

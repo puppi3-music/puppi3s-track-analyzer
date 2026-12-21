@@ -2,7 +2,7 @@
 //! moved along, a grid with tempo changes left alone and listed, and the undo putting everything back
 //! (tests/test_rekordbox_grids.py ported, docs/RUST-tests.md).
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::{Path, PathBuf};
 

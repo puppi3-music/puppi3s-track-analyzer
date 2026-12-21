@@ -1,6 +1,6 @@
 //! /api/art: a track's cover thumbnail (docs/UX.md L4). How one is made is unit tests in src/webart.rs.
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::Path;
 

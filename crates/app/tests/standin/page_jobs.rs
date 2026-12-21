@@ -2,7 +2,7 @@
 //! clips-describe job's arguments (tests/test_jobs.py, test_scanloop_rust.py's Ctrl-C and test_clipdesc.py's
 //! page_job_arguments ported, docs/RUST-tests.md). The log reader's line handling is webjobs.rs's unit tests.
 
-mod common;
+use crate::common;
 use common::*;
 use std::time::{Duration, Instant};
 

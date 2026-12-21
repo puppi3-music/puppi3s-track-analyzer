@@ -2,7 +2,7 @@
 //! the undo, on a made-up SQLCipher master.db (tests/test_rekordbox_write.py ported, docs/RUST-tests.md;
 //! colour_mapping is a unit test in rbsync.rs).
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::{Path, PathBuf};
 

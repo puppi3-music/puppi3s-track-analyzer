@@ -23,7 +23,8 @@ details go there, never in this file.
 - Anything that writes to files, Traktor or Lexicon gets `--dry-run`, a backup and an undo path.
 - Real Essentia models can't be downloaded in sandboxes; tests there use stand-ins for the TF models.
   Real-model behaviour is only verified by runs on a Mac, or in the Docker test image (below), which has them.
-- Tests: `cargo test` (each crate's unit tests; `crates/app/tests/` runs the binary end to end on a made-up library
+- Tests: `cargo test` (each crate's unit tests; `crates/app/tests/` runs the binary end to end on a made-up library (the stand-in ones in one test binary,
+  `tests/standin/`, a module per area: a new file goes there as a module, not as a `[[test]]` of its own)
   and Traktor collection in a temp home, with a stand-in analysis behind the `stand-in` feature: scan, tag, Traktor
   and Rekordbox writes/undo, the page's API, update and Windows path rules are real). `sh scripts/app-build.sh suite`
   runs them all as CI does (with cargo-nextest installed, the test files side by side) (`.github/workflows/tests.yml`: Ubuntu, macOS, Windows, and each launcher started until
