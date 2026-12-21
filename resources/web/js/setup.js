@@ -718,7 +718,7 @@ async function pageSetup(main, at) {
     const modelRows = M.map(m => `<div>${esc(m.name)} (${esc(m.used_for)}): ${m.ready ? `downloaded.${perMin(m.speed)}`
       : `not downloaded yet: a ${m.mb} MB download${m.coreml_mb ? `, then CoreML compiles a copy of about ${mega(m.coreml_mb * 1e6)} the first time it's used` : ""}.
          Licence: <a href="${esc(m.licence_url)}" target="_blank" rel="noopener">${esc(m.licence)}</a>.`}</div>`).join("");
-    const O = GP.own, ownRow = !O ? "" : `<div>${esc(O.name)} (Best+, 6 stems): ${O.ready ? `downloaded, ${mega(O.bytes)}; Best+ stems use it (Stems cache, below). ${O.device ? `Runs ${esc(O.line)}.${perMin(O.speed)}` : "Not checked on this computer yet: <b>Check SW…</b> does that."}${O.why.map(w => `<br>${esc(w)}`).join("")}`
+    const O = GP.own, ownRow = !O ? "" : `<div>${esc(O.name)} (Best+, 6 stems${DJ() === "Traktor" ? "; 4 in Traktor" : ""}): ${O.ready ? `downloaded, ${mega(O.bytes)}; Best+ stems use it (Stems cache, below). ${O.device ? `Runs ${esc(O.line)}.${perMin(O.speed)}` : "Not checked on this computer yet: <b>Check SW…</b> does that."}${O.why.map(w => `<br>${esc(w)}`).join("")}`
       : `not downloaded yet: a ${mega(O.ckpt_size)} download, built into a ${mega(O.bytes)} model${O.coreml_mb ? `, then CoreML compiles a copy of about ${mega(O.coreml_mb * 1e6)} the first time it's used` : ""}.
          Licence: none given (from its uploader's page, <a href="https://${esc(O.source)}" target="_blank" rel="noopener">${esc(O.source)}</a>).
          <button class="linkish" id="su-own-add">Have the file already? Add it instead</button>`}</div>`;
@@ -752,7 +752,7 @@ async function pageSetup(main, at) {
   // tab's selection, or here for every scanned track
   const SC = st.stems_cache, EXP = st.stems_exports, cacheStep = !SC ? "" : (() => {
     const Q = SC.qualities || [], ready = Q.filter(q => q.ready), q0 = Q.find(q => q.key === SC.quality);
-    const qPick = Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="su-sq" value="${esc(q.key)}" ${q.key === SC.quality ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="muted">(${q.ready ? `${esc(q.model)}, ${q.stems} stems` : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ");
+    const qPick = Q.map(q => `<label class="inline" ${q.ready ? "" : `data-tip="${esc(q.why || "")}"`}><input type="radio" name="su-sq" value="${esc(q.key)}" ${q.key === SC.quality ? "checked" : ""} ${q.ready ? "" : "disabled"}> ${esc(q.label)}${q.model ? ` <span class="muted">(${q.ready ? `${esc(q.model)}, ${q.stems} stems${q.stems > 4 && DJ() === "Traktor" ? "; 4 in Traktor" : ""}` : `needs ${esc(q.model)}`})</span>` : ""}</label>`).join(" ");
     const QUEUE = SC.queue, free = SC.free != null ? `; ${mega(SC.free)} free on the drive` : "";
     const body = `Each track's stems, made once and kept, losslessly: loop parts and exports use them, and later stem files.
       ${SC.tracks ? `<b>${plural(SC.tracks, "track")}</b>, ${mega(SC.bytes)}` : "Empty"} of ${mega(SC.limit_gb * 1e9)}${free}. <span class="mono">${esc(SC.folder)}</span>
