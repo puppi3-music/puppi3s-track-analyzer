@@ -625,6 +625,10 @@ fn wait(job: Arc<Mutex<Job>>, mut child: std::process::Child, out: Arc<Mutex<Str
     }
 }
 
+/// The jobs after which the stem files are checked again by themselves: a scan or sync reads Traktor's collection
+/// as it is now, and the stems jobs change stem files.
+const AFTER_STEMS: [&str; 9] = ["scan", "reanalyse", "sync", "copy", "stems_fix", "stems_undo", "stems_trash", "tk_stems_make", "tk_stems_keep"];
+
 /// web._after_job: a job may have changed the collection, the scans or the models: read them again next time.
 fn after_job(action: &str, dry_run: bool, command: &str) {
     webmedia::forget_waves();
@@ -634,6 +638,10 @@ fn after_job(action: &str, dry_run: bool, command: &str) {
         if shlex_split(command).iter().any(|a| Path::new(a).parent() == Some(uploads.as_path())) {
             webmedia::clear_uploads();
         }
+    }
+    // a job that may have brought new or changed stem files: they're measured in the background (5-6)
+    if !dry_run && AFTER_STEMS.contains(&action) {
+        super::stems::auto_check_start();
     }
     if action == "cues_train" && !dry_run {
         // a new cue model: count the proposed corrections now, not when the Tracks tab is next opened

@@ -361,7 +361,7 @@ async function jobEnded(j) {
   if (!j.dry_run && /^tempo_/.test(j.action)) rerenderTempo();  // a stopped scan too: it keeps the tracks it did
   if (j.action === "analyze_mix" && !j.error) refreshMixes();  // also a queued one, or the 2nd of several
   // the panel's player: its stems now (an export makes the stems it lacks; a link repaired or undone changes what it says of Traktor's)
-  if (/^(tk_)?stems_(make|resume|clear|folder|export|fix|undo|trash|keep)$/.test(j.action) && DECK.path) stemsLoad(DECK.path);
+  if (/^(tk_)?stems_(make|resume|clear|folder|export|fix|undo|trash|keep|sound)$/.test(j.action) && DECK.path) stemsLoad(DECK.path);
 }
 // A job that ended well: what it did (or its warning), and where to see it. It waits for someone to be there
 function endToast(j) {
@@ -601,9 +601,9 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
       ${!nothing && j.result?.from && j.result?.to ? `<div><b>${act === "update_undo" ? "Back to" : "From"} version ${esc(j.result.from)} to ${esc(j.result.to)}.</b></div>` : ""}
       ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `${act === "names" ? "Tags that already have something in them are left alone, and you can undo this here afterwards." : "Names you changed since are left alone."}${DJ() === "Traktor" ? ` Traktor's collection is backed up first.${j.result?.track_changes?.some(f => f.changes.some(c => c.in === "Traktor")) ? " The names Traktor shows change only where the table says <b>In Traktor</b>." : " The names Traktor shows stay as they are."}` : ""}`
         : act === "stems_fix" ? "The stem files are renamed in their folder, never copied or deleted, and Traktor's collection is backed up first: you can undo both here afterwards."
-        : act === "stems_undo" ? (st?.stems?.undo_kind === "make" ? "The stem files it made are deleted (one changed since is kept), Traktor's own go back from \"Stems backup\", and only the stems flags it set are cleared. Traktor must be closed."
+        : act === "stems_undo" ? (st?.stems?.undo_kind === "make" ? "The stem files it made are deleted (one changed since is kept), the ones it replaced go back from \"Stems backup\", and only the stems flags it set are cleared. Traktor must be closed."
           : "The stem files get their old names back and Traktor's collection goes back to before the repair. It refuses if Traktor saved the collection since.")
-        : act === "tk_stems_keep" ? "Traktor's own stem files waiting in \"Stems backup\" are deleted for good; the stems made here stay. The last run of Make stems for Traktor can't be undone after this."
+        : act === "tk_stems_keep" ? "The stem files ours replaced, waiting in \"Stems backup\", are deleted for good; the stems made here stay. The last run of Make stems for Traktor can't be undone after this."
         : act === "stems_trash" ? "They go to the Trash, where you can drag one back out if you need it. Traktor's collection doesn't change."
         : TOUCHES_TRAKTOR.has(act) ? `A backup of ${(act === "tempo_native" && st?.tempo?.loaded_app ? st.tempo.loaded_app === "Rekordbox" : st?.dj_app?.app === "rekordbox") ? "Rekordbox's library" : "Traktor's collection"} is made first, and you can undo it here afterwards.`
         : act === "update" ? "Your data folder (scans, models, training, settings) isn't touched. The app's own files are backed up first, so you can go back to this version. The page then starts again with the new version."

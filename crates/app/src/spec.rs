@@ -289,7 +289,8 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--run-anyway"], "run_anyway").help("--make: make the stems even while Traktor or Rekordbox is open (the files are still written only while Traktor is closed)"));
         p.add(Arg::flag(&["--on-battery"], "on_battery").help("--make: go on on battery"));
         p.add(Arg::flag(&["--sound"], "sound").help("listen to each linked track's stem file against the track: fine, off in time, or not matching it (another version of the track); nothing is changed"));
-        p.add(Arg::flag(&["--keep"], "keep").help("delete the originals --make --replace-traktors kept in \"Stems backup\" (the last run can't be undone then)"));
+        p.add(Arg::flag(&["--replace-flagged"], "replace_flagged").help("--make: also replace the stem files --sound found off in time or not matching their track, whoever made them (NUO Stems', Traktor's own or this app's, never another app's), each moved to \"Stems backup\" first"));
+        p.add(Arg::flag(&["--keep"], "keep").help("delete the originals --make --replace-traktors or --replace-flagged kept in \"Stems backup\" (the last run can't be undone then)"));
         p.add(Arg::flag(&["--undo"], "undo").help("take back the last fix (its stems moved back, collection.nml put back) or --make (our files deleted, the originals moved back, the flags it set cleared)"));
         p.add(Arg::flag(&["--force"], "force").help("with --undo: put collection.nml back even if Traktor changed it since (loses those changes)"));
         p.add(Arg::flag(&["--dry-run"], "dry_run").help("show what would change without touching anything"));

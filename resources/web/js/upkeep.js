@@ -22,6 +22,7 @@ const UPKEEP_DO = {
   stems: () => stemsDialog(),
   stems_undo: () => writeDialog("stems_undo", {}, () => getSetup(true).then(route)),
   stems_keep: () => writeDialog("tk_stems_keep", {}, () => getSetup(true).then(route)),
+  stems_flagged: () => stemFixDialog(SETUP?.stems?.flagged),
 };
 async function pageUpkeep(main, at) {
   const me = S.routeId, st = await getSetup(true);
@@ -47,11 +48,12 @@ async function pageUpkeep(main, at) {
     untag: st.tags.tagged_files && ["Put original tags back…", "Original tags in your files", "Puts each file's tags back as they were before the analyzer first wrote to it."],
     hype_rm: hypeIn && ["Take it out…", `Hype out of ${APP}'s Comment`, `Takes "Hype 07" out of Comment again; the rest of Comment stays.`],
     stems_undo: st.stems?.undo && (st.stems.undo_kind === "make"
-      ? ["Undo the stems made…", "The last stems made for " + APP, `Deletes the stem files it made (one changed since is kept), moves ${APP}'s own back and clears the stems flags it set.`]
+      ? ["Undo the stems made…", "The last stems made for " + APP, `Deletes the stem files it made (one changed since is kept), moves the ones it replaced back and clears the stems flags it set.`]
       : ["Undo the stem repair…", "The last stem repair", "Gives the stem files their old names back and puts the collection back as it was before."]),
-    stems_keep: st.stems?.kept && ["Keep the new stems…", `${APP}'s own stems, replaced`, `${st.stems.kept} of ${APP}'s own stem file${st.stems.kept === 1 ? "" : "s"} replaced by ours ${st.stems.kept === 1 ? "waits" : "wait"} in "Stems backup" in case you undo. Keeping the new stems deletes ${st.stems.kept === 1 ? "it" : "them"}.`],
+    stems_keep: st.stems?.kept && ["Keep the new stems…", "Stem files, replaced", `${st.stems.kept} stem file${st.stems.kept === 1 ? "" : "s"} replaced by ours ${st.stems.kept === 1 ? "waits" : "wait"} in "Stems backup" in case you undo. Keeping the new stems deletes ${st.stems.kept === 1 ? "it" : "them"}.`],
   };
   const tail = key => T[key] ? mini(key, T[key][0], T[key][2]) : "";
+  const FL = st.stems?.flagged || [];  // the stem files the check found off (stems.rs row)
   const W = {
     tag: w("tag", "Genre tags in your files", `Writes each track's genre into the file, for Lexicon, other players and the next row.`,
         T.untag ? `<button data-w="untag">${T.untag[0]}</button>` : "", noScan,
@@ -75,6 +77,13 @@ async function pageUpkeep(main, at) {
     // 2.1: Traktor's stem links (stems.rs; docs/notes/stems.md), with Make stems for Traktor and the stem check in its dialog
     stems: st.stems ? `<div class="step"><div class="ic">→</div><div><div class="st">Stem links in ${APP}</div><div class="small muted">Finds stems ${APP} lost track of and links them back, with a tick for each.${info(`After a file's tags change, its stem stays in the folder under the old name. Stem files are renamed, never deleted, unless you send ones no track uses to the Trash. It also makes stems for tracks without any, in ${APP}'s own place for them.`)}</div></div>
       <div class="act"><button data-w="stems">Check and repair…</button></div></div>` : "",
+    // 5-6: each new or changed stem file measured against its track by itself (stemsmake.rs); Fix… for those found off
+    stemcheck: st.stems ? `<div class="step"><div class="ic">${FL.length ? "!" : "✓"}</div><div><div class="st">Stem files in time</div><div class="small muted">${FL.length
+        ? `<span class="warn-text">${FL.slice(0, 3).map(r => `${esc(stemTrack(r))} (${esc(stemShort(r))})`).join("; ")}${FL.length > 3 ? "; …" : ""}</span>`
+        : st.stems.auto ? `Each new or changed stem file is checked against its track, so one that plays off the beat grid in ${APP} is found.`
+        : `Off: stem files are checked only when you press <b>Check them all</b> in Check and repair….`}${info(`Measured while ${APP} is closed and no job runs, about a second a file: when the page opens, and after a scan, a sync or a stems job. Nothing is changed until you press Fix….`)}</div>
+        <label class="inline small"><input type="checkbox" id="wr-stemauto" ${st.stems.auto ? "checked" : ""}> check new stem files by themselves</label></div>
+      <div class="act">${FL.length ? `<button data-w="stems_flagged">Fix…</button>` : ""}</div></div>` : "",
   };
   // the old backups: in sight until the choice is made, if there are any to delete; then a row of the Backups section
   const bk = st.backups, bkAsk = upkeepAsks(st);
@@ -101,7 +110,7 @@ async function pageUpkeep(main, at) {
     + sec("Hype", sc.hype ? `${plural(sc.hype, "track")} with a hype score` : "", "", W.hype)
     + sec(`From ${OTHER}`, "", tail("copy_undo"), W.copy);
   const fix = sec("Backups", bk?.count ? `${plural(bk.count, "backup")}, ${mega(bk.bytes)}` : "", tail("undo"), bkRow)
-    + sec("Stems", "", tail("stems_undo") + tail("stems_keep"), W.stems)
+    + sec("Stems", FL.length ? `<span class="warn-text">${plural(FL.length, "stem file")} to fix</span>` : "", tail("stems_undo") + tail("stems_keep"), W.stemcheck + W.stems)
     + sec("Undo", "", "", ["sync_undo", "undo", "copy_undo", "stems_undo"].map(k => T[k] ? back(k, T[k][1], T[k][2], "Undo…") : "").join(""))
     + sec("Take back", "", "", ["untag", "hype_rm"].map(k => T[k] ? back(k, T[k][1], T[k][2], T[k][0]) : "").join(""));
   const names = html => [...html.matchAll(/<h4>(.*?)<\/h4>/g)].map(m => m[1]).join(" · ");
@@ -110,7 +119,7 @@ async function pageUpkeep(main, at) {
   const syncCard = `<div class="card"><h3>Sync</h3>${syncBox}${simple ? fold("upkeep-parts", "One part at a time", parts) : parts}</div>`;
   // Simple: folded, but open when it asks something (the old backups; Traktor's own stems waiting in "Stems backup", or
   // a link to Stem links); a fold you opened stays open
-  const fixOpen = !simple || bkAsk || T.stems_keep || at === "stemlinks" || FOLDS.has("upkeep-fix");
+  const fixOpen = !simple || bkAsk || T.stems_keep || FL.length || at === "stemlinks" || at === "stemcheck" || FOLDS.has("upkeep-fix");
   const fixCard = simple
     ? `<details class="card" data-more="upkeep-fix" ${fixOpen ? "open" : ""}><summary><h3 style="display:inline">Fix and tidy</h3>${fix ? ` <span class="hint small muted">${names(fix)}</span>` : ""}</summary>${fixBody}</details>`
     : `<div class="card"><h3>Fix and tidy</h3>${fixBody}</div>`;
@@ -124,10 +133,18 @@ async function pageUpkeep(main, at) {
   const bindVal = (id, key) => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el.checked; }); };
   bindVal("wr-multi", "multi"); bindVal("wr-colours", "colours"); bindVal("wr-only-traktor", "onlyTraktor");
   main.querySelectorAll("[data-w]").forEach(b => b.onclick = () => UPKEEP_DO[b.dataset.w]());
+  $("#wr-stemauto")?.addEventListener("change", async e => {
+    try { await postJSON("/api/stems/auto", { on: e.target.checked }); await getSetup(true); route(); }
+    catch (x) { e.target.checked = !e.target.checked; toast(esc(forPage(x.message))); }
+  });
   const changesShown = recentChanges();
   if (at === "stemlinks") {  // the player's "Check and repair…" link: show the row, once
     history.replaceState(null, "", "#upkeep");
     const b = main.querySelector('[data-w="stems"]'); b?.closest(".step")?.scrollIntoView({ block: "center" }); b?.classList.add("jump");
+  }
+  if (at === "stemcheck") {  // the notice's or the player's link: the stem check's row
+    history.replaceState(null, "", "#upkeep");
+    main.querySelector("#wr-stemauto")?.closest(".step")?.scrollIntoView({ block: "center" });
   }
   if (at === "changes") { history.replaceState(null, "", "#upkeep"); changesShown.then(() => $("#changes")?.scrollIntoView({ block: "start" })); }  // the end toast's "See what changed"
   jobPanel();

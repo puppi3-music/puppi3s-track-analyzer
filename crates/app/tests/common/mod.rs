@@ -240,6 +240,8 @@ impl Lib {
             let port = free_port();
             let port_s = port.to_string();
             let mut c = self.command(&[&["web", "--no-open", "--port", &port_s][..], args].concat());
+            // the stem check by itself (5-6) would measure a test's stem files beside it: off unless the test turns it on
+            c.env("TRACK_ANALYZER_STEM_CHECK", "0");
             for (k, v) in env {
                 c.env(k, v);
             }

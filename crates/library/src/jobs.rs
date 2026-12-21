@@ -247,7 +247,8 @@ fn stems_quality(o: &[(String, Json)], a: &mut Vec<String>) -> Result<()> {
 }
 
 /// tk_stems_make (`stems --make`): our stem files into Traktor's stems folder, for every track without one (or the
-/// tracks picked), at a quality (not Traktor's: those are what's there), Traktor's own replaced when asked, at most
+/// tracks picked), at a quality (not Traktor's: those are what's there), Traktor's own replaced when asked (`replace`),
+/// the ones the stem check flagged too (`flagged`, Fix…), at most
 /// `limit` tracks.
 fn tk_stems_make(o: &[(String, Json)]) -> Result<Vec<String>> {
     let mut a = s(&["stems", "--make"]);
@@ -260,6 +261,10 @@ fn tk_stems_make(o: &[(String, Json)]) -> Result<Vec<String>> {
     }
     if truthy(get(o, "replace")) {
         a.push("--replace-traktors".into());
+    }
+    // Fix…: the stem files the check flagged, ours in their place (5-6)
+    if truthy(get(o, "flagged")) {
+        a.push("--replace-flagged".into());
     }
     match get(o, "limit") {
         Json::Int(n) if *n >= 1 => a.extend(["--limit".into(), n.to_string()]),
@@ -673,7 +678,7 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("stems_trash", "Send left-over stems to the Trash", true),
     ("tk_stems_make", "Make stems for Traktor", true),
     ("stems_sound", "Listen to Traktor's stems", false),
-    ("tk_stems_keep", "Keep the new stems (delete Traktor's originals)", true),
+    ("tk_stems_keep", "Keep the new stems (delete the originals)", true),
     ("update", "Update the app", true),
     ("update_undo", "Go back to the version before", true),
 ];

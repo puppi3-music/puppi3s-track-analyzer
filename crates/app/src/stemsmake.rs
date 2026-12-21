@@ -5,7 +5,9 @@
 //! stems folder first, kept until `--keep`. NUO Stems' files and ours are never touched. Stems not made yet are made
 //! first (as Make stems makes them: while Traktor is closed unless --run-anyway); the stem files and flags are written
 //! only while Traktor is closed, the run waiting for it. One run is one undo (`stems --undo`): our files deleted (one
-//! changed since kept), the originals moved back, and only the flags this run set cleared.
+//! changed since kept), the originals moved back, and only the flags this run set cleared. With --replace-flagged
+//! (5-6, Fix…) the stem files the check found off or not matching their track are replaced too, whoever made them
+//! (NUO Stems', Traktor's own, ours; never another app's), each original kept in the backup the same way.
 
 use super::stemcache::{self, fail, Quality};
 use super::stems::{rename, scan, target, LAST, BACKUP_PREFIX};
@@ -95,8 +97,12 @@ struct Todo {
     id: String,
     audio_id: Option<String>,
     target: PathBuf,
-    /// Traktor's own stem file is there: moved to the backup first
+    /// a stem file is there that goes (Traktor's own, or one the check flagged): moved to the backup first
     replace: bool,
+    /// who made the file it replaces: one made by another since the plan is left alone
+    was: Maker,
+    /// replaced because the check flagged it: left alone when it's no longer flagged (changed, or fine since)
+    flagged: bool,
 }
 
 /// What the collection's tracks have, for the plan, the page and the words.
@@ -116,6 +122,8 @@ struct Counts {
     relink: usize,
     /// asked for by name and not in Traktor's collection
     not_in: usize,
+    /// replaced because the check found them off or not matching (--replace-flagged)
+    flagged: usize,
 }
 
 /// The folders whose tracks get no stems: Traktor's samples (Browser.Dir.Loops) and recordings folders, as the scan
@@ -127,8 +135,10 @@ fn skip_folders(sc: &super::stems::Scan) -> Vec<String> {
 
 /// The tracks to write for (the ones asked for, else every track in the collection), in the collection's order;
 /// none in `skip` (folders).
-fn plan(sc: &super::stems::Scan, asked: Option<&HashSet<String>>, replace: bool, skip: &[String]) -> (Vec<Todo>, Counts) {
+/// `flagged`: those the check found off or not matching go too (`is_flagged`), whoever made them but another app.
+fn plan(sc: &super::stems::Scan, asked: Option<&HashSet<String>>, replace: bool, flagged: bool, skip: &[String]) -> (Vec<Todo>, Counts) {
     let mut c = Counts::default();
+    let kept = if flagged { super::stemexport::kept_line_ups() } else { vec![] };
     let relink: HashSet<usize> = sc.check.moves.iter().flat_map(|m| m.entries.iter().copied())
         .chain(sc.check.ambiguous.iter().flat_map(|(_, ms)| ms.iter().flat_map(|m| m.entries.iter().copied()))).collect();
     let mut seen = HashSet::new();
@@ -157,20 +167,27 @@ fn plan(sc: &super::stems::Scan, asked: Option<&HashSet<String>>, replace: bool,
             continue; // one AUDIO_ID on two entries: one stem file
         }
         let t = target(&sc.root, id);
-        let todo = |replace| Todo { path: e.path.clone(), id: id.clone(), audio_id: e.audio_id.clone(), target: t.clone(), replace };
+        let todo = |replace, was, flagged| Todo { path: e.path.clone(), id: id.clone(), audio_id: e.audio_id.clone(), target: t.clone(),
+                                                   replace, was, flagged };
         if !t.exists() {
             if relink.contains(&i) {
                 c.relink += 1;
             } else {
                 c.fill += 1;
-                out.push(todo(false));
+                out.push(todo(false, Maker::Other, false));
             }
             continue;
         }
-        match maker(&t) {
+        let m = maker(&t);
+        if flagged && m != Maker::Other && is_flagged(&kept, &e.path, &t) {
+            c.flagged += 1;
+            out.push(todo(true, m, true));
+            continue;
+        }
+        match m {
             Maker::Traktor if replace => {
                 c.replace += 1;
-                out.push(todo(true));
+                out.push(todo(true, Maker::Traktor, false));
             }
             Maker::Traktor => c.traktor += 1,
             Maker::Nuo => c.nuo += 1,
@@ -179,6 +196,32 @@ fn plan(sc: &super::stems::Scan, asked: Option<&HashSet<String>>, replace: bool,
         }
     }
     (out, c)
+}
+
+/// Whether the kept check (`all`: `kept_line_ups`) found the stem file `stem` of the track at `p` off Traktor's time
+/// or not matching it, and neither file changed since.
+fn is_flagged(all: &[(String, Json)], p: &str, stem: &Path) -> bool {
+    super::stemexport::kept_for(all, p, stem).is_some_and(|r| !matches!(judged(p, stem, r), Sound::Fine))
+}
+
+/// Who made a stem file, as a line names them.
+fn maker_words(m: Maker) -> &'static str {
+    match m {
+        Maker::Traktor => "Traktor's own",
+        Maker::Nuo => "NUO Stems'",
+        Maker::Ours => "this app's",
+        Maker::Other => "another app's",
+    }
+}
+
+/// The page's word for who made a stem file (the Fix… dialog's choices go by it).
+fn maker_key(m: Maker) -> &'static str {
+    match m {
+        Maker::Traktor => "traktor",
+        Maker::Nuo => "nuo",
+        Maker::Ours => "ours",
+        Maker::Other => "other",
+    }
 }
 
 fn plural(n: usize, one: &str, more: &str) -> String {
@@ -235,12 +278,13 @@ pub(crate) fn make(ns: &Namespace, dry: bool) -> Result<Json, Error> {
     let sc = scan(text_opt(ns, "nml"))?;
     tk::refuse_if_tempo_view(&sc.coll)?;
     let replace = truthy(ns, "replace_traktors");
+    let replace_flagged = truthy(ns, "replace_flagged");
     let (paths, missing) = stemcache::selection(ns)?;
     let asked: Option<HashSet<String>> = (!paths.is_empty() || missing > 0).then(|| paths.iter().map(|p| library::text::nfc(p)).collect());
     // a track named on its own (the player's Make stems for Traktor…) is made wherever it is
     let named = !paths.is_empty() && opt_str(ns, "playlist")?.is_none() && !truthy(ns, "all");
     let skip = if named { vec![] } else { skip_folders(&sc) };
-    let (mut todo, c) = plan(&sc, asked.as_ref(), replace, &skip);
+    let (mut todo, c) = plan(&sc, asked.as_ref(), replace, replace_flagged, &skip);
     let limit = match number(get(ns, "limit")) {
         Some(n) if n >= 1.0 => Some(n as usize),
         Some(n) => return Err(fail(format!("--limit takes 1 or more, not {n}"))),
@@ -259,7 +303,7 @@ pub(crate) fn make(ns: &Namespace, dry: bool) -> Result<Json, Error> {
         ("traktor_own".into(), Json::Int(c.traktor as i64)), ("nuo".into(), Json::Int(c.nuo as i64)), ("ours".into(), Json::Int(c.ours as i64)),
         ("other".into(), Json::Int(c.other as i64)), ("no_audio_id".into(), Json::Int(c.no_id as i64)), ("in_folders".into(), Json::Int(c.in_folders as i64)),
         ("not_on_disk".into(), Json::Int(c.not_on_disk as i64)), ("relink_first".into(), Json::Int(c.relink as i64)),
-        ("not_in_collection".into(), Json::Int(c.not_in as i64)),
+        ("not_in_collection".into(), Json::Int(c.not_in as i64)), ("flagged".into(), Json::Int(c.flagged as i64)),
         ("tracks".into(), Json::Int(todo.len() as i64)), ("left_after".into(), Json::Int((all - todo.len()) as i64)),
         ("quality".into(), s(q.label())), ("bytes".into(), Json::Int(bytes as i64)),
         ("free".into(), free.map_or(Json::Null, |f| Json::Int(f as i64)))];
@@ -271,6 +315,12 @@ pub(crate) fn make(ns: &Namespace, dry: bool) -> Result<Json, Error> {
              backup_dir(&sc.root).display());
     } else if c.traktor > 0 {
         say!("  {} with Traktor's own stems: kept (--replace-traktors replaces them)", plural(c.traktor, "track", "tracks"));
+    }
+    if replace_flagged && c.flagged > 0 {
+        say!("  {} whose stem file the check found off or not matching: replaced, each original moved to {} first",
+             plural(c.flagged, "track", "tracks"), backup_dir(&sc.root).display());
+    } else if replace_flagged {
+        say!("  none whose stem file the check found off or not matching (stems --sound checks them; the page checks new ones by itself)");
     }
     if c.nuo + c.ours + c.other > 0 {
         say!("  left alone: {} by NUO Stems, {} by this app, {} by another app", c.nuo, c.ours, c.other);
@@ -291,7 +341,11 @@ pub(crate) fn make(ns: &Namespace, dry: bool) -> Result<Json, Error> {
         return Ok(Json::Object(out));
     }
     for t in todo.iter().take(NAMED) {
-        say!("    {}{}", library::write::path_name(&t.path), if t.replace { " (in place of Traktor's own)" } else { "" });
+        say!("    {}{}", library::write::path_name(&t.path), match (t.replace, t.flagged) {
+            (true, true) => format!(" (in place of the flagged one, {})", maker_words(t.was)),
+            (true, false) => " (in place of Traktor's own)".into(),
+            _ => String::new(),
+        });
     }
     if todo.len() > NAMED {
         say!("    and {} more", todo.len() - NAMED);
@@ -363,8 +417,12 @@ pub(crate) fn make(ns: &Namespace, dry: bool) -> Result<Json, Error> {
         };
         // what's there now: Traktor or NUO Stems may have made one since the plan
         if t.replace {
-            if !t.target.exists() || maker(&t.target) != Maker::Traktor {
+            if !t.target.exists() || maker(&t.target) != t.was {
                 skipped.push((name, "its stem file changed since the plan: left alone".into()));
+                continue;
+            }
+            if t.flagged && !is_flagged(&super::stemexport::kept_line_ups(), &t.path, &t.target) {
+                skipped.push((name, "its stem file changed or was checked again since: left alone".into()));
                 continue;
             }
             let b = backup_of(&sc.root, &t.id);
@@ -453,7 +511,8 @@ pub(crate) fn make(ns: &Namespace, dry: bool) -> Result<Json, Error> {
     say!("{} {} stem file{} into Traktor's stems folder in {}{}{}. Undo takes them back{}.",
          if stopped { "Stopped: wrote" } else { "Wrote" }, written.len(), if written.len() == 1 { "" } else { "s" },
          analysis::fmt_time(started.elapsed().as_secs_f64()),
-         if replaced.is_empty() { String::new() } else { format!(" ({} replacing Traktor's own, kept in {})", replaced.len(), backup_dir(&sc.root).display()) },
+         if replaced.is_empty() { String::new() } else { format!(" ({} replacing {}, kept in {})", replaced.len(),
+             if c.flagged > 0 { "the ones there" } else { "Traktor's own" }, backup_dir(&sc.root).display()) },
          if flags_set > 0 { format!("; {} stems flag{} set", flags_set, if flags_set == 1 { "" } else { "s" }) } else { String::new() },
          if replaced.is_empty() { "" } else { "; Keep the new stems deletes the originals" });
     out.extend([("dry_run".into(), Json::Bool(false)), ("changed".into(), Json::Bool(!written.is_empty())),
@@ -503,7 +562,7 @@ pub(crate) fn undo(rec: &Json, coll: &Path, dry: bool) -> Result<Json, Error> {
     let replaced = pairs_of(rec, "replaced");
     let flagged: HashSet<String> = paths_of(rec, "flagged").into_iter().map(|p| p.display().to_string()).collect();
     if let Some((_, b)) = replaced.iter().find(|(_, b)| !b.is_file()) {
-        return tk::exit(format!("Traktor's original stem file {} is gone (Keep the new stems deletes them), so this run can't be undone. Nothing was changed.",
+        return tk::exit(format!("The original stem file {} is gone (Keep the new stems deletes them), so this run can't be undone. Nothing was changed.",
                                 b.display()));
     }
     tk::refuse_if_tempo_view(coll)?;
@@ -617,7 +676,7 @@ pub(crate) fn keep(ns: &Namespace, dry: bool) -> Result<Json, Error> {
 /// The Stem links dialog's "Make stems for Traktor" part: what the collection's tracks have, and the minutes of audio
 /// of those without a stem file (for the time it takes).
 pub(crate) fn counts(sc: &super::stems::Scan) -> Json {
-    let (todo, c) = plan(sc, None, false, &skip_folders(sc));
+    let (todo, c) = plan(sc, None, false, false, &skip_folders(sc));
     let mins = stemcache::minutes(&todo.iter().map(|t| t.path.clone()).collect::<Vec<_>>());
     // which ones, when they're few enough to read (the dialog lists them)
     let names: Vec<Json> = todo.iter().take(NAMED).map(|t| obj(vec![("path", s(&t.path)), ("file", s(library::write::path_name(&t.path)))])).collect();
@@ -668,7 +727,7 @@ fn linked(sc: &super::stems::Scan) -> Vec<(String, PathBuf)> {
 
 fn row(p: &str, stem: &Path) -> Vec<(&'static str, Json)> {
     vec![("path", s(p)), ("file", s(library::write::path_name(p))), ("stem", s(stem.display().to_string())),
-         ("maker", s(super::stemexport::stem_maker(stem).0))]
+         ("maker", s(super::stemexport::stem_maker(stem).0)), ("kind", s(maker_key(maker(stem))))]
 }
 
 /// The verdicts as the page lists them: counts, and the off and unfit ones.
@@ -767,5 +826,198 @@ pub(crate) fn sound(ns: &Namespace) -> Result<Json, Error> {
     }
     out.push(("failed".into(), Json::List(failed.into_iter().map(Json::Str).collect())));
     out.push(("checked".into(), Json::Int(todo.len() as i64)));
+    save_flagged(&sc)?; // the page's notice, Upkeep and the player: at once
     Ok(Json::Object(out))
+}
+
+// ---------- 5-6: the stem files checked by themselves ----------
+// docs/notes/stems.md "The stem check by itself": the page's server measures each new or changed stem file against its
+// track in the background (when it starts, when the page asks, after a scan, a sync or a stems job), one at a time,
+// waiting while Traktor is open or a job runs; what it finds off or not matching is kept in FLAGGED for the page's
+// notice, Upkeep's Stems section and the player. Only measured, never changed: Fix… is the user's.
+
+/// The stem files the last check found off or not matching (the data folder): the rows `verdicts` gives, each with
+/// what (off, unfit) and its stem file's size and time, so one changed since is left out when read.
+pub(crate) const FLAGGED: &str = "stems-flagged.json";
+
+/// The check running (only one at a time), asked for again while it ran (it goes round once more), files still to
+/// measure, and when the page last asked (at most once a minute).
+static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LEFT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ASKED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// settings.json `stems_auto_check` (Upkeep's "check new stem files by themselves"): on unless turned off.
+/// TRACK_ANALYZER_STEM_CHECK=0 turns it off for one run (the tests' pages, whose stem files it would measure meanwhile).
+pub(crate) fn auto_on() -> bool {
+    std::env::var("TRACK_ANALYZER_STEM_CHECK").map_or(true, |v| v != "0") && stemcache::setting("stems_auto_check") != Some(Json::Bool(false))
+}
+
+/// The check, in the background: started unless it's off, Rekordbox is the DJ app or it runs already (then it goes
+/// round once more when it ends, for what changed meanwhile).
+pub(crate) fn auto_check_start() {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !auto_on() || !stemcache::traktor_is_the_app() {
+        return;
+    }
+    if CHECKING.swap(true, SeqCst) {
+        AGAIN.store(true, SeqCst);
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            AGAIN.store(false, SeqCst);
+            if let Err(e) = auto_check() {
+                host::log(&format!("Stem check: {}", super::webjobs::message(&e)));
+            }
+            if AGAIN.load(SeqCst) {
+                continue;
+            }
+            LEFT.store(0, SeqCst);
+            CHECKING.store(false, SeqCst);
+            // asked again between the look above and here: that start saw CHECKING still set, so go on for it
+            if !AGAIN.load(SeqCst) || CHECKING.swap(true, SeqCst) {
+                break;
+            }
+        }
+    });
+}
+
+/// As `auto_check_start`, at most once a minute: the page asks each time it opens.
+fn auto_check_asked() {
+    let mut g = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if g.is_some_and(|t| t.elapsed().as_secs() < 60) {
+        return;
+    }
+    *g = Some(std::time::Instant::now());
+    drop(g);
+    auto_check_start();
+}
+
+/// Waits while Traktor is open (a DJ playing: no decoding beside it) or a job runs (it may be changing the stems).
+fn auto_wait() {
+    while tk::running_state() == Some(true) || super::webjobs::busy() {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
+}
+
+/// One round, once Traktor is closed and no job runs: each linked stem file not measured yet, or changed since
+/// (`kept_for`), measured and kept (`stemexport::lined_up`, as `stems --sound`); then FLAGGED written from all that's
+/// kept.
+fn auto_check() -> Result<(), Error> {
+    use std::sync::atomic::Ordering::SeqCst;
+    // not even the audio ids worked out while a DJ plays: after a sync tool touched the files, that's every track read
+    auto_wait();
+    let sc = match super::stems::scan(None) {
+        Ok(sc) => sc,
+        Err(_) => return Ok(()), // no Traktor collection or stems folder: nothing to check
+    };
+    let kept = super::stemexport::kept_line_ups();
+    let fresh: Vec<(String, PathBuf)> = linked(&sc).into_iter().filter(|(p, stem)| super::stemexport::kept_for(&kept, p, stem).is_none()).collect();
+    LEFT.store(fresh.len(), SeqCst);
+    if !fresh.is_empty() {
+        host::log(&format!("Checking {} by themselves against their tracks (about a second each)…",
+                           plural(fresh.len(), "new or changed stem file", "new or changed stem files")));
+    }
+    let mut unread = 0;
+    for (i, (p, stem)) in fresh.iter().enumerate() {
+        auto_wait();
+        // a file that can't be read is tried again next round; one that doesn't fit is kept with why
+        if super::stemexport::lined_up(p, stem).is_err() && super::stemexport::unfit(p, stem).is_none() {
+            unread += 1;
+        }
+        LEFT.store(fresh.len() - i - 1, SeqCst);
+    }
+    // nothing measured and every listed track still linked: the list stands (`flagged` leaves out what changed since);
+    // else written again from all that's kept
+    if fresh.is_empty() && host::home().join(FLAGGED).exists() {
+        let now: HashSet<String> = linked(&sc).into_iter().map(|(p, _)| p).collect();
+        if flagged().iter().all(|r| matches!(field(r, "path"), Some(Json::Str(p)) if now.contains(p))) {
+            return Ok(());
+        }
+    }
+    let rows = save_flagged(&sc)?;
+    if !fresh.is_empty() {
+        host::log(&format!("Stem check: {} measured, {} to fix{}.", fresh.len() - unread, rows,
+                           if unread > 0 { format!(", {unread} couldn't be read") } else { String::new() }));
+    }
+    Ok(())
+}
+
+/// FLAGGED from what's kept (`sound_kept`): the off and not matching ones, with their stem files' size and time. The
+/// number of them.
+fn save_flagged(sc: &super::stems::Scan) -> Result<usize, Error> {
+    let Json::Object(v) = sound_kept(sc) else { return Ok(0) };
+    let mut rows = vec![];
+    for (what, l) in v {
+        let Json::List(l) = l else { continue };
+        if what != "off" && what != "unfit" {
+            continue;
+        }
+        for r in l {
+            let Json::Object(mut r) = r else { continue };
+            let stem = match field(&Json::Object(r.clone()), "stem") { Some(Json::Str(x)) => PathBuf::from(x), _ => continue };
+            let Some((size, mtime)) = super::stemexport::stamp(&stem) else { continue };
+            r.extend([("what".into(), s(&what)), ("stem_size".into(), Json::Int(size)), ("stem_mtime".into(), Json::Int(mtime))]);
+            rows.push(Json::Object(r));
+        }
+    }
+    let n = rows.len();
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let j = obj(vec![("checked_at", Json::Int(at)), ("flagged", Json::List(rows))]);
+    super::stemexport::write_json(&host::home().join(FLAGGED), &j)?; // whole or not at all: the page reads it any time
+    Ok(n)
+}
+
+/// The flagged stem files as the last check left them, without the ones changed since (remade, replaced, gone) or
+/// whose track is gone.
+pub(crate) fn flagged() -> Vec<Json> {
+    let Some(Json::Object(v)) = std::fs::read_to_string(host::home().join(FLAGGED)).ok().and_then(|t| pyjson::loads(&t).ok()) else {
+        return vec![];
+    };
+    let Some((_, Json::List(rows))) = v.into_iter().find(|(k, _)| k == "flagged") else { return vec![] };
+    rows.into_iter().filter(|r| {
+        let t = |k: &str| match field(r, k) { Some(Json::Str(x)) => x.clone(), _ => String::new() };
+        let i = |k: &str| match field(r, k) { Some(Json::Int(x)) => *x, _ => -1 };
+        Path::new(&t("path")).is_file() && super::stemexport::stamp(Path::new(&t("stem"))) == Some((i("stem_size"), i("stem_mtime")))
+    }).collect()
+}
+
+/// The player's line (/api/stems/info `flag`): what the check found wrong with the track's stem file in Traktor (`ms`
+/// off, or `why` it doesn't match), who made it; null when it's fine, not checked yet or there's none.
+pub(crate) fn flag_of(path: &str) -> Json {
+    let Some(stem) = super::stemexport::traktor_stem(path) else { return Json::Null };
+    let Some(r) = super::stemexport::kept_for(&super::stemexport::kept_line_ups(), path, &stem) else { return Json::Null };
+    let mut o = row(path, &stem);
+    match judged(path, &stem, r) {
+        Sound::Fine => return Json::Null,
+        Sound::Off(ms) => o.extend([("what", s("off")), ("ms", Json::Float(ms))]),
+        Sound::Unfit(why) => o.extend([("what", s("unfit")), ("why", s(why))]),
+    }
+    obj(o)
+}
+
+/// What the page shows: the check on or off, files still to measure (`checking`: null unless it's measuring; not while
+/// it only waits for Traktor to close, or the banner would ask every 15 s all evening), the flagged ones.
+fn flagged_state() -> Json {
+    use std::sync::atomic::Ordering::SeqCst;
+    let left = LEFT.load(SeqCst);
+    let checking = if CHECKING.load(SeqCst) && left > 0 && tk::running_state() != Some(true) { Json::Int(left as i64) } else { Json::Null };
+    obj(vec![("auto", Json::Bool(auto_on())), ("checking", checking), ("flagged", Json::List(flagged()))])
+}
+
+/// GET /api/stems/flagged: `flagged_state`; the check started in the background when it's due (at most once a minute).
+pub(crate) fn flagged_route() -> Result<Json, Error> {
+    auto_check_asked();
+    Ok(flagged_state())
+}
+
+/// POST /api/stems/auto {on}: the check by itself on or off (on: it starts now); then `flagged_state`.
+pub(crate) fn auto_route(b: &[(String, Json)]) -> Result<Json, Error> {
+    let on = b.iter().find(|(k, _)| k == "on").is_some_and(|(_, v)| v.truthy());
+    stemcache::save("stems_auto_check", if on { None } else { Some(Json::Bool(false)) })?;
+    if on {
+        auto_check_start();
+    }
+    Ok(flagged_state())
 }

@@ -787,3 +787,34 @@ DJ tools in the DJ app.
   real files.
 - Tests: `crates/app/tests/stems_export.rs` `the_stems_sound_check` (fine, 48 ms early, not matching; kept the second
   time; the dialog's counts with a changed stem file); `crates/stems/tests/stemfile.rs` (ours state 2112).
+
+### The stem check by itself, and Fix… (Phase 5-6, 2026-12-21)
+- **Why:** the first full `--sound` found one NUO 4.1.0 file 26 ms late; the user: "could we detect issues like this in
+  the future and ask the user if they want to fix it?" Their picks (2026-12-20): both when the page opens and with each
+  scan; a notice, the player and Upkeep's Stems section; for NUO's, both "remake it in NUO Stems" and "replace with
+  ours", only for files the check flagged.
+- **The check** (`stemsmake::auto_check_start`): a thread in the page's server, not a job (it never holds the job
+  slot). Started when the server starts, when the page asks (`GET /api/stems/flagged`, at most once a minute: the
+  banner asks on each page load and after each job), and after the jobs in `webjobs::AFTER_STEMS` (scan, reanalyse,
+  sync, copy, the stems jobs). One at a time; asked again while running, it goes round once more. Each linked stem file
+  with nothing kept for it (`kept_for`: new, or its size, time or the track's audio changed) is measured with
+  `stemexport::lined_up` (as `--sound`, kept in traktor-stems.json), waiting before each file while Traktor is open
+  (no decoding beside a DJ playing) or a job runs (it may be changing the stems). `remember` takes an in-process lock
+  (the player's line-up and the check both write traktor-stems.json).
+- **What it keeps:** `stems-flagged.json` (data folder): the off and unfit rows of `sound_kept`, each with `what`, the
+  maker's `kind` (nuo, traktor, ours, other) and its stem file's size and time; `flagged()` leaves out a row whose stem
+  file changed since (remade, replaced, put back changes nothing: a rename keeps the time) or whose track is gone.
+  `stems --sound` writes it too. The player's `flag` (`flag_of`) is worked out from traktor-stems.json directly.
+- **Off:** settings.json `stems_auto_check` false (Upkeep's tick, `POST /api/stems/auto`);
+  `TRACK_ANALYZER_STEM_CHECK=0` for one run (the tests' pages start with it, as the check would measure a test's
+  stem files beside it; `the_stem_check_by_itself_and_fix` turns it on).
+- **Fix…** (`stemFixDialog`, setup.js; from the banner, Upkeep's row and the player): per file, NUO's: remake in NUO
+  Stems (words only; the new file is checked by itself) or ours; Traktor's own and ours: ours (again) or leave it;
+  another app's: made again there. Ours go in with job `tk_stems_make` `flagged` = `stems --make --replace-flagged
+  FILE…`: `plan` takes a file `is_flagged` (kept verdict not fine) whoever made it but another app, as a replace
+  (`Todo.was`: the maker it expects; just before writing, a file whose maker changed or that isn't flagged any more is
+  left alone). The original goes to `Stems backup` as Traktor's own do: the same undo and Keep. NUO Stems then lists
+  the track as having no stems (it counts only its own files).
+- Tests: `crates/app/tests/stems_export.rs` `the_stem_check_by_itself_and_fix` (the server's check finds the two,
+  the setup row, the player's flag, dry run counts, track 1's replaced and no longer flagged, NUO's good one never,
+  undo puts NUO's back flagged again, the tick saved).

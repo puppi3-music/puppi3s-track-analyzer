@@ -347,6 +347,11 @@ top-level name declared twice.
   tick never means every move. Left-over stems: unticked, their own `stems_trash` job, which refuses without `only`.
   `stemsResult` (jobs-update.js) trims the check's counts from the write dialog. UNDO: stems_fix → stems_undo (in
   SAYS_UNDONE; Recent changes offers it while stems-last.json names this collection). Test: crates/app/tests/stems.rs.
+  5-6 (2026-12-21): `GET /api/stems/flagged` ({auto, checking: files left or null, flagged}; starts the background
+  stem check when due), `POST /api/stems/auto` {on}; Setup's stems row adds `flagged` and `auto`; `/api/stems/info`
+  adds `flag`. The page: `#stemnote` banner (`stemNote`, library-overview.js: on each `loadLibs`, every 15 s while the
+  check runs, × hides it until the list changes, `ta-stemnote-x`), Upkeep's "Stem files in time" row (`#upkeep/stemcheck`)
+  and the player's line, all opening `stemFixDialog` (setup.js). docs/notes/stems.md "The stem check by itself".
   Phase 5 (2026-12-20): /api/stems also has `make` (`stemsmake::counts`) and `sound` (`sound_kept`, nothing measured);
   the dialog's `soundSection` ("How they sound", "Check them all" = job `stems_sound`) and `makeSection`/`makeWire`
   ("Make stems for Traktor": quality radios, the replace tick, "This run" select, job `tk_stems_make` via `startJob`,

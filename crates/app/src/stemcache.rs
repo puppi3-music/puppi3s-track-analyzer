@@ -419,7 +419,7 @@ pub(super) fn for_player(path: &Path) -> Option<Found> {
     waiting(path).or_else(|| traktors(path))
 }
 
-fn traktor_is_the_app() -> bool {
+pub(super) fn traktor_is_the_app() -> bool {
     tk::app().map_or(true, |a| a != "rekordbox")
 }
 
@@ -463,7 +463,8 @@ fn traktors(path: &Path) -> Option<Found> {
 /// that isn't lined up yet (the player then asks `line_up_one`), or `unfit` why it can't be (found before; neither file
 /// changed), `several` the number of Traktor's stem files that could be its (Check and repair… asks which), or `gone`
 /// when Traktor flags it as having stems and there's no file for it. `waiting`: a `stems --make` run's, not in Traktor
-/// yet; `traktors_own`: the stem file is Traktor's own (the player offers better ones). `app` "rekordbox": no stems
+/// yet; `traktors_own`: the stem file is Traktor's own (the player offers better ones); `flag`: what the stem check
+/// found wrong with Traktor's stem file for it (stemsmake::flag_of; Fix… offers what to do). `app` "rekordbox": no stems
 /// row, as Rekordbox makes its stems live on the deck.
 pub(super) fn stems_info(path: &str) -> Json {
     use super::stemexport::TkFound;
@@ -482,7 +483,8 @@ pub(super) fn stems_info(path: &str) -> Json {
             obj(vec![("stems", Json::List(f.stems.iter().map(|n| s(n.as_str())).collect())), ("model", s(f.model)),
                      ("quality", s(quality)),
                      ("made", obj(vec![("here", Json::Bool(f.model != TRAKTOR)), ("by", s(by)), ("when", when)])),
-                     ("lost", Json::Bool(lost)), ("waiting", Json::Bool(f.waiting)), ("traktors_own", Json::Bool(own))])
+                     ("lost", Json::Bool(lost)), ("waiting", Json::Bool(f.waiting)), ("traktors_own", Json::Bool(own)),
+                     ("flag", super::stemsmake::flag_of(path))])
         }
         None => {
             let how = super::stemexport::traktor_stem_how(path);
@@ -491,7 +493,7 @@ pub(super) fn stems_info(path: &str) -> Json {
             obj(vec![("stems", Json::Null), ("traktor", Json::Bool(tk.is_some() && unfit.is_none())),
                      ("unfit", unfit.map_or(Json::Null, s)),
                      ("several", if let TkFound::Several(n) = how { Json::Int(n as i64) } else { Json::Null }),
-                     ("gone", Json::Bool(matches!(how, TkFound::Gone)))])
+                     ("gone", Json::Bool(matches!(how, TkFound::Gone))), ("flag", super::stemsmake::flag_of(path))])
         }
     }
 }
