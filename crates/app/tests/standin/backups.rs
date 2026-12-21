@@ -2,7 +2,7 @@
 //! newest ("-10" after "-9"), so the next undo puts back the right file (tests/test_backup_names.py ported,
 //! docs/RUST-tests.md).
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::Path;
 

@@ -50,7 +50,7 @@ fn text(j: &Json) -> &str {
 /// The data folders dsp/check_cli.py's `_homes` makes, by label.
 fn homes(tmp: &Path, user: &Path) -> Vec<(&'static str, String)> {
     // the goldens are Python's, which lists every command: each folder is on Full (stage 16's Simple, picked for a
-    // folder with nothing scanned, lists only the everyday ones; tests/cli.rs covers that)
+    // folder with nothing scanned, lists only the everyday ones; tests/standin/cli.rs covers that)
     let full = |d: &Path| {
         std::fs::create_dir_all(d).unwrap();
         std::fs::write(d.join("settings.json"), r#"{"mode": "full"}"#).unwrap();

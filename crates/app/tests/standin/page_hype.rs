@@ -1,6 +1,6 @@
 //! The Hype list (/api/hype): every track, and the gems' order.
 
-mod common;
+use crate::common;
 use common::*;
 
 #[test]

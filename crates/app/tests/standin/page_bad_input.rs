@@ -1,6 +1,6 @@
 //! What the page's addresses refuse: a tempo view that isn't there, and numbers that aren't any.
 
-mod common;
+use crate::common;
 use common::*;
 
 fn at_folders(lib: &Lib) -> Vec<String> {

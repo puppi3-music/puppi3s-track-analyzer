@@ -1874,7 +1874,7 @@ mod tests {
 
     #[test]
     fn restart_code_is_the_launchers() {
-        assert_eq!(RESTART_CODE, 75); // tests/update.rs's launchers_restart_after_an_update reads it there
+        assert_eq!(RESTART_CODE, 75); // tests/standin/update.rs's launchers_restart_after_an_update reads it there
     }
 
     #[test]

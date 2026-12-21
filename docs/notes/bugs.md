@@ -491,13 +491,13 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `color_keep` tables first; the page's track list (`webread::tracks`, the colours of a tempo view) and the scan's
   held genres (`scanhost`'s `held_genre`) read them on a plain connection, so with no Python scan ever run the page
   answered 500 and a second scan stopped. They read through `hold_db()` now (the normal library's database, as
-  Python's `NATIVE_DB`, also while a view is loaded). Test: crates/app/tests/names.rs (the first test through the
+  Python's `NATIVE_DB`, also while a view is loaded). Test: crates/app/tests/standin/names.rs (the first test through the
   page on a library scanned by the binary, stage 15-7).
 - **`clips` on an analysis that isn't UTF-8 or isn't JSON said "ValueError: a stored value of a type or shape this
   version doesn't write" (Rust only)**: clips.py catches both (`Couldn't read the analysis <path>: <why>`), and the
   in-process Rust side handed them to Python, which worded them; the binary has no Python, so its hand-off became
   the generic line. `suggestions` reads through `read_json_why` now: the UnicodeDecodeError or JSONDecodeError
-  worded as Python's (`py::utf8_error`, `web::json_error`). Test: crates/app/tests/clips.rs
+  worded as Python's (`py::utf8_error`, `web::json_error`). Test: crates/app/tests/standin/clips.rs
   `broken_analyses_stop_cleanly` (stage 15-7f).
 - **A playlist with a backslash in its name stopped the Traktor write on a collection with no playlists yet
   (Python only)**: `insert_root_node` put the new tree in with `re.sub(r"<PLAYLISTS\s*/>", block, ...)`, which reads

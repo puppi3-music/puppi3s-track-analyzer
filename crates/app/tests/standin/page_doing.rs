@@ -1,7 +1,7 @@
 //! The page's "Loading…" line: /api/doing names what the server works on, and nothing once it's done
 //! (tests/test_doing.py ported, docs/RUST-tests.md; the guards themselves: web.rs's steps_show_while_they_run_and_go_after).
 
-mod common;
+use crate::common;
 use common::*;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};

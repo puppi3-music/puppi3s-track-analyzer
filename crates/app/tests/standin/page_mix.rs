@@ -1,7 +1,7 @@
 //! The Mixes tab's standalone pieces on the page: the mix job's ticks, the recording a saved mix plays, and a piece
 //! cut out of it (tests/test_standalone.py's page tests ported, docs/RUST-tests.md; the measuring is part f).
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::{Path, PathBuf};
 

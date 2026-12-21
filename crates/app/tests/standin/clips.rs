@@ -3,7 +3,7 @@
 //! docs/RUST-tests.md 15-7f): Python's messages written in. Finding a clip by its sound, the lines and the times
 //! are unit tests (library's clipcore.rs and mixtools.rs, the app's clips.rs).
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::Path;
 use std::process::Command;
