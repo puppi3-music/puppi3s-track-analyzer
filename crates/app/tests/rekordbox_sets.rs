@@ -191,7 +191,7 @@ fn first(db: &Path) -> Vec<String> {
 /// to change.
 fn view_145(lib: &Lib) {
     lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]);
-    let c = rusqlite::Connection::open(lib.data.join("at-145").join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("at-145").join("collection.db"));
     c.execute("UPDATE tracks SET genre = NULL, hype = NULL, color_position = 2.0, native_color_position = 2.0", []).unwrap();
     let n = c.execute("UPDATE tracks SET genre = 'Techno', genre_2 = NULL, genre_3 = NULL, hype = 7, color_position = 3.0 \
                        WHERE path = ?1", [lib.files[0].to_str().unwrap()]).unwrap();
@@ -309,7 +309,7 @@ fn tempo_view_swap_and_back() {
     assert!(playlist(&db, "Warm-up @145").is_none());
     // the crates go with the view: a sync takes out another view's, and once switched back this one's; the normal ones
     // stay next to them as they are
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("UPDATE tracks SET hype = 9", []).unwrap();
     drop(c);
     lib.cli(&["crates", "--traktor"]);

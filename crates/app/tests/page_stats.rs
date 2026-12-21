@@ -8,7 +8,7 @@ use common::*;
 fn stats_lists_every_key_for_the_overview() {
     let lib = library();
     lib.scan();
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("UPDATE tracks SET camelot = NULL, cnn_camelot = NULL, traktor_camelot = NULL", []).unwrap();
     // ten keys: 1A has 3 tracks, 2A 2, the rest 1 each; a Traktor key wins over the analysis' own
     let mut n = 0;
@@ -41,7 +41,7 @@ fn stats_lists_every_key_for_the_overview() {
 fn suggest_counts_every_key_and_narrows_to_one() {
     let lib = library();
     lib.scan();
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("DELETE FROM tracks", []).unwrap();
     // 45 at 120 BPM in 8A sort before the asked one (7A, 125), so it is past the 30 rows a list shows
     let mut n = 0;
@@ -84,7 +84,7 @@ fn findings() {
         .map(|f| (str_of(at(f, "id")).to_string(), str_of(at(f, "q")).to_string(), int(at(f, "n")))).collect::<Vec<_>>();
     let tracks = || list(at(&web.get("/api/tracks?lib=native"), "tracks")).iter().filter(|t| get(t, "type") == Some(&Json::Str("track".into())))
         .cloned().collect::<Vec<_>>();
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("DELETE FROM tracks WHERE path <> (SELECT MIN(path) FROM tracks WHERE type = 'track')", []).unwrap();
     assert_eq!((tracks().len(), found()), (1, vec![]));
     let add = |n: usize, kind: &str, key: &str, genre: &str, colour: &str| for i in 0..n {

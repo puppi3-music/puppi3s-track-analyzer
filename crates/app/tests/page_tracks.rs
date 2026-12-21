@@ -13,7 +13,7 @@ fn view_missing_counts_what_a_view_scan_would_add() {
     let new = lib.music.join("new.flac");
     std::fs::copy(in_view, &new).unwrap();
     let gone = lib.music.join("gone.flac");
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     for (p, bpm) in [(&new, 128.0), (&gone, 125.0)] {
         c.execute("INSERT INTO tracks (path, type, bpm) VALUES (?1, 'track', ?2)", rusqlite::params![p.to_str().unwrap(), bpm])
             .unwrap();
@@ -25,12 +25,12 @@ fn view_missing_counts_what_a_view_scan_would_add() {
     let view_db = lib.data.join("at-145").join("collection.db"); // the view, with no track yet
     std::fs::create_dir(view_db.parent().unwrap()).unwrap();
     std::fs::copy(lib.data.join("collection.db"), &view_db).unwrap();
-    rusqlite::Connection::open(&view_db).unwrap().execute("DELETE FROM tracks", []).unwrap();
+    open_db(&view_db).execute("DELETE FROM tracks", []).unwrap();
 
     let web = lib.web();
     let missing = || get(&web.get("/api/tracks?lib=at-145"), "view_missing").map(int);
     assert_eq!(missing(), Some(3)); // the view is empty: all but no_bpm and gone
-    let view = rusqlite::Connection::open(&view_db).unwrap();
+    let view = open_db(&view_db);
     view.execute("INSERT INTO tracks (path, type, bpm) VALUES (?1, 'track', 145)", [in_view.to_str().unwrap()]).unwrap();
     assert_eq!(missing(), Some(2)); // new and traktor_bpm_only
     for p in [&new, traktor_bpm_only] {
@@ -52,10 +52,10 @@ fn tempo_report_and_a_scan_of_rows_without_analysis() {
     let again = lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]).both();
     assert!(again.contains("0 already analysed, 3 to go (3 because their saved analysis is missing or from an older version)"), "{again}");
     {
-        let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+        let c = open_db(lib.data.join("collection.db"));
         c.execute("UPDATE tracks SET traktor_color = 'Green'", []).unwrap();
         c.execute("DELETE FROM color_keep WHERE path != ?1", [lib.files[0].to_str().unwrap()]).unwrap();
-        let v = rusqlite::Connection::open(lib.data.join("at-145").join("collection.db")).unwrap();
+        let v = open_db(lib.data.join("at-145").join("collection.db"));
         v.execute("UPDATE tracks SET color_position = 2.0, native_color_position = 4.0", []).unwrap();
         v.execute("DELETE FROM tracks WHERE path = ?1", [lib.files[2].to_str().unwrap()]).unwrap();
     }

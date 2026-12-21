@@ -33,7 +33,7 @@ fn gridded_collection(lib: &Lib, files: &[PathBuf]) {
 
 /// {path: (size, mtime_ns, offset)} of cache.db's audio_offset.
 fn rows(lib: &Lib) -> Vec<(String, (i64, i64, i64))> {
-    let c = rusqlite::Connection::open(lib.data.join("cache.db")).unwrap();
+    let c = open_db(lib.data.join("cache.db"));
     let mut q = c.prepare("SELECT path, size, mtime_ns, offset FROM audio_offset ORDER BY path").unwrap();
     q.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))).unwrap().map(Result::unwrap).collect()
 }
@@ -59,7 +59,7 @@ fn offset_kept_on_disk_until_file_changes() {
     assert_eq!(n, 1152);
 
     // a new process (memory empty, disk kept): the row is used, not probed again (a probe would write 1152 back)
-    let c = rusqlite::Connection::open(lib.data.join("cache.db")).unwrap();
+    let c = open_db(lib.data.join("cache.db"));
     c.execute("UPDATE audio_offset SET offset = 7", []).unwrap();
     drop(c);
     check(&lib);

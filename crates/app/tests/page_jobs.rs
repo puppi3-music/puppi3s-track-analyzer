@@ -65,7 +65,7 @@ fn stop_button_stops_a_job_cleanly() {
 fn reanalyse_takes_only_the_tracks_asked_for() {
     let lib = library();
     lib.scan();
-    let con = || rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let con = || open_db(lib.data.join("collection.db"));
     let paths: Vec<String> = { let c = con(); let mut q = c.prepare("SELECT path FROM tracks ORDER BY path").unwrap();
                                let r = q.query_map([], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect(); r };
     assert!(paths.len() > 2);
