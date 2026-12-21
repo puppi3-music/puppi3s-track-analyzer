@@ -414,7 +414,9 @@ To compare models again: the ignored test `parts_compare` in crates/app/src/part
 Release assets, one zip per model, made by `python3 -I scripts/stem_model_zips.py` from the exports in
 logs/stems21/onnx (each export's SHA-256 pinned in the script: a new export needs a new tag) and each author's MIT licence
 (downloaded at a fixed commit, pinned). Pinned in `library::model_files::StemModel` (`SCFORMER`, `SUBROFORMER_P`): the zip's
-SHA-256 and every model file's once unpacked.
+SHA-256 and every model file's once unpacked. `parts::stem_model_ok` reads every byte once per process for each set of sizes and
+times, and once for good when they pass: `.checked` in the model's folder (name, pin, size, modified time in ns per file) skips the
+hash while the files are unchanged (2026-12-20: the first /api/setup of each server run took 2.4 s, 1.5 s of it hashing; now 0.27 s).
 
 | Tag / zip | Holds | Download | Unpacked | CoreML's copy (M1 Pro) |
 |---|---|---|---|---|

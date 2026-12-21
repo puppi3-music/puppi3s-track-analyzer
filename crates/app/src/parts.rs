@@ -53,22 +53,32 @@ pub(super) enum LoopModel {
     Demucs,
 }
 
+/// The file in a stems model's folder that remembers its files passed the check: a line per file, its name, the
+/// pinned sha256, its size and its modified time in nanoseconds.
+const CHECKED: &str = ".checked";
+
 /// A stems model's pinned files are all in the models folder and right (library::model_files::StemModel, downloaded
-/// by the Setup tab's Download button): their bytes read once per process for each set of sizes and times.
+/// by the Setup tab's Download button): their bytes read once per process for each set of sizes and times, and once
+/// for good when they pass (`CHECKED`, so the first Setup tab of each run doesn't hash ~1 GB again, 1.5 s).
 pub(super) fn stem_model_ok(m: &'static StemModel) -> bool {
     type Stamp = Vec<(u64, Option<std::time::SystemTime>)>;
     static SEEN: Mutex<Vec<(&str, Stamp, bool)>> = Mutex::new(Vec::new());
     let dir = models().join(m.folder);
-    let mut stamp = vec![];
-    for (n, _) in m.files_sha256 {
+    let (mut stamp, mut lines) = (vec![], String::new());
+    for (n, h) in m.files_sha256 {
         let Ok(md) = std::fs::metadata(dir.join(n)) else { return false };
-        stamp.push((md.len(), md.modified().ok()));
+        let t = md.modified().ok();
+        let ns = t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+        lines.push_str(&format!("{n}\t{h}\t{}\t{ns}\n", md.len()));
+        stamp.push((md.len(), t));
     }
     let mut s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(e) = s.iter().find(|e| e.0 == m.key && e.1 == stamp) {
         return e.2;
     }
-    let ok = m.ok(&models());
+    let ok = std::fs::read_to_string(dir.join(CHECKED)).is_ok_and(|c| c == lines) || m.ok(&models());
+    // remembered only when every file passed; a file changed since doesn't match its line, so it's read again
+    let _ = if ok { std::fs::write(dir.join(CHECKED), &lines) } else { std::fs::remove_file(dir.join(CHECKED)) };
     s.retain(|e| e.0 != m.key);
     s.push((m.key, stamp, ok));
     ok
