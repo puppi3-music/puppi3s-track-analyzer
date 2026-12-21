@@ -2,7 +2,7 @@
 //! test_cues_show.py, test_cues_scan_fresh.py and test_tempo_lexicon_rs.py's fresh-install case ported,
 //! docs/RUST-tests.md).
 
-mod common;
+use crate::common;
 use common::*;
 
 /// `analyze --out` into a folder that doesn't exist yet crashed with FileNotFoundError on the .part file; the folder

@@ -15,6 +15,9 @@
 #   sh scripts/app-build.sh suite    also the whole suite (tests.yml): crates/app's with the `stand-in` feature, then
 #                                    every other crate's (crates/nets' need TRACK_ANALYZER_TENSORFLOW: setup's download)
 #   sh scripts/app-build.sh avlibs   only download and unpack PyAV's libraries; print their folder
+# APP_FEATURES=<the app's features>: tf (the shipped build's) when unset. tests.yml sets tf,stand-in, so the binary its
+# build step makes is the one the tests run (the stand-in acts only while DJTA_STAND_IN is set): the tests' build then
+# doesn't compile the app again, its longest step (2026-12-21, Windows: 154 of its 200 s).
 # APP_PROFILE=<Cargo profile> builds and tests with that profile, into target/<profile>/ (release when unset: what
 # release.yml ships). CI sets release-test (Cargo.toml: release with incremental builds; both use every core:
 # 16 codegen units, no LTO); target/app-dist/ then holds that build.
@@ -80,12 +83,21 @@ dist() {
 # cargo test runs the files one after another: the same tests (nextest skips doctests, so those run after it).
 suite() {
   rc=0
+  # crates/nets' tests open TensorFlow from TRACK_ANALYZER_TENSORFLOW: unset, the data folder's download (`setup`;
+  # TRACK_ANALYZER_HOME, else this checkout's data/), where the app itself looks (tflib.rs)
+  if [ -z "${TRACK_ANALYZER_TENSORFLOW:-}" ]; then
+    case "$os" in macos) tfl=libtensorflow_cc.2.dylib ;; linux) tfl=libtensorflow.so.2 ;; *) tfl=tensorflow.dll ;; esac
+    tfp="${TRACK_ANALYZER_HOME:-$root/data}/models/tensorflow-2.15.0/$tfl"
+    if [ -f "$tfp" ]; then export TRACK_ANALYZER_TENSORFLOW="$tfp"
+    else echo "no TensorFlow at $tfp: crates/nets' tests will fail (run setup, or set TRACK_ANALYZER_TENSORFLOW)" >&2; fi
+  fi
   if cargo nextest --version >/dev/null 2>&1; then
     # TEST_PARTITION=count:K/N: only part K of N (tests.yml splits Windows over two runners); doctests in part 1
     part=${TEST_PARTITION:-}
     # every crate's tests from one build (two runs built twice: the app's features change the shared crates' builds)
     cargo nextest run --cargo-profile "$profile" --no-fail-fast ${part:+--partition "$part"} --workspace --features app/tf,app/stand-in || rc=1
-    case "$part" in ""|count:1/*) cargo test --profile "$profile" --doc --workspace --exclude app || rc=1 ;; esac
+    # with the same features, so nothing is built again for them (--exclude app rebuilt three crates: 38 s on Windows)
+    case "$part" in ""|count:1/*) cargo test --profile "$profile" --doc --workspace --features app/tf,app/stand-in || rc=1 ;; esac
   else
     [ -z "${TEST_PARTITION:-}" ] || { echo "TEST_PARTITION needs cargo-nextest" >&2; return 1; }
     cargo test --profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
@@ -94,8 +106,9 @@ suite() {
   return $rc
 }
 vcrt=
+features=${APP_FEATURES:-tf}
 if [ "$os" = macos ]; then
-  AV_DYLIBS="$avlibs" APP_PROFILE="$profile" sh "$root/scripts/dsp-rust-mac.sh" app
+  AV_DYLIBS="$avlibs" APP_PROFILE="$profile" APP_FEATURES="$features" sh "$root/scripts/dsp-rust-mac.sh" app
   dist
   if [ "${1:-}" = test ]; then
     cd "$root" && FFMPEG_DIR="$root/target/ffmpeg-8.1" DYLD_LIBRARY_PATH="$avlibs" \
@@ -184,7 +197,7 @@ fi
 
 cd "$root"
 export FFMPEG_DIR="$ff"
-cargo build --profile "$profile" -p app --features tf
+cargo build --profile "$profile" -p app --features "$features"
 # FFmpeg's libraries (and Windows' runtime) beside the binary; a changed one through a rename (a running binary keeps
 # its own copy, and on Windows a loaded DLL can be renamed but not overwritten). No old copy on a fresh checkout:
 # dash's set -e stops at a failing mv even inside `{ }`

@@ -3,7 +3,7 @@
 //! written cues that were deleted and copies Traktor's hot cues into free slots (tests/test_rekordbox_cues.py
 //! ported, docs/RUST-tests.md; mp3_times_move_one_frame is a unit test in library/rekordbox.rs).
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::{Path, PathBuf};
 

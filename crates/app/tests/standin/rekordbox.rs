@@ -2,7 +2,7 @@
 //! check_database, app_switch and page_switches_app_and_database ported, docs/RUST-tests.md; its plain-rows cases
 //! are unit tests beside the code).
 
-mod common;
+use crate::common;
 use common::*;
 
 #[test]

@@ -6,7 +6,7 @@
 //! pytest gave every track a fixed hype score so the sync made two writes; three tracks are too few to score (20),
 //! so here hype is set in collection.db, which the crates step reads: the second write is the crates step's.
 
-mod common;
+use crate::common;
 use common::*;
 use rusqlite::types::Value;
 use std::path::{Path, PathBuf};

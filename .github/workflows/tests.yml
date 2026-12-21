@@ -42,6 +42,8 @@ jobs:
     # incremental builds. release.yml ships release.
     env:
       APP_PROFILE: release-test
+      # the binary with the stand-in (scripts/app-build.sh): the build step's is the one the tests run, not compiled again
+      APP_FEATURES: tf,stand-in
     steps:
       - uses: actions/checkout@v4
       # The runner is a throwaway VM that runs only this repo; Defender scanning every file the tests write made the
@@ -49,7 +51,22 @@ jobs:
       - name: Turn off Defender's real-time scanning (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Set-MpPreference -DisableRealtimeMonitoring $true
+        # a runner whose Defender service isn't running refuses with 0x800106ba (2026-12-21), and nothing scans there
+        run: |
+          try { Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop } catch { "Defender left as it is: $_" }
+      # The temp folder (the tests' made-up libraries and data folders, the binary's and the linker's scratch files) on
+      # D:, the runner's local disk, where the checkout and target/ are: on C: each SQLite commit waited about 0.1 s for
+      # its flush. 2026-12-21, with library::write::tasklist: the Windows tests' time went from 1,653 s to 663 s. Tried
+      # then and dropped: a ReFS Dev Drive (slower than D:, and a running .exe couldn't be moved aside), lld-link
+      # (no faster), one Windows job (12.2 min against 9.8 for the slower half).
+      - name: Temp folder on the local disk (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP tmp
+          New-Item -ItemType Directory -Force $t | Out-Null
+          "TMP=$t" >> $env:GITHUB_ENV
+          "TEMP=$t" >> $env:GITHUB_ENV
       # the binary, built as app.yml does, with FFmpeg's libraries beside it (docs/RUST.md stage 15-5c)
       # a cache of its own for the release-test builds, so the old release profile's folders aren't carried along
       # shared-key: one cache per system with app.yml's job (the same build; this job's is the larger, so it saves it)

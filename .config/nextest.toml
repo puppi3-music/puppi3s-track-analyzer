@@ -8,10 +8,10 @@ alone = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = """package(app) & (
-    (binary(cli) & test(=a_tag_run_with_errors_isnt_up_to_date))
-  | (binary(collection_write) & test(=write_into_traktor_and_undo))
-  | (binary(rekordbox_grids) & test(=grid_fix_page_side_for_rekordbox))
-  | (binary(rekordbox_write) & test(=refuses_while_rekordbox_runs))
+    (binary(standin) & test(=cli::a_tag_run_with_errors_isnt_up_to_date))
+  | (binary(standin) & test(=collection_write::write_into_traktor_and_undo))
+  | (binary(standin) & test(=rekordbox_grids::grid_fix_page_side_for_rekordbox))
+  | (binary(standin) & test(=rekordbox_write::refuses_while_rekordbox_runs))
 )"""
 test-group = "alone"
 threads-required = "num-test-threads"

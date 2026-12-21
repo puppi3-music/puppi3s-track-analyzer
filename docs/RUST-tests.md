@@ -1,5 +1,8 @@
 # pytest → Rust test map (stage 15-7, December 2026)
 
+crates/app's `tests/<name>.rs` below that use the stand-in are `crates/app/tests/standin/<name>.rs` since 2026-12-21:
+one test binary (`--test standin`, a module per file), as one binary per file made Windows CI's test build slow.
+
 Every test in `tests/*.py` and where its check lives once Python is gone (docs/RUST.md, stage 15, row 15-7). The
 pytest suite still runs until 15-9; a row is struck from the "to port" lists by the part that ports it.
 

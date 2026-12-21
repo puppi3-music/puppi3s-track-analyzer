@@ -1,7 +1,7 @@
 //! The Overview's numbers (/api/stats): every key for the page's fold (docs/UX.md L7), the CLI's top 8 unchanged; its
 //! findings (B2; each one's bar is tested in src/webfindings.rs).
 
-mod common;
+use crate::common;
 use common::*;
 
 #[test]

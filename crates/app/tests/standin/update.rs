@@ -4,7 +4,7 @@
 //! appcmds.rs's and webjobs.rs's unit tests). GitHub is never asked: TRACK_ANALYZER_RELEASES holds its answers and
 //! TRACK_ANALYZER_APP is a made-up app folder.
 
-mod common;
+use crate::common;
 use common::*;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};

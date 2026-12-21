@@ -310,8 +310,7 @@ pub fn traktor_colour(name: &str) -> usize {
 /// Whether a real Traktor is running here (the tests that write then skip, as pytest did).
 pub fn traktor_running() -> bool {
     if WINDOWS {
-        let o = Command::new("tasklist").args(["/FO", "CSV", "/NH"]).output().unwrap();
-        return String::from_utf8_lossy(&o.stdout).to_lowercase().contains("\"traktor");
+        return library::write::tasklist().expect("tasklist didn't start").1.to_lowercase().contains("\"traktor");
     }
     Command::new("pgrep").args(["-i", "-x", "traktor.*"]).output().map(|o| o.status.success()).unwrap_or(false)
 }

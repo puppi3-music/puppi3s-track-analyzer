@@ -3,7 +3,7 @@
 //! files are real MP3 frames and the table is what's checked: a row is written only when the file is probed, so a
 //! row changed by hand that stays as it is shows the probe was skipped.
 
-mod common;
+use crate::common;
 use common::*;
 use std::path::{Path, PathBuf};
 

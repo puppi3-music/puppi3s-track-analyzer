@@ -1,7 +1,7 @@
 //! The page side of Sync everything: the jobs' commands, the undo row's flag and the app's name in the labels
 //! (tests/test_sync_page.py ported, docs/RUST-tests.md), through the page's /api/setup and /api/jobs.
 
-mod common;
+use crate::common;
 use common::*;
 
 /// The job's command line after the program's name.

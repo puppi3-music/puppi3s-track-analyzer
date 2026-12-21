@@ -2,7 +2,7 @@
 //! (tests/test_model_switches.py's CLI and page tests ported, docs/RUST-tests.md). Which choice applies, Both's mix
 //! and training's measurement are unit tests (bundle.rs, colors.rs, cues.rs, colortrain.rs, cuetrain.rs).
 
-mod common;
+use crate::common;
 use common::*;
 use std::time::{Duration, Instant};
 
