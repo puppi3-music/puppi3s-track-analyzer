@@ -55,10 +55,11 @@ fi
 # PyAV's dylibs beside it (stage 15-5c): @rpath/<name>, rpath @executable_path, so the release zip's bin/macos-arm64/
 # and a checkout's target/release/ each load the FFmpeg in their own folder, not the .venv's. The dylibs find each
 # other through their own @loader_path and keep the wheel's signatures (copied, never edited).
-# APP_PROFILE (scripts/app-build.sh): the Cargo profile, release when unset.
+# APP_PROFILE (scripts/app-build.sh): the Cargo profile, release when unset. APP_FEATURES: the app's features, tf when
+# unset.
 build_app() {
   profile=${APP_PROFILE:-release}
-  (cd "$root" && FFMPEG_DIR="$ff" cargo build --profile "$profile" -p app --features tf)
+  (cd "$root" && FFMPEG_DIR="$ff" cargo build --profile "$profile" -p app --features "${APP_FEATURES:-tf}")
   bin="$root/target/$profile/dj-track-analyzer"
   for f in "$dylibs"/*.dylib; do  # a changed file through a rename: a running binary keeps its mapped copy
     t="$root/target/$profile/$(basename "$f")"

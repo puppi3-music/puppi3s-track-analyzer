@@ -34,3 +34,5 @@ rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher"] }
 rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher"] }
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher-vendored-openssl"] }
+# Windows' process list (write::tasklist), the version already in the build through other crates
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp"] }

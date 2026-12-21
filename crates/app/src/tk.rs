@@ -45,9 +45,8 @@ pub fn running_state() -> Option<bool> {
         return None;
     }
     if cfg!(windows) {
-        let out = std::process::Command::new("tasklist").args(["/FO", "CSV", "/NH"]).output().ok()?;
-        let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
-        return library::write::running_from(true, out.status.code().unwrap_or(-1) as i64, &text);
+        let (code, text) = library::write::tasklist()?;
+        return library::write::running_from(true, code, &text);
     }
     let out = std::process::Command::new("pgrep").args(["-i", "-x", "traktor.*"]).output().ok()?;
     library::write::running_from(false, out.status.code().unwrap_or(-1) as i64, &String::from_utf8_lossy(&out.stdout))

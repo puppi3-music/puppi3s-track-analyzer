@@ -144,8 +144,7 @@ pub fn rb_query(db: &Path, sql: &str) -> Vec<Vec<String>> {
 /// Whether a real Rekordbox is running here (the tests that write then skip, as pytest did).
 pub fn rekordbox_running() -> bool {
     if super::WINDOWS {
-        let o = std::process::Command::new("tasklist").args(["/FO", "CSV", "/NH"]).output().unwrap();
-        return String::from_utf8_lossy(&o.stdout).to_lowercase().contains("\"rekordbox.exe\"");
+        return library::write::tasklist().expect("tasklist didn't start").1.to_lowercase().contains("\"rekordbox.exe\"");
     }
     std::process::Command::new("pgrep").args(["-x", "rekordbox"]).output().map(|o| o.status.success()).unwrap_or(false)
 }
