@@ -733,15 +733,17 @@ fn style_step<H: Hooks>(h: &H, o: &Opts, m: &Models, mono16: &[f32], short: &[f3
         }
     }
     let maest_classes = if maest_mean.is_some() { h.maest_classes().map_err(hook)? } else { Vec::new() };
+    // Cached MAEST scores whose classes can't be read now (MAEST not downloaded or failed to load) can't be named: the
+    // genre uses EffNet alone, as with MAEST off, instead of the whole track failing. Its embedding stays (the colours).
+    if maest_mean.as_ref().is_some_and(|v| v.len() != maest_classes.len()) {
+        h.log(&format!("MAEST's classes ({}) don't match its {} scores; this track's genre uses EffNet only",
+                       maest_classes.len(), maest_mean.as_ref().map_or(0, Vec::len))).map_err(hook)?;
+        maest_mean = None;
+    }
     let ev = as_f64(&acts_mean);
     let mv = maest_mean.as_deref().map(as_f64);
     let e = Scores { classes: &styles.classes, values: &ev };
     let mscores = mv.as_ref().map(|v| Scores { classes: &maest_classes, values: v });
-    if let Some(ms) = &mscores {
-        if ms.values.len() != ms.classes.len() {
-            return Err(CoreError::Value("MAEST classes and scores differ in length".into()));
-        }
-    }
     let scores = label_scores(&e, mscores.as_ref(), o.maest_weight);
     st.scores = Some(scores);
     let scores = st.scores.as_ref().expect("just set");

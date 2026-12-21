@@ -805,3 +805,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
 - **The copy skipped playlists called "From …" (fixed 2026-12-10, 1.x too)**: it left out every top-level playlist or folder whose name
   starts with "From ", both ways. Only the copies' own two folders are (`COPY_FOLDERS`, `copied_from_the_other`). Test: sync.rs
   `copy_takes_playlists_of_yours_called_from`.
+- **A track with MAEST's scores cached failed its whole analysis when MAEST couldn't load (fixed 2026-12-20, Rust only)**: with the
+  model not downloaded (data copied from 1.x before **Download the new analysis models**) or failing to load, `maest_classes()` was empty,
+  and `style_step` stopped with "ValueError: MAEST classes and scores differ in length", so the track got no result at all. Cached scores
+  whose classes can't be read now leave the genre to EffNet, as with MAEST off (a log line says so; `genre_basis.maest` says why), and the
+  cache keeps them. No unit test (it needs the models): checked on the binary with a copy of the cache and MAEST's graph left out.
