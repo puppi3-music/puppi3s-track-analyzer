@@ -169,7 +169,7 @@ fn last_played_from_history() {
     let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files, &[], None, &[]);
     add_history(&db, &[("1", Some("2026-11-01 22:00:00.000")), ("1", Some("2026-11-03 23:10:00.000")), ("2", None)]);
     let rows = library::rekordbox::meta_rows(&db).unwrap();
-    let played = |f: &PathBuf| rows.iter().find(|r| r[0].1 == library::rekordbox::Val::Text(f.to_str().unwrap().into()))
+    let played = |f: &PathBuf| rows.iter().find(|r| r[0].1 == library::rekordbox::Val::Text(rb_path(f)))
         .and_then(|r| r.iter().find(|x| x.0 == "last_played")).map(|x| x.1.clone());
     assert_eq!(played(&lib.files[0]), Some(library::rekordbox::Val::Text("2026-11-03 23:10:00.000".into())));
     assert_eq!(played(&lib.files[1]), Some(library::rekordbox::Val::Null));

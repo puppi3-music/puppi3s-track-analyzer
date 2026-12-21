@@ -1183,7 +1183,7 @@ fn key_picks_rekordbox() {
     assert_eq!(std::fs::read(&db).unwrap(), before);
     assert_eq!(written(&sync(&lib, &["--only", "keys"])), ["keys"]);
     let name = |f: &Path| rb_query(&db, &format!("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID \
-                                                  WHERE c.FolderPath = '{}'", f.to_str().unwrap().replace('\'', "''"))).remove(0).remove(0);
+                                                  WHERE c.FolderPath = '{}'", rb_path(f).replace('\'', "''"))).remove(0).remove(0);
     assert_eq!((name(f), name(g)), ("3d".to_string(), "Am".to_string()));
     assert_eq!(rb_query(&db, "SELECT count(*) FROM djmdKey").remove(0).remove(0), "4", "no row added");
     assert_eq!(rb_query(&db, "SELECT count(*) FROM djmdKey WHERE ScaleName = 'Am'").remove(0).remove(0), "1", "the one there is used");
@@ -1530,7 +1530,7 @@ fn key_edit_into_rekordbox() {
     let out = lib.cli(&["edit", f.to_str().unwrap(), "--key", "4A"]).json();
     assert!(store::pyjson::dumps(at(&out, "traktor")).contains("Key"), "{}", store::pyjson::dumps(&out));
     let got = rb_query(&db, &format!("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID WHERE c.FolderPath = '{}'",
-                                     f.to_str().unwrap().replace('\'', "''")));
+                                     rb_path(f).replace('\'', "''")));
     assert_eq!(got, vec![vec!["Fm".to_string()]]);
     // the same key in another notation stays as it is; a new row is spelled as Rekordbox spells it (flats, but F#)
     let c = rb_open(&db);
@@ -1541,6 +1541,6 @@ fn key_edit_into_rekordbox() {
     assert!(!store::pyjson::dumps(at(&out, "traktor")).contains("Key"), "{}", store::pyjson::dumps(&out));
     lib.cli(&["edit", f.to_str().unwrap(), "--key", "4B"]);
     let got = rb_query(&db, &format!("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID WHERE c.FolderPath = '{}'",
-                                     f.to_str().unwrap().replace('\'', "''")));
+                                     rb_path(f).replace('\'', "''")));
     assert_eq!(got, vec![vec!["Ab".to_string()]]);
 }
