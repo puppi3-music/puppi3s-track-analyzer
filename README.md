@@ -442,8 +442,8 @@ The Upkeep tab's writers each show **Preview…** first (the command's `--dry-ru
 | Button | Same as | Undo |
 |---|---|---|
 | Genre tags in your files | `tag` (`--multi` when "close runner-up genres" is ticked) | `untag` |
-| Sync everything into Traktor | `sync` (tick the steps in the preview: `--only`) | **Undo sync…** (`sync --undo`) |
-| Copy Rekordbox into Traktor (when both are found) | `sync --copy` | **Undo copy…** (`sync --copy --undo`) |
+| Sync everything into Traktor | `sync` (tick the steps in the preview: `--only`) | **Undo the last sync…** (`sync --undo`) |
+| Copy Rekordbox into Traktor (when both are found) | `sync --copy` | **Undo the last copy…** (`sync --copy --undo`) |
 | Genres, colours and Smartlists in Traktor | `traktor` (`--no-colors` when "colours too" is off) | `traktor --undo` |
 | Hype in Traktor's Comment | `hype --traktor` | `traktor --undo`, or **Take it out…** (`hype --traktor --remove`) |
 | Colour new tracks | `colors apply` | `traktor --undo` |
@@ -712,7 +712,7 @@ One command (or the Setup tab's **Sync everything into …** button) writes ever
 | `colours` | Colours you accepted or picked on the page, and the recolours you approved on its Colours tab |
 | `genres` | Genres, predicted colours for uncoloured tracks, genre Smartlists / smart playlists |
 | `genre_picks` | Genres you accepted on the Tracks tab (**Accept suggestions → Genres**): the genre the table shows, files' tags left as they are; runs after `genres`, so these win |
-| `keys` | Keys you chose under **Corrections** in a track's panel; runs after `genres`. A track whose key changed in Traktor since you chose is left alone. Rekordbox gets no keys: the ones you chose are used here |
+| `keys` | Keys you chose under **Corrections** in a track's panel; runs after `genres`. A track whose key changed in the DJ app since you chose is left alone. Rekordbox gets them under the key name your library already uses (`9m`, `4A`, `Fm`), else Rekordbox's own (`Am`, `F#m`) |
 | `hype` | Hype in the Comment |
 | `cues` | Cues you approved on the page; approved cues you deleted in the DJ app since are put back (only added cues, never moves) |
 | `grids` | Grid fixes you approved |
@@ -1073,9 +1073,9 @@ dj-track-analyzer tempo load                         # switch Traktor to the vie
 dj-track-analyzer tempo native                       # switch back (this is the undo)
 ```
 
-With a view already loaded, `load` refuses. To go from that view straight to another tempo (Traktor only), use
-`--switch`: one write, and the preview shows what really changes. `--previous` is its undo, back to the view Traktor
-had before. On the page: **Switch Traktor to 165 BPM…** on the Tempo view tab, or the button in the line under the
+With a view already loaded, `load` refuses. To go from that view straight to another tempo (Traktor or Rekordbox), use
+`--switch`: one write, and the preview shows what really changes. `--previous` is its undo, back to the view your DJ
+app had before. On the page: **Switch Traktor to 165 BPM…** on the Tempo view tab, or the button in the line under the
 header when the page shows another tempo than Traktor has.
 
 ```bash
@@ -1113,8 +1113,8 @@ Safety while the view is loaded:
 | `--out <file>` | `export`, `nml` | Write somewhere else | `at-<bpm>/` |
 | `--dry-run` | `load`, `native` | Show what would change | off |
 | `--force` | `load` | Load even while Traktor writes tags to files | off |
-| `--switch` | `load` | Go straight from the loaded view to this one, in one write (Traktor only, not with `--lexicon`); with no view loaded, a plain load | off |
-| `--previous` | `load` | Load the view Traktor had before the last `--switch` again (that switch's undo); `--bpm` is ignored | off |
+| `--switch` | `load` | Go straight from the loaded view to this one, in one write (not with `--lexicon`); with no view loaded, a plain load | off |
+| `--previous` | `load` | Load the view the DJ app had before the last `--switch` again (that switch's undo); `--bpm` is ignored | off |
 | `--lexicon` | `load`, `native` | Switch Lexicon too (below) | off |
 | `--nml <path>` | all | Another collection | newest Traktor folder |
 
@@ -1266,7 +1266,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `stats` | Summary of the scanned collection | nothing |
 | `export [file]` | Write the CSV again | CSV |
 | `tag` / `untag` | Genres (and BPM/key) into file tags / put the old tags back | **your files** |
-| `names [--dry-run] [--undo]` | Your DJ app's artist and title into files whose tags have none (only empty fields; Traktor's entries marked up to date afterwards) | **your files**, collection.nml (backed up) |
+| `names [--dry-run] [--undo]` | Your DJ app's artist and title into files whose tags have none (only empty fields; Traktor's entries marked up to date afterwards; an artist or title the DJ app cut short at a letter like ū is made whole there) | **your files**, collection.nml or master.db (backed up) |
 | `traktor` | Genres, colours and genre Smartlists into Traktor | **Traktor** (undo: `traktor --undo`) |
 | `regenre` | Genres again from saved scores after editing `dj_genres.json` | app database, CSV |
 | `keys` | The key model's key for tracks scanned before it, compared with Essentia's and Traktor's (see [Keys of tracks scanned earlier](#keys-of-tracks-scanned-earlier)) | app database |
