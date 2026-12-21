@@ -25,10 +25,17 @@ on:
 
 jobs:
   test:
+    # Windows' tests run in two halves on two runners (cargo-nextest --partition): the slowest system, CPU-bound on its
+    # 4 cores. Part 1 keeps the name main's required check asks for and does the Windows-only steps.
+    name: test (${{ matrix.os }}${{ matrix.part == 2 && ', part 2' || '' }})
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
+        part: [1, 2]
+        exclude:
+          - { os: ubuntu-latest, part: 2 }
+          - { os: macos-latest, part: 2 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # Cargo.toml's release-test profile (scripts/app-build.sh): release (every core: 16 codegen units, no LTO) with
@@ -91,8 +98,13 @@ jobs:
           esac
       # the app's tests with the style analysis stood in for (crates/app/tests/common/mod.rs), then every other crate's,
       # in the build's environment (scripts/app-build.sh suite: nothing is rebuilt but the stand-in binary)
+      - uses: taiki-e/install-action@v2  # cargo-nextest: suite runs the test files side by side
+        with:
+          tool: cargo-nextest
       - name: Tests
         shell: bash
+        env:
+          TEST_PARTITION: ${{ runner.os == 'Windows' && format('count:{0}/2', matrix.part) || '' }}
         run: sh scripts/app-build.sh suite
       # the page's pure scripts (resources/web/js/query.js); the runner's own node
       - name: The page's tests (Linux)
@@ -106,17 +118,17 @@ jobs:
       # docs/RUST.md stage 15-4c: the binary's Windows path rules against Python 3.11's (1.x's; 3.13 changed
       # ntpath.isabs) on a real folder tree
       - uses: actions/setup-python@v5
-        if: runner.os == 'Windows' && !cancelled()
+        if: runner.os == 'Windows' && matrix.part == 1 && !cancelled()
         with:
           python-version: "3.11"
       - name: Windows path rules (Windows)
-        if: runner.os == 'Windows' && !cancelled()
+        if: runner.os == 'Windows' && matrix.part == 1 && !cancelled()
         shell: bash
         # with the test binary the Tests step made: building its own took 20 minutes without a cache (a tag's run has none)
         run: python dsp/check_windows_paths.py --built "target/$APP_PROFILE"
 
       - name: Launcher opens the page (Windows)
-        if: runner.os == 'Windows' && !cancelled()  # needs only the build: a failed test step doesn't hide it
+        if: runner.os == 'Windows' && matrix.part == 1 && !cancelled()  # needs only the build: a failed test step doesn't hide it
         shell: pwsh
         timeout-minutes: 10
         run: |

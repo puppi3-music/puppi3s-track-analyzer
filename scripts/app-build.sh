@@ -76,10 +76,21 @@ dist() {
 # is rebuilt for it). The stand-in build replaces target/<profile>/'s binary (it acts only while DJTA_STAND_IN is set);
 # target/app-dist/ keeps the plain one.
 # Every test file and both runs, even after a failure (so one CI run shows every failing test); fails if either did.
+# With cargo-nextest installed (CI installs it) the test files run side by side, each test in its own process, where
+# cargo test runs the files one after another: the same tests (nextest skips doctests, so those run after it).
 suite() {
   rc=0
-  cargo test --profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
-  cargo test --profile "$profile" --no-fail-fast --workspace --exclude app || rc=1
+  if cargo nextest --version >/dev/null 2>&1; then
+    # TEST_PARTITION=count:K/N: only part K of N (tests.yml splits Windows over two runners); doctests in part 1
+    part=${TEST_PARTITION:-}
+    cargo nextest run --cargo-profile "$profile" --no-fail-fast ${part:+--partition "$part"} -p app --features tf,stand-in || rc=1
+    cargo nextest run --cargo-profile "$profile" --no-fail-fast ${part:+--partition "$part"} --workspace --exclude app || rc=1
+    case "$part" in ""|count:1/*) cargo test --profile "$profile" --doc --workspace --exclude app || rc=1 ;; esac
+  else
+    [ -z "${TEST_PARTITION:-}" ] || { echo "TEST_PARTITION needs cargo-nextest" >&2; return 1; }
+    cargo test --profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
+    cargo test --profile "$profile" --no-fail-fast --workspace --exclude app || rc=1
+  fi
   return $rc
 }
 vcrt=
