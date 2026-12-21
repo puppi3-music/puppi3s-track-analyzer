@@ -918,6 +918,11 @@ pub fn playlists(path: &Path, exts: &[String]) -> Result<Vec<Playlist>> {
 /// they were saved. Traktor saves a recording elsewhere when its Recordings folder's drive isn't there (seen
 /// 2026-12-21: three in /Users/Shared, the folder on a drive not mounted), so the folders alone miss them.
 pub fn own_list_files(path: &Path, exts: &[String]) -> Result<Vec<String>> {
+    own_list_files_of(path, exts, &TRAKTOR_LISTS)
+}
+
+/// `own_list_files` of these lists only (the copy between the apps: `_RECORDINGS` left out, `_LOOPS` samples).
+pub fn own_list_files_of(path: &Path, exts: &[String], lists: &[&str]) -> Result<Vec<String>> {
     let d = parse_file(path)?;
     let files: std::collections::HashMap<String, String> =
         collection_files(&d, exts)?.into_iter().map(|(k, (f, _))| (k, f)).collect();
@@ -925,7 +930,7 @@ pub fn own_list_files(path: &Path, exts: &[String]) -> Result<Vec<String>> {
     for top in d.findall(d.root, "PLAYLISTS") {
         for node in d.iter(top, "NODE") {
             let c = &d.els[node];
-            if c.get("TYPE") != Some("PLAYLIST") || !TRAKTOR_LISTS.contains(&c.get("NAME").unwrap_or("")) {
+            if c.get("TYPE") != Some("PLAYLIST") || !lists.contains(&c.get("NAME").unwrap_or("")) {
                 continue;
             }
             for pk in d.iter(node, "PRIMARYKEY") {
@@ -1122,8 +1127,10 @@ mod tests {
             list("Set", &["track.mp3", "Recording_2026-12-13.wav"]))).unwrap();
         let exts: Vec<String> = [".wav", ".mp3"].iter().map(|s| s.to_string()).collect();
         let got = own_list_files(&nml, &exts).unwrap();
+        let loops = own_list_files_of(&nml, &exts, &["_LOOPS"]).unwrap();
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(got, vec![format!("{ds}/Recording_2026-12-13.wav"), format!("{ds}/loop.wav")]);
+        assert_eq!(loops, vec![format!("{ds}/loop.wav")]);
     }
 
     #[test]

@@ -5570,14 +5570,18 @@ fn tk_values(nml: Option<&str>) -> Result<Values, Error> {
     Ok(out)
 }
 
-/// sync._sorted_out on Rekordbox's files: (tracks, samples, recordings left out).
-fn rb_sorted_out(src: &Values) -> Result<(Vec<String>, Vec<String>, usize), Error> {
-    let one = |n: &str| library::find::recording_dirs(&tk::settings(), None, &[n.to_string()]);
-    let rec = one("Browser.Dir.Recordings")?;
-    let loops: Vec<String> = one("Browser.Dir.Loops")?.into_iter().filter(|d| !rec.contains(d)).collect();
-    let sampler = rbsync::sampler()?;
+/// sync._sorted_out on the copy's files, either way (`nml`: Traktor's collection): (tracks, samples, recordings left
+/// out), with both apps' own files: Traktor's Recordings and Loops folders and the files in its `_RECORDINGS` and
+/// `_LOOPS` lists wherever they are, Rekordbox's recordings and sampler folders (rbsync::own); Rekordbox's demo tracks
+/// are left out without a count, as Traktor's own content is.
+fn rb_sorted_out(src: &Values, nml: Option<&str>) -> Result<(Vec<String>, Vec<String>, usize), Error> {
+    let one = |n: &str| library::find::recording_dirs(&tk::settings(), nml, &[n.to_string()]);
+    let rb = rbsync::own()?;
+    let listed = |l: &str| tk::own_files(nml, &[l]).iter().map(|f| library::text::nfc(f)).collect::<Vec<_>>();
+    let rec = [one("Browser.Dir.Recordings")?, listed("_RECORDINGS"), rb.recordings].concat();
+    let samples = [one("Browser.Dir.Loops")?, listed("_LOOPS"), rb.samples].concat();
     let keys: Vec<String> = src.iter().map(|v| v.0.clone()).collect();
-    Ok(library::plans::sorted_out(&keys, &rec, &loops, &sampler))
+    Ok(library::plans::sorted_out(&keys, &rec, &samples, &rb.demo))
 }
 
 fn stem_known(files: &[String]) -> Result<Vec<Known>, Error> {
@@ -5586,7 +5590,7 @@ fn stem_known(files: &[String]) -> Result<Vec<Known>, Error> {
 }
 
 fn copy_tracks(nml: Option<&str>, dry: bool, src: &Result<RbSource, String>) -> Result<Vec<(String, Json)>, Error> {
-    let (files, _, n_rec) = rb_sorted_out(&rb_values(src)?)?;
+    let (files, _, n_rec) = rb_sorted_out(&rb_values(src)?, nml)?;
     let tracks = stem_known(&files)?;
     match sync_tracks(nml, dry, &tracks, false) {
         Ok(mut r) => {
@@ -5602,7 +5606,7 @@ fn copy_tracks(nml: Option<&str>, dry: bool, src: &Result<RbSource, String>) -> 
 }
 
 fn copy_samples(nml: Option<&str>, dry: bool, src: &Result<RbSource, String>) -> Result<Vec<(String, Json)>, Error> {
-    let (_, samples, _) = rb_sorted_out(&rb_values(src)?)?;
+    let (_, samples, _) = rb_sorted_out(&rb_values(src)?, nml)?;
     if samples.is_empty() {
         return tk::exit("Rekordbox has no samples in its collection");
     }

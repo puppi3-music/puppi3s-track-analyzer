@@ -94,7 +94,7 @@ dj-track-analyzer scan --traktor "/path/to/New tracks"</pre></div>
 <ul>
   <li>It's resumable. Ctrl-C stops safely; run the same command to carry on. Tracks already scanned are skipped unless their sound changed (a new date or new tags alone don't count), and tracks that failed last time are tried again.</li>
   <li>Each line shows the progress and the time left. A first scan takes a while; later ones only analyse what's new.</li>
-  <li>Traktor's own mix recordings and samples folders are left out, and so is any file Traktor lists under its Recordings or Loops (saved somewhere else when the Recordings folder's drive wasn't connected), and so are Syncthing conflict copies (<code>*.sync-conflict-*</code>), which are the same tracks twice.</li>
+  <li>Both DJ apps' own mix recordings and samples folders are left out, whichever app you chose: Traktor's, and Rekordbox's as its Preferences set them (else <code>~/Music/rekordbox/Recording</code> and <code>Sampler</code>). So is any file Traktor lists under its Recordings or Loops (saved somewhere else when the Recordings folder's drive wasn't connected), Rekordbox's demo tracks, and Syncthing conflict copies (<code>*.sync-conflict-*</code>), which are the same tracks twice.</li>
   <li>Results for files that no longer exist, or are now in an excluded folder, are removed. With <code>--traktor</code>, your DJ apps are the source of truth: a track you took out of Traktor and Rekordbox goes too, though its file is still there, unless it's in a folder you scan. If an app that's set up can't be read, nothing is removed for this reason that time. Tracks on a drive that isn't plugged in are kept.</li>
   <li>A track whose BPM changed in your DJ app gets its genres again at the new BPM, from the saved analysis. A genre you set by hand stays.</li>
   <li>Tracks scanned before BPMs were fitted to the whole track get that too, once and without another analysis (about a minute for 500 tracks on an M1 Pro), and their genres again where the BPM changed. The Setup tab's <b>BPM measured</b> switches it off.</li>
@@ -109,7 +109,7 @@ dj-track-analyzer scan --traktor "/path/to/New tracks"</pre></div>
 <tr><td><code>--traktor</code></td><td>Scans every track in every DJ app found (Traktor and Rekordbox). Works together with folders.</td><td class="def">off</td></tr>
 <tr><td><code>--nml PATH</code></td><td>Reads this <code>collection.nml</code> instead of the one found automatically.</td><td class="def">found</td></tr>
 <tr><td><code>--exclude FOLDER</code></td><td>Leaves this folder out. Repeat for several.</td><td class="def">none</td></tr>
-<tr><td><code>--include-recordings</code></td><td>Also scans Traktor's own mix recordings.</td><td class="def">off</td></tr>
+<tr><td><code>--include-recordings</code></td><td>Also scans your DJ apps' own mix recordings (Traktor's and Rekordbox's).</td><td class="def">off</td></tr>
 <tr><td><code>--workers N</code></td><td>How many tracks to analyse at once.</td><td class="def">half the cores, at most 5</td></tr>
 <tr><td><code>--rescan</code></td><td>Analyses every file again, even ones already scanned.</td><td class="def">off</td></tr>
 <tr><td><code>--no-grid-check</code></td><td>Skips the beat-grid check after the scan. Once grids have been checked (<code>grids check</code>), a scan checks the grids of the tracks it analysed and listens to them for cue points; nothing is written to your DJ app.</td><td class="def">checks them</td></tr>

@@ -332,7 +332,7 @@ dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 | `--traktor` | Scan every track in Traktor's collection | off |
 | `--nml <path>` | Use another `collection.nml` | the one chosen on the Setup tab, else the newest `Documents/Native Instruments/Traktor */` |
 | `--exclude <folder>` | Leave a folder out; repeat for several. Earlier results from it are removed | none |
-| `--include-recordings` | Also scan your Traktor recordings and samples | off |
+| `--include-recordings` | Also scan your DJ apps' recordings and samples (Traktor's and Rekordbox's) | off |
 | `--workers N` | Parallel analysers | half your cores, max 5 |
 | `--rescan` | Analyse everything again, even unchanged files (slow; some updates need it) | off |
 | `--no-grid-check` | Don't check the beat grids of the tracks just analysed (a scan does, and listens to them for cue points, once you've run `grids check`; nothing is written to Traktor) | they're checked |

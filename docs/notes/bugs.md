@@ -28,6 +28,14 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   elsewhere (2026-12-21: three in /Users/Shared) and the scan analysed them as tracks. The files in Traktor's
   `_RECORDINGS` and `_LOOPS` lists are left out too (`traktor::own_list_files`, `tk::recording_files`), earlier results
   removed; the page's counts, the Lexicon check and stems skip them the same way. `--include-recordings` keeps them.
+  Rekordbox's side (fixed 2026-12-21): only `~/Music/rekordbox/Sampler` was left out, and only from Rekordbox's own list.
+  Its folders come from its settings file (`find::rekordbox_own_dirs`: `RecordSaveDirectory`, `SamplerSaveDirectory`,
+  `DrumCaptureSaveDirectory` in rekordbox3.settings, plus the defaults and `~/Music/PioneerDJ/Demo Tracks`), and every
+  list of either app's tracks leaves out both apps' own files (`tk::left_out`; the scan's `reads` and `dj_tracks`). The
+  copy (`native::rb_sorted_out`, both ways) missed Traktor's `_RECORDINGS`/`_LOOPS` files and Rekordbox's recordings:
+  recordings are counted as left out, loops and drum captures go to the samples step. Tests: collection_write.rs
+  `rekordboxs_own_files_are_left_out_whichever_app_is_chosen`, sync.rs `copy_leaves_out_both_apps_own_files`, find.rs
+  `rekordbox_own_folders`, plans.rs `sorted_out_both_apps_own_files`.
 - Colour confidence used to be 1 − 2·|pos − round(pos)|, which gave the model's hedges (pos ≈ 4.0) confidence 1.0.
 - Smartlist exclusions match the other genre's full name ("Techno" excludes "Melodic House & Techno").
 - `scan --write-tags`: Traktor's BPM/key must be attached to the row before tags are written.

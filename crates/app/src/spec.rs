@@ -72,7 +72,7 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::flag(&["--traktor"], "traktor").help("scan every track in every DJ app found (Traktor and Rekordbox; can be combined with folders)"));
         p.add(Arg::opt(&["--nml"], "nml").help("path to Traktor's collection.nml (default: found automatically)"));
         p.add(Arg::opt(&["--exclude"], "exclude").append().default(Json::List(vec![])).metavar("FOLDER").help("leave this folder out (repeat for several)"));
-        p.add(Arg::flag(&["--include-recordings"], "include_recordings").help("also scan Traktor's own mix recordings (skipped by default)"));
+        p.add(Arg::flag(&["--include-recordings"], "include_recordings").help("also scan your DJ apps' own mix recordings (Traktor's and Rekordbox's; skipped by default)"));
         p.add(Arg::opt(&["--workers"], "workers").ty(Ty::Int).help("parallel analyzers (default: half your CPU cores, max 5)"));
         p.add(Arg::flag(&["--rescan"], "rescan").help("re-analyze files even if already scanned"));
         p.add(Arg::flag(&["--no-grid-check"], "no_grid_check").help("don't check the beat grids of the tracks this scan analyses (and listen to them for cue points), which it does once grids have been checked (grids check)"));

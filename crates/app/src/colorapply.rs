@@ -47,7 +47,9 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     let mut con = db()?;
     let (dj, left_out) = scanhost::dj_tracks(nml)?;
     let rec = kept(library::find::recording_dirs(&tk::settings(), nml, &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()]))?;
-    let Ok(rec) = rec else { return bad_value() };
+    let Ok(mut rec) = rec else { return bad_value() };
+    let own = super::rbsync::own()?; // as the scan: Rekordbox's recordings and sampler too
+    rec.extend([own.recordings, own.samples].concat());
     let rec_files = tk::recording_files(nml);
     // a build without the models can't analyse: what the scan would have to is said before anything is written
     #[cfg(not(feature = "tf"))]

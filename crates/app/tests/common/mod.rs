@@ -181,7 +181,9 @@ impl Lib {
                   "PYTHONUTF8"] {
             c.env_remove(k);
         }
-        c.env("HOME", &self.home).env("USERPROFILE", &self.home).env("TRACK_ANALYZER_HOME", &self.data)
+        // APPDATA too: Rekordbox's master.db and settings, Lexicon's library (Windows)
+        c.env("HOME", &self.home).env("USERPROFILE", &self.home).env("APPDATA", self.home.join("AppData").join("Roaming"))
+            .env("TRACK_ANALYZER_HOME", &self.data)
             .env("DJTA_STAND_IN", self.tmp.0.join("stand-in.json"));
         if cfg!(target_os = "macos") {
             // FFmpeg's dylibs beside the binary (scripts/dsp-rust-mac.sh copies them there; a cargo build keeps
