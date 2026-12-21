@@ -320,6 +320,45 @@ fn a_recording_traktor_lists_is_left_out_wherever_it_is() {
     assert!(out.contains("Removed 1 earlier results for your DJ app's recordings and loops"), "{out}");
 }
 
+/// Rekordbox's own files: a recording in the folder its settings name (on a drive of its own), one in its default
+/// Recording folder, a drum capture in the folder its settings name, a demo track it installed. Left out of the scan
+/// and the Setup tab's counts as Traktor's are, with Rekordbox chosen and with Traktor chosen holding them too.
+#[test]
+fn rekordboxs_own_files_are_left_out_whichever_app_is_chosen() {
+    let lib = library();
+    let rec = lib.tmp.0.join("1TB").join("rb mixes").join("set.flac");
+    let drum = lib.tmp.0.join("Drums").join("kick.flac");
+    let own = [rec.clone(), drum.clone(), lib.home.join("Music").join("rekordbox").join("Recording").join("old.flac"),
+               lib.home.join("Music").join("PioneerDJ").join("Demo Tracks").join("demo.flac")];
+    for (i, f) in own.iter().enumerate() {
+        write_flac(f, 150.0 + 20.0 * i as f64, 3.0);
+    }
+    lib.rb_settings(&[("RecordSaveDirectory", rec.parent().unwrap()), ("DrumCaptureSaveDirectory", drum.parent().unwrap())]);
+    let all: Vec<std::path::PathBuf> = lib.files.iter().chain(&own).cloned().collect();
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &all, &[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let nml = lib.nml.to_str().unwrap();
+    let out = lib.cli(&["scan", "--traktor", "--workers", "1", "--nml", nml]).both();
+    assert_eq!(scanned(&lib), paths(&lib.files), "{out}");
+    let counts = |web: &Web| {
+        let st = web.get("/api/setup");
+        let rb = get(at(&st, "dj_app"), "rekordbox").map(|r| int(at(r, "tracks")));
+        (int(at(at(&st, "scan"), "app_tracks")), int(at(at(&st, "scan"), "app_not_scanned")), rb)
+    };
+    let n = lib.files.len() as i64;
+    assert_eq!(counts(&lib.web()), (n, 0, Some(n)));
+    // Traktor chosen, its collection holding them too (as one copied from Rekordbox would)
+    std::fs::write(&lib.nml, collection_nml(&all, &lib.files[..2])).unwrap();
+    library::find::choose_app(&lib.data.join("settings.json"), "traktor").unwrap();
+    lib.cli(&["scan", "--traktor", "--workers", "1", "--nml", nml]);
+    assert_eq!(scanned(&lib), paths(&lib.files));
+    assert_eq!(counts(&lib.web()), (n, 0, None));
+    // --include-recordings keeps the recordings (both apps'), never the demo track
+    lib.cli(&["scan", "--traktor", "--workers", "1", "--nml", nml, "--include-recordings"]);
+    let got = scanned(&lib);
+    assert!(got.contains(rec.to_str().unwrap()) && !got.contains(own[3].to_str().unwrap()), "{got:?}");
+}
+
 #[test]
 fn write_into_traktor_and_undo() {
     let lib = library_alone();

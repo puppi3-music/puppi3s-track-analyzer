@@ -225,7 +225,7 @@ async function makeSection(M) {
   MAKE_Q = (st?.stems_cache?.qualities || []).filter(q => q.key !== "traktor");
   const first = (MAKE_Q.find(q => q.key === "best+" && q.ready) || MAKE_Q.find(q => q.key === "best" && q.ready))?.key;
   const left = [M.nuo && `${M.nuo} by NUO Stems`, M.ours && `${M.ours} made here`, M.other && `${M.other} by another app`,
-    M.in_folders && `${M.in_folders} in ${APP}'s samples or recordings folders`].filter(Boolean);
+    M.in_folders && `${M.in_folders} among your DJ apps' samples, recordings or demo tracks`].filter(Boolean);
   const none = !M.fill && !M.traktor_own;
   return `<div data-make style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px"><b>Make stems for ${APP}</b>
     <div class="small muted">Stems made here, written where ${APP} looks for each track's stems: they load in a stem deck like its own.</div>

@@ -608,6 +608,91 @@ pub fn default_dirs() -> Result<Vec<String>> {
     Ok(vec![pp::path_join(&pp::path_home(false)?, "Library/Pioneer/rekordbox", false)?])
 }
 
+/// Rekordbox's settings file (`rekordbox3.settings`: its Preferences, the folders it saves into among them), in
+/// `Pioneer/rekordbox6` (Rekordbox 7 too) under `%APPDATA%` on Windows, `~/Library/Application Support` elsewhere;
+/// None on Windows without APPDATA.
+pub fn rekordbox_settings_file() -> Result<Option<String>> {
+    if WIN {
+        return match std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            Some(a) => {
+                let a = a.into_string().or_else(|a| pp::not_utf8(&a))?;
+                Ok(Some(pp::path_join(&a, "Pioneer\\rekordbox6\\rekordbox3.settings", true)?))
+            }
+            None => Ok(None),
+        };
+    }
+    Ok(Some(pp::path_join(&pp::path_home(false)?, "Library/Application Support/Pioneer/rekordbox6/rekordbox3.settings", false)?))
+}
+
+/// The `val` of rekordbox3.settings' `<VALUE name="…" val="…"/>` for `name`, its XML escapes undone (a Windows path's
+/// `/` as `\`); None when it's missing or empty.
+pub fn rekordbox_setting(text: &str, name: &str) -> Option<String> {
+    let head = format!("<VALUE name=\"{name}\"");
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&head).map(|i| i + from) {
+        from = i + head.len();
+        let tag = &text[from..text[from..].find('>').map_or(text.len(), |e| e + from)];
+        let Some(a) = tag.find(" val=\"").or_else(|| tag.find("\tval=\"")).or_else(|| tag.find("\nval=\"")) else { continue };
+        let v = &tag[a + 6..];
+        let Some(b) = v.find('"') else { continue };
+        let v = crate::html::unescape(&v[..b]);
+        if !v.trim().is_empty() {
+            return Some(if WIN { v.replace('/', "\\") } else { v });
+        }
+    }
+    None
+}
+
+/// The folders of the files Rekordbox makes or ships itself, left out of every track list as Traktor's recordings,
+/// loops and own content are (2026-12-21).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RbOwnDirs {
+    /// Its mix recordings: the settings' `RecordSaveDirectory` and ~/Music/rekordbox/Recording, the default.
+    pub recordings: Vec<String>,
+    /// Its sampler: ~/Music/rekordbox/Sampler (its own folder, where the sync copies samples to) and the settings'
+    /// `SamplerSaveDirectory` and `DrumCaptureSaveDirectory` (on a real Rekordbox 7 both Sampler/Capture, inside it).
+    pub samples: Vec<String>,
+    /// The demo tracks it installs: ~/Music/PioneerDJ/Demo Tracks.
+    pub demo: Vec<String>,
+}
+
+impl RbOwnDirs {
+    /// Every folder, for a list that leaves them all out.
+    pub fn all(&self) -> Vec<String> {
+        [&self.recordings[..], &self.samples[..], &self.demo[..]].concat()
+    }
+}
+
+/// Rekordbox's own folders: the defaults, and the ones its settings file names (a missing or unreadable file: the
+/// defaults alone). The defaults stay with a setting, for what was saved there before it changed.
+pub fn rekordbox_own_dirs() -> Result<RbOwnDirs> {
+    let text = match rekordbox_settings_file()? {
+        Some(f) => std::fs::read(&f).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default(),
+        None => String::new(),
+    };
+    rekordbox_own_dirs_in(&pp::path_home(WIN)?, &text)
+}
+
+/// `rekordbox_own_dirs` with this home folder and settings text.
+pub fn rekordbox_own_dirs_in(home: &str, settings: &str) -> Result<RbOwnDirs> {
+    let at = |sub: &str| pp::path_join(home, sub, WIN);
+    let mut o = RbOwnDirs {
+        recordings: vec![at("Music/rekordbox/Recording")?],
+        samples: vec![at("Music/rekordbox/Sampler")?],
+        demo: vec![at("Music/PioneerDJ/Demo Tracks")?],
+    };
+    for (name, rec) in [("RecordSaveDirectory", true), ("SamplerSaveDirectory", false), ("DrumCaptureSaveDirectory", false)] {
+        let to = if rec { &mut o.recordings } else { &mut o.samples };
+        // a folder inside one already there (Sampler/Capture) adds nothing
+        if let Some(v) = rekordbox_setting(settings, name).and_then(|v| path_str(&v, WIN).ok())
+            && !to.iter().any(|d| pp::is_relative_to(&v, d, WIN))
+        {
+            to.push(v);
+        }
+    }
+    Ok(o)
+}
+
 /// `rekordbox.auto_database()`.
 pub fn auto_database() -> Result<Option<String>> {
     for d in default_dirs()? {
@@ -684,6 +769,37 @@ pub fn find_database(file: &Path, db: Option<&str>) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// rekordbox3.settings as a real Rekordbox 7 writes it: one `<VALUE name="…" val="…"/>` a line.
+    const RB_SETTINGS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n<PROPERTIES>\n  <VALUE name=\"ColorType\" val=\"3\"/>\n  \
+        <VALUE name=\"SamplerSaveDirectory\" val=\"/h/Music/rekordbox/Sampler/Capture\"/>\n  \
+        <VALUE name=\"RecordSaveDirectoryOld\" val=\"/old\"/>\n  \
+        <VALUE name=\"RecordSaveDirectory\" val=\"/Volumes/1TB/Rec &amp; Mixes\"/>\n  \
+        <VALUE name=\"DrumCaptureSaveDirectory\" val=\"/Volumes/1TB/Drums\"/>\n</PROPERTIES>\n";
+
+    #[test]
+    fn rekordbox_settings_values() {
+        assert_eq!(rekordbox_setting(RB_SETTINGS, "ColorType").as_deref(), Some("3"));
+        // the name ends at its quote ("…Old" isn't it), escapes undone
+        let rec = rekordbox_setting(RB_SETTINGS, "RecordSaveDirectory").unwrap();
+        assert_eq!(rec, if WIN { "\\Volumes\\1TB\\Rec & Mixes" } else { "/Volumes/1TB/Rec & Mixes" });
+        assert_eq!(rekordbox_setting(RB_SETTINGS, "Missing"), None);
+        assert_eq!(rekordbox_setting("<VALUE name=\"X\" val=\"\"/>", "X"), None);
+    }
+
+    /// Rekordbox's own folders: the defaults, plus the settings' folders; one inside a default (Sampler/Capture) adds
+    /// nothing, and a missing settings file leaves the defaults.
+    #[cfg(not(windows))]
+    #[test]
+    fn rekordbox_own_folders() {
+        let o = rekordbox_own_dirs_in("/h", RB_SETTINGS).unwrap();
+        assert_eq!(o.recordings, ["/h/Music/rekordbox/Recording", "/Volumes/1TB/Rec & Mixes"]);
+        assert_eq!(o.samples, ["/h/Music/rekordbox/Sampler", "/Volumes/1TB/Drums"]);
+        assert_eq!(o.demo, ["/h/Music/PioneerDJ/Demo Tracks"]);
+        let none = rekordbox_own_dirs_in("/h", "").unwrap();
+        assert_eq!((none.recordings.len(), none.samples.len()), (1, 1));
+        assert_eq!(none.all().len(), 3);
+    }
 
     #[test]
     fn fnmatch_takes_a_star_anywhere() {

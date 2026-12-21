@@ -689,7 +689,7 @@ fn stems_made_for_traktor() {
     assert!(moved != tsi);
     std::fs::write(&settings, &moved).unwrap();
     let (code, out, j) = stems_cmd(&lib, &m, &["--make", "--quality", "fast", "--dry-run"]);
-    assert!(code == 0 && num(&j, "tracks") == 0 && num(&j, "in_folders") >= 1 && out.contains("in Traktor's samples or recordings folders"), "{out}");
+    assert!(code == 0 && num(&j, "tracks") == 0 && num(&j, "in_folders") >= 1 && out.contains("among your DJ apps' samples, recordings or demo tracks"), "{out}");
     let f0 = lib.files[0].to_str().unwrap();
     let (code, out, j) = stems_cmd(&lib, &m, &["--make", f0, "--quality", "fast", "--dry-run"]);
     assert!(code == 0 && num(&j, "tracks") == 1 && num(&j, "in_folders") == 0, "{out}");

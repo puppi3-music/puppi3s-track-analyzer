@@ -159,6 +159,16 @@ impl super::Lib {
         library::find::choose_database(&s, Some(db.to_str().unwrap())).unwrap();
     }
 
+    /// Rekordbox's settings file (rekordbox3.settings) in this home, naming these folders (`RecordSaveDirectory`, …).
+    pub fn rb_settings(&self, folders: &[(&str, &Path)]) {
+        let base = if cfg!(windows) { self.home.join("AppData").join("Roaming") } else { self.home.join("Library").join("Application Support") };
+        let dir = base.join("Pioneer").join("rekordbox6");
+        std::fs::create_dir_all(&dir).unwrap();
+        let vals: String = folders.iter().map(|(n, p)| format!("  <VALUE name=\"{n}\" val=\"{}\"/>\n", super::esc(p.to_str().unwrap()))).collect();
+        std::fs::write(dir.join("rekordbox3.settings"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n<PROPERTIES>\n{vals}</PROPERTIES>\n"))
+            .unwrap();
+    }
+
     /// The tests' master.db in `tmp/rekordbox/`, holding the library's tracks.
     pub fn master_db(&self, colours: &[(usize, i64)], bpm: Option<i64>, cues: &[Cue]) -> PathBuf {
         make_master_db(&self.tmp.0.join("rekordbox"), &self.files, colours, bpm, cues)

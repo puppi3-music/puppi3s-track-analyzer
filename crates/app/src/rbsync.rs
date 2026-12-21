@@ -1690,12 +1690,21 @@ pub(super) fn to_undo() -> Result<Vec<String>, Error> {
     Ok(rw::backups(&path, &host::home().join(BACKUPS)).map_err(werr)?.iter().map(|b| b.display().to_string()).collect())
 }
 
+/// Rekordbox's own folders (library::find::rekordbox_own_dirs: its recordings, sampler and demo tracks, from its
+/// settings file and the defaults), which every list of either app's tracks leaves out as it does Traktor's
+/// recordings, loops and own content (2026-12-21).
+pub(super) fn own() -> Result<library::find::RbOwnDirs, Error> {
+    Ok(library::find::rekordbox_own_dirs()?)
+}
+
+/// Rekordbox's sampler folder, where the sync copies samples to (its settings' SamplerSaveDirectory is a folder inside
+/// it, Sampler/Capture, on a real Rekordbox 7: `own` has both).
 pub(super) fn sampler() -> Result<String, Error> {
     // Path.home() / "Music" / "rekordbox" / "Sampler"
     Ok(library::pathpy::path_join(&library::pathpy::path_home(WIN)?, "Music/rekordbox/Sampler", WIN)?)
 }
 
-/// rekordbox.in_sampler(p).
+/// rekordbox.in_sampler(p): whether `p` is in the folder `sampler` (any folder: the scan's sampler ones too).
 pub(super) fn in_sampler(p: &str, sampler: &str) -> bool {
     library::pathpy::is_relative_to(p, sampler, WIN)
 }
@@ -1705,11 +1714,11 @@ pub(super) fn sample_root() -> Result<PathBuf, Error> {
     Ok(PathBuf::from(sampler()?))
 }
 
-/// Where each sample's copy goes (one already in the sampler stays where it is): its file name in `dest`, or
+/// Where each sample's copy goes (one already in one of the sampler's folders, `smp`, stays where it is): its file name in `dest`, or
 /// "name (2).ext", "name (3).ext"… when another sample of this run took that name or a different file has it already
 /// (a copy with the same bytes, from an earlier run, is used again). One name for two samples left the second out:
 /// it found the first one's copy, already in Rekordbox.
-fn sample_copies(files: &[String], smp: &str, dest: &str) -> Result<Vec<(String, String)>, Error> {
+fn sample_copies(files: &[String], smp: &[String], dest: &str) -> Result<Vec<(String, String)>, Error> {
     let same_bytes = |a: &str, b: &Path| -> Result<bool, Error> {
         let (ma, mb) = (std::fs::metadata(a)?, std::fs::metadata(b)?);
         Ok(ma.len() == mb.len() && std::fs::read(a)? == std::fs::read(b)?)
@@ -1717,7 +1726,7 @@ fn sample_copies(files: &[String], smp: &str, dest: &str) -> Result<Vec<(String,
     let mut taken: HashSet<String> = HashSet::new();
     let mut out = vec![];
     for f in files {
-        if in_sampler(f, smp) {
+        if smp.iter().any(|d| in_sampler(f, d)) {
             out.push((f.clone(), f.clone()));
             continue;
         }
@@ -1744,7 +1753,7 @@ fn sample_copies(files: &[String], smp: &str, dest: &str) -> Result<Vec<(String,
 fn add_samples(files: &[String], dry: bool, sub: &str) -> Result<Stats, Error> {
     let smp = sampler()?;
     let dest = crate::sub_path(&smp, sub);
-    let pairs = sample_copies(files, &smp, &dest)?;
+    let pairs = sample_copies(files, &own()?.samples, &dest)?;
     if !dry {
         std::fs::create_dir_all(&dest)?;
         for (a, b) in &pairs {
@@ -2257,8 +2266,8 @@ fn copy_field(dry: bool, src: &Result<Values, String>, genres: bool) -> Result<S
     }
 }
 
-fn copy_tracks(dry: bool, src: &Result<Values, String>) -> Result<Stats, Error> {
-    let (files, _, n_rec) = rb_sorted_out(source(src)?)?;
+fn copy_tracks(nml: Option<&str>, dry: bool, src: &Result<Values, String>) -> Result<Stats, Error> {
+    let (files, _, n_rec) = rb_sorted_out(source(src)?, nml)?;
     let tracks = stem_known(&files)?;
     match sync_tracks(dry, &tracks, false) {
         Ok(mut r) => {
@@ -2273,8 +2282,8 @@ fn copy_tracks(dry: bool, src: &Result<Values, String>) -> Result<Stats, Error> 
     }
 }
 
-fn copy_samples(dry: bool, src: &Result<Values, String>) -> Result<Stats, Error> {
-    let (_, samples, _) = rb_sorted_out(source(src)?)?;
+fn copy_samples(nml: Option<&str>, dry: bool, src: &Result<Values, String>) -> Result<Stats, Error> {
+    let (_, samples, _) = rb_sorted_out(source(src)?, nml)?;
     if samples.is_empty() {
         return tk::exit("Traktor has no samples in its collection");
     }
@@ -2364,7 +2373,7 @@ pub(super) fn copy(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String
     };
     probe(None)?;
     let (res, out_steps, changed, written) = run_steps(steps, dry, |s, pending| match s {
-        "tracks" => copy_tracks(dry, &src),
+        "tracks" => copy_tracks(nml, dry, &src),
         "genres" => copy_field(dry, &src, true),
         "colours" => copy_field(dry, &src, false),
         "cues" => {
@@ -2373,7 +2382,7 @@ pub(super) fn copy(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String
         }
         "grids" => copy_grids(dry, &tkg),
         "playlists" => copy_playlists(dry, &lists, pending),
-        _ => copy_samples(dry, &src),
+        _ => copy_samples(nml, dry, &src),
     });
     sync_finish(ns, dry, true, res, out_steps, changed, &written, "rekordbox")
 }

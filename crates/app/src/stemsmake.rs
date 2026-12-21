@@ -128,11 +128,12 @@ struct Counts {
 
 /// The folders whose tracks get no stems: Traktor's samples (Browser.Dir.Loops) and recordings folders, as the scan
 /// leaves them out (2026-12-20, the user: "we shouldn't make stems for tracks in the samples folder").
-/// Traktor's own recordings and loops go too, wherever they were saved (tk::recording_files).
+/// Traktor's own recordings and loops go too, wherever they were saved (tk::recording_files), and Rekordbox's own files (rbsync::own).
 fn skip_folders(sc: &super::stems::Scan) -> Vec<String> {
     let mut skip = library::find::recording_dirs(&tk::settings(), sc.coll.to_str(), &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])
         .unwrap_or_default();
     skip.extend(tk::recording_files(sc.coll.to_str()));
+    skip.extend(super::rbsync::own().map(|o| o.all()).unwrap_or_default()); // Rekordbox's own files, as the scan
     skip
 }
 
@@ -336,7 +337,7 @@ pub(crate) fn make(ns: &Namespace, dry: bool) -> Result<Json, Error> {
              if c.not_in == 1 { "it" } else { "them" });
     }
     if c.in_folders > 0 {
-        say!("  left out: {} in Traktor's samples or recordings folders (no stems for samples and sets)", plural(c.in_folders, "track", "tracks"));
+        say!("  left out: {} among your DJ apps' samples, recordings or demo tracks (no stems for samples and sets)", plural(c.in_folders, "track", "tracks"));
     }
     if todo.is_empty() {
         say!("Nothing to write.");
