@@ -800,9 +800,6 @@ mod tests {
         assert_eq!(rekordbox_setting("<VALUE name=\"X\" val=\"\"/>", "X"), None);
     }
 
-    /// Rekordbox's own folders: the defaults, plus the settings' folders; one inside a default (Sampler/Capture) adds
-    /// nothing, and a missing settings file leaves the defaults.
-    #[cfg(not(windows))]
     #[test]
     fn rekordbox_version_from_settings() {
         let s = "<PROPERTIES>\n  <VALUE name=\"LaunchedVersion\" val=\"70218\"/>\n</PROPERTIES>\n";
@@ -811,6 +808,9 @@ mod tests {
         assert_eq!(super::rekordbox_version_in("<VALUE name=\"LaunchedVersion\" val=\"x\"/>"), None);
     }
 
+    /// Rekordbox's own folders: the defaults, plus the settings' folders; one inside a default (Sampler/Capture) adds
+    /// nothing, and a missing settings file leaves the defaults.
+    #[cfg(not(windows))]
     #[test]
     fn rekordbox_own_folders() {
         let o = rekordbox_own_dirs_in("/h", RB_SETTINGS).unwrap();
