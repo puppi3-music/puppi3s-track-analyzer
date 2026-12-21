@@ -47,8 +47,11 @@ def main() -> None:
                         miss.append(f"{cmd} {s}")
                 for c in choices or []:
                     forms = [cmd] + [s for s in strings if s.startswith("--")]  # `tempo load` or `--use mine`
-                    # alone or in a list: `--use mine`, `--use starter|both|mine`
-                    if not any(re.search(rf"{re.escape(f)} (?:[\w-]+\\?\|)*{re.escape(str(c))}\b", text) for f in forms):
+                    # alone or in a list: `--use mine`, `--use starter|both|mine`, `--quality best\|best+`,
+                    # or later on the option's line in backticks: "`--format`: `wav16`, `wav24`"
+                    cc = re.escape(str(c))
+                    if not any(re.search(rf"{re.escape(f)} (?:[\w+-]+\\?\|)*{cc}(?![\w+])", text)
+                               or re.search(rf"{re.escape(f)}\b.*?[`|]{cc}(?![\w+])", text) for f in forms):
                         miss.append(f"{cmd} {c}")
         print(f"\n{d}: {len(miss)}")
         for m in miss:
