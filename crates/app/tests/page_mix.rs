@@ -154,7 +154,7 @@ fn the_list_has_each_mixs_strip() {
     let logs = lib.tmp.0.join("logs");
     std::fs::create_dir_all(&logs).unwrap();
     lib.scan();
-    let con = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let con = open_db(lib.data.join("collection.db"));
     let paths: Vec<String> = con.prepare("SELECT path FROM tracks ORDER BY path LIMIT 2").unwrap()
         .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     assert_eq!(paths.len(), 2);

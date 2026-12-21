@@ -47,7 +47,7 @@ fn a_view_that_isnt_there_is_refused_and_not_made() {
 fn numbers_that_arent_any_are_bad_input() {
     let lib = library();
     lib.scan();
-    rusqlite::Connection::open(lib.data.join("collection.db")).unwrap()
+    open_db(lib.data.join("collection.db"))
         .execute("UPDATE tracks SET traktor_bpm = 126, traktor_camelot = '8A'", []).unwrap(); // what suggestions need
     let web = lib.web();
     let path = qs(&lib.files[0].display().to_string());

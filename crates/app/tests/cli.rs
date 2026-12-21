@@ -131,7 +131,7 @@ fn scan_checks_grids_once_they_have_been_checked() {
     let lib = library();
     with_autogrid(&lib);
     let path = lib.files[0].to_str().unwrap();
-    let cache = || rusqlite::Connection::open(lib.data.join("cache.db")).unwrap();
+    let cache = || open_db(lib.data.join("cache.db"));
     let bars = || cache().query_row("SELECT COUNT(*) FROM bars WHERE path=?", [path], |r| r.get::<_, i64>(0)).unwrap_or(0);
     let scan = |extra: &[&str]| {
         let mut a = vec!["scan", lib.music.to_str().unwrap(), "--workers", "1", "--nml", lib.nml.to_str().unwrap(), "--rescan"];

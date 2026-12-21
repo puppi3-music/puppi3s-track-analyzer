@@ -8,7 +8,7 @@ fn scanned() -> Lib {
     let lib = library();
     lib.scan();
     lib.cli(&["tag", "--multi"]);
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("UPDATE tracks SET hype = 9", []).unwrap();
     lib
 }

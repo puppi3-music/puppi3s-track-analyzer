@@ -16,7 +16,7 @@ fn scanned() -> Lib {
     let lib = library();
     lib.scan();
     lib.cli(&["tag", "--multi"]);
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("UPDATE tracks SET hype = 9", []).unwrap();
     lib
 }
@@ -447,7 +447,7 @@ fn saved_samples(lib: &Lib, folder: &Path) -> Vec<PathBuf> {
     for f in &files {
         write_wav(f);
     }
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("CREATE TABLE IF NOT EXISTS saved_sample (file TEXT PRIMARY KEY, src_name TEXT, start REAL, len REAL)", [])
         .unwrap();
     for f in files.iter().chain([&folder.join("Gone.wav")]) {
@@ -458,7 +458,7 @@ fn saved_samples(lib: &Lib, folder: &Path) -> Vec<PathBuf> {
 }
 
 fn sample_rows(lib: &Lib) -> Vec<String> {
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     let mut q = c.prepare("SELECT file FROM saved_sample ORDER BY file").unwrap();
     q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
 }
@@ -902,7 +902,7 @@ fn colours_and_cues_are_written_together() {
     assert!(std::fs::read(&lib.nml).unwrap() == before);
 
     // a whole sync writes the colour picked, not the one the model would give a track without one
-    rusqlite::Connection::open(lib.data.join("collection.db")).unwrap().execute("UPDATE tracks SET color='Red', color_confidence=1", []).unwrap();
+    open_db(lib.data.join("collection.db")).execute("UPDATE tracks SET color='Red', color_confidence=1", []).unwrap();
     assert_eq!(pick(), 200);
     let prev = sync(&lib, &["--dry-run"]);
     assert_eq!((n(step(&prev, "colours"), "colours_changed"), n(step(&prev, "genres"), "colours_set")), (1, 2), "{}", store::pyjson::dumps(&prev));
@@ -915,7 +915,7 @@ fn colours_and_cues_are_written_together() {
 /// the files' tags stay as they are.
 fn genre_picks(lib: &Lib, genre_in_app: &dyn Fn(&Path) -> String) {
     let (picked, other) = (&lib.files[0], &lib.files[1]);
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     let want: String = c.query_row("SELECT genre FROM tracks WHERE path=?", [picked.to_str().unwrap()], |r| r.get(0)).unwrap();
     drop(c);
     assert!(!want.is_empty());
@@ -1164,7 +1164,7 @@ fn samples_rekordbox_with_one_name() {
     let mut b = std::fs::read(&twin).unwrap();
     b.extend([1, 2]); // other bytes
     std::fs::write(&twin, b).unwrap();
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("INSERT INTO saved_sample (file, src_name, start, len) VALUES (?1, 'y.flac', 1.0, 2.0)", [twin.to_str().unwrap()]).unwrap();
     let out = sync(&lib, &["--only", "samples"]);
     assert_eq!(n(step(&out, "samples"), "added"), 3, "{}", store::pyjson::dumps(&out));
@@ -1269,7 +1269,7 @@ fn smartlists_follow_the_tags(lib: &Lib, path: &Path, lists: &dyn Fn() -> Vec<St
     std::fs::rename(&away, &f[1]).unwrap();
     assert_eq!(lists(), ["House", "Techno"]);
 
-    let c = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let c = open_db(lib.data.join("collection.db"));
     c.execute("UPDATE tracks SET genre = 'Hard Trance', genre_2 = NULL, genre_3 = NULL, my_genre = NULL", []).unwrap();
     drop(c);
     let picked = Json::List(vec![Json::Str(f[2].to_str().unwrap().into())]);

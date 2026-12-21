@@ -76,7 +76,7 @@ fn only_a_changed_sound_is_analysed_again() {
     let size = c.metadata().unwrap().len();
     lib.files.iter().for_each(|f| date(f, 0));
     lib.scan();
-    let mark = || rusqlite::Connection::open(lib.data.join("collection.db")).unwrap()
+    let mark = || open_db(lib.data.join("collection.db"))
         .execute_batch("UPDATE tracks SET genre = 'Kept'").unwrap(); // an analysis would put the stand-in's back
     mark();
     cache_put(&lib.data, a, &[0.5; 4]);
@@ -94,7 +94,7 @@ fn only_a_changed_sound_is_analysed_again() {
     assert_ne!(r[&name(c)].0, "Kept");
     assert_eq!(r[&name(b)].1.as_deref(), Some("Another title"));
     assert!(r.values().all(|x| x.2), "{r:?}");
-    let keys: Vec<String> = rusqlite::Connection::open(lib.data.join("cache.db")).unwrap().prepare("SELECT k FROM emb").unwrap()
+    let keys: Vec<String> = open_db(lib.data.join("cache.db")).prepare("SELECT k FROM emb").unwrap()
         .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     assert_eq!(keys, [store::cache_key(a.to_str().unwrap(), CACHE_VERSION).unwrap()]);
     // nothing left to do, and the changed one's new sound is what counts from now on
@@ -111,7 +111,7 @@ fn only_a_changed_sound_is_analysed_again() {
 fn a_track_without_a_fingerprint_gets_one() {
     let lib = library();
     let [a, b, _] = &lib.files[..3] else { panic!() };
-    let sql = |s: &str| rusqlite::Connection::open(lib.data.join("collection.db")).unwrap().execute_batch(s).unwrap();
+    let sql = |s: &str| open_db(lib.data.join("collection.db")).execute_batch(s).unwrap();
     let analysed = |out: &Out, n: usize| assert!(if n == 0 { !out.out.contains("this_run") } else { out.out.contains(&format!("\"analyzed\": {n}")) },
                                                  "{n}: {}\n{}", out.out, out.err);
     lib.scan();
@@ -168,7 +168,7 @@ fn a_replaced_files_cached_analysis_is_dropped() {
     write_flac(c, 550.0, 3.0);
     date(c, 3);
     let key = store::cache_key(c.to_str().unwrap(), CACHE_VERSION).unwrap();
-    rusqlite::Connection::open(lib.data.join("cache.db")).unwrap()
+    open_db(lib.data.join("cache.db"))
         .execute_batch(&format!("UPDATE emb SET k='{key}' WHERE path='{0}'; UPDATE deep SET k='{key}' WHERE path='{0}'", c.to_str().unwrap()))
         .unwrap(); // as regenre leaves it
     let out = lib.scan();
@@ -190,7 +190,7 @@ fn a_tempo_view_sees_a_replaced_file() {
         let view = lib.data.join("at-145");
         let scan = || lib.cli(&["tempo", "scan", "--bpm", "145", "--workers", "1"]);
         scan();
-        let vdb = rusqlite::Connection::open(view.join("collection.db")).unwrap();
+        let vdb = open_db(view.join("collection.db"));
         let src = |f: &std::path::Path| vdb.query_row("SELECT source_bpm FROM tracks WHERE path=?1", [f.to_str().unwrap()],
                                                       |r| r.get::<_, f64>(0)).unwrap();
         let version = format!("{CACHE_VERSION}|tempo-145|r2c6cf-rms"); // colors.rs view_version
@@ -200,7 +200,7 @@ fn a_tempo_view_sees_a_replaced_file() {
         if old_view {
             // the normal scan's fingerprints, from before the view, are what there is to go by
             vdb.execute_batch("DROP TABLE audio_print").unwrap();
-            rusqlite::Connection::open(lib.data.join("collection.db")).unwrap()
+            open_db(lib.data.join("collection.db"))
                 .execute_batch("UPDATE tracks SET scanned_at = '2025-01-01 00:00'; UPDATE audio_print SET scanned_at = '2025-01-01 00:00'").unwrap();
         }
         date(a, 1);
@@ -273,7 +273,7 @@ fn a_scan_error_stops_the_workers_at_once() {
         }
     });
     assert!(wait_for(60, || err.lock().unwrap().contains("Using 2 workers")), "{}", err.lock().unwrap());
-    let lock = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let lock = open_db(lib.data.join("collection.db"));
     lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
     let st = child.wait().unwrap();
     let took = start.elapsed();
@@ -396,7 +396,7 @@ fn first_scan_scores_hype() {
     let lib = library();
     let asked = |o: &Out| o.err.contains("(hype not scored: Need at least 20 scanned tracks");
     let set = |lib: &Lib, v: Option<i64>| {
-        let con = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+        let con = open_db(lib.data.join("collection.db"));
         con.execute("UPDATE tracks SET hype = ?1", [v]).unwrap();
     };
     assert!(asked(&lib.scan()));
@@ -410,7 +410,7 @@ fn first_scan_scores_hype() {
 /// collection.set_manual(path, "genre", value): the hand value in `manual`, the columns it replaced kept in `was`,
 /// without holding it (`edit --genre` holds it too, and the writers then leave the track alone).
 fn set_manual_genre(lib: &Lib, path: &std::path::Path, value: &str) {
-    let con = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+    let con = open_db(lib.data.join("collection.db"));
     let p = path.to_str().unwrap();
     con.execute("CREATE TABLE IF NOT EXISTS manual (path TEXT, field TEXT, value TEXT, was TEXT, at TEXT, \
                  PRIMARY KEY (path, field))", []).unwrap();
@@ -432,7 +432,7 @@ fn switch_between_tempo_views_and_back() {
     let first = lib.files[0].to_str().unwrap();
     for (b, genre) in [("145", "Techno"), ("165", "Trance")] {
         lib.cli(&["tempo", "scan", "--bpm", b, "--workers", "1"]);
-        let c = rusqlite::Connection::open(lib.data.join(format!("at-{b}")).join("collection.db")).unwrap();
+        let c = open_db(lib.data.join(format!("at-{b}")).join("collection.db"));
         c.execute("UPDATE tracks SET genre = NULL, genre_2 = NULL, genre_3 = NULL, hype = NULL, color_position = 2.0, \
                    native_color_position = 2.0", []).unwrap();
         assert_eq!(c.execute("UPDATE tracks SET genre = ?1, hype = 9 WHERE path = ?2", [genre, first]).unwrap(), 1);
@@ -491,7 +491,7 @@ fn switch_between_tempo_views_and_back() {
         let t = read();
         ["Peak", "Peak @145", "Peak @165"].into_iter().filter(|n| t.contains(&format!("NAME=\"{n}\""))).collect::<Vec<_>>()
     };
-    rusqlite::Connection::open(lib.data.join("collection.db")).unwrap().execute("UPDATE tracks SET hype = 9", []).unwrap();
+    open_db(lib.data.join("collection.db")).execute("UPDATE tracks SET hype = 9", []).unwrap();
     let normal = || {
         let t = read();
         let i = t.find("<NODE TYPE=\"PLAYLIST\" NAME=\"Peak\">").unwrap();
@@ -593,7 +593,7 @@ fn unplugged_drive_keeps_its_tracks() {
     let deleted = lib.music.parent().unwrap().join("elsewhere").join("deleted.flac"); // outside the scanned folder
     let deleted = deleted.to_str().unwrap().to_string();
     {
-        let con = rusqlite::Connection::open(lib.data.join("collection.db")).unwrap();
+        let con = open_db(lib.data.join("collection.db"));
         for p in [&unplugged, &deleted] {
             con.execute("INSERT INTO tracks (path, type) VALUES (?1, 'track')", [p]).unwrap();
         }

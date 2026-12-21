@@ -805,8 +805,17 @@ pub struct Sqlite(pub rusqlite::Connection);
 
 impl Sqlite {
     pub fn open(path: &Path) -> Sqlite {
-        Sqlite(rusqlite::Connection::open(path).unwrap())
+        Sqlite(open_db(path))
     }
+}
+
+/// A test's own connection to one of the app's SQLite files. Writes skip the wait for the disk
+/// (`synchronous=OFF`, this connection only): on Windows CI each commit's flush took tens of milliseconds,
+/// and the tests that fill a table row by row spent a minute on it. The app's own connections are unchanged.
+pub fn open_db(path: impl AsRef<Path>) -> rusqlite::Connection {
+    let c = rusqlite::Connection::open(path).unwrap();
+    c.execute_batch("PRAGMA synchronous=OFF").unwrap();
+    c
 }
 
 fn sql_value(v: rusqlite::types::ValueRef<'_>) -> store::Value {
@@ -875,7 +884,7 @@ pub fn cache_put(data: &Path, path: &Path, emb: &[f32]) {
 
 /// The rows cache.db has for a file: (emb, deep).
 pub fn cache_rows(data: &Path, path: &Path) -> (i64, i64) {
-    let c = rusqlite::Connection::open(data.join("cache.db")).unwrap();
+    let c = open_db(data.join("cache.db"));
     let n = |t: &str| c.query_row(&format!("SELECT COUNT(*) FROM {t} WHERE path=?1"), [path.to_str().unwrap()], |r| r.get(0)).unwrap();
     (n("emb"), n("deep"))
 }
