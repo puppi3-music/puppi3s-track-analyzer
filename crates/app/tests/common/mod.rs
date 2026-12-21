@@ -14,7 +14,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub use store::pyjson::Json;
@@ -41,12 +41,17 @@ pub fn app() -> PathBuf {
 }
 
 /// The stand-in Traktor is a real process every test can see: while a test runs one (`alone`), no other test runs,
-/// or its write would be refused with "Traktor is running". Cargo runs the test binaries one at a time.
-static ONE_TRAKTOR: RwLock<()> = RwLock::new(());
+/// or its write would be refused with "Traktor is running". A lock on a file in the temp folder, so it holds between
+/// test binaries run side by side and between processes (cargo-nextest runs each test in its own), as well as
+/// between one binary's threads; released when the file closes.
+struct Guard(#[allow(dead_code)] std::fs::File);
 
-enum Guard {
-    Shared(RwLockReadGuard<'static, ()>),
-    Alone(RwLockWriteGuard<'static, ()>),
+fn one_traktor(alone: bool) -> Guard {
+    let path = std::env::temp_dir().join("djta-tests-one-traktor.lock");
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    if alone { f.lock() } else { f.lock_shared() }.unwrap_or_else(|e| panic!("locking {}: {e}", path.display()));
+    Guard(f)
 }
 
 static N: AtomicUsize = AtomicUsize::new(0);
@@ -102,12 +107,17 @@ pub struct Lib {
 
 /// The made-up library, for a test that doesn't run the stand-in Traktor.
 pub fn library() -> Lib {
-    build(Guard::Shared(ONE_TRAKTOR.read().unwrap_or_else(|e| e.into_inner())))
+    build(one_traktor(false))
 }
 
 /// The made-up library for a test that starts the stand-in Traktor: no other test runs meanwhile.
 pub fn library_alone() -> Lib {
-    build(Guard::Alone(ONE_TRAKTOR.write().unwrap_or_else(|e| e.into_inner())))
+    // under cargo-nextest, such a test runs on its own (.config/nextest.toml's group "alone")
+    if std::env::var_os("NEXTEST_RUN_ID").is_some() {
+        assert_eq!(std::env::var("NEXTEST_TEST_GROUP").as_deref(), Ok("alone"),
+                   "a test that runs the stand-in Traktor goes in .config/nextest.toml's group \"alone\"");
+    }
+    build(one_traktor(true))
 }
 
 fn build(guard: Guard) -> Lib {
@@ -243,6 +253,13 @@ impl Lib {
                     break;
                 }
                 if w.answers() && w.ended().is_none() {
+                    // another test's page can hold the port meanwhile (nextest runs each test in its own process, so
+                    // free_port can hand two of them the same one): its answer is taken for ours, then that test's
+                    // library is read (2026-12-20, names on CI's Ubuntu). Its data folder isn't ours: try another port
+                    if w.someone_elses(&self.data) {
+                        ended.push(format!("port {} answered for another test's page", w.port));
+                        break;
+                    }
                     return w;
                 }
                 assert!(t.elapsed() < Duration::from_secs(30), "the page didn't answer in 30 s{}", w.said());
@@ -424,6 +441,26 @@ impl Web {
 
     /// Whether the port answers HTTP (any status). A connection that reached no page reads no status line: on Linux
     /// one to a free local port can even reach itself and read back its own request.
+    /// Whether the page on this port is another test's: its data folder (/api/libraries' `home`) isn't `data`. A page
+    /// that doesn't say (an error, no answer) counts as ours, as before.
+    fn someone_elses(&self, data: &Path) -> bool {
+        let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", self.port)) else {
+            return false;
+        };
+        let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
+        let req = format!("GET /api/libraries HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", self.port);
+        let mut text = String::new();
+        if s.write_all(req.as_bytes()).is_err() || s.read_to_string(&mut text).is_err() || !text.starts_with("HTTP/1.1 200") {
+            return false;
+        }
+        let Some(home) = text.split_once("\r\n\r\n").and_then(|(_, b)| store::pyjson::loads(b).ok())
+            .and_then(|j| match get(&j, "home") { Some(Json::Str(h)) => Some(h.clone()), _ => None }) else {
+            return false;
+        };
+        let same = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        same(Path::new(&home)) != same(data)
+    }
+
     fn answers(&self) -> bool {
         let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", self.port)) else {
             return false;
