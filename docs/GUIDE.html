@@ -261,7 +261,7 @@
     <li>its samples</li>
     <li>into Rekordbox only: Traktor's beat grids, if you tick them</li>
   </ul>
-  <p>Recordings are never copied. <b>Undo copy…</b> takes back the copy alone.</p>
+  <p>Recordings are never copied. <b>Undo the last copy…</b> takes back the copy alone.</p>
 </div></details>
 </div>
 
@@ -904,11 +904,11 @@
 <thead><tr><th>If you…</th><th>Undo in the page</th><th>From a terminal</th><th>Notes</th></tr></thead>
 <tbody>
 <tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo the last change…</b> in Setup's Backups heading</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
-<tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Upkeep)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes, genres and keys you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
+<tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo the last sync…</b> / <b>Undo the last copy…</b> (Upkeep)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes, genres and keys you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
 <tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from the data folder's <code>rekordbox-backups/</code>. Loading a tempo view and switching back aren't undone this way: see the tempo view row.</td></tr>
 <tr><td>Wrote hype into Comment</td><td><b>Take it out…</b> (Upkeep)</td><td><code>hype --traktor --remove</code></td><td>Takes only the Hype part out of Comment; your own text stays.</td></tr>
 <tr><td>Changed one track with <b>✎ Edit</b></td><td><b>Undo</b> under the track, right after saving</td><td><code>edit "&lt;track&gt;" --clear colour</code> (or <code>genre</code>, <code>hype</code>, <code>bpm</code>), or <code>traktor --undo</code></td><td>The DJ app must be closed. A backup is made first; <code>--clear</code> goes back to the analysis, <code>traktor --undo</code> to the backup.</td></tr>
-<tr><td>Wrote a set or crates as playlists in a terminal</td><td>(terminal only; crates from <b>Sync everything</b> go with <b>Undo sync…</b>)</td><td><code>set --remove "&lt;name&gt;"</code> / <code>crates --remove</code></td><td>The DJ app must be closed. Takes out only those playlists, so it works while a tempo view is loaded too; the folder goes when it's empty. In Traktor, <code>traktor --undo</code> doesn't undo these.</td></tr>
+<tr><td>Wrote a set or crates as playlists in a terminal</td><td>(terminal only; crates from <b>Sync everything</b> go with <b>Undo the last sync…</b>)</td><td><code>set --remove "&lt;name&gt;"</code> / <code>crates --remove</code></td><td>The DJ app must be closed. Takes out only those playlists, so it works while a tempo view is loaded too; the folder goes when it's empty. In Traktor, <code>traktor --undo</code> doesn't undo these.</td></tr>
 <tr><td>Loaded a tempo view</td><td><b>Switch Traktor back to normal…</b> (Tempo view tab); after a switch from another view, its <b>Undo…</b> goes back to that view (<code>tempo load --previous</code>)</td><td><code>tempo native</code> (add <code>--lexicon</code> for Lexicon)</td><td>Puts back your genres, colours, Comment and genre Smartlists; everything else Traktor saved meanwhile stays. In Lexicon: genre, colour, comment and Energy where they still hold the view's value. Last resort for Lexicon: the copies in <code>lexicon-backups/</code>.</td></tr>
 <tr><td>Wrote genre tags into your files</td><td><b>Put original tags back…</b> (Upkeep)</td><td><code>untag</code></td><td>Restores the genre/BPM/key tags each file had before its first change.</td></tr>
 </tbody></table></div>
@@ -946,7 +946,7 @@
 <tr><td><code>lexicon-backups/</code></td><td>A copy of Lexicon's library taken before every <code>tempo load --lexicon</code> / <code>native --lexicon</code> (newest 10). Last resort: quit Lexicon, copy one over <code>~/Library/Application Support/lexicon/main.db</code> (Windows: <code>%APPDATA%\lexicon\main.db</code>), delete <code>main.db-wal</code> and <code>main.db-shm</code></td></tr>
 <tr><td><code>tempo-loaded-lexicon.json</code></td><td>Only while a tempo view is loaded in Lexicon: your Lexicon values, for <code>tempo native --lexicon</code>. Don't delete it</td></tr>
 <tr><td><code>rekordbox-backups/</code></td><td>Copies of Rekordbox's library (and the analysis files a grid fix changed) taken before every write, for Undo</td></tr>
-<tr><td><code>sync-last.json</code>, <code>copy-last.json</code></td><td>What the last sync or copy wrote, for <b>Undo sync…</b> / <b>Undo copy…</b></td></tr>
+<tr><td><code>sync-last.json</code>, <code>copy-last.json</code></td><td>What the last sync or copy wrote, for <b>Undo the last sync…</b> / <b>Undo the last copy…</b></td></tr>
 <tr><td><code>cues-last-written.json</code>, <code>grids-last-written.json</code></td><td>The approvals the last cue and grid writes used (a sync's too), so undoing them brings the approvals back</td></tr>
 <tr><td><code>genres-last-written.json</code></td><td>The genres you had accepted before the last syncs wrote them, so undoing one marks them again</td></tr>
 <tr><td><code>app-backups/</code>, <code>updates/</code></td><td>The app's previous version and the downloaded update, for <b>Update now…</b> and <b>Go back to …</b></td></tr>
