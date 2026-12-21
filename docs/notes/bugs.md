@@ -906,3 +906,7 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   and `style_step` stopped with "ValueError: MAEST classes and scores differ in length", so the track got no result at all. Cached scores
   whose classes can't be read now leave the genre to EffNet, as with MAEST off (a log line says so; `genre_basis.maest` says why), and the
   cache keeps them. No unit test (it needs the models): checked on the binary with a copy of the cache and MAEST's graph left out.
+- **The sync's Stems step failed on a Traktor collection where its playlist was empty (fixed 2026-12-20, 2.1 only)**: Traktor saves a
+  playlist with no tracks as `<PLAYLIST ENTRIES="0" … />`, and `tracks::into_playlist` only knew `</PLAYLIST>`: "the playlist Track
+  Analyzer stems has no </PLAYLIST>" on every run. It's opened for the new keys; with none, nothing changes. Found by audit-sync's
+  `stems` check on the real collection. Test: tracks.rs `the_stems_playlist_saved_empty_by_traktor`.

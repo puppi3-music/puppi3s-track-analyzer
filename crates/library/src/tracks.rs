@@ -310,12 +310,19 @@ pub fn into_playlist(t: &str, name: &str, keys: &[String], seed: &str) -> Result
         }
     }
     let n = has.len() + new.len();
-    let Some(close) = node.rfind("</PLAYLIST>") else {
-        return Err(Error::Unsupported(format!("the playlist {name} has no </PLAYLIST>")));
-    };
     let entries: String = new.iter().map(|k| format!("<ENTRY><PRIMARYKEY TYPE=\"TRACK\" KEY=\"{}\"></PRIMARYKEY>\n</ENTRY>\n", esc(k))).collect();
     let tag = crate::traktor::set_attr(&node[pa..pb], "ENTRIES", &n.to_string())?;
-    let node2 = format!("{}{tag}{}{entries}{}", &node[..pa], &node[pb..close], &node[close..]);
+    let node2 = match node.rfind("</PLAYLIST>") {
+        Some(close) => format!("{}{tag}{}{entries}{}", &node[..pa], &node[pb..close], &node[close..]),
+        // Traktor saves a playlist with no tracks as `<PLAYLIST ENTRIES="0" … />`: opened for the new ones
+        None if tag.ends_with("/>") => {
+            if new.is_empty() {
+                return Ok((t.to_string(), Some(has.len()), n));
+            }
+            format!("{}{}>\n{entries}</PLAYLIST>{}", &node[..pa], tag[..tag.len() - 2].trim_end(), &node[pb..])
+        }
+        None => return Err(Error::Unsupported(format!("the playlist {name} has no </PLAYLIST>"))),
+    };
     Ok((format!("{}{node2}{}", &t[..i], &t[end..]), Some(has.len()), n))
 }
 
@@ -406,5 +413,19 @@ mod tests {
         assert_eq!(t2.matches("PRIMARYKEY TYPE").count(), 3, "{t2}");
         assert!(t2.contains("KEY=\"HD/:d.wav\"></PRIMARYKEY>\n</ENTRY>\n</PLAYLIST>"), "{t2}");
         assert!(crate::write::check_xml(&t2).is_ok());
+    }
+
+    /// Emptied in Traktor, the playlist is saved self-closing: the sync's Stems step failed with "has no </PLAYLIST>"
+    /// on every run. It's opened for the new keys; with none to add, nothing changes.
+    #[test]
+    fn the_stems_playlist_saved_empty_by_traktor() {
+        let nml = "<NML><COLLECTION ENTRIES=\"0\"></COLLECTION>\n<PLAYLISTS><NODE TYPE=\"FOLDER\" NAME=\"$ROOT\"><SUBNODES COUNT=\"1\">\n\
+            <NODE TYPE=\"PLAYLIST\" NAME=\"Track Analyzer stems\">\n<PLAYLIST ENTRIES=\"0\" TYPE=\"LIST\" UUID=\"7295\"/>\n</NODE>\n\
+            </SUBNODES></NODE></PLAYLISTS></NML>";
+        let (t, was, now) = into_playlist(nml, "Track Analyzer stems", &["HD/:c.wav".to_string()], "stems").unwrap();
+        assert_eq!((was, now), (Some(0), 1));
+        assert!(t.contains("<PLAYLIST ENTRIES=\"1\" TYPE=\"LIST\" UUID=\"7295\">\n<ENTRY><PRIMARYKEY TYPE=\"TRACK\" KEY=\"HD/:c.wav\"></PRIMARYKEY>\n</ENTRY>\n</PLAYLIST>\n</NODE>"), "{t}");
+        assert!(crate::write::check_xml(&t).is_ok());
+        assert_eq!(into_playlist(nml, "Track Analyzer stems", &[], "stems").unwrap(), (nml.to_string(), Some(0), 0));
     }
 }
