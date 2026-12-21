@@ -1,0 +1,54 @@
+# Stage 15-10's gate on Linux and Windows, and on macOS when asked (docs/RUST.md): v1.5.0's release zip and its real launcher update to this
+# commit's build through 1.5's own page (the update job, the restart into the new version: on Windows the 1.x .bat's
+# `goto :run` lands in 2.0's .bat), then a 1.x clone of main pulls it and the app moves to the top. Made-up data and
+# no Traktor here; the full gate (a copy of real data, the scans, the cue model) runs on a Mac:
+# python3 scripts/gate_1x_update.py. Runs on a push to rust-rewrite that changes the gate itself (Linux and Windows),
+# or by hand: gh workflow run gate-1x.yml --ref <branch> [-f macos=true] (GitHub dispatches only a workflow it knows:
+# one on the default branch or one that has run once from a push). macOS is off unless asked: its arm64 runners can
+# queue for long, and a Mac runs the full gate locally.
+name: gate-1x
+
+on:
+  push:
+    branches: [rust-rewrite]
+    paths: [".github/workflows/gate-1x.yml", "scripts/gate_1x_update.py"]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also on macOS arm64 (made-up data; its runners can queue for long)
+        type: boolean
+        default: false
+
+jobs:
+  app:
+    uses: ./.github/workflows/app.yml
+    with:  # macOS only when asked (a push has no inputs: Linux and Windows)
+      systems: ${{ inputs.macos && '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' }}
+
+  gate:
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.macos && '[{"os":"macos-latest","name":"macos-arm64","py":"python3"},{"os":"ubuntu-24.04","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the clone part starts from origin/main
+      - uses: astral-sh/setup-uv@v6  # 1.5's launcher and packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: target/app-dist
+      - name: The gate
+        shell: bash
+        run: ${{ matrix.py }} -u scripts/gate_1x_update.py --made-up-data --no-build --work "$RUNNER_TEMP/gate"
+      - name: Its logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-1x-${{ matrix.name }}
+          path: ${{ runner.temp }}/gate/*.log
+          if-no-files-found: ignore

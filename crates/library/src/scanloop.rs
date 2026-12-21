@@ -1,0 +1,965 @@
+//! collection.py's scan loop (docs/RUST.md stage 13-4): `scan` from the file list to the summary, `load_traktor_info`'s
+//! values, `regenre`, `refresh_my_genres`' writes, `my_genres_preview`, `_migrate_genre_switch` and `main_scan`'s
+//! `--write-tags` check. What still needs Python is a hook: the worker pool and its `analyze_file` (process spawning
+//! stays Python's until the Rust shell, stage 14), the DJ app's track list, `prune_cache`, `hype.compute`, `log`,
+//! the genre and own-genre models. A hook's exception comes back as [`Error::Raised`], its own type kept (a
+//! KeyboardInterrupt stops the loop as Python's `except KeyboardInterrupt` does). `Error::Unsupported` is returned
+//! only before anything is written: Python's code runs then.
+
+use crate::colledit::{self, py_eq, truthy, Ctx, Row};
+use crate::collection::{self as c, under};
+use crate::cues::fixed;
+use crate::mixes::fmt_time;
+use crate::pathpy;
+use crate::py;
+use crate::traktor::{Error, Result};
+use std::collections::{HashMap, HashSet};
+use store::pyjson::{float_repr, Json};
+use store::{Sql, Value};
+
+const WIN: bool = cfg!(windows);
+const MAC: bool = cfg!(target_os = "macos");
+
+fn q(sql: &mut dyn Sql, s: &str, p: &[Value]) -> Result<Vec<Vec<Value>>> {
+    sql.query(s, p).map_err(Error::Raised)
+}
+
+fn x(sql: &mut dyn Sql, s: &str, p: &[Value]) -> Result<()> {
+    sql.execute(s, p).map_err(Error::Raised)
+}
+
+fn commit(sql: &mut dyn Sql) -> Result<()> {
+    sql.commit().map_err(Error::Raised)
+}
+
+fn unsup<T>(m: &str) -> Result<T> {
+    Err(Error::Unsupported(m.into()))
+}
+
+fn t(s: &str) -> Value {
+    Value::Text(s.to_owned())
+}
+
+/// `str(v)` / `format(v, "")` of a column value.
+pub fn pystr(v: &Value) -> String {
+    match v {
+        Value::Null => "None".into(),
+        Value::Int(i) => i.to_string(),
+        Value::Real(f) => float_repr(*f),
+        Value::Text(s) => s.clone(),
+        Value::Blob(b) => format!("b{:?}", String::from_utf8_lossy(b)), // never in a row the bindings hand over
+    }
+}
+
+/// `f"{s:>w}"` / `f"{s:w}"` (left), by characters.
+fn pad(s: &str, w: usize, right: bool) -> String {
+    let n = s.chars().count();
+    if n >= w {
+        return s.to_owned();
+    }
+    let fill = " ".repeat(w - n);
+    if right { format!("{fill}{s}") } else { format!("{s}{fill}") }
+}
+
+fn chars(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// `time.time()`.
+pub fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// Python's `round(x, 1)`.
+fn round1(x: f64) -> f64 {
+    format!("{x:.1}").parse().unwrap_or(x)
+}
+
+fn texts(rows: Vec<Vec<Value>>) -> Vec<String> {
+    rows.into_iter().filter_map(|mut r| match r.swap_remove(0) {
+        Value::Text(s) => Some(s),
+        _ => None,
+    }).collect()
+}
+
+/// known_all: every path in the table (only text ones: a path is always text).
+fn known_all(sql: &mut dyn Sql) -> Result<Vec<String>> {
+    Ok(texts(q(sql, "SELECT path FROM tracks", &[])?))
+}
+
+fn delete_paths(sql: &mut dyn Sql, paths: &[String]) -> Result<()> {
+    for p in paths {
+        x(sql, "DELETE FROM tracks WHERE path = ?", &[t(p)])?;
+    }
+    commit(sql)
+}
+
+/// load_traktor_info's (path, BPM, Camelot).
+pub type TkInfo = Vec<(String, Value, Value)>;
+
+/// What the pool hands back next.
+pub enum Next {
+    End,
+    /// A row whose values all crossed (null, int, float or text, `path` text).
+    Row(Row),
+    /// A row that couldn't cross: Python's own loop body ran it (`_scan_step`); whether it counts as an error.
+    Done(bool),
+}
+
+/// What reading the files' sounds needs (`ScanHooks`, and a tempo view's scan).
+pub trait Sounds {
+    fn log(&mut self, m: &str) -> Result<()>;
+    /// Each file's audio fingerprint (its sound alone: not its tags, cover or date), None where it can't be read.
+    fn prints(&mut self, paths: &[String]) -> Result<Vec<Option<String>>>;
+}
+
+/// The Python parts of a scan.
+pub trait ScanHooks: Sounds {
+    /// How far the scan is, as numbers: tracks done, how many in all, the seconds left (docs/UX.md B7).
+    fn progress(&mut self, _done: usize, _total: usize, _left: f64) {}
+    /// library.dj_app_tracks: (apps, files on disk as str, listed but missing, the apps that are here but couldn't be
+    /// read: while one is, which tracks it holds isn't known).
+    fn dj_tracks(&mut self) -> Result<(Vec<String>, Vec<String>, i64, Vec<String>)>;
+    /// traktor.recording_dirs.
+    fn recording_dirs(&mut self) -> Result<Vec<String>>;
+    /// load_traktor_info: its (path, bpm, camelot) and whether every entry crossed (if not, `store_py` stores it).
+    fn traktor_info(&mut self) -> Result<(TkInfo, bool)>;
+    /// store_traktor_info (Python's), for a dict that didn't cross whole.
+    fn store_py(&mut self) -> Result<()>;
+    fn prune(&mut self) -> Result<i64>;
+    /// Drops the cached analysis of files whose sound changed: nothing may recover it for the new sound (store::recover_key).
+    fn forget(&mut self, paths: &[String]) -> Result<()>;
+    /// The pool (or `map` for one worker) over `jobs`.
+    fn start(&mut self, jobs: &[(String, Value)], workers: usize) -> Result<()>;
+    /// The next result; `done` is its number (for Python's loop body when it doesn't cross).
+    fn next(&mut self, done: usize, total: usize, t0: f64) -> Result<Next>;
+    /// pool.terminate() after a stop.
+    fn stop(&mut self) -> Result<()>;
+    /// pool.close(); pool.join().
+    fn close(&mut self) -> Result<()>;
+    fn is_interrupt(&self, e: &Error) -> bool;
+    fn held_genre(&mut self) -> Result<HashSet<String>>;
+    /// collection.write_tags (Python's), where Rust's says Unsupported.
+    fn write_tags_py(&mut self, row: &Row, fields: &[String], genre_held: &HashSet<String>) -> Result<Value>;
+    /// Path(p).stat() raising what Python raises (called only when Rust's stat failed).
+    fn stat_py(&mut self, p: &str) -> Result<(i64, i64)>;
+    fn multi_genre_py(&mut self, row: &Row) -> Result<Value>;
+    /// hype.compute(con), a SystemExit logged.
+    fn hype(&mut self) -> Result<()>;
+    /// export_csv(csv_out) when there is one.
+    fn export_csv(&mut self) -> Result<()>;
+    fn summary_py(&mut self) -> Result<Json>;
+    /// collection.apply_manual (Python's), where Rust's says Unsupported.
+    fn apply_manual_py(&mut self) -> Result<()>;
+    /// A track this run analysed and saved without an error (the scan's beat-grid check takes these).
+    fn analysed(&mut self, _path: &str) {}
+    /// The tracks whose BPM (your DJ app's, else ours) isn't what it was: their genres again at the new one, from the
+    /// cached scores.
+    fn bpm_changed(&mut self, paths: &[String]) -> Result<()>;
+    /// The BPM fitted to the whole track for those scanned before that (or while the Setup switch was on Essentia's).
+    fn unfitted_bpms(&mut self, workers: Option<i64>) -> Result<()>;
+    /// The CNN key of tracks scanned before without one (before there was one, or it failed then).
+    fn missing_keys(&mut self, workers: Option<i64>) -> Result<()>;
+}
+
+/// Each track's BPM as its genres use it: your DJ app's (or set by hand), else ours.
+fn genre_bpms(sql: &mut dyn Sql) -> Result<Vec<(String, Value)>> {
+    Ok(q(sql, "SELECT path, COALESCE(traktor_bpm, bpm) FROM tracks", &[])?.into_iter().filter_map(|mut r| {
+        let b = r.pop()?;
+        match r.pop()? {
+            Value::Text(p) => Some((p, b)),
+            _ => None,
+        }
+    }).collect())
+}
+
+fn apply_manual(sql: &mut dyn Sql, h: &mut dyn ScanHooks, native_db: &str) -> Result<()> {
+    match colledit::apply_manual(sql, native_db) {
+        Err(Error::Unsupported(_)) => h.apply_manual_py(),
+        r => r.map(|_| ()),
+    }
+}
+
+pub struct ScanOpts<'a> {
+    pub roots: &'a [String],
+    pub workers: Option<i64>,
+    pub rescan: bool,
+    pub tag_fields: &'a [String],
+    pub use_traktor: bool,
+    /// With `use_traktor`: the DJ apps are the source of truth, so a track in none of them and under none of `roots`
+    /// is forgotten, its file still there (taken out of Traktor or Rekordbox). Off for colors apply's folderless scan,
+    /// where every track from your folders would go.
+    pub forget_unlisted: bool,
+    pub exclude: &'a [String],
+    pub include_recordings: bool,
+    pub exts: &'a [String],
+    pub native_db: &'a str,
+    pub color_names: &'a [String],
+    pub platform: &'a str,
+    pub cpu_count: Option<i64>,
+}
+
+/// `str(Path(os.path.expanduser(p)).resolve())`; a result that isn't UTF-8 as Python's str of it (only compared:
+/// no file in collection.db is under it).
+fn resolve_user(p: &str) -> Result<String> {
+    Ok(pathpy::py_show(&pathpy::resolve_os(&pathpy::expanduser(p, WIN)?)?))
+}
+
+/// _score_hype.
+fn score_hype(sql: &mut dyn Sql, h: &mut dyn ScanHooks, analysed: bool) -> Result<()> {
+    if !analysed && !q(sql, "SELECT 1 FROM tracks WHERE hype IS NOT NULL LIMIT 1", &[])?.is_empty() {
+        return Ok(());
+    }
+    h.hype()
+}
+
+fn summary(sql: &mut dyn Sql, h: &mut dyn ScanHooks, o: &ScanOpts<'_>) -> Result<Json> {
+    match colledit::summary(sql, o.color_names) {
+        Err(Error::Unsupported(_)) => h.summary_py(),
+        r => r,
+    }
+}
+
+/// The audio fingerprints: which sound a track's row was made from, so a file with only a new date or new tags isn't
+/// analysed again. One counts while its `scanned_at` is the row's: a row analysed since, by anything (an older version
+/// too), makes it void.
+pub fn ensure_prints(sql: &mut dyn Sql) -> Result<()> {
+    x(sql, "CREATE TABLE IF NOT EXISTS audio_print (path TEXT PRIMARY KEY, scanned_at TEXT, print TEXT)", &[])?;
+    x(sql, "DELETE FROM audio_print WHERE path NOT IN (SELECT path FROM tracks)", &[])?;
+    commit(sql)
+}
+
+/// The files' fingerprints with the (size, date) they were read at; None for one that can't be read or changed meanwhile.
+fn prints_now<H: Sounds + ?Sized>(h: &mut H, files: &[String]) -> Result<Vec<Option<(String, i64, i64)>>> {
+    let before: Vec<_> = files.iter().map(|f| c::stat(f).ok()).collect();
+    let got = h.prints(files)?;
+    Ok(files.iter().zip(before).zip(got).map(|((f, b), p)| {
+        let (p, b) = (p?, b?);
+        (c::stat(f).ok() == Some(b)).then_some((p, b.0, b.1))
+    }).collect())
+}
+
+/// Saves the fingerprint of each file that is still as its row has it (size and date).
+pub fn save_prints<H: Sounds + ?Sized>(sql: &mut dyn Sql, h: &mut H, files: &[String]) -> Result<()> {
+    for (f, got) in files.iter().zip(prints_now(h, files)?) {
+        let Some((print, size, mtime)) = got else { continue };
+        x(sql, "INSERT OR REPLACE INTO audio_print SELECT path, scanned_at, ? FROM tracks WHERE path=? AND size=? AND mtime=?",
+          &[t(&print), t(f), Value::Int(size), Value::Int(mtime)])?;
+    }
+    commit(sql)
+}
+
+/// Runs `each` over the files some at a time, saying how far it is every few seconds.
+fn in_parts<H: Sounds + ?Sized>(h: &mut H, files: &[String], what: &str,
+                                each: &mut dyn FnMut(&mut H, &[String]) -> Result<()>) -> Result<()> {
+    let (mut done, mut said) = (0, now());
+    for part in files.chunks(32) {
+        each(h, part)?;
+        done += part.len();
+        if now() - said > 3.0 && done < files.len() {
+            said = now();
+            h.log(&format!("  {what}: {done} of {}", files.len()))?;
+        }
+    }
+    Ok(())
+}
+
+/// The saved fingerprints, path → (scanned_at, print).
+fn saved_prints(sql: &mut dyn Sql) -> Result<HashMap<String, (Value, String)>> {
+    Ok(q(sql, "SELECT path, scanned_at, print FROM audio_print", &[])?.into_iter().filter_map(|r| match &r[..] {
+        [Value::Text(p), at, Value::Text(print)] => Some((p.clone(), (at.clone(), print.clone()))),
+        _ => None,
+    }).collect())
+}
+
+/// The fingerprints that count: those of their row as it is now.
+pub fn valid_prints(sql: &mut dyn Sql) -> Result<HashMap<String, (Value, String)>> {
+    ensure_prints(sql)?;
+    let at: HashMap<String, Value> = q(sql, "SELECT path, scanned_at FROM tracks", &[])?.into_iter()
+        .filter_map(|r| match &r[..] { [Value::Text(p), at] => Some((p.clone(), at.clone())), _ => None }).collect();
+    Ok(saved_prints(sql)?.into_iter().filter(|(p, (a, _))| at.get(p) == Some(a)).collect())
+}
+
+/// Without a fingerprint, the same size counts as the same sound, but for uncompressed audio, whose size is only its length.
+fn same_by_size(path: &str, was: &Value, size: i64) -> bool {
+    py_eq(was, &Value::Int(size)) && ![".wav", ".wave", ".aif", ".aiff", ".aifc"].iter().any(|e| path.to_lowercase().ends_with(e))
+}
+
+/// Whether the files of a tempo view's database that have a new date or size (`changed`) still have the sound their row was
+/// made from; one that isn't in the answer can't be told (no fingerprint and another size, or not readable). First, the
+/// rows whose file is as they say and that have no fingerprint get one. A row kept gets its fingerprint too.
+/// `normal`: the normal library's fingerprints (`valid_prints`). One from before the view's row, still the file's now, was
+/// the file's sound when the row was made, so a view from before it had its own isn't made again for new tags.
+pub fn same_sounds<H: Sounds + ?Sized>(sql: &mut dyn Sql, h: &mut H, unchanged: &[String], changed: &[String],
+                                       normal: &HashMap<String, (Value, String)>) -> Result<HashMap<String, bool>> {
+    let saved = valid_prints(sql)?;
+    let mut rows: HashMap<String, (Value, Value)> = HashMap::new();
+    for r in q(sql, "SELECT path, size, scanned_at FROM tracks", &[])? {
+        if let [Value::Text(p), size, at] = &r[..] {
+            rows.insert(p.clone(), (size.clone(), at.clone()));
+        }
+    }
+    let without: Vec<String> = unchanged.iter().filter(|f| !saved.contains_key(*f)).cloned().collect();
+    if !without.is_empty() {
+        h.log(&format!("Saving audio fingerprints for {}, so a replaced file is told from one with new tags", files_n(without.len())))?;
+        in_parts(h, &without, "fingerprints", &mut |h, part| save_prints(sql, h, part))?;
+    }
+    let mut out = HashMap::new();
+    if changed.is_empty() {
+        return Ok(out);
+    }
+    h.log(&format!("Checking {} with a new date or size for a change in sound", files_n(changed.len())))?;
+    in_parts(h, changed, "checked", &mut |h, part| {
+        for (f, got) in part.iter().zip(prints_now(h, part)?) {
+            let (Some((print, size, _)), Some((was, at))) = (got, rows.get(f)) else { continue };
+            let same = match saved.get(f) {
+                Some((_, p)) => *p == print,
+                None if same_by_size(f, was, size) => true,
+                None if normal.get(f).is_some_and(|(then, p)| *p == print && matches!((then, at), (Value::Text(a), Value::Text(b)) if a < b)) => true,
+                None => continue,
+            };
+            if same {
+                x(sql, "INSERT OR REPLACE INTO audio_print VALUES (?, ?, ?)", &[t(f), at.clone(), t(&print)])?;
+            }
+            out.insert(f.clone(), same);
+        }
+        commit(sql)
+    })?;
+    Ok(out)
+}
+
+/// Takes the files whose sound is what their row was made from out of `todo`: only their date or tags changed. Their rows
+/// get the new size, date and tags (--write-tags writes its own into them, as after an analysis), and the cached
+/// analysis follows; that of a file with another sound is dropped. First, every track that hasn't a fingerprint yet gets one; where the date is already new, the same
+/// size stands in for it. `known`: path → (size, date, scanned_at).
+#[allow(clippy::type_complexity)]
+fn keep_same_sound(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &ScanOpts<'_>, files: &[String],
+                   known: &HashMap<String, (Value, Value, Value)>, todo: &mut Vec<String>,
+                   genre_held: &mut Option<HashSet<String>>) -> Result<()> {
+    ensure_prints(sql)?;
+    let saved = saved_prints(sql)?;
+    let print_of = |f: &String| saved.get(f).filter(|(at, _)| known.get(f).is_some_and(|k| k.2 == *at)).map(|(_, p)| p);
+    let left: HashSet<&String> = todo.iter().collect();
+    let without: Vec<String> = files.iter().filter(|f| known.contains_key(*f) && !left.contains(f) && print_of(f).is_none())
+        .cloned().collect();
+    if !without.is_empty() {
+        h.log(&format!("Saving audio fingerprints for {}, so a new date or new tags won't mean analysing again", files_n(without.len())))?;
+        in_parts(h, &without, "fingerprints", &mut |h, part| save_prints(sql, h, part))?;
+    }
+    let sized = |f: &String, size: i64| known.get(f).is_some_and(|k| same_by_size(f, &k.0, size));
+    let check: Vec<String> = todo.iter().filter(|f| print_of(f).is_some() || c::stat(f).is_ok_and(|s| sized(f, s.0)))
+        .cloned().collect();
+    if check.is_empty() {
+        return Ok(());
+    }
+    h.log(&format!("Checking {} with a new date or size for a change in sound", files_n(check.len())))?;
+    let (mut same, mut other): (HashSet<String>, Vec<String>) = (HashSet::new(), vec![]);
+    in_parts(h, &check, "checked", &mut |h, part| {
+        for (f, got) in part.iter().zip(prints_now(h, part)?) {
+            let Some((print, size, mtime)) = got else { continue };
+            let Some((Value::Int(old_size), Value::Int(old_mtime), at)) = known.get(f) else { continue };
+            if !print_of(f).map_or_else(|| sized(f, size), |was| *was == print) {
+                if print_of(f).is_some() {
+                    other.push(f.clone());
+                }
+                continue;
+            }
+            let cols = c::names();
+            let Some(vals) = q(sql, &format!("SELECT {} FROM tracks WHERE path=?", cols.join(", ")), &[t(f)])?.into_iter().next() else { continue };
+            let mut row = Row(cols.iter().map(|c| c.to_string()).zip(vals).collect());
+            (cx.rekey)(&store::cache_key_at(f, cx.version, *old_size, *old_mtime), &store::cache_key_at(f, cx.version, size, mtime));
+            let now: HashMap<&str, Json> = c::read_tags(f).into_iter().collect();
+            for k in ["artist", "title", "album", "tag_genre"] {
+                row.set(k, match now.get(k) { Some(Json::Str(s)) => t(s), _ => Value::Null });
+            }
+            row.set("size", Value::Int(size));
+            row.set("mtime", Value::Int(mtime));
+            row.set("error", Value::Null);
+            write_row_tags(sql, cx, h, o, f, &mut row, genre_held)?;
+            c::save_row(sql, &mut row.0)?;
+            x(sql, "INSERT OR REPLACE INTO audio_print VALUES (?, ?, ?)", &[t(f), at.clone(), t(&print)])?;
+            commit(sql)?;
+            same.insert(f.clone());
+        }
+        Ok(())
+    })?;
+    todo.retain(|f| !same.contains(f));
+    if !other.is_empty() {
+        h.forget(&other)?;
+    }
+    if !same.is_empty() {
+        apply_manual(sql, h, o.native_db)?;
+        h.log(&format!("{} the same sound with a new date or new tags: not analysed again",
+                       if same.len() == 1 { "1 file has".into() } else { format!("{} files have", same.len()) }))?;
+    }
+    Ok(())
+}
+
+fn files_n(n: usize) -> String {
+    format!("{n} file{}", if n == 1 { "" } else { "s" })
+}
+
+/// --write-tags for one row: the tags into the file, then the file's new size and date (and what went wrong) in the row.
+fn write_row_tags(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &ScanOpts<'_>, path: &str, row: &mut Row,
+                  genre_held: &mut Option<HashSet<String>>) -> Result<()> {
+    if o.tag_fields.is_empty() || truthy(&row.get("error")) || !truthy(&row.get("genre")) {
+        return Ok(());
+    }
+    if genre_held.is_none() {
+        *genre_held = Some(if o.tag_fields.iter().any(|f| f == "genre") { h.held_genre()? } else { HashSet::new() });
+    }
+    let gh = genre_held.as_ref().unwrap();
+    let terr = match colledit::write_tags(sql, cx, path, row, o.tag_fields, !gh.is_empty() && gh.contains(path)) {
+        Err(Error::Unsupported(_)) => h.write_tags_py(row, o.tag_fields, gh)?,
+        r => r?.map_or(Value::Null, Value::Text),
+    };
+    if truthy(&terr) {
+        row.set("error", t(&format!("tags: {}", pystr(&terr))));
+    }
+    let (size, mtime) = match c::stat(path) {
+        Ok(s) => s,
+        Err(_) => h.stat_py(path)?,
+    };
+    row.set("size", Value::Int(size));
+    row.set("mtime", Value::Int(mtime));
+    Ok(())
+}
+
+/// scan() after its model check and db(): the summary (with `this_run` when anything was analysed).
+pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &ScanOpts<'_>) -> Result<Json> {
+    // find_audio first: it writes nothing, and a name Rust can't take sends the whole scan to Python before the
+    // duplicate cleanup below (which Python runs first: the order doesn't change what either does)
+    // (a file whose path isn't UTF-8 is carried as Python's str of it through the filters below, as Python does)
+    let (mut files, not_found, bad) = if o.roots.is_empty() { (vec![], vec![], vec![]) } else { c::find_audio_os(o.roots, o.exts, MAC, WIN)? };
+    let skip_user: Vec<String> = o.exclude.iter().map(|d| resolve_user(d)).collect::<Result<_>>()?;
+    let roots_abs: Vec<String> = o.roots.iter().map(|r| resolve_user(r)).collect::<Result<_>>()?;
+    let n = c::drop_decomposed_duplicates(sql)?;
+    if n > 0 {
+        h.log(&format!("Removed {n} duplicate entries (same file, accented name spelled differently)"))?;
+    }
+    for root in &not_found {
+        h.log(&format!("Skipping {root}: not found"))?;
+    }
+    let mut listed: Option<(Vec<String>, Vec<String>)> = None; // the DJ apps' files and the apps that couldn't be read
+    if o.use_traktor {
+        let (apps, tk_files, tk_missing, unread) = h.dj_tracks()?;
+        let mut m = format!("DJ apps ({}): {} tracks found on disk", apps.join("; "), tk_files.len());
+        if tk_missing != 0 {
+            m += &format!(", {tk_missing} listed but missing (moved or on a disconnected drive)");
+        }
+        h.log(&m)?;
+        files = c::path_union(files, tk_files.clone(), WIN)?;
+        listed = Some((tk_files, unread));
+    }
+    let mut conflict = Vec::new();
+    for f in &files {
+        conflict.push(c::sync_conflict(f, WIN)?);
+    }
+    let nconf = conflict.iter().filter(|b| **b).count();
+    if nconf > 0 {
+        files = files.into_iter().zip(&conflict).filter(|(_, b)| !**b).map(|(f, _)| f).collect();
+        h.log(&format!("Skipping {nconf} Syncthing conflict copies (*.sync-conflict-*): the same tracks twice"))?;
+    }
+    let mut old = Vec::new();
+    for p in known_all(sql)? {
+        if c::sync_conflict(&p, WIN)? {
+            old.push(p);
+        }
+    }
+    if !old.is_empty() {
+        delete_paths(sql, &old)?;
+        h.log(&format!("Removed {} earlier results for Syncthing conflict copies", old.len()))?;
+    }
+    let mut skip_dirs = skip_user;
+    if !o.include_recordings {
+        skip_dirs.extend(h.recording_dirs()?);
+    }
+    if !skip_dirs.is_empty() {
+        let before = files.len();
+        files.retain(|f| !skip_dirs.iter().any(|d| under(f, d, WIN)));
+        if before - files.len() > 0 {
+            h.log(&format!("Skipping {} files in excluded folders (recordings, samples, --exclude): {}",
+                           before - files.len(), skip_dirs.join(", ")))?;
+        }
+        let old: Vec<String> = known_all(sql)?.into_iter()
+            .filter(|p| skip_dirs.iter().any(|d| under(p, d, WIN) && p != d)).collect();
+        if !old.is_empty() {
+            delete_paths(sql, &old)?;
+            h.log(&format!("Removed {} earlier results from excluded folders", old.len()))?;
+        }
+    }
+    let mut known: HashMap<String, (Value, Value, Value)> = HashMap::new();
+    for mut r in q(sql, "SELECT path, size, mtime, scanned_at FROM tracks WHERE error IS NULL OR error LIKE 'tags:%'", &[])? {
+        let at = r.pop().unwrap_or(Value::Null);
+        let mtime = r.pop().unwrap_or(Value::Null);
+        let size = r.pop().unwrap_or(Value::Null);
+        if let Some(Value::Text(p)) = r.pop() {
+            known.insert(p, (size, mtime, at));
+        }
+    }
+    let mut todo: Vec<String> = Vec::new();
+    for f in &files {
+        if let Some((_, p)) = bad.iter().find(|(s, _)| s == f) {
+            // never in collection.db: to analyse when it can be stat'ed (Python's f.stat())
+            if std::fs::metadata(p).is_ok() {
+                todo.push(f.clone());
+            }
+            continue;
+        }
+        let Ok((size, mtime)) = c::stat(f) else { continue };
+        let same = known.get(f).is_some_and(|(s, m, _)| py_eq(s, &Value::Int(size)) && py_eq(m, &Value::Int(mtime)));
+        if o.rescan || !same {
+            todo.push(f.clone());
+        }
+    }
+    let present: HashSet<&String> = files.iter().collect();
+    let all = known_all(sql)?;
+    let mut gone: Vec<String> = all.iter().filter(|p| roots_abs.iter().any(|r| under(p, r, WIN)) && !present.contains(p))
+        .cloned().collect();
+    let first: HashSet<String> = gone.iter().cloned().collect();
+    for p in &all {
+        if !present.contains(p) && !first.contains(p) && c::missing_for_good(p, o.platform)? {
+            gone.push(p.clone());
+        }
+    }
+    // tracks taken out of every DJ app (the file still there) and not under a scanned folder: nothing lists them now.
+    // A file that's missing is left to the rule above (an unplugged drive's tracks are kept).
+    if let Some((tk_files, unread)) = listed.filter(|_| o.forget_unlisted) {
+        if !unread.is_empty() {
+            h.log(&format!("Keeping tracks that are in none of your DJ apps this time: {} couldn't be read",
+                           unread.join(", ")))?;
+        } else {
+            let listed: HashSet<String> = tk_files.iter().map(|f| crate::text::nfc(f)).collect();
+            let before: HashSet<String> = gone.iter().cloned().collect();
+            for p in &all {
+                if !present.contains(p) && !before.contains(p) && !roots_abs.iter().any(|r| under(p, r, WIN))
+                    && !listed.contains(&crate::text::nfc(p)) && std::path::Path::new(p).exists() {
+                    gone.push(p.clone());
+                }
+            }
+        }
+    }
+    if !gone.is_empty() {
+        delete_paths(sql, &gone)?;
+        h.log(&format!("Removed {} entries for files that no longer exist or are no longer in your DJ apps", gone.len()))?;
+    }
+    let mut genre_held: Option<HashSet<String>> = None;
+    if o.rescan {
+        ensure_prints(sql)?;
+    } else {
+        match keep_same_sound(sql, cx, h, o, &files, &known, &mut todo, &mut genre_held) {
+            Err(e) if h.is_interrupt(&e) => {
+                h.log("\nStopped. Run the same command to continue.")?;
+                return summary(sql, h, o);
+            }
+            r => r?,
+        }
+    }
+    h.log(&format!("{} audio files found, {} already scanned, {} to analyze", files.len(), files.len() - todo.len(),
+                   todo.len()))?;
+    let (info, whole) = h.traktor_info()?;
+    let tk: HashMap<String, (Value, Value)> = info.iter().map(|(p, b, k)| (p.clone(), (b.clone(), k.clone()))).collect();
+    if !whole {
+        h.store_py()?;
+    } else if !info.is_empty() {
+        let was: HashMap<String, Value> = genre_bpms(sql)?.into_iter().collect();
+        c::store_traktor_info(sql, &info)?;
+        apply_manual(sql, h, o.native_db)?;
+        // the tracks to analyse get their genres at the new BPM anyway; not with --rescan, where a stopped scan
+        // leaves nothing that says a track's genres are from the old one
+        let left: HashSet<&String> = if o.rescan { HashSet::new() } else { todo.iter().collect() };
+        let changed: Vec<String> = genre_bpms(sql)?.into_iter()
+            .filter(|(p, b)| was.get(p).is_some_and(|w| !py_eq(w, b)) && !left.contains(p)).map(|e| e.0).collect();
+        if !changed.is_empty() {
+            h.bpm_changed(&changed)?;
+        }
+    }
+    let pruned = h.prune()?;
+    if pruned != 0 {
+        h.log(&format!("Dropped {pruned} cache entries nothing can use any more (old versions, gone files, replaced keys)"))?;
+    }
+    if todo.is_empty() {
+        h.unfitted_bpms(o.workers)?;
+        h.missing_keys(o.workers)?;
+        score_hype(sql, h, false)?;
+        h.export_csv()?;
+        return summary(sql, h, o);
+    }
+    let cpus = o.cpu_count.unwrap_or(4);
+    // no more than the memory holds (memory.rs): a worker the system kills for memory loses its track
+    let workers = o.workers.unwrap_or_else(|| crate::memory::fit_workers(1.max(5.min(cpus.div_euclid(2))) as usize) as i64);
+    let workers = 1.max(workers.min(todo.len() as i64)) as usize;
+    h.log(&format!("Using {workers} worker{}. Ctrl-C stops safely; run the same command to resume.\n",
+                   if workers > 1 { "s" } else { "" }))?;
+    // Python analyses a file whose path isn't UTF-8 and fails storing it (UnicodeEncodeError): this stops before
+    // the first analysis, with Python's error and the file's name
+    if let Some((_, p)) = bad.iter().find(|(s, _)| todo.contains(s)) {
+        return pathpy::not_utf8(p);
+    }
+    let jobs: Vec<(String, Value)> = todo.iter().map(|p| (p.clone(), tk.get(p).map_or(Value::Null, |v| v.0.clone()))).collect();
+    let t0 = now();
+    let (mut done, mut errors) = (0usize, 0i64);
+    let res = (|| -> Result<()> {
+        h.start(&jobs, workers)?;
+        loop {
+            let mut row = match h.next(done + 1, todo.len(), t0)? {
+                Next::End => return Ok(()),
+                Next::Done(err) => {
+                    done += 1;
+                    errors += err as i64;
+                    continue;
+                }
+                Next::Row(r) => r,
+            };
+            done += 1;
+            let Value::Text(path) = row.get("path") else { return unsup("a row without a text path") };
+            if let Some((b, k)) = tk.get(&path) {
+                row.set("traktor_bpm", b.clone());
+                row.set("traktor_camelot", k.clone());
+            }
+            write_row_tags(sql, cx, h, o, &path, &mut row, &mut genre_held)?;
+            c::save_row(sql, &mut row.0)?;
+            let err = row.get("error");
+            if truthy(&err) && !pystr(&err).starts_with("tags:") {
+                errors += 1;
+            } else {
+                save_prints(sql, h, std::slice::from_ref(&path))?;
+                h.analysed(&path);
+            }
+            let rate = done as f64 / (now() - t0).max(1e-6);
+            let eta = if rate != 0.0 { (todo.len() - done) as f64 / rate } else { 0.0 };
+            let name = pathpy::name(&path, WIN)?;
+            let genres = if truthy(&row.get("genre")) {
+                match c::multi_genre(&|k| row.get(k)) {
+                    Err(Error::Unsupported(_)) => h.multi_genre_py(&row)?,
+                    r => r?.map_or(Value::Null, Value::Text),
+                }
+            } else {
+                Value::Null
+            };
+            let col = row.get("color");
+            let mut colour = if truthy(&col) { pystr(&col) } else { "-".into() };
+            match row.get("color_confidence") {
+                Value::Null => {}
+                Value::Int(i) => colour += &format!(" ({})", fixed(i as f64, 2, false)),
+                Value::Real(f) => colour += &format!(" ({})", fixed(f, 2, false)),
+                _ => return unsup("a confidence that isn't a number"),
+            }
+            let bpm = row.get("bpm");
+            let cam = [row.get("cnn_camelot"), row.get("camelot")].into_iter().find(truthy);
+            let tail = if truthy(&genres) { pystr(&genres) } else if truthy(&err) { pystr(&err) } else { String::new() };
+            let info = format!("{} {}  {} {}", pad(&if truthy(&bpm) { pystr(&bpm) } else { "-".into() }, 6, true),
+                               pad(&cam.map_or("-".into(), |v| pystr(&v)), 3, true), pad(&colour, 14, false), tail);
+            h.progress(done as usize, todo.len(), eta);
+            h.log(&format!("[{done}/{}  ~{} left] {} {}", todo.len(), fmt_time(eta).map_err(|e| Error::Py(format!("OverflowError: {e}")))?,
+                           pad(&chars(&name, 44), 44, false), chars(&info, 80)))?;
+            let note = row.get("audio_note");
+            if truthy(&note) {
+                h.log(&format!("    {}", pystr(&note)))?;
+            }
+        }
+    })();
+    match res {
+        Ok(()) => h.close()?,
+        Err(e) if h.is_interrupt(&e) => {
+            h.log(&format!("\nStopped. {done} tracks saved; run the same command to continue."))?;
+            h.stop()?;
+        }
+        Err(e) => {
+            h.stop()?; // the tracks left aren't analysed first (Python's pool.close(); pool.join() waited for them)
+            return Err(e);
+        }
+    }
+    h.unfitted_bpms(o.workers)?;
+    h.missing_keys(o.workers)?;
+    score_hype(sql, h, done > 0)?;
+    apply_manual(sql, h, o.native_db)?;
+    h.export_csv()?;
+    let mut out = summary(sql, h, o)?;
+    if let Json::Object(v) = &mut out {
+        v.push(("this_run".into(), Json::Object(vec![
+            ("analyzed".into(), Json::Int(done as i64)), ("errors".into(), Json::Int(errors)),
+            ("minutes".into(), Json::Float(round1((now() - t0) / 60.0))),
+        ])));
+    }
+    Ok(out)
+}
+
+/// How many files `scan` with no folders would analyse, read without writing anything: the DJ apps' `files`, Syncthing
+/// conflict copies and anything under `skip_dirs` left out, against the rows that stay after the duplicate cleanup (a
+/// decomposed spelling whose composed one has a row goes). For `colors apply`, which runs natively only when it's 0.
+pub fn todo_count(sql: &mut dyn Sql, files: &[String], skip_dirs: &[String], rescan: bool) -> Result<usize> {
+    let all = known_all(sql)?;
+    let paths: HashSet<&String> = all.iter().collect();
+    let dupes: HashSet<&String> = all.iter().filter(|p| {
+        let n = crate::text::nfc(p);
+        n != **p && paths.contains(&n)
+    }).collect();
+    let mut known: HashMap<String, (Value, Value)> = HashMap::new();
+    for mut r in q(sql, "SELECT path, size, mtime FROM tracks WHERE error IS NULL OR error LIKE 'tags:%'", &[])? {
+        let mtime = r.pop().unwrap_or(Value::Null);
+        let size = r.pop().unwrap_or(Value::Null);
+        if let Some(Value::Text(p)) = r.pop()
+            && !dupes.contains(&p)
+        {
+            known.insert(p, (size, mtime));
+        }
+    }
+    let files: HashSet<&String> = files.iter().collect();
+    let mut n = 0;
+    for f in files {
+        if c::sync_conflict(f, WIN)? || skip_dirs.iter().any(|d| under(f, d, WIN)) {
+            continue;
+        }
+        let Ok((size, mtime)) = c::stat(f) else { continue };
+        let same = known.get(f).is_some_and(|(s, m)| py_eq(s, &Value::Int(size)) && py_eq(m, &Value::Int(mtime)));
+        n += (rescan || !same) as usize;
+    }
+    Ok(n)
+}
+
+/// `fold_bpm`, a BPM that isn't finite left as it is (Python's looped forever on infinity).
+pub fn fold_bpm(mut bpm: f64, lo: f64, hi: f64) -> f64 {
+    if !bpm.is_finite() || bpm <= 0.0 {
+        return bpm;
+    }
+    while bpm < lo {
+        bpm *= 2.0;
+    }
+    while bpm >= hi {
+        bpm /= 2.0;
+    }
+    bpm
+}
+
+/// load_traktor_info after library.track_info: {nfc(path): (folded whole BPM or None, Camelot)}, the BPMs set by hand
+/// (`hand`: path, its text) over them. A BPM that isn't finite is None (Python's raised or hung on one).
+pub fn traktor_info(info: &[(String, Value, Value)], hand: &[(String, String)], lo: f64, hi: f64)
+                    -> Result<Vec<(String, Value, Value)>> {
+    let mut out: Vec<(String, Value, Value)> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut put = |out: &mut Vec<(String, Value, Value)>, p: String, b: Value, k: Value| match at.get(&p) {
+        Some(&i) => {
+            out[i].1 = b;
+            out[i].2 = k;
+        }
+        None => {
+            at.insert(p.clone(), out.len());
+            out.push((p, b, k));
+        }
+    };
+    for (p, b, k) in info {
+        let b = match b {
+            Value::Null => Value::Null,
+            Value::Int(0) => Value::Null,
+            Value::Int(i) if i.unsigned_abs() <= 1 << 53 => folded(*i as f64, lo, hi),
+            Value::Real(f) if *f == 0.0 => Value::Null,
+            Value::Real(f) => folded(*f, lo, hi),
+            _ => return unsup("a BPM that isn't a number"),
+        };
+        put(&mut out, c::nfc(p, MAC, WIN)?, b, k.clone());
+    }
+    for (p, v) in hand {
+        let Some(b) = py::float(v) else { return unsup("a hand BPM float() refuses") };
+        let k = out.iter().find(|e| &e.0 == p).map_or(Value::Null, |e| e.2.clone());
+        put(&mut out, p.clone(), Value::Real(b), k);
+    }
+    Ok(out)
+}
+
+fn folded(b: f64, lo: f64, hi: f64) -> Value {
+    let f = fold_bpm(b, lo, hi);
+    if !f.is_finite() {
+        return Value::Null;
+    }
+    match crate::tempo::round_bpm(Some(f)) {
+        Some(r) => Value::Int(r),
+        None => Value::Null,
+    }
+}
+
+/// _migrate_genre_switch up to its apply_manual (the caller's).
+pub fn migrate_genre_switch(sql: &mut dyn Sql) -> Result<()> {
+    colledit::manual_table(sql)?;
+    let hand = "path NOT IN (SELECT path FROM manual WHERE field='genre')";
+    x(sql, &format!("UPDATE tracks SET trained_genre=my_genre, trained_genre_confidence=my_genre_confidence, \
+                     nearest_genre=my_genre, nearest_genre_confidence=my_genre_confidence WHERE {hand}"), &[])?;
+    x(sql, "UPDATE tracks SET my_genre=NULL, my_genre_confidence=NULL", &[])?;
+    commit(sql)
+}
+
+pub trait GenreHooks {
+    /// The track's genres from its cached scores at this BPM: None when it isn't in the cache (or the file is gone).
+    fn genres(&mut self, path: &str, bpm: &Value) -> Result<Option<Vec<(Value, Value)>>>;
+    /// refresh_my_genres(con).
+    fn refresh(&mut self) -> Result<()>;
+    fn export_csv(&mut self) -> Result<()>;
+}
+
+/// A track's genres and their scores into its row (not committed).
+pub fn put_genres(sql: &mut dyn Sql, path: &str, g: &[(Value, Value)]) -> Result<()> {
+    let at = |i: usize| g.get(i).cloned().unwrap_or((Value::Null, Value::Null));
+    let ((g1, s1), (g2, s2), (g3, s3)) = (at(0), at(1), at(2));
+    x(sql, "UPDATE tracks SET genre=?, genre_score=?, genre_2=?, genre_3=?, genre_2_score=?, genre_3_score=? WHERE path=?",
+      &[g1, s1, g2, g3, s2, s3, t(path)])
+}
+
+/// regenre(), after db().
+pub fn regenre(sql: &mut dyn Sql, h: &mut dyn GenreHooks, bpm_sql: &str) -> Result<Json> {
+    let rows = q(sql, &format!("SELECT path, genre, {bpm_sql} AS b FROM tracks WHERE type='track' \
+                                AND (error IS NULL OR error LIKE 'tags:%')"), &[])?;
+    let (mut changed, mut missing): (Vec<(String, i64)>, i64) = (vec![], 0);
+    for r in &rows {
+        let Value::Text(p) = &r[0] else { return unsup("a path that isn't text") };
+        let Some(g) = h.genres(p, &r[2])? else {
+            missing += 1;
+            continue;
+        };
+        let new = g.first().map_or(Value::Null, |e| e.0.clone());
+        if !py_eq(&new, &r[1]) {
+            let k = format!("{} → {}", pystr(&r[1]), pystr(&new));
+            match changed.iter_mut().find(|e| e.0 == k) {
+                Some(e) => e.1 += 1,
+                None => changed.push((k, 1)),
+            }
+        }
+        put_genres(sql, p, &g)?;
+    }
+    commit(sql)?;
+    h.refresh()?;
+    h.export_csv()?;
+    let total: i64 = changed.iter().map(|e| e.1).sum();
+    changed.sort_by_key(|e| std::cmp::Reverse(e.1)); // Counter.most_common: by count, ties in first-seen order (a stable sort)
+    Ok(Json::Object(vec![
+        ("tracks".into(), Json::Int(rows.len() as i64 - missing)), ("not_in_cache".into(), Json::Int(missing)),
+        ("top_genre_changed".into(), Json::Int(total)),
+        ("changes".into(), Json::Object(changed.into_iter().map(|(k, n)| (k, Json::Int(n))).collect())),
+    ]))
+}
+
+/// One track's own-genre predictions: (trained genre, confidence, nearest genre, confidence, path).
+pub type Fit = (Value, Value, Value, Value, String);
+
+/// refresh_my_genres' writes: `fits` the predictions when `predict` (None: no model or nothing cached), then the
+/// switch's my_genre, committed (the hand values and the count are the caller's). A track without one now loses the
+/// prediction it had, but not one whose file can't be reached (an unplugged drive): its cached sound can't be looked up now.
+pub fn refresh_my_genres(sql: &mut dyn Sql, predict: bool, fits: Option<&[Fit]>, mode: &str) -> Result<()> {
+    if predict {
+        let had = q(sql, "SELECT path FROM tracks WHERE COALESCE(trained_genre, trained_genre_confidence, nearest_genre, \
+                          nearest_genre_confidence) IS NOT NULL", &[])?;
+        for r in &had {
+            if matches!(&r[0], Value::Text(p) if std::path::Path::new(p).exists()) {
+                x(sql, "UPDATE tracks SET trained_genre=NULL, trained_genre_confidence=NULL, nearest_genre=NULL, \
+                        nearest_genre_confidence=NULL WHERE path=?", &[r[0].clone()])?;
+            }
+        }
+        for (g, gc, n, nc, p) in fits.unwrap_or(&[]) {
+            x(sql, "UPDATE tracks SET trained_genre=?, trained_genre_confidence=?, nearest_genre=?, \
+                    nearest_genre_confidence=? WHERE path=?", &[g.clone(), gc.clone(), n.clone(), nc.clone(), t(p)])?;
+        }
+    }
+    if mode == "starter" {
+        x(sql, "UPDATE tracks SET my_genre=NULL, my_genre_confidence=NULL", &[])?;
+    } else {
+        let col = if mode == "both" { "trained_genre" } else { "nearest_genre" };
+        x(sql, &format!("UPDATE tracks SET my_genre={col}, my_genre_confidence={col}_confidence"), &[])?;
+    }
+    commit(sql)
+}
+
+/// my_genres_preview: `hand` the paths with a hand-set genre (none outside the normal library).
+pub fn my_genres_preview(sql: &mut dyn Sql, mode: &str, limit: i64, hand: &HashSet<String>) -> Result<Json> {
+    let col = if mode == "both" { "trained_genre" } else { "nearest_genre" };
+    let names = ["path", "artist", "title", "filename", "genre", "would_be", "confidence"];
+    let rows = q(sql, &format!("SELECT path, artist, title, filename, genre, {col} AS would_be, {col}_confidence AS confidence \
+                                FROM tracks WHERE {col} IS NOT NULL ORDER BY {col}, {col}_confidence DESC"), &[])?;
+    let n = rows.len();
+    let changes: Vec<Vec<Value>> = rows.into_iter()
+        .filter(|r| !matches!(&r[0], Value::Text(p) if hand.contains(p)) && !py_eq(&r[5], &r[4])).collect();
+    let mut by: Vec<(String, i64)> = vec![];
+    for r in &changes {
+        let Value::Text(g) = &r[5] else { return unsup("a genre that isn't text") };
+        match by.iter_mut().find(|e| &e.0 == g) {
+            Some(e) => e.1 += 1,
+            None => by.push((g.clone(), 1)),
+        }
+    }
+    let len = changes.len() as i64;
+    let end = if limit < 0 { (len + limit).max(0) } else { limit.min(len) } as usize;
+    let tracks = changes[..end].iter().map(|r| {
+        Ok(Json::Object(names.iter().zip(r).map(|(k, v)| Ok((k.to_string(), colledit::to_json(v)?))).collect::<Result<_>>()?))
+    }).collect::<Result<Vec<_>>>()?;
+    Ok(Json::Object(vec![
+        ("mode".into(), Json::Str(mode.into())), ("changes".into(), Json::Int(len)), ("same".into(), Json::Int(n as i64 - len)),
+        ("by_genre".into(), Json::Object(by.into_iter().map(|(k, v)| (k, Json::Int(v))).collect())),
+        ("tracks".into(), Json::List(tracks)),
+    ]))
+}
+
+/// main_scan's `--write-tags`: the fields, or Python's SystemExit text. The unknown ones in the order typed (Python
+/// listed a set: a different order from run to run).
+pub fn scan_fields(text: &str) -> Result<Vec<String>> {
+    let mut fields = Vec::new();
+    for f in text.split(',') {
+        fields.push(py::lower(py::strip(f)));
+    }
+    let mut bad: Vec<&str> = Vec::new();
+    for f in &fields {
+        if !["genre", "bpm", "key", "camelot"].contains(&f.as_str()) && !bad.contains(&f.as_str()) {
+            bad.push(f);
+        }
+    }
+    if !bad.is_empty() {
+        return Err(Error::Py(format!("SystemExit: --write-tags accepts genre,bpm,key,camelot (got {})", bad.join(", "))));
+    }
+    if fields.iter().any(|f| f == "key") && fields.iter().any(|f| f == "camelot") {
+        return Err(Error::Py("SystemExit: Pick either key or camelot for the key tag, not both.".into()));
+    }
+    Ok(fields)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A path as this OS writes it (Windows: str(Path("/a")) is "\\a").
+    fn w(p: &str) -> String {
+        if cfg!(windows) { p.replace('/', "\\") } else { p.to_string() }
+    }
+
+    #[test]
+    fn fields() {
+        assert_eq!(scan_fields(" Genre ,BPM").unwrap(), ["genre", "bpm"]);
+        assert!(matches!(scan_fields("x,genre,y,x"), Err(Error::Py(m)) if m.ends_with("(got x, y)")));
+        assert!(matches!(scan_fields("key,camelot"), Err(Error::Py(m)) if m.contains("not both")));
+    }
+
+    #[test]
+    fn fold() {
+        assert_eq!(fold_bpm(f64::INFINITY, 85.0, 220.0), f64::INFINITY);
+        assert_eq!(fold_bpm(60.0, 85.0, 220.0), 120.0);
+        assert_eq!(fold_bpm(300.0, 85.0, 220.0), 150.0);
+        let v = traktor_info(&[(w("/a"), Value::Real(f64::INFINITY), Value::Null), (w("/b"), Value::Real(63.0), t("8A"))],
+                             &[(w("/b"), " 140 ".into()), (w("/c"), "90".into())], 85.0, 220.0).unwrap();
+        assert_eq!(v[0].1, Value::Null);
+        assert_eq!((v[1].1.clone(), v[1].2.clone()), (Value::Real(140.0), t("8A")));
+        assert_eq!(v[2].0, w("/c"));
+    }
+
+    /// tests/test_scanloop_rust.py's traktor_info_not_finite_is_none (docs/RUST-tests.md, 15-7e2): Python's
+    /// load_traktor_info raised or hung on an infinite BPM; a NaN one is None too.
+    #[test]
+    fn traktor_info_not_finite_is_none() {
+        let v = traktor_info(&[(w("/a.mp3"), Value::Real(f64::INFINITY), t("8A")), (w("/b.mp3"), Value::Real(f64::NAN), Value::Null),
+                               (w("/c.mp3"), Value::Real(63.0), t("1B"))], &[], 85.0, 220.0).unwrap();
+        assert_eq!(v, [(w("/a.mp3"), Value::Null, t("8A")), (w("/b.mp3"), Value::Null, Value::Null),
+                       (w("/c.mp3"), Value::Int(126), t("1B"))]);
+    }
+
+    #[test]
+    fn padding() {
+        assert_eq!(pad("é", 3, true), "  é");
+        assert_eq!(pystr(&Value::Real(126.0)), "126.0");
+        assert_eq!(round1(0.04), 0.0);
+    }
+}

@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two Ways In</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4; --surface: #fcfcfb; --surface-2: #f0efec; --line: #e2e1dc; --line-strong: #c9c8c1;
+  --text: #0b0b0b; --text-2: #52514e; --text-3: #6b6a64;
+  --accent: #2a78d6; --accent-strong: #2f6fc4; --accent-soft: #dce9f9; --on-accent: #fff;
+  --good: #0a7d32; --warn: #a15c00; --bad: #c0322f; --good-soft: #e3f3e8; --warn-soft: #f8ecd9;
+  --c-red: #e5312f; --c-orange: #f08a24; --c-yellow: #e8c51c; --c-green: #3fae49;
+  --c-blue: #2e7fd8; --c-violet: #8a4fd6; --c-magenta: #d63a9c;
+  --h1: #eef3fa; --h2: #dbe7f6; --h3: #c3d7f0; --h4: #a6c4ea; --h5: #86afe3; --h6: #6699da; --h7: #4886d4; --h8: #2f74cc; --h9: #1f61b8; --h10: #154e9c;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --shadow: 0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111110; --surface: #1a1a19; --surface-2: #242422; --line: #2e2e2b; --line-strong: #45443f;
+    --text: #f0efec; --text-2: #c3c2b7; --text-3: #8f8e86;
+    --accent: #5b9ef0; --accent-strong: #5b9ef0; --accent-soft: #1d2f47; --on-accent: #0b1a2e;
+    --good: #4cc477; --warn: #e3a33b; --bad: #ef6b68; --good-soft: #17301f; --warn-soft: #33270f;
+    --h1: #1b2533; --h2: #1d2f47; --h3: #20395c; --h4: #244673; --h5: #29548b; --h6: #2f63a4; --h7: #3873bd; --h8: #4685d4; --h9: #5b9ef0; --h10: #8cbcf6;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111110; --surface: #1a1a19; --surface-2: #242422; --line: #2e2e2b; --line-strong: #45443f;
+  --text: #f0efec; --text-2: #c3c2b7; --text-3: #8f8e86;
+  --accent: #5b9ef0; --accent-strong: #5b9ef0; --accent-soft: #1d2f47; --on-accent: #0b1a2e;
+  --good: #4cc477; --warn: #e3a33b; --bad: #ef6b68; --good-soft: #17301f; --warn-soft: #33270f;
+  --h1: #1b2533; --h2: #1d2f47; --h3: #20395c; --h4: #244673; --h5: #29548b; --h6: #2f63a4; --h7: #3873bd; --h8: #4685d4; --h9: #5b9ef0; --h10: #8cbcf6;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--accent); }
+code, kbd { font-family: var(--mono); font-size: .86em; }
+code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+kbd { display: inline-block; min-width: 1.7em; text-align: center; padding: 1px 6px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; background: var(--surface); color: var(--text); line-height: 1.4; }
+h1, h2, h3, h4 { line-height: 1.2; margin: 0; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-inline: 20px; }
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 30; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+.top b { font-size: 14px; }
+.top .sp { flex: 1; }
+.top button { font: inherit; font-size: 13px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+.hero { padding-block: 56px 28px; }
+.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); font-weight: 600; }
+.hero h1 { font-size: clamp(34px, 6vw, 56px); letter-spacing: -.02em; margin: 8px 0 14px; }
+.hero h1 span { background: linear-gradient(90deg, var(--c-red), var(--c-orange), var(--c-yellow), var(--c-green), var(--c-blue), var(--c-violet), var(--c-magenta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero p.lead { font-size: 18px; color: var(--text-2); max-width: 760px; margin: 0; }
+.scalebar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 26px; max-width: 420px; }
+.scalebar i { flex: 1; }
+.meta { font-size: 13px; color: var(--text-3); margin-top: 14px; }
+.layout { display: grid; gap: 40px; padding-bottom: 80px; }
+@media (min-width: 1100px) { .layout { grid-template-columns: 200px minmax(0, 1fr); } }
+.toc { font-size: 13px; }
+@media (min-width: 1100px) { .toc { position: sticky; top: 70px; align-self: start; } }
+.toc a { display: block; color: var(--text-2); text-decoration: none; padding: 4px 10px; border-radius: 7px; }
+.toc a:hover { background: var(--surface-2); color: var(--text); }
+.toc .tg { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .08em; margin: 14px 10px 4px; font-weight: 600; }
+@media (max-width: 1099px) { .toc { display: flex; flex-wrap: wrap; gap: 2px; } .toc .tg { display: none; } }
+section { scroll-margin-top: 70px; margin-bottom: 64px; }
+section > h2 { font-size: 28px; letter-spacing: -.01em; margin-bottom: 8px; }
+section > p.intro { color: var(--text-2); max-width: 780px; margin: 0 0 24px; }
+.g3 { display: grid; gap: 16px; }
+@media (min-width: 800px) { .g3 { grid-template-columns: repeat(3, 1fr); } }
+.g2 { display: grid; gap: 16px; }
+@media (min-width: 760px) { .g2 { grid-template-columns: 1fr 1fr; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+.card h3 { font-size: 16px; margin-bottom: 8px; }
+.card ul { margin: 0; padding-left: 18px; }
+.card li { margin: 4px 0; }
+.aud { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.who { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--text-2); white-space: nowrap; }
+.who.beg { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); background: var(--good-soft); }
+.who.adv { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+.who.eff { font-family: var(--mono); font-weight: 500; }
+.who.flag { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-soft); }
+.top6 { counter-reset: t; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+@media (min-width: 760px) { .top6 { grid-template-columns: 1fr 1fr; } }
+.top6 li { counter-increment: t; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 14px 54px; position: relative; }
+.top6 li::before { content: counter(t); position: absolute; left: 14px; top: 13px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+.top6 b { display: block; }
+.top6 span { color: var(--text-2); font-size: 14px; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--text-3); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; background: var(--surface-2); }
+tr:last-child td { border-bottom: 0; }
+.sev { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.sev.hi { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.sev.md { background: var(--warn-soft); color: var(--warn); }
+.sev.lo { background: var(--surface-2); color: var(--text-2); }
+.idea { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin-bottom: 20px; }
+.idea-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.idea-h .id { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text-3); }
+.idea-h h3 { font-size: 19px; margin-right: auto; }
+.idea p { margin: 0 0 10px; max-width: 820px; }
+.idea .how { font-size: 14px; color: var(--text-2); border-left: 3px solid var(--line-strong); padding-left: 12px; margin: 12px 0 0; }
+.idea .how b { color: var(--text); }
+.pair { display: grid; gap: 14px; margin-top: 16px; }
+@media (min-width: 860px) { .pair { grid-template-columns: 1fr 1fr; } }
+.pair.wide { grid-template-columns: 1fr; }
+.mock { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
+.mock > .mh { display: flex; align-items: center; gap: 6px; padding: 7px 12px; font-size: 11px; color: var(--text-3); border-bottom: 1px solid var(--line); background: var(--surface-2); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.mock > .mh .lt { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+.mock > .mh.now { color: var(--text-3); }
+.mock > .mh.new { color: var(--accent); }
+.mb { padding: 16px; font-size: 13px; }
+.opts { display: grid; gap: 14px; margin-top: 16px; }
+@media (min-width: 860px) { .opts { grid-template-columns: repeat(3, 1fr); } }
+.opt-l { font-size: 12px; font-weight: 700; color: var(--text-2); margin-bottom: 8px; }
+
+/* app-like bits inside mock-ups */
+.m-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.m-card h4 { font-size: 13px; margin-bottom: 10px; }
+.m-card h4 span { color: var(--text-3); font-weight: 500; }
+.bars { display: grid; grid-template-columns: 78px 1fr 34px; gap: 6px 10px; align-items: center; }
+.bars .lab { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.bars .tr { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.bars .fi { height: 100%; border-radius: 5px; background: var(--accent); }
+.bars .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.hb { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 6px; font-weight: 700; font-size: 12px; font-variant-numeric: tabular-nums; }
+.seg10 { display: inline-flex; gap: 2px; vertical-align: middle; }
+.seg10 i { width: 5px; height: 14px; border-radius: 1.5px; background: var(--surface-2); border: 1px solid var(--line); }
+.seg10 i.on { background: var(--accent); border-color: var(--accent); }
+.hrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.hrow:last-child { border-bottom: 0; }
+.hrow .n { width: 24px; text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.mini-bar { height: 8px; border-radius: 4px; background: var(--accent); }
+.btn { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 12px; white-space: nowrap; }
+.btn.pri { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); font-weight: 600; }
+.btn.ghost { background: transparent; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); white-space: nowrap; }
+.chip.x::after { content: "×"; color: var(--text-3); margin-left: 2px; }
+.chip.acc { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.m-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); flex-wrap: wrap; font-size: 12.5px; }
+.m-head .brand { font-weight: 700; display: flex; align-items: center; gap: 6px; margin-right: 6px; }
+.logo-d { width: 18px; height: 18px; border-radius: 6px; background: conic-gradient(var(--c-red), var(--c-orange), var(--c-yellow), var(--c-green), var(--c-blue), var(--c-violet), var(--c-magenta), var(--c-red)); }
+.m-head nav { display: flex; gap: 1px; }
+.m-head nav a { padding: 3px 8px; border-radius: 6px; color: var(--text-2); text-decoration: none; }
+.m-head nav a.on { background: var(--accent-soft); color: var(--accent); }
+.m-head .sp { flex: 1; }
+.m-head select, .m-head .fake-sel { font-size: 12px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 6px; background: var(--surface); color: var(--text); }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; }
+.seg span { padding: 2px 9px; font-size: 12px; }
+.seg span.on { background: var(--accent-strong); color: var(--on-accent); }
+.search-k { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 3px 6px 3px 10px; color: var(--text-3); background: var(--bg); min-width: 200px; }
+.search-k kbd { font-size: 10px; margin-left: auto; }
+.pop { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow); padding: 12px; width: 270px; font-size: 12.5px; }
+.pop .r { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.pop .r:last-child { border-bottom: 0; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 620px) { .tiles { grid-template-columns: repeat(4, 1fr); } }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.tile .v { font-size: 22px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.tile .l { font-size: 12px; color: var(--text-2); }
+.tile svg { display: block; width: 100%; height: 28px; margin-top: 8px; }
+.trow { display: grid; grid-template-columns: 4px 36px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); background: var(--surface); }
+.trow:last-child { border-bottom: 0; }
+.trow .edge { align-self: stretch; border-radius: 0 3px 3px 0; }
+.cover { width: 36px; height: 36px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.trow .t { font-weight: 600; line-height: 1.25; }
+.trow .a { color: var(--text-2); font-size: 12px; }
+.trow .facts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.steps-strip { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.stp { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.stp .ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1.5px solid var(--line-strong); color: var(--text-3); }
+.stp.done .ic { background: var(--good); border-color: var(--good); color: #fff; }
+.stp.now { color: var(--text); font-weight: 600; }
+.stp.now .ic { border-color: var(--accent); color: var(--accent); }
+.stp-line { width: 22px; height: 2px; background: var(--line-strong); border-radius: 1px; }
+.stp-line.done { background: var(--good); }
+.insight { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.insight .big { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.insight .viz { height: 34px; }
+.insight a { font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.term { border-bottom: 1.5px dotted var(--text-3); cursor: help; }
+.tip { position: relative; display: inline-block; background: var(--text); color: var(--bg); font-size: 12px; padding: 8px 10px; border-radius: 8px; max-width: 260px; margin-top: 8px; }
+.tip::before { content: ""; position: absolute; top: -5px; left: 24px; width: 10px; height: 10px; background: var(--text); transform: rotate(45deg); }
+.tray { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); padding: 10px 12px 10px 16px; }
+.tray .count { width: 30px; height: 30px; border-radius: 50%; background: var(--accent-strong); color: var(--on-accent); font-weight: 700; display: grid; place-items: center; }
+.tray .what { display: flex; gap: 6px; flex-wrap: wrap; }
+.toast { display: inline-flex; align-items: center; gap: 12px; background: var(--text); color: var(--bg); border-radius: 10px; padding: 8px 10px 8px 14px; font-size: 13px; }
+.toast button { font: inherit; font-size: 12px; background: transparent; color: var(--bg); border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 6px; padding: 2px 8px; }
+.phone { width: 300px; max-width: 100%; margin: 0 auto; border: 9px solid #1c1c1e; border-radius: 34px; overflow: hidden; background: var(--bg); box-shadow: var(--shadow); position: relative; }
+.phone .ph-top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--line); font-weight: 700; font-size: 13px; }
+.phone .ph-top .sp { flex: 1; }
+.phone .ph-body { padding: 10px; display: grid; gap: 8px; font-size: 12.5px; height: 520px; overflow: hidden; align-content: start; grid-auto-rows: max-content; }
+.pcard { display: grid; grid-template-columns: 5px 1fr auto; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; padding: 8px 10px 8px 0; align-items: center; }
+.pcard .edge { align-self: stretch; }
+.pcard .t { font-weight: 600; line-height: 1.25; }
+.pcard .a { color: var(--text-2); font-size: 11.5px; }
+.pcard .sub { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+.pcard .sub .chip { font-size: 10.5px; padding: 1px 7px; }
+.tabbar { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding: 6px 0 10px; font-size: 10px; text-align: center; color: var(--text-3); }
+.tabbar div.on { color: var(--accent); font-weight: 600; }
+.tabbar svg { display: block; margin: 0 auto 2px; width: 20px; height: 20px; }
+.palette { max-width: 560px; margin: 0 auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.palette .in { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.palette .in .q { flex: 1; }
+.palette .in .q::after { content: ""; display: inline-block; width: 1.5px; height: 17px; background: var(--accent); vertical-align: -3px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .palette .in .q::after { animation: none; } }
+.palette .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-3); font-weight: 600; padding: 10px 14px 4px; }
+.palette .it { display: flex; align-items: center; gap: 10px; padding: 7px 14px; font-size: 13px; }
+.palette .it.sel { background: var(--accent-soft); }
+.palette .it .r { margin-left: auto; color: var(--text-3); font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.palette .foot { display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--text-3); background: var(--surface-2); }
+.keys { display: grid; gap: 4px 18px; }
+@media (min-width: 640px) { .keys { grid-template-columns: 1fr 1fr; } }
+.keys .k { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.keys .k span:last-child { display: flex; gap: 3px; }
+.keys .new::before { content: "new"; font-size: 10px; font-weight: 700; color: var(--accent); margin-right: 6px; text-transform: uppercase; }
+.qbox { display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--accent); border-radius: 10px; padding: 7px 10px; background: var(--surface); font-family: var(--mono); font-size: 13px; box-shadow: 0 0 0 3px var(--accent-soft); flex-wrap: wrap; }
+.qbox .tk { color: var(--accent); }
+.qbox .op { color: var(--text-3); }
+.wheel-wrap { display: grid; gap: 16px; align-items: center; }
+@media (min-width: 760px) { .wheel-wrap { grid-template-columns: 300px 1fr; } }
+#wheel { width: 100%; max-width: 300px; display: block; margin: 0 auto; }
+#wheel text { font: 600 10px system-ui, sans-serif; fill: var(--text); pointer-events: none; }
+#wheel .sec { stroke: var(--bg); stroke-width: 1.5; cursor: pointer; transition: opacity .15s; }
+#wheel .sec:hover { opacity: .8; }
+#wheel .ring-hl { fill: none; stroke: var(--text); stroke-width: 2.2; }
+.mixrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.mixrow:last-child { border-bottom: 0; }
+.mixrow.on { background: var(--accent-soft); }
+.mixrow .d { font-weight: 600; font-size: 12.5px; }
+.mixrow .len { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mixrow .fp { grid-column: 1 / -1; display: flex; height: 16px; gap: 1px; align-items: flex-end; }
+.mixrow .fp i { flex: 1; border-radius: 1.5px 1.5px 0 0; }
+.dock { display: grid; grid-template-columns: 1.3fr 8px 1fr; height: 230px; border-top: 1px solid var(--line); }
+.dock .tbl { padding: 10px; display: grid; gap: 6px; align-content: start; background: var(--surface); }
+.dock .tbl div { height: 20px; border-radius: 5px; background: var(--surface-2); }
+.dock .tbl div.sel { background: var(--accent-soft); outline: 1.5px solid var(--accent); }
+.dock .hdl { background: var(--surface-2); border-inline: 1px solid var(--line); display: grid; place-items: center; color: var(--text-3); font-size: 10px; cursor: col-resize; }
+.dock .pnl { padding: 12px; background: var(--surface); display: grid; gap: 8px; align-content: start; }
+.dock .wave { height: 46px; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--c-green) 0 2px, transparent 2px 4px), #111; opacity: .9; }
+.skel { display: grid; gap: 10px; }
+.skel div { border-radius: 8px; background: linear-gradient(90deg, var(--surface-2) 0%, var(--line) 50%, var(--surface-2) 100%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel div { animation: none; } }
+.phase { display: grid; gap: 16px; }
+.phase .card h3 { display: flex; align-items: center; gap: 10px; }
+.phase .card h3 .n { width: 26px; height: 26px; border-radius: 8px; background: var(--accent-strong); color: var(--on-accent); display: grid; place-items: center; font-size: 13px; }
+.dq { counter-reset: q; list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.dq li { counter-increment: q; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.dq li::before { content: "Q" counter(q); font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--accent); margin-right: 8px; }
+.dq .op { color: var(--text-2); font-size: 14px; margin-top: 4px; }
+.small { font-size: 13px; }
+.muted { color: var(--text-2); }
+.dim { color: var(--text-3); }
+.nowrap { white-space: nowrap; }
+footer { border-top: 1px solid var(--line); padding-block: 24px 40px; color: var(--text-3); font-size: 13px; }
+
+/* grid items may shrink, so a wide table scrolls in its own .tablewrap instead of widening the page */
+.layout > *, .phase > * { min-width: 0; }
+/* ---- picks: choose per idea and decision, copy the changes as text ---- */
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: 12px; background: var(--surface-2); }
+.pick .pl { font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+.pkseg { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.pkseg label { position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 13px; cursor: pointer; }
+.pkseg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.pkseg label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.pkseg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note-btn { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 2px; min-height: 32px; }
+.pick textarea, .dq textarea { flex: 1 1 100%; min-height: 56px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; resize: vertical; }
+.pick.changed, .dq li.changed { border-color: var(--warn); border-style: solid; }
+.pick .chg, .dq .chg { font-size: 12px; font-weight: 600; color: var(--warn); }
+.dq.picks li::before { content: none; }
+.dq .qh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.dq .qid { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--accent); }
+.dq .pkseg { margin-bottom: 6px; }
+.opts .mock.pickable { cursor: pointer; }
+.opts .mock.picked { outline: 3px solid var(--accent); outline-offset: 2px; }
+.opts .mh label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 12px; }
+#picksbar { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 50; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px; }
+#picksbar button, #pickspanel button { min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+#pickspanel button.ghost { background: transparent; color: var(--accent); }
+#pickspanel { position: fixed; right: 16px; left: 16px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 51; max-width: 560px; margin-left: auto; padding: 16px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+#pickspanel h3 { margin: 0 0 6px; font-size: 16px; }
+#pickspanel textarea { width: 100%; min-height: 220px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--text); font: 13px/1.5 var(--mono); resize: vertical; }
+#pickspanel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+#pickspanel .ok { color: var(--good); font-size: 13px; font-weight: 600; }
+@media print { #picksbar, #pickspanel, .pick { display: none; } }
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap"><b>Two ways in</b><span class="dim small">UX and visual plan · Puppi3's Track Analyzer</span><span class="sp"></span><button id="th" type="button">Theme: auto</button></div></div>
+
+<div class="wrap">
+  <div class="hero">
+    <div class="eyebrow">Design write-up · 2026-12-04 · for 2.0.0 · the plan: <a href="UX.md">docs/UX.md</a></div>
+    <h1>Two ways in, <span>one page</span></h1>
+    <p class="lead">A plan to make Puppi3's Track Analyzer easier for beginners, faster for advanced DJs, and better looking for both. Every idea is sized, tied to the files it touches, and built on what 2.0.0 already does. Nothing here replaces the Simple / Full switch. The decisions are settled and the build order is in <a href="UX.md">docs/UX.md</a>, which this page illustrates.</p>
+    <p class="lead" style="font-size:15px"><b>Pick as you read:</b> every idea and decision has a choice (the plan's is already selected), with a note for anything else. <b>Your picks</b>, bottom right, copies only what you changed, as text to send back. Picks stay in this browser.</p>
+    <div class="scalebar"><i style="background:var(--c-red)"></i><i style="background:var(--c-orange)"></i><i style="background:var(--c-yellow)"></i><i style="background:var(--c-green)"></i><i style="background:var(--c-blue)"></i><i style="background:var(--c-violet)"></i><i style="background:var(--c-magenta)"></i></div>
+    <div class="meta">Based on: every tab in Simple mode at 1280 px and 400 px, light and dark, on a test collection of about 490 tracks (stage 16 build); the page source in <code>resources/web/</code>. The mock-ups on this page use the app's own colour tokens with made-up track names.</div>
+  </div>
+
+  <div class="layout">
+    <nav class="toc" aria-label="Contents">
+      <div class="tg">Start</div>
+      <a href="#glance">At a glance</a>
+      <a href="#saw">What I saw</a>
+      <a href="#rules">Ground rules</a>
+      <div class="tg">Ideas</div>
+      <a href="#look">The look (both)</a>
+      <a href="#beginners">Beginners</a>
+      <a href="#advanced">Advanced users</a>
+      <div class="tg">Doing it</div>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#decide">Decisions</a>
+      <a href="#appendix">Appendix</a>
+    </nav>
+
+    <main id="main">
+<!-- ============================================================ GLANCE -->
+<section id="glance">
+  <h2>At a glance</h2>
+  <p class="intro">The page is already clear and honest: plain words, a preview and an undo for every write, and a cue editor and mix timeline that look great. What holds it back is mostly volume. Beginners see too much at once, advanced users can't move fast, and the page uses one blue for almost everything, so the seven Traktor colours (the data that matters most) don't stand out.</p>
+  <div class="g3">
+    <div class="card"><div class="aud"><span class="who beg">Beginners</span></div><h3>Need a path, not a panel</h3><ul><li>One "next step" with a time estimate, always visible until set-up is done</li><li>Answers in sentences before charts and decimals</li><li>One place where changes wait before they go to Traktor</li><li>A phone layout that shows tracks first</li></ul></div>
+    <div class="card"><div class="aud"><span class="who adv">Advanced users</span></div><h3>Need speed and reach</h3><ul><li>A command palette (<kbd>⌘</kbd><kbd>K</kbd>) for tracks, tabs and actions</li><li>Keyboard moves through tracks; the shortcuts that already exist, made visible</li><li>Filters you can type, save and link to</li><li>The track panel beside the table, not over it</li></ul></div>
+    <div class="card"><div class="aud"><span class="who">Both</span></div><h3>Need the colours to carry meaning</h3><ul><li>Bars and badges coloured by what they measure</li><li>Track names, not file names, everywhere</li><li>A one-row header</li><li>Contrast fixes (two token values fail today)</li></ul></div>
+  </div>
+  <h3 style="margin:32px 0 12px;font-size:17px">If you only do six things</h3>
+  <ol class="top6">
+    <li><b>Colour bars by colour, hype by heat</b><span>CSS and a few lines of JS. The biggest visual gain for the least work. (L1)</span></li>
+    <li><b>Fix the two contrast failures and the "nothing is scanned" banner</b><span>Two token values and one condition. (L5, F7)</span></li>
+    <li><b>Make the hidden shortcuts visible, add <kbd>/</kbd> and <kbd>?</kbd></b><span>Space, 1–8, C and ←/→ already work in the track panel; nobody can tell. (A2)</span></li>
+    <li><b>Phone Tracks as cards, with a bottom tab bar</b><span>Today BPM, key and hype are cut off at 400 px. (B6)</span></li>
+    <li><b>One "changes waiting" tray</b><span>Replaces three Write buttons and a banner above the Tracks table. (B4)</span></li>
+    <li><b>Command palette</b><span>Every track, tab and action, two keystrokes away. Uses data the page already has. (A1)</span></li>
+  </ol>
+</section>
+
+<!-- ============================================================ SAW -->
+<section id="saw">
+  <h2>What I saw</h2>
+  <p class="intro">From the screenshots (paths in the appendix). Severity is about how much it gets in a user's way, not how hard it is to fix.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>#</th><th>Where</th><th>What</th><th>Severity</th><th>Idea</th></tr></thead>
+    <tbody>
+      <tr><td>F1</td><td>Header</td><td>Two rows at 1280 px. At 400 px it's five rows (brand, switches, "This page shows", Export, nav) before any content, and the nav scrolls sideways with "Tempo…" cut off.</td><td><span class="sev md">medium</span></td><td>L2, B6</td></tr>
+      <tr><td>F2</td><td>Overview, Hype, Tracks</td><td>Every bar is the same blue, including the Colours card, where each row <i>is</i> a Traktor colour. Hype badges 1 and 10 look the same apart from the digit.</td><td><span class="sev md">medium</span></td><td>L1</td></tr>
+      <tr><td>F3</td><td>Colours tab</td><td>"Tracks that disagree" lists file names (<code>Artist - Title (Extended Mix).mp3</code>) while Tracks and Hype show title and artist.</td><td><span class="sev lo">low</span></td><td>L4</td></tr>
+      <tr><td>F4</td><td>Mixes (Simple)</td><td>Simple still shows method detail: "0.15", "psy and juke held to 1.5x each track's own-tempo level", "range 6.4 LU", the blend-lag row.</td><td><span class="sev md">medium</span></td><td>B3</td></tr>
+      <tr><td>F5</td><td>Tracks</td><td>Three "Write … to Traktor" buttons and a big blue "1 track to learn from" banner sit above the table. On a phone they fill the first screen.</td><td><span class="sev md">medium</span></td><td>B4, B5</td></tr>
+      <tr><td>F6</td><td>Tracks at 400 px</td><td>Only Colour and Track fit; BPM, key, hype and length are off-screen to the right.</td><td><span class="sev hi">high</span></td><td>B6</td></tr>
+      <tr><td>F7</td><td>Banner (<code>setup.js:12</code>)</td><td>"Nothing is set up yet … nothing is scanned" shows whenever the models are missing, even with 491 tracks scanned (a moved data folder, a new machine, models deleted).</td><td><span class="sev md">bug</span></td><td>B1</td></tr>
+      <tr><td>F8</td><td>Tokens</td><td><code>--text-3</code> on <code>--bg</code> (light) is 3.98:1 (AA wants 4.5). White on the dark-mode accent (<code>#5b9ef0</code>) is 2.77:1: Retrain cues, the Simple switch, Play. White on the light accent is 4.42:1.</td><td><span class="sev md">medium</span></td><td>L5</td></tr>
+      <tr><td>F9</td><td>Track panel, Tracks</td><td>Space, 1–8, C and ←/→ work in the panel, and a right-click on the table head picks columns. Nothing on the page says so. <kbd>/</kbd> doesn't jump to search.</td><td><span class="sev md">medium</span></td><td>A2, A9</td></tr>
+      <tr><td>F10</td><td>Mixes list</td><td>18 rows of a date and a length. Sets can't be told apart without opening each one.</td><td><span class="sev lo">low</span></td><td>A8</td></tr>
+      <tr><td>F11</td><td>Overview</td><td>Genres lists all 25; 15 of them have 1–5 tracks and push the other cards down.</td><td><span class="sev lo">low</span></td><td>L7</td></tr>
+      <tr><td>F12</td><td>Mixes tracklist</td><td>"124 → 144 +16%" wraps over three lines; the Mixing column runs to nine lines for one track.</td><td><span class="sev lo">low</span></td><td>B3</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small muted" style="margin-top:12px">Worth keeping as they are: the waveform cue editor, the mix timeline's coloured bars, Setup's numbered steps with ticks, the preview-then-write dialogs, the <code>data-tip</code> tooltips, and the plain explanations under each tab title.</p>
+</section>
+
+<!-- ============================================================ RULES -->
+<section id="rules">
+  <h2>Ground rules for every idea</h2>
+  <div class="g2">
+    <div class="card"><h3>The seven colours belong to the user</h3><p class="small muted" style="margin:0">Red to Magenta is the user's scale of "how hard a banger". Nothing else on the page gets a rainbow. Chrome stays neutral, the accent stays blue, and hype uses one hue from light to deep. That way a red mark always means Red.</p></div>
+    <div class="card"><h3>Fold, never hide (from stage 16)</h3><p class="small muted" style="margin:0">Beginner help lives on Simple; power features work on both but stay out of sight until used (keys, palette, typed filters). Method detail moves into a "How this was measured" fold. It never disappears.</p></div>
+    <div class="card"><h3>Writes keep their safety</h3><p class="small muted" style="margin:0">Every new route to a write (palette, tray, batch) opens the existing preview dialog and runs the existing job, so it keeps the backup and the undo. No new write paths.</p></div>
+    <div class="card"><h3>Works everywhere the page works</h3><p class="small muted" style="margin:0">One document, vanilla JS, no CDN. Each feature works in an exported snapshot (read-only) or hides itself there, works at 400 px, in light and dark, and respects reduced motion. New behaviour gets a setting.</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ LOOK -->
+<section id="look">
+  <h2>The look <span class="dim" style="font-weight:500">· for both</span></h2>
+  <p class="intro">Seven changes that make every tab look more finished. Most are CSS plus small edits to the render functions.</p>
+
+  <!-- L1 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">L1</span><h3>Colour means data</h3><span class="who">Both</span><span class="who eff">S</span></div>
+    <p>Bars take the colour of what they count: the Colours card in the Traktor colours, everything else in the accent. Hype gets its own one-hue ramp so a 10 looks like a 10 from across the room. Three options for the hype badge are below; A is my pick because it keeps the number readable and costs nothing in width.</p>
+    <div class="pair">
+      <div class="mock"><div class="mh now"><span class="lt"></span>Now</div><div class="mb"><div class="m-card"><h4>Colours <span>(yours, else predicted)</span></h4><div class="bars" id="cbars-now"></div></div></div></div>
+      <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed</div><div class="mb"><div class="m-card"><h4>Colours <span>(yours, else predicted)</span></h4><div class="bars" id="cbars-new"></div></div></div></div>
+    </div>
+    <div class="opts">
+      <div class="mock"><div class="mh new">Option A · lightness ramp (planned)</div><div class="mb" id="hypeA"></div></div>
+      <div class="mock"><div class="mh">Option B · 10-step meter</div><div class="mb" id="hypeB"></div></div>
+      <div class="mock"><div class="mh">Option C · number + bar</div><div class="mb" id="hypeC"></div></div>
+    </div>
+    <p class="how"><b>How:</b> ten <code>--h1…--h10</code> tokens per theme in <code>style.css</code> (this page defines them; dark mode reverses the ramp so 10 is brightest); one <code>hypeBadge(n)</code> helper in <code>core.js</code> used by Tracks, Hype, the panel, Mixes. The Colours bars use the existing <code>--c-*</code> tokens (<code>library-overview.js</code>). Yellow on light needs a thin <code>--line-strong</code> outline (the yellow swatch is 1.65:1 against the card).</p>
+  </div>
+
+  <!-- L2 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">L2</span><h3>A one-row header</h3><span class="who">Both</span><span class="who eff">S–M</span></div>
+    <p>Brand, nav, a search field that opens the palette (A1), and one <b>View</b> menu holding what's in the second row today: the tempo view, Simple / Full, theme and Export snapshot. The "Traktor tempo view: off" chip shows only when a view is on. That gives the page about 50 px back on every tab.</p>
+    <div class="pair wide">
+      <div class="mock"><div class="mh now"><span class="lt"></span>Now · two rows at 1280 px</div>
+        <div class="m-head"><span class="brand"><span class="logo-d"></span>Puppi3's Track Analyzer <span class="dim" style="font-weight:500">· local</span></span><nav><a class="on">Overview</a><a>Tracks 491</a><a>Hype</a><a>Colours</a><a>Tempo view</a><a>Mixes</a><a>Setup</a></nav><span class="sp"></span><span class="chip">Traktor tempo view: off</span></div>
+        <div class="m-head" style="justify-content:flex-end"><span class="dim">This page shows</span><span class="fake-sel">tracks at own BPM (as Traktor) ▾</span><span class="pkseg"><span class="on">Simple</span><span>Full</span></span><span class="btn">Export snapshot</span><span class="btn">☀</span></div>
+      </div>
+      <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · one row, View menu open</div>
+        <div class="m-head"><span class="brand"><span class="logo-d"></span>Track Analyzer</span><nav><a class="on">Overview</a><a>Tracks <span class="dim">491</span></a><a>Hype</a><a>Colours</a><a>Tempo</a><a>Mixes</a><a>Setup <span class="dot" style="background:var(--warn);width:6px;height:6px"></span></a></nav><span class="sp"></span><span class="search-k">Search or jump to… <kbd>⌘K</kbd></span><span class="btn">View ▾</span></div>
+        <div style="display:flex;justify-content:flex-end;padding:8px 12px 14px">
+          <div class="pop">
+            <div class="r"><span>Page shows</span><span class="fake-sel" style="font-size:12px;border:1px solid var(--line-strong);border-radius:6px;padding:2px 6px">own BPM ▾</span></div>
+            <div class="r"><span>Detail</span><span class="pkseg"><span class="on">Simple</span><span>Full</span></span></div>
+            <div class="r"><span>Theme</span><span class="pkseg"><span>Light</span><span>Dark</span><span class="on">Auto</span></span></div>
+            <div class="r"><span>Rows</span><span class="pkseg"><span class="on">Comfortable</span><span>Compact</span></span></div>
+            <div class="r"><span>Export snapshot…</span><span class="dim">one HTML file</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="how"><b>How:</b> <code>index.html</code> header markup; the popover is a <code>&lt;details&gt;</code> or a positioned <code>div</code> like the existing <code>.usemenu</code>. The Simple / Full switch keeps the stage-16 tooltip text. Phones get the bottom tab bar from B6. <b>Settled (Q1):</b> the stage-16 switch beside Export moves into View.</p>
+  </div>
+
+  <!-- L3 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">L3</span><h3>Number tiles that show, not just tell</h3><span class="who">Both</span><span class="who eff">S</span></div>
+    <p>Each top tile gets a small picture of what's behind the number, a relative time ("9 days ago", exact date on hover) and becomes a link: "0 analysis errors" opens Setup, "25 genres" scrolls to Genres.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · Overview tiles</div><div class="mb"><div class="tiles" id="tiles"></div></div></div>
+    <p class="how"><b>How:</b> inline SVG built in <code>library-overview.js</code> from data the Overview already loads (genre counts, BPM bins, scan dates). No new endpoint. Snapshot-safe.</p>
+  </div>
+
+  <!-- L4 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">L4</span><h3>Tracks look like tracks</h3><span class="who">Both</span><span class="who eff">S + M</span><span class="who flag">setting: cover art</span></div>
+    <p><b>Names (S):</b> show "Title · Artist" from the tags on every table, with the file name on hover, as Tracks already does. <b>Cover art (M):</b> the embedded artwork as a 36 px thumbnail; tracks with none get a tile in their Traktor colour with the initials. A colour edge on the left of each row lets the eye scan the scale down the page.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · track rows (made-up names)</div><div id="trows"></div></div>
+    <p class="how"><b>How:</b> names: the Colours review rows need artist/title in their JSON (from the same place <code>web.tracks</code> gets them, <code>dj_meta()</code> fallback included). Art: a new <code>GET /api/art?path=</code> in <code>crates/app/src/web*.rs</code> reading APIC / covr through the tags crate, resized once and cached in <code>data/art/</code> keyed by the file's cache key; <code>loading="lazy"</code>. Snapshot: tiles only (no art), so the file stays small.</p>
+  </div>
+
+  <!-- L5 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">L5</span><h3>Contrast, focus and hit areas</h3><span class="who">Both</span><span class="who eff">S</span></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Token or pair</th><th>Now</th><th>Change to</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td><code>--text-3</code> (light) on <code>--bg</code></td><td>#7b7a74 · 3.98:1</td><td>#6b6a64</td><td>5.0:1 (4.7:1 on <code>--surface-2</code>)</td></tr>
+        <tr><td>Button text on the dark accent</td><td>#fff on #5b9ef0 · 2.77:1</td><td>new <code>--on-accent: #0b1a2e</code> in dark</td><td>6.3:1</td></tr>
+        <tr><td>Button fill in light</td><td>#fff on #2a78d6 · 4.42:1</td><td>new <code>--accent-strong: #2f6fc4</code> for filled buttons only</td><td>5.0:1, links unchanged</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin-top:12px">Also: a visible <code>:focus-visible</code> ring (2 px accent, 2 px offset) on buttons, rows and chips, since A2 makes keyboard use common; <code>button.mini</code> and the Approve / Keep buttons at least 28 px tall.</p>
+    <p class="how"><b>How:</b> <code>style.css</code> tokens (all three theme blocks), <code>button.primary</code>, <code>.seg-toggle button.on</code>. This page uses those values: compare its blue buttons in dark mode with the app's.</p>
+  </div>
+
+  <!-- L6 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">L6</span><h3>Loading that looks like the page</h3><span class="who">Both</span><span class="who eff">S</span></div>
+    <p>Swap the "Loading…" line for grey blocks shaped like the tab's cards, keeping the live <code>.doing</code> step text under them. Short fades (150 ms) when a tab or the panel opens; off with reduced motion.</p>
+    <div class="pair">
+      <div class="mock"><div class="mh now"><span class="lt"></span>Now</div><div class="mb" style="height:150px"><span class="dim">Loading…</span><br><span class="dim small">Getting the tracks</span></div></div>
+      <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed</div><div class="mb" style="height:150px"><div class="skel"><div style="height:28px;width:60%"></div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px"><div style="height:44px"></div><div style="height:44px"></div><div style="height:44px"></div><div style="height:44px"></div></div><div style="height:40px"></div></div><div class="dim small" style="margin-top:8px">Getting the tracks</div></div></div>
+    </div>
+    <p class="how"><b>How:</b> a <code>skeleton(kind)</code> helper in <code>core.js</code> returning the HTML for "tiles + cards", "table" or "panel"; the existing rule that every <code>.loading</code> box drops its class before refill stays.</p>
+  </div>
+
+  <!-- L7 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">L7</span><h3>Long tails fold</h3><span class="who">Both</span><span class="who eff">S</span></div>
+    <p>Overview's Genres shows the genres with at least 6 tracks (a fixed bar, not a top-N), then one line: "+ 15 genres with 1–5 tracks", which opens in place. Same pattern for keys and the Hype table's 25-row cut from stage 16.</p>
+    <p class="how"><b>How:</b> <code>library-overview.js</code>; the bar is a constant, so an empty fold simply doesn't appear.</p>
+  </div>
+</section>
+
+<!-- ============================================================ BEGINNERS -->
+<section id="beginners">
+  <h2>Beginners <span class="dim" style="font-weight:500">· Simple mode</span></h2>
+  <p class="intro">A beginner opens the page and needs to know three things: what to do next, what the numbers mean, and that nothing will break their Traktor. These ideas answer those, and most of them show only on Simple.</p>
+
+  <!-- B1 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">B1</span><h3>A "next step" strip until set-up is done</h3><span class="who beg">Beginners</span><span class="who eff">S–M</span></div>
+    <p>Replace the "New here?" banner with a slim progress strip under the header: Models → Collection → Scan → Sync, each ticked as Setup's checks pass, with one button for the next step and how long it takes. It disappears for good after the first sync. Its text comes from the state, so F7 can't happen: with tracks scanned but models missing it says "Download the models again to scan new music" instead.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · under the header, every tab</div>
+      <div class="steps-strip">
+        <span class="stp done"><span class="ic">✓</span>Models</span><span class="stp-line done"></span>
+        <span class="stp done"><span class="ic">✓</span>Traktor found</span><span class="stp-line done"></span>
+        <span class="stp now"><span class="ic">3</span>Scan your music</span><span class="stp-line"></span>
+        <span class="stp"><span class="ic">4</span>Sync into Traktor</span>
+        <span style="flex:1"></span>
+        <span class="small muted">490 tracks · about 25 min · you can keep using the page</span>
+        <span class="btn pri">Scan now</span>
+      </div>
+    </div>
+    <p class="how"><b>How:</b> <code>setup.js</code> already has every fact (<code>st.models.ready</code>, scanned count, last sync). Time estimate: seconds per track from the last scan's log, else a fixed guess. The button starts the same job as the Setup row. Shows on Simple and Full until done.</p>
+  </div>
+
+  <!-- B2 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">B2</span><h3>Overview that answers questions</h3><span class="who beg">Beginners</span><span class="who eff">M</span><span class="who flag">Simple only</span></div>
+    <p>Above the charts, a row of short findings in sentences, each with a link to the filtered tracks. Each one has a fixed bar it must pass, and a finding that doesn't pass isn't shown. No quota and no filler, so on a small collection the row may be empty, and that's fine.</p>
+    <div class="g3" id="insights"></div>
+    <p class="how"><b>How:</b> a pure function over the data Overview already loads, in <code>library-overview.js</code>; each finding = {test, sentence, link}. Starting set: tempo band (≥ 50% of tracks within 10 BPM), colour ↔ genre (≥ 60% of a colour in two genres), tracks without cues (≥ 5), tracks whose colour the model disagrees with (≥ the recolour threshold), keys with few tracks. Links use the Tracks filters (and A3's URL form when it exists).</p>
+  </div>
+
+  <!-- B3 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">B3</span><h3>Words before numbers, and a glossary</h3><span class="who beg">Beginners</span><span class="who eff">S–M</span></div>
+    <p>On Simple, scores read as words ("mostly", "some", "a little") with bars; decimals and method notes move into a "How this was measured" fold under the card. Jargon gets a dotted underline and a short definition on hover or tap: Camelot, LUFS, LU, hype, held, gap, confidence, tempo view.</p>
+    <div class="pair">
+      <div class="mock"><div class="mh now"><span class="lt"></span>Now · Mixes, Simple</div><div class="mb"><div class="m-card"><h4>Genre of the mix</h4>
+        <div class="bars" style="grid-template-columns:84px 1fr 34px"><span class="lab">Trance</span><div class="tr"><div class="fi" style="width:96%"></div></div><span class="v">0.15</span><span class="lab">Tech Trance</span><div class="tr"><div class="fi" style="width:78%"></div></div><span class="v">0.12</span></div>
+        <p class="small muted" style="margin:10px 0 0">the mix as heard at 145 BPM, psy and juke held to 1.5x each track's own-tempo level (100% of the mix; the rest has no scan)</p></div></div></div>
+      <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · Mixes, Simple</div><div class="mb"><div class="m-card"><h4>Genre of the mix</h4>
+        <p style="margin:0 0 10px;font-size:15px;font-weight:600">Mostly <span style="color:var(--accent)">Trance</span>, with a lot of Tech Trance</p>
+        <div class="bars" style="grid-template-columns:84px 1fr 54px"><span class="lab">Trance</span><div class="tr"><div class="fi" style="width:96%"></div></div><span class="v">mostly</span><span class="lab">Tech Trance</span><div class="tr"><div class="fi" style="width:78%"></div></div><span class="v">a lot</span></div>
+        <p class="small" style="margin:10px 0 0"><span class="dim">▸</span> How this was measured</p>
+        <p class="small muted" style="margin:10px 0 0">Measured at <span class="term">145 BPM</span>, your <span class="term">tempo view</span>.</p>
+        <div class="tip"><b>Tempo view</b>: every track as heard sped up or slowed to one tempo, the way you play them. Set it in View.</div>
+      </div></div></div>
+    </div>
+    <p class="how"><b>How:</b> <code>GLOSSARY</code> map + <code>term(word)</code> helper in <code>core.js</code> that reuses the <code>#tip</code> tooltip (tap on phones). Word bands are fixed cut-offs on the share of the top score. Mixes tracklist (F12): BPM as one line "124→144" with the % in the tooltip; the Mixing column into the row's fold on Simple. Files: <code>mixes.js</code>, <code>hype-colours-tempo.js</code>.</p>
+  </div>
+
+  <!-- B4 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">B4</span><h3>One tray for changes waiting</h3><span class="who beg">Beginners</span><span class="who adv">Advanced</span><span class="who eff">M</span></div>
+    <p>Approved cues, grid fixes, Traktor's names, recolours and holds collect in one tray docked at the bottom of every tab: "5 changes ready for Traktor". <b>Review &amp; write…</b> opens the existing write dialog with a group per kind, each with its tick box. After a write, a toast offers Undo. This replaces the three Write buttons on Tracks and the Recolour button on Colours (on Full they can stay too, see Q3).</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · bottom of the page, every tab</div><div class="mb" style="display:grid;gap:14px">
+      <div class="tray"><span class="count">5</span><div><b>changes ready for Traktor</b><div class="what" style="margin-top:4px"><span class="chip">3 cue sets</span><span class="chip">1 grid fix</span><span class="chip">1 name</span></div></div><span style="flex:1"></span><span class="small muted">Backed up first · one undo</span><span class="btn pri">Review &amp; write…</span></div>
+      <div><span class="toast">Written 5 changes to Traktor <button>Undo</button><button>What changed</button></span></div>
+    </div></div>
+    <p class="how"><b>How:</b> the page already counts each kind for the Write buttons; the tray adds them up (<code>tracks.js</code>, <code>setup.js</code>, <code>jobs-update.js</code>'s <code>writeDialog</code>). Writing runs the same <code>sync</code> steps as Sync everything, so one undo covers it. Hidden in snapshots.</p>
+  </div>
+
+  <!-- B5 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">B5</span><h3>Quieter notices</h3><span class="who beg">Beginners</span><span class="who eff">S</span></div>
+    <p>"1 track to learn from since the cue model was trained" is a full-width blue box on Tracks. Make it a line in Setup's "Learn from your own work" and the dot on the Setup tab, and bring the box back only above a fixed count (say 20 new tracks), where retraining actually changes the suggestions. Same rule for any future "you could…" notice: dot first, box only when it's worth an interruption.</p>
+    <p class="how"><b>How:</b> one constant and a condition in <code>tracks.js</code>; Setup's dot already exists.</p>
+  </div>
+
+  <!-- B6 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">B6</span><h3>Phone: tracks first, tabs at the bottom</h3><span class="who beg">Beginners</span><span class="who eff">M</span></div>
+    <p>Under 600 px, table rows become cards (colour edge, title, artist, BPM · key · hype chips), filters go into one "Filters (2)" sheet, the Write buttons go into the tray (B4), and the nav becomes a bottom bar: Overview, Tracks, Hype, Mixes, More (Colours, Tempo, Setup). The header keeps only the name and the View menu.</p>
+    <div class="g2" style="align-items:start">
+      <div class="phone">
+        <div class="ph-top"><span class="logo-d"></span>Tracks<span class="dim" style="font-weight:500">491</span><span class="sp"></span><span class="btn" style="font-size:11px;padding:2px 8px">View</span></div>
+        <div class="ph-body" id="phone-cards"></div>
+        <div class="tabbar" id="tabbar"></div>
+      </div>
+      <div class="card"><h3>What changes at ≤ 600 px</h3><ul class="small">
+        <li>Rows → cards via CSS grid areas on the same <code>&lt;tr&gt;</code> (no second renderer): <code>display:grid</code> on <code>tr</code>, hidden header row.</li>
+        <li>Tap a card → the track panel full-screen, with a back arrow.</li>
+        <li>Filters sheet: search stays on top; the rest in a <code>&lt;dialog&gt;</code>.</li>
+        <li>Bottom bar respects <code>env(safe-area-inset-bottom)</code>.</li>
+        <li>Today's 760 px breakpoint stays for the other tabs; check each from the shot list at 400 px.</li>
+      </ul></div>
+    </div>
+  </div>
+
+  <!-- B7 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">B7</span><h3>Jobs that feel finite, and a changes history</h3><span class="who beg">Beginners</span><span class="who eff">S–M</span></div>
+    <p>The job bar already says what it's doing; add "about 6 min left · you can keep browsing" and, when it ends, a toast with the result and a link to what changed. Setup gets a "Recent changes" list: the last ten writes with time and size, the newest with its Undo button (the only one that can be undone, said plainly).</p>
+    <p class="how"><b>How:</b> ETA from the <code>[n/total ~eta left]</code> lines the jobs already print; history from the backups and <code>job.ended</code> the server keeps (a small <code>/api/history</code> if the list isn't there yet). Files: <code>jobs-update.js</code>, <code>setup.js</code>, <code>crates/app/src/webjobs.rs</code>.</p>
+  </div>
+</section>
+
+<!-- ============================================================ ADVANCED -->
+<section id="advanced">
+  <h2>Advanced users <span class="dim" style="font-weight:500">· both modes, out of sight until used</span></h2>
+  <p class="intro">Advanced DJs want to get from a thought ("the 8A Reds above hype 7") to a result in seconds, without leaving the keyboard. None of this adds clutter: it appears when you press a key or type a query.</p>
+
+  <!-- A1 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A1</span><h3>Command palette</h3><span class="who adv">Advanced</span><span class="who eff">M</span></div>
+    <p><kbd>⌘</kbd><kbd>K</kbd> (<kbd>Ctrl</kbd><kbd>K</kbd> on Windows and Linux) or a click on the header's search field. One box finds tracks (title, artist, file), tabs, actions (Scan, Sync preview, Retrain cues, Analyse a mix…, Export snapshot, switch tempo view, Simple / Full, theme) and saved views (A4). Actions press the same buttons the page has, so every write still previews first.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · over any tab</div><div class="mb" style="padding:22px 16px;background:color-mix(in srgb, var(--text) 18%, var(--bg))">
+      <div class="palette">
+        <div class="in"><span class="dim">⌕</span><span class="q">night</span><kbd>esc</kbd></div>
+        <div class="grp">Tracks</div>
+        <div class="it sel"><span class="sw" style="background:var(--c-red)"></span><span><b>Night</b> Drive (Extended Mix) <span class="dim">· Kalo Vane</span></span><span class="r">128 · 8A · <span class="hb" style="background:var(--h9);color:#fff">9</span></span></div>
+        <div class="it"><span class="sw" style="background:var(--c-magenta)"></span><span>Glass <b>Night</b>s <span class="dim">· Mira Lund</span></span><span class="r">124 · 5A · <span class="hb" style="background:var(--h4);color:var(--text)">4</span></span></div>
+        <div class="grp">Actions</div>
+        <div class="it"><span class="dim">▶</span><span>Scan new music</span><span class="r">Setup</span></div>
+        <div class="it"><span class="dim">⇄</span><span>Sync everything into Traktor…</span><span class="r">preview first</span></div>
+        <div class="grp">Views</div>
+        <div class="it"><span class="dim">☆</span><span>Peak-time Reds, 8A family</span><span class="r">saved view</span></div>
+        <div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>⌘</kbd><kbd>↵</kbd> open in panel</span><span><kbd>?</kbd> all keys</span></div>
+      </div>
+    </div></div>
+    <p class="how"><b>How:</b> new <code>js/palette.js</code> (an include line in <code>index.html</code>). Tracks from the list the Tracks tab loads (fetched once if the palette opens first); actions = a table of {label, tab, selector-to-click}; a small fuzzy match (subsequence + word-start bonus), no library. In snapshots: tracks and tabs only.</p>
+  </div>
+
+  <!-- A2 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A2</span><h3>Keyboard map, and a <kbd>?</kbd> sheet that shows it</h3><span class="who adv">Advanced</span><span class="who eff">S</span><span class="who flag">setting: shortcuts on/off</span></div>
+    <p>The panel's keys exist today but can't be found. Add a few page-wide ones and a sheet on <kbd>?</kbd>. Keys do nothing while typing in a field, and never take <kbd>⌘</kbd>/<kbd>Ctrl</kbd>/<kbd>Alt</kbd> combos from the browser (as <code>deck.js</code> already does).</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · the <kbd>?</kbd> sheet</div><div class="mb"><div class="keys">
+      <div class="k"><span class="new">Search tracks</span><span><kbd>/</kbd></span></div>
+      <div class="k"><span class="new">Command palette</span><span><kbd>⌘</kbd><kbd>K</kbd></span></div>
+      <div class="k"><span class="new">Next / previous track</span><span><kbd>J</kbd><kbd>K</kbd></span></div>
+      <div class="k"><span class="new">Open the track's panel</span><span><kbd>↵</kbd></span></div>
+      <div class="k"><span class="new">Go to tab</span><span><kbd>G</kbd> then <kbd>O</kbd> <kbd>T</kbd> <kbd>H</kbd> <kbd>C</kbd> <kbd>M</kbd> <kbd>S</kbd></span></div>
+      <div class="k"><span class="new">Tick the row</span><span><kbd>X</kbd></span></div>
+      <div class="k"><span>Play / pause (panel)</span><span><kbd>Space</kbd></span></div>
+      <div class="k"><span>Jump to cue 1–8</span><span><kbd>1</kbd>…<kbd>8</kbd></span></div>
+      <div class="k"><span>Add a cue here</span><span><kbd>C</kbd></span></div>
+      <div class="k"><span>Seek back / forward</span><span><kbd>←</kbd><kbd>→</kbd></span></div>
+      <div class="k"><span>Close the panel</span><span><kbd>Esc</kbd></span></div>
+      <div class="k"><span class="new">This sheet</span><span><kbd>?</kbd></span></div>
+    </div></div></div>
+    <p class="how"><b>How:</b> one <code>keydown</code> router in <code>core.js</code> next to the existing ones in <code>deck.js</code> and <code>tracks.js</code>; J/K move the <code>tr.sel</code> row and, with the panel open, open that track (so <kbd>J</kbd> + <kbd>Space</kbd> auditions down a list). A small "<kbd>?</kbd> keys" link in the panel head and the footer.</p>
+  </div>
+
+  <!-- A3 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A3</span><h3>Filters you can type</h3><span class="who adv">Advanced</span><span class="who eff">M</span></div>
+    <p>The Tracks search box also takes <code>field:value</code> terms. Each term becomes a chip under the box (the page already has <code>.fchip</code>), and the dropdowns follow, so typing and clicking stay in step. The query goes into the address (<code>#tracks?q=…</code>), so a view can be bookmarked or sent.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · Tracks search</div><div class="mb" style="display:grid;gap:10px">
+      <div class="qbox"><span><span class="tk">bpm:</span>124-128</span><span><span class="tk">key:</span>8A<span class="op">~</span></span><span><span class="tk">colour:</span>red,orange</span><span><span class="tk">hype:</span><span class="op">&gt;=</span>7</span><span>night</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="chip acc x">BPM 124–128</span><span class="chip acc x">Key 8A + neighbours</span><span class="chip acc x"><span class="sw" style="background:var(--c-red)"></span><span class="sw" style="background:var(--c-orange)"></span>Red, Orange</span><span class="chip acc x">Hype ≥ 7</span><span class="chip acc x">"night"</span><span style="flex:1"></span><span class="small muted">23 of 491</span><span class="btn">☆ Save view</span></div>
+      <div class="small muted">Terms: <code>bpm</code> <code>key</code> (<code>~</code> = mixes with) <code>colour</code> <code>hype</code> <code>genre</code> <code>stars</code> <code>cues</code> <code>held</code> <code>lufs</code> <code>len</code> <code>added</code>; <code>-</code> before a term to exclude. Plain words search as today.</div>
+    </div></div>
+    <p class="how"><b>How:</b> a tokenizer in <code>tracks.js</code> that maps terms onto the existing filter state (<code>ta-tf</code> in sessionStorage) and back; <code>hashTrack</code> already writes the open track to the address, extended with <code>?q=</code>. Works in snapshots (filtering is client-side). Unknown terms show as a red-outlined chip with a hint, never an error.</p>
+  </div>
+
+  <!-- A4 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A4</span><h3>Saved views</h3><span class="who adv">Advanced</span><span class="who eff">S</span><span class="dim small">after A3</span></div>
+    <p>☆ Save view names the current query and sort. Saved views show in the palette and as small chips above the Tracks table ("Peak-time Reds", "Needs cues", "Warm-up 120–124"). Later, a view could become a Traktor playlist through the same preview-and-undo path the crates use.</p>
+    <p class="how"><b>How:</b> stored server-side next to the Simple / Full setting (<code>/api/mode</code> has the pattern), so they survive a browser change. Snapshot: the saved views at export time, read-only.</p>
+  </div>
+
+  <!-- A5 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A5</span><h3>More on the selection bar</h3><span class="who adv">Advanced</span><span class="who eff">S–M</span></div>
+    <p>Ticked rows today can hold or release genre and colour. Add: <b>Set colour…</b> (queues in the tray as recolours), <b>Approve suggested cues</b>, <b>Copy as text</b> (Title – Artist · BPM · key, one per line, for a set list or a message) and <b>Export CSV</b> of just those rows.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed</div><div class="mb"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:var(--accent-soft);border-radius:10px;padding:8px 10px"><b>12 selected</b><span class="btn">Set colour ▾</span><span class="btn">Approve suggested cues</span><span class="btn">Hold ▾</span><span class="btn">Copy as text</span><span class="btn">Export CSV</span><span style="flex:1"></span><span class="btn ghost">Clear</span></div></div></div>
+    <p class="how"><b>How:</b> <code>selbar()</code> in <code>tracks.js</code>. Copy and CSV are client-side (snapshot-safe). Set colour and cue approval go through the existing hold / approve endpoints into the tray (B4), never straight to Traktor.</p>
+  </div>
+
+  <!-- A6 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A6</span><h3>Dock the track panel beside the table</h3><span class="who adv">Advanced</span><span class="who eff">M</span><span class="who flag">setting: Dock / Float</span></div>
+    <p>On wide screens (≥ 1440 px) the panel can sit next to the table instead of over it, with a drag handle between them. With J/K (A2) you walk the list and the panel follows, so auditioning and approving cues for twenty tracks becomes a keyboard loop. The panel head gets ‹ › for the previous and next row.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · wireframe</div>
+      <div class="m-head"><span class="brand"><span class="logo-d"></span>Tracks</span><span class="sp"></span><span class="btn" style="font-size:11px;padding:2px 8px">Dock ◧</span></div>
+      <div class="dock"><div class="tbl"><div></div><div></div><div class="sel"></div><div></div><div></div><div></div><div></div><div></div></div><div class="hdl">⋮</div><div class="pnl"><div style="display:flex;justify-content:space-between;align-items:center"><b>Night Drive (Extended Mix)</b><span class="dim">‹ ›</span></div><div class="small muted">128 BPM · 8A · Red · hype 9</div><div class="wave"></div><div style="display:flex;gap:4px">
+        <span class="hb" style="background:#111;color:#fff">1</span><span class="hb" style="background:#111;color:#fff">2</span><span class="hb" style="background:#111;color:#fff">3</span><span class="chip">Phrase · bar 47</span></div></div></div>
+    </div>
+    <p class="how"><b>How:</b> <code>.drawer.docked</code> in <code>style.css</code> turning <code>main</code> into a two-column grid; width in localStorage. The existing "Wide" button stays for float mode. Gridcheck's canvases already redraw on resize; check that.</p>
+  </div>
+
+  <!-- A7 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A7</span><h3>A Camelot wheel you can click</h3><span class="who">Both</span><span class="who eff">M</span></div>
+    <p>Overview's "Most common keys" bars become a wheel, shaded by how many tracks sit in each key (one hue, not a rainbow, so it doesn't clash with the colours). Clicking a key filters Tracks. In the track panel the same small wheel marks the track's key and the keys it mixes with: the "Mixes well with" rule, made visible. Beginners finally see what "8A" means; advanced users get a fast harmonic filter. Try it: click a key.</p>
+    <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed · interactive</div><div class="mb"><div class="wheel-wrap"><svg id="wheel" viewBox="0 0 300 300" role="img" aria-label="Camelot wheel"></svg><div id="wheel-info" class="small"></div></div></div></div>
+    <p class="how"><b>How:</b> an SVG built in JS (24 arc paths, about 60 lines) in <code>library-overview.js</code>, shared with the panel in <code>tracks.js</code>. Counts come from the key list Overview already has. Keyboard: arrows move round the wheel, Enter filters.</p>
+  </div>
+
+  <!-- A8 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A8</span><h3>Mix fingerprints, and two mixes side by side</h3><span class="who adv">Advanced</span><span class="who eff">M</span></div>
+    <p>Each mix in the list gets its timeline as a thin strip (colour per segment, height = hype), so sets can be told apart at a glance: the one that peaked early, the one that stayed pretty. Tick two to stack their timelines on one time axis.</p>
+    <div class="pair">
+      <div class="mock"><div class="mh now"><span class="lt"></span>Now</div><div class="mb" style="padding:0"><div class="mixrow on"><span class="d">Mon, Nov 23, 09:11 PM</span><span class="len">1:01:59</span></div><div class="mixrow"><span class="d">Wed, Nov 18, 07:07 PM</span><span class="len">1:03:42</span></div><div class="mixrow"><span class="d">Fri, Nov 6, 07:17 PM</span><span class="len">1:05:44</span></div><div class="mixrow"><span class="d">Tue, Oct 27, 02:57 PM</span><span class="len">59:01</span></div></div></div>
+      <div class="mock"><div class="mh new"><span class="lt" style="background:var(--accent)"></span>Proposed</div><div class="mb" style="padding:0" id="mixlist"></div></div>
+    </div>
+    <p class="how"><b>How:</b> the list endpoint returns each saved mix's segment colours and hype (already in the saved JSON; a few hundred bytes per mix) in <code>crates/app/src/webread.rs</code>; drawn as flex <code>&lt;i&gt;</code> bars in <code>mixes.js</code>. Compare reuses the timeline renderer twice.</p>
+  </div>
+
+  <!-- A9 -->
+  <div class="idea">
+    <div class="idea-h"><span class="id">A9</span><h3>Columns and density, out in the open</h3><span class="who adv">Advanced</span><span class="who eff">S</span></div>
+    <p>The column picker exists but opens only on a right-click on the table head. Put a small "Columns" button at the right end of the filters row (opening the same <code>colMenu</code>), and a Comfortable / Compact row height in the View menu (52 px vs 34 px rows; compact drops the second line to a tooltip).</p>
+    <p class="how"><b>How:</b> one button in <code>tracks.js</code> calling <code>colMenu(x, y, …)</code>; <code>body.compact</code> rules in <code>style.css</code>; the choice saved with the columns (<code>saveCols</code>).</p>
+  </div>
+</section>
+
+<!-- ============================================================ ROADMAP -->
+<section id="roadmap">
+  <h2>Roadmap</h2>
+  <p class="intro">Three phases, built in stages 17-1 to 17-15 (one session and one commit on <code>ux-2.0</code> each; the Stage column), all three before 2.0.0. Speed is measured first (17-2) and its budgets are checked in every stage. Effort: S = a few hours, M = about a session, L = several. Every stage shoots what it changes from the shot list (<code>scripts/ux_shots.json</code>) in light, dark and 400 px, has the screenshots OK'd, and gets an <code>/audit-web</code> pass.</p>
+  <div class="phase">
+    <div class="card"><h3><span class="n">1</span>Quick wins · CSS and page JS only, no server change</h3>
+      <div class="tablewrap"><table><thead><tr><th>Idea</th><th>Stage</th><th>Effort</th><th>Main files</th></tr></thead><tbody>
+        <tr><td>F7 banner text by state (folds into B1 later)</td><td>17-4</td><td>S</td><td><code>setup.js</code></td></tr>
+        <tr><td>L5 contrast tokens + focus ring</td><td>17-4</td><td>S</td><td><code>style.css</code></td></tr>
+        <tr><td>L1 colour bars + hype ramp (option A)</td><td>17-4</td><td>S</td><td><code>style.css</code>, <code>core.js</code>, <code>library-overview.js</code>, <code>tracks.js</code>, <code>hype-colours-tempo.js</code></td></tr>
+        <tr><td>L7 long tails fold</td><td>17-4</td><td>S</td><td><code>library-overview.js</code></td></tr>
+        <tr><td>A2 keyboard map + <kbd>?</kbd> sheet</td><td>17-5</td><td>S</td><td><code>core.js</code>, <code>tracks.js</code></td></tr>
+        <tr><td>A9 Columns button + density</td><td>17-6</td><td>S</td><td><code>tracks.js</code>, <code>style.css</code></td></tr>
+        <tr><td>B5 quieter notices</td><td>17-5</td><td>S</td><td><code>tracks.js</code></td></tr>
+        <tr><td>L3 tiles, L6 skeletons</td><td>17-5</td><td>S</td><td><code>library-overview.js</code>, <code>core.js</code></td></tr>
+      </tbody></table></div>
+    </div>
+    <div class="card"><h3><span class="n">2</span>Structure · layout and flow</h3>
+      <div class="tablewrap"><table><thead><tr><th>Idea</th><th>Stage</th><th>Effort</th><th>Main files</th></tr></thead><tbody>
+        <tr><td>L2 one-row header + View menu</td><td>17-6</td><td>S–M</td><td><code>index.html</code>, <code>core.js</code>, <code>style.css</code></td></tr>
+        <tr><td>B6 phone cards + bottom tab bar</td><td>17-8</td><td>M</td><td><code>style.css</code>, <code>tracks.js</code>, <code>index.html</code></td></tr>
+        <tr><td>B3 words before numbers + glossary</td><td>17-7</td><td>S–M</td><td><code>core.js</code>, <code>mixes.js</code>, <code>hype-colours-tempo.js</code></td></tr>
+        <tr><td>B4 changes tray</td><td>17-7</td><td>M</td><td><code>tracks.js</code>, <code>jobs-update.js</code>, <code>setup.js</code></td></tr>
+        <tr><td>A3 typed filters + A4 saved views</td><td>17-9</td><td>M + S</td><td><code>tracks.js</code>, <code>crates/app/src/web.rs</code> (settings)</td></tr>
+        <tr><td>L4 names on every table</td><td>17-5</td><td>S</td><td>Colours review JSON (<code>crates/app</code>), <code>hype-colours-tempo.js</code></td></tr>
+      </tbody></table></div>
+    </div>
+    <div class="card"><h3><span class="n">3</span>New surfaces</h3>
+      <div class="tablewrap"><table><thead><tr><th>Idea</th><th>Stage</th><th>Effort</th><th>Main files</th></tr></thead><tbody>
+        <tr><td>A1 command palette</td><td>17-10</td><td>M</td><td>new <code>js/palette.js</code>, <code>index.html</code></td></tr>
+        <tr><td>B1 next-step strip</td><td>17-11</td><td>S–M</td><td><code>setup.js</code>, <code>index.html</code></td></tr>
+        <tr><td>A7 Camelot wheel</td><td>17-10</td><td>M</td><td><code>library-overview.js</code>, <code>tracks.js</code></td></tr>
+        <tr><td>A8 mix fingerprints + compare</td><td>17-11</td><td>M</td><td><code>mixes.js</code>, <code>crates/app/src/webread.rs</code></td></tr>
+        <tr><td>B2 Overview findings</td><td>17-12</td><td>M</td><td><code>library-overview.js</code></td></tr>
+        <tr><td>A6 docked panel, A5 selection bar</td><td>17-13, 17-12</td><td>M, S–M</td><td><code>style.css</code>, <code>tracks.js</code>, <code>gridcheck.js</code></td></tr>
+        <tr><td>B7 job ETA + changes history</td><td>17-13</td><td>S–M</td><td><code>jobs-update.js</code>, <code>crates/app/src/webjobs.rs</code></td></tr>
+        <tr><td>L4 cover art (+ endpoint and cache)</td><td>17-14</td><td>M</td><td><code>crates/app/src/web*.rs</code>, tags crate, <code>tracks.js</code></td></tr>
+      </tbody></table></div>
+    </div>
+  </div>
+  <p class="small muted" style="margin-top:14px">Docs to keep in step: GUIDE.html (keyboard sheet, tray, typed filters), <code>docs/commands/</code> if a setting gets a CLI flag, <code>docs/notes/web.md</code> for new endpoints, and IDEAS.md (move items here to ✅ as they ship).</p>
+</section>
+
+<!-- ============================================================ DECIDE -->
+<section id="decide">
+  <h2>Decisions</h2>
+  <p class="intro">Settled in December 2026 (the selected choice in each); pick another, or add a note. Each stage still shows before-and-after screenshots first, so any of these can change again then.</p>
+  <ol class="dq picks" id="dq"></ol>
+  <h3 style="margin:28px 0 6px">Still to settle</h3>
+  <p class="intro">Smaller values, proposed in <a href="UX.md">docs/UX.md</a> and decided at the stage that builds them.</p>
+  <ol class="dq picks" id="settle"></ol>
+</section>
+
+<!-- ============================================================ APPENDIX -->
+<section id="appendix">
+  <h2>Appendix</h2>
+  <div class="card small">
+    <p style="margin-top:0"><b>Screenshots used</b> (Simple mode, 2× scale, not in the repo: they show real track names): Overview, Tracks and the track panel, Hype, Colours, Mixes, Setup and Tempo view at 1280 px, Overview and Tracks at 400 px, light and dark.</p>
+    <p><b>Re-shoot after a change:</b> from stage 17-2 the shot list is <code>scripts/ux_shots.json</code> beside <code>scripts/readme_shots.py</code>; its runner takes the page's address and an output folder. <a href="UX.md">docs/UX.md</a> ("Each stage") says how to start a scratch copy of the page for it.</p>
+    <p style="margin-bottom:0"><b>Contrast numbers</b> are WCAG 2 ratios computed from the token hex values.</p>
+  </div>
+</section>
+    </main>
+  </div>
+</div>
+<footer><div class="wrap">Design write-up for Puppi3's Track Analyzer, illustrating <a href="UX.md">docs/UX.md</a>. Mock-ups use made-up track names and the app's own colour tokens.</div></footer>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+// theme toggle: auto → light → dark
+(() => {
+  const order = ["auto", "light", "dark"], b = $("#th");
+  let cur = "auto";
+  try { cur = localStorage.getItem("uxplan-theme") || "auto"; } catch (e) {}
+  const set = t => { cur = t; if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = t; b.textContent = "Theme: " + t; try { localStorage.setItem("uxplan-theme", t); } catch (e) {} };
+  set(cur);
+  b.onclick = () => set(order[(order.indexOf(cur) + 1) % 3]);
+})();
+
+const COLS = [["Red", "red", 105], ["Orange", "orange", 69], ["Yellow", "yellow", 95], ["Green", "green", 89], ["Blue", "blue", 49], ["Violet", "violet", 34], ["Magenta", "magenta", 50]];
+const max = 105;
+$("#cbars-now").innerHTML = COLS.map(([n, c, v]) => `<span class="lab"><span class="sw" style="background:var(--c-${c})"></span>${n}</span><div class="tr"><div class="fi" style="width:${v / max * 100}%"></div></div><span class="v">${v}</span>`).join("");
+$("#cbars-new").innerHTML = COLS.map(([n, c, v]) => `<span class="lab"><span class="sw" style="background:var(--c-${c})${c === "yellow" ? ";box-shadow:inset 0 0 0 1px var(--line-strong)" : ""}"></span>${n}</span><div class="tr"><div class="fi" style="width:${v / max * 100}%;background:var(--c-${c})"></div></div><span class="v">${v}</span>`).join("");
+
+// hype options
+const isDark = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+const badgeA = n => `<span class="hb" style="background:var(--h${n});color:${(isDark() ? n >= 9 : n >= 6) ? (isDark() ? "#0b1a2e" : "#fff") : "var(--text)"}">${n}</span>`;
+const SAMPLE = [[10, "Night Drive", "Kalo Vane"], [9, "Concrete Bloom", "Teo Sarr"], [7, "Low Orbit", "Ines Marr"], [4, "Glass Nights", "Mira Lund"], [1, "Slow Harbour", "Pell & Ode"]];
+function drawHype() {
+  $("#hypeA").innerHTML = SAMPLE.map(([n, t, a]) => `<div class="hrow">${badgeA(n)}<span><b>${t}</b> <span class="dim">· ${a}</span></span></div>`).join("") + `<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:10px">${[1,2,3,4,5,6,7,8,9,10].map(badgeA).join("")}</div>`;
+  $("#hypeB").innerHTML = SAMPLE.map(([n, t, a]) => `<div class="hrow"><span class="seg10">${Array.from({length: 10}, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span><span><b>${t}</b></span></div>`).join("");
+  $("#hypeC").innerHTML = SAMPLE.map(([n, t, a]) => `<div class="hrow"><span class="n"><b>${n}</b></span><span style="width:60px;flex:none"><div class="mini-bar" style="width:${n * 10}%;background:var(--h${Math.max(n, 4)})"></div></span><span><b>${t}</b></span></div>`).join("");
+}
+drawHype();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawHype);
+new MutationObserver(drawHype).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+// tiles
+const spark = (pts, area = true) => { const w = 120, h = 28, mx = Math.max(...pts); const p = pts.map((v, i) => `${(i / (pts.length - 1) * w).toFixed(1)},${(h - 2 - v / mx * (h - 4)).toFixed(1)}`).join(" "); return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${area ? `<polygon points="0,${h} ${p} ${w},${h}" fill="var(--accent-soft)"/>` : ""}<polyline points="${p}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`; };
+const hist = bins => { const w = 120, h = 28, mx = Math.max(...bins), bw = w / bins.length; return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${bins.map((v, i) => `<rect x="${(i * bw + 1).toFixed(1)}" y="${(h - v / mx * h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(v / mx * h).toFixed(1)}" rx="1.5" fill="var(--accent)" opacity="${v === mx ? 1 : .55}"/>`).join("")}</svg>`; };
+const stack = () => `<svg viewBox="0 0 120 28" preserveAspectRatio="none">${[[0, 43, "var(--h9)"], [43, 19, "var(--h7)"], [62, 13, "var(--h5)"], [75, 9, "var(--h4)"], [84, 36, "var(--h2)"]].map(([x, w, c]) => `<rect x="${x * 1.2}" y="9" width="${w * 1.2 - 1}" height="10" fill="${c}"/>`).join("")}</svg>`;
+$("#tiles").innerHTML = [
+  ["491", "tracks · +38 this month", spark([300, 320, 340, 352, 380, 401, 420, 433, 453, 491])],
+  ["25", "genres · top 3 hold 63%", stack()],
+  ["120–130", "BPM for 72% of tracks", hist([1, 1, 2, 3, 40, 100, 24, 6, 2, 1, 1, 1])],
+  ["9 days ago", `last scan · <a href="#beginners">scan new music</a>`, spark([0, 0, 5, 0, 12, 0, 0, 3, 0, 1], false)],
+].map(([v, l, s]) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div>${s}</div>`).join("");
+
+// track rows
+const TR = [["red", "Night Drive (Extended Mix)", "Kalo Vane", 128, "8A", 9, "Techno", "ND"], ["magenta", "Glass Nights", "Mira Lund", 124, "5A", 4, "Progressive House", "GN"], ["orange", "Concrete Bloom", "Teo Sarr", 130, "7A", 8, "Tech Trance", "CB"], ["blue", "Low Orbit (Original Mix)", "Ines Marr", 122, "8B", 3, "Deep House", "LO"]];
+function drawRows() {
+  $("#trows").innerHTML = TR.map(([c, t, a, b, k, h, g, ini]) => `<div class="trow"><span class="edge" style="background:var(--c-${c})"></span><span class="cover" style="background:linear-gradient(135deg, var(--c-${c}), color-mix(in srgb, var(--c-${c}) 55%, #000))">${ini}</span><div><div class="t">${t}</div><div class="a">${a} · ${g}</div></div><div class="facts"><span class="chip">${b} BPM</span><span class="chip">${k}</span>${badgeA(h)}</div></div>`).join("");
+  $("#phone-cards").innerHTML = `<div style="display:flex;gap:6px"><span class="search-k" style="min-width:0;flex:1;font-size:12px">Search…</span><span class="btn" style="font-size:11px;padding:2px 8px">Filters (2)</span></div><div style="display:flex;gap:5px;flex-wrap:wrap"><span class="chip acc x" style="font-size:10.5px">120–130 BPM</span><span class="chip acc x" style="font-size:10.5px">Has cues</span></div>` +
+    TR.map(([c, t, a, b, k, h]) => `<div class="pcard"><span class="edge" style="background:var(--c-${c})"></span><div><div class="t">${t}</div><div class="a">${a}</div><div class="sub"><span class="chip">${b}</span><span class="chip">${k}</span></div></div>${badgeA(h)}</div>`).join("") +
+    `<div class="tray" style="padding:6px 8px;gap:8px;border-radius:10px;font-size:11.5px"><span class="count" style="width:22px;height:22px;font-size:11px">5</span><b>changes ready</b><span style="flex:1"></span><span class="btn pri" style="font-size:11px;padding:2px 8px">Review</span></div>`;
+}
+drawRows();
+new MutationObserver(drawRows).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawRows);
+const ico = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+$("#tabbar").innerHTML = [["Overview", '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'], ["Tracks", '<path d="M5 7h14M5 12h14M5 17h9"/>', 1], ["Hype", '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/>'], ["Mixes", '<path d="M3 12h2l2-5 3 10 3-12 3 9 2-2h3"/>'], ["More", '<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>']]
+  .map(([l, d, on]) => `<div class="${on ? "on" : ""}">${ico(d)}${l}</div>`).join("");
+
+// insights
+const ins = [
+  ["72% of your tracks sit between <b>120 and 130 BPM</b>.", hist([1, 2, 3, 40, 100, 24, 6, 2, 1]), "Show the 18 outside it →"],
+  [`Your <b><span style="color:var(--c-red)">Red</span></b> tracks are mostly <b>Techno</b> and <b>Tech Trance</b>.`, `<svg viewBox="0 0 120 28" preserveAspectRatio="none"><rect x="0" y="9" width="58" height="10" rx="2" fill="var(--c-red)"/><rect x="60" y="9" width="30" height="10" rx="2" fill="var(--c-red)" opacity=".6"/><rect x="92" y="9" width="28" height="10" rx="2" fill="var(--c-red)" opacity=".3"/></svg>`, "Show Red tracks →"],
+  ["<b>8 tracks</b> have no cue points yet.", `<svg viewBox="0 0 120 28" preserveAspectRatio="none">${Array.from({length: 24}, (_, i) => `<rect x="${i * 5}" y="${i < 8 ? 6 : 12}" width="3.5" height="${i < 8 ? 16 : 4}" rx="1" fill="${i < 8 ? "var(--warn)" : "var(--line-strong)"}"/>`).join("")}</svg>`, "Suggest cues for them →"],
+];
+$("#insights").innerHTML = ins.map(([s, v, a]) => `<div class="insight"><div class="big">${s}</div><div class="viz">${v.replace("<svg", '<svg style="width:100%;height:34px"')}</div><a href="#beginners">${a}</a></div>`).join("");
+
+// Camelot wheel
+(() => {
+  const svg = $("#wheel"), info = $("#wheel-info"), cx = 150, cy = 150;
+  const counts = { "1A": 9, "2A": 14, "3A": 18, "4A": 46, "5A": 51, "6A": 50, "7A": 57, "8A": 47, "9A": 38, "10A": 37, "11A": 29, "12A": 12, "1B": 4, "2B": 3, "3B": 8, "4B": 11, "5B": 6, "6B": 7, "7B": 5, "8B": 9, "9B": 6, "10B": 10, "11B": 4, "12B": 2 };
+  const names = { "1A": "A♭ minor", "2A": "E♭ minor", "3A": "B♭ minor", "4A": "F minor", "5A": "C minor", "6A": "G minor", "7A": "D minor", "8A": "A minor", "9A": "E minor", "10A": "B minor", "11A": "F♯ minor", "12A": "D♭ minor", "1B": "B major", "2B": "F♯ major", "3B": "D♭ major", "4B": "A♭ major", "5B": "E♭ major", "6B": "B♭ major", "7B": "F major", "8B": "C major", "9B": "G major", "10B": "D major", "11B": "A major", "12B": "E major" };
+  const mx = Math.max(...Object.values(counts));
+  const arc = (r0, r1, a0, a1) => { const p = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)].map(v => v.toFixed(2)).join(","); return `M${p(r1, a0)} A${r1},${r1} 0 0 1 ${p(r1, a1)} L${p(r0, a1)} A${r0},${r0} 0 0 0 ${p(r0, a0)} Z`; };
+  const step = Math.PI * 2 / 12;
+  let sel = "8A";
+  const nb = k => { const n = +k.slice(0, -1), l = k.slice(-1); return [k, `${n % 12 + 1}${l}`, `${(n + 10) % 12 + 1}${l}`, `${n}${l === "A" ? "B" : "A"}`]; };
+  function draw() {
+    const near = nb(sel);
+    let h = "";
+    for (const [ring, r0, r1] of [["B", 104, 146], ["A", 58, 102]]) for (let i = 1; i <= 12; i++) {
+      const k = i + ring, a0 = (i - 1) * step - step / 2, a1 = a0 + step, t = counts[k] / mx, lvl = Math.max(1, Math.round(t * 9) + 1);
+      h += `<path class="sec" data-k="${k}" d="${arc(r0, r1, a0, a1)}" fill="var(--h${lvl})" opacity="${near.includes(k) ? 1 : .55}"><title>${k} · ${names[k]} · ${counts[k]} tracks</title></path>`;
+      const am = (a0 + a1) / 2, rm = (r0 + r1) / 2, light = isDark() ? lvl < 9 : lvl < 6;
+      h += `<text x="${(cx + rm * Math.sin(am)).toFixed(1)}" y="${(cy - rm * Math.cos(am) + 3.5).toFixed(1)}" text-anchor="middle" style="fill:${light ? "var(--text)" : (isDark() ? "#0b1a2e" : "#fff")}">${k}</text>`;
+    }
+    for (const k of near) { const i = +k.slice(0, -1), ring = k.slice(-1), [r0, r1] = ring === "B" ? [104, 146] : [58, 102], a0 = (i - 1) * step - step / 2; h += `<path class="ring-hl" d="${arc(r0, r1, a0, a0 + step)}" ${k === sel ? 'stroke-width="3"' : 'stroke-dasharray="3 3"'}/>`; }
+    h += `<circle cx="${cx}" cy="${cy}" r="54" fill="var(--surface)"/><text x="${cx}" y="${cy - 4}" text-anchor="middle" style="font-size:22px;font-weight:700">${sel}</text><text x="${cx}" y="${cy + 14}" text-anchor="middle" style="font-weight:500;fill:var(--text-2)">${counts[sel]} tracks</text>`;
+    svg.innerHTML = h;
+    const nn = near.slice(1);
+    info.innerHTML = `<p style="margin:0 0 8px;font-size:15px"><b>${sel}</b> · ${names[sel]}</p><p style="margin:0 0 8px" class="muted">${counts[sel]} tracks. Mixes smoothly with <b>${nn.join(", ")}</b>: one step round the wheel either way, or the same number in the other ring (${counts[nn[0]] + counts[nn[1]] + counts[nn[2]]} more tracks).</p><p style="margin:0" class="dim">Click a key to move the selection. In the app, a click would also filter Tracks to <code>key:${sel}~</code>.</p>`;
+  }
+  svg.addEventListener("click", e => { const k = e.target.closest(".sec")?.dataset.k; if (k) { sel = k; draw(); } });
+  draw();
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+})();
+
+// mix fingerprints (made-up shapes)
+(() => {
+  const C = ["red", "orange", "yellow", "green", "blue", "violet", "magenta"];
+  let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const mk = (shape, bias) => Array.from({ length: 30 }, (_, i) => { const x = i / 29, h = Math.max(1, Math.min(10, Math.round(shape(x) + (rnd() - .5) * 3))); const c = C[Math.max(0, Math.min(6, Math.round(bias(x) + (rnd() - .5) * 2.2)))]; return [h, c]; });
+  const mixes = [
+    ["Mon, Nov 23, 09:11 PM", "1:01:59", mk(x => 5 + 4 * Math.sin(x * 3), x => 1.5 + x * 2), true],
+    ["Wed, Nov 18, 07:07 PM", "1:03:42", mk(x => 3 + 7 * x, x => 4 - x * 4)],
+    ["Fri, Nov 6, 07:17 PM", "1:05:44", mk(x => 8 - 3 * x, x => 1 + x)],
+    ["Tue, Oct 27, 02:57 PM", "59:01", mk(x => 4 + 2 * Math.sin(x * 8), x => 5 + Math.sin(x * 4))],
+  ];
+  $("#mixlist").innerHTML = mixes.map(([d, l, fp, on]) => `<div class="mixrow${on ? " on" : ""}"><span class="d">${d}</span><span class="len">${l}</span><div class="fp">${fp.map(([h, c]) => `<i style="height:${h * 10}%;background:var(--c-${c})"></i>`).join("")}</div></div>`).join("");
+})();
+</script>
+<script>
+"use strict";
+// Picks: a choice per idea, decision and open value, kept in this browser; "Your picks" copies the changes as text.
+(() => {
+  const KEY = "uxmock-picks";
+  let P = {};
+  try { P = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { P = {}; }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} update(); };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const IDEA = ["Build it (planned)", "Not now", "Build it differently"];
+  const DQ = [
+    ["Q1", "Simple / Full switch", ["In a View menu, mode shown beside View (planned)", "Stays in the header beside Export"]],
+    ["Q2", "Hype badges", ["A · lightness ramp (planned)", "B · 10-step meter", "C · number + bar"]],
+    ["Q3", "Changes tray", ["On Simple and Full; Full keeps its Write buttons (planned)", "On both; replaces the Write buttons on Full too", "On Simple only"]],
+    ["Q4", "Cover art", ["On by default, a setting turns it off (planned)", "Off by default, a setting turns it on", "No cover art"]],
+    ["Q5", "Phone navigation", ["Bottom tab bar (planned)", "A menu button"]],
+    ["Q6", "Build order", ["Phase 1 → 2 → 3, speed measured first (planned)", "Another order (say which in the note)"]],
+  ];
+  const SETTLE = [
+    ["B3 words", "B3's words for a score (stage 17-7)", ["≥ 0.6 “mostly”, ≥ 0.3 “a lot”, ≥ 0.15 “some”, below “a little” (proposed)", "Other (note)"]],
+    ["B2 keys", "B2's “keys with few tracks” (17-12)", ["Under 3 tracks while both neighbours on the wheel have 10+ (proposed)", "Other (note)"]],
+    ["L7 small", "L7 on a small collection (17-4)", ["Under 100 tracks: no fold, every genre shown (proposed)", "Other (note)"]],
+    ["A3 bpm", "bpm: in typed filters (17-9)", ["The BPM the page shows (the tempo view's when one is on); ownbpm: for the track's own (proposed)", "Always the track's own BPM", "Other (note)"]],
+  ];
+  const ITEMS = [];  // [key, title, options]
+  const seg = (key, opts) => `<span class="pkseg" role="radiogroup">${opts.map((o, i) =>
+    `<label><input type="radio" name="pk-${esc(key)}" value="${i}" data-key="${esc(key)}" ${(P[key]?.c ?? 0) === i ? "checked" : ""}>${esc(o)}</label>`).join("")}</span>`;
+  const note = key => `<button type="button" class="note-btn" data-note="${esc(key)}" ${P[key]?.n ? "hidden" : ""}>+ Note</button>
+    <textarea data-key="${esc(key)}" placeholder="What you'd like instead, or anything else about it" ${P[key]?.n ? "" : "hidden"}>${esc(P[key]?.n || "")}</textarea>`;
+  // ideas
+  document.querySelectorAll(".idea").forEach(el => {
+    const id = el.querySelector(".idea-h .id")?.textContent.trim(), h = el.querySelector(".idea-h h3")?.textContent.trim();
+    if (!id) return;
+    ITEMS.push([id, h, IDEA]);
+    el.querySelector(".idea-h").insertAdjacentHTML("afterend",
+      `<div class="pick" data-box="${esc(id)}"><span class="pl">Your pick</span>${seg(id, IDEA)}<span class="chg" hidden>changed</span>${note(id)}</div>`);
+  });
+  // decisions and open values
+  const list = (sel, rows) => { document.querySelector(sel).innerHTML = rows.map(([k, label, opts]) => {
+    ITEMS.push([k, label, opts]);
+    return `<li data-box="${esc(k)}"><div class="qh"><span class="qid">${esc(k)}</span><b>${esc(label)}</b><span class="chg" hidden>changed</span></div>${seg(k, opts)}<div>${note(k)}</div></li>`;
+  }).join(""); };
+  list("#dq", DQ);
+  list("#settle", SETTLE);
+  // the hype options' mock-ups pick Q2 too
+  const hm = [...document.querySelectorAll(".opts .mock")];
+  hm.forEach((m, i) => { m.classList.add("pickable"); m.addEventListener("click", e => {
+    if (e.target.closest("label")) return;
+    P.Q2 = { ...(P.Q2 || {}), c: i }; sync("Q2"); save(); }); });
+  function sync(key) {
+    const c = P[key]?.c ?? 0;
+    document.querySelectorAll(`input[data-key="${CSS.escape(key)}"]`).forEach(r => { r.checked = +r.value === c; });
+    if (key === "Q2") hm.forEach((m, i) => m.classList.toggle("picked", i === c));
+  }
+  document.addEventListener("change", e => {
+    const r = e.target.closest("input[type=radio][data-key]");
+    if (!r) return;
+    const k = r.dataset.key; P[k] = { ...(P[k] || {}), c: +r.value };
+    sync(k); save();
+  });
+  document.addEventListener("input", e => {
+    const ta = e.target.closest("textarea[data-key]");
+    if (!ta) return;
+    const k = ta.dataset.key; P[k] = { ...(P[k] || {}), n: ta.value };
+    save();
+  });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-note]");
+    if (!b) return;
+    b.hidden = true;
+    const ta = b.parentElement.querySelector(`textarea[data-key="${CSS.escape(b.dataset.note)}"]`);
+    ta.hidden = false; ta.focus();
+  });
+  const changed = k => (P[k]?.c ?? 0) !== 0 || (P[k]?.n || "").trim() !== "";
+  function text() {
+    const rows = ITEMS.filter(([k]) => changed(k)).map(([k, label, opts]) => {
+      const c = P[k]?.c ?? 0, n = (P[k]?.n || "").trim();
+      return `- ${k} ${label}: ${c ? opts[c].replace(/ \((planned|proposed)\)$/, "") : "as planned"}${n ? `. Note: ${n.replace(/\s*\n\s*/g, " ")}` : ""}`;
+    });
+    return rows.length ? `My picks on docs/UX-mockups.html (only what differs from the plan):\n${rows.join("\n")}\n`
+                       : "My picks on docs/UX-mockups.html: everything as planned, no changes.\n";
+  }
+  // the bar and its panel
+  document.body.insertAdjacentHTML("beforeend", `<div id="picksbar"><span id="pkcount"></span><button type="button" id="pkopen" aria-expanded="false" aria-controls="pickspanel">Your picks</button></div>
+    <div id="pickspanel" role="region" aria-label="Your picks" hidden><h3>Your picks</h3>
+      <p class="small muted" style="margin:0 0 8px">Only what differs from the plan. Copy it and send it back.</p>
+      <textarea id="pktext" readonly></textarea>
+      <div class="row"><button type="button" id="pkcopy">Copy</button><button type="button" class="ghost" id="pkclose">Close</button><button type="button" class="ghost" id="pkreset">Reset all…</button><span id="pkmsg" class="ok" role="status"></span></div></div>`);
+  const panel = document.getElementById("pickspanel"), open = document.getElementById("pkopen");
+  const show = on => { panel.hidden = !on; open.setAttribute("aria-expanded", on); if (on) document.getElementById("pktext").value = text(); };
+  open.onclick = () => show(panel.hidden);
+  document.getElementById("pkclose").onclick = () => { show(false); open.focus(); };
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !panel.hidden) { show(false); open.focus(); } });
+  document.getElementById("pkcopy").onclick = async () => {
+    const ta = document.getElementById("pktext"), msg = document.getElementById("pkmsg");
+    let ok = false;
+    try { await navigator.clipboard.writeText(ta.value); ok = true; } catch (e) {
+      ta.focus(); ta.select(); try { ok = document.execCommand("copy"); } catch (e2) {}
+    }
+    msg.textContent = ok ? "Copied" : "Selected: press ⌘C";
+    setTimeout(() => { msg.textContent = ""; }, 2500);
+  };
+  let armed = false;
+  document.getElementById("pkreset").onclick = e => {
+    if (!armed) { armed = true; e.target.textContent = "Reset: click again"; setTimeout(() => { armed = false; e.target.textContent = "Reset all…"; }, 3000); return; }
+    P = {}; armed = false; e.target.textContent = "Reset all…";
+    ITEMS.forEach(([k]) => sync(k));
+    document.querySelectorAll("textarea[data-key]").forEach(ta => { ta.value = ""; ta.hidden = true; });
+    document.querySelectorAll("[data-note]").forEach(b => { b.hidden = false; });
+    save();
+  };
+  function update() {
+    const n = ITEMS.filter(([k]) => changed(k)).length;
+    document.getElementById("pkcount").textContent = n ? `${n} changed` : "All as planned";
+    ITEMS.forEach(([k]) => { const box = document.querySelector(`[data-box="${CSS.escape(k)}"]`); if (!box) return;
+      const c = changed(k); box.classList.toggle("changed", c); box.querySelector(".chg").hidden = !c; });
+    if (!panel.hidden) document.getElementById("pktext").value = text();
+  }
+  sync("Q2");
+  update();
+})();
+</script>
+</body>
+</html>

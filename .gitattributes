@@ -1,0 +1,10 @@
+# Every text file checks out with LF line ends on Windows too: the tests compare bytes (NML slices, the page's
+# include lines) and the Windows release is built from a Windows checkout
+* text=auto eol=lf
+# Windows batch files need CRLF line endings (labels and goto can misfire with LF only)
+*.bat text eol=crlf
+# Left out of the release zip (git archive HEAD): the repo's CI and its search settings
+/.github export-ignore
+/.ignore export-ignore
+# Left out of the release zip too: the installers' files (scripts/package.sh, CI only)
+/packaging export-ignore

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command reference · Puppi3's Track Analyzer</title>
+<link rel="stylesheet" href="ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); var p = localStorage.getItem('ta-look'); if (p) d.setAttribute('data-look', p); } catch (e) {} })(document.documentElement);</script>
+</head>
+<body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="../GUIDE.html"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="../GUIDE.html">Guide</a><a href="tabs.html">What's on each tab</a><a href="terminal.html" aria-current="true">Command line</a></nav>
+  <div class="rs" data-ref-search=""></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
+<div class="layout">
+<nav class="toc" aria-label="Command reference">
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
+  <a href="index.html" aria-current="page">All areas</a>
+  <a class="sub" href="#running">Running a command</a>
+  <a class="sub" href="#data-folder">The data folder</a>
+  <a class="sub" href="#safety">Safe to run?</a>
+  <a class="sub" href="#areas">Areas</a>
+  <div class="group">Areas</div>
+  <a href="colours.html">Colours</a>
+  <a href="library.html">Library and analysis</a>
+  <a href="genres.html">Genres and tags</a>
+  <a href="hype-sets.html">Hype, sets and crates</a>
+  <a href="cues-grids-sync.html">Cues, grids and sync</a>
+  <a href="tempo.html">Tempo view</a>
+  <a href="mixes.html">Mixes and clips</a>
+  <a href="app.html">The app itself</a>
+  <div class="group">Command line</div>
+  <a href="terminal.html#cli-tasks">Tasks from a terminal</a>
+  <a href="terminal.html#commands">All commands in a table</a>
+  <a href="terminal.html#results">Reading the output</a>
+  </div>
+</nav>
+
+<main>
+<h1>Command reference</h1>
+<p class="lede">Every command and every option, by area. For step-by-step tasks ("I bought new tracks") start with <a href="terminal.html#cli-tasks">Tasks from a terminal</a>. Come here to look up what a command or option does exactly.</p>
+
+<h2 id="running">Running a command</h2>
+<ul>
+  <li>Open Terminal (or VS Code's terminal; on Windows, PowerShell or Command Prompt). Commands find <a href="#data-folder">the data folder</a> wherever you run them.</li>
+  <li>Every command starts with <code>dj-track-analyzer</code>. The <code>.deb</code> puts it on your PATH. Otherwise it's in the Mac app's <code>Contents/MacOS/</code>, the Windows install's <code>bin\</code>, the zip's <code>bin/&lt;system&gt;/</code> or a clone's <code>target/release/</code>: put that folder on your PATH once, as <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#running-a-command">README's Running a command</a> shows:
+    <div class="cmd"><pre>dj-track-analyzer stats</pre></div></li>
+  <li>Any command shows its own short help with <code>--help</code>, e.g. <code>dj-track-analyzer colors --help</code>.</li>
+  <li>To keep a copy of the output, e.g. to ask for help, add <code>2&gt;&amp;1 | tee something.txt</code> to the end: it goes into the current folder.</li>
+  <li>Everything the web page's buttons do runs one of these commands. The page shows which while it runs.</li>
+</ul>
+
+<h2 id="data-folder">The data folder</h2>
+<p>Your scans, models, training, settings and saved output are kept in one folder for your user, outside the app. These pages call it <b>the data folder</b>. Updating, reinstalling or uninstalling the app leaves it as it is.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>System</th><th>The data folder</th></tr></thead>
+<tbody>
+<tr><td>Mac</td><td><code>~/Library/Application Support/Puppi3's Track Analyzer</code></td></tr>
+<tr><td>Windows</td><td><code>%LOCALAPPDATA%\Puppi3's Track Analyzer</code></td></tr>
+<tr><td>Linux</td><td><code>~/.local/share/puppi3s-track-analyzer</code> (<code>$XDG_DATA_HOME/puppi3s-track-analyzer</code> when that's set)</td></tr>
+</tbody></table></div>
+<ul>
+  <li>The bottom of the web page's Setup tab shows it, next to <b>Quit the analyzer</b>.</li>
+  <li>The installers and the zip share it. A zip folder's own <code>data/</code> (from 1.x) moves there on 2.0's first start.</li>
+  <li>A git clone keeps its own <code>data/</code> and <code>logs/</code>. The variable <code>TRACK_ANALYZER_HOME</code> picks any other folder.</li>
+</ul>
+<p>The guide's <a href="../GUIDE.html#storage">Where things are stored</a> lists what's in it.</p>
+
+<h2 id="safety">Safe to run?</h2>
+<p>Each command's heading has a strip like these:</p>
+<ul class="facts">
+  <li class="ok"><b>Read only</b>: changes nothing; fine with your DJ app open</li>
+  <li class="stop"><b>Quit your DJ app</b>: it writes to Traktor or Rekordbox, which would overwrite the change when it next saves</li>
+  <li><b>Changes:</b> what it writes</li>
+  <li><b>Undo:</b> how to take it back</li>
+</ul>
+<p>Anything that writes has <code>--dry-run</code>: it shows what would happen and changes nothing. Writes to your DJ app make a backup first. The guide's <a href="../GUIDE.html#undo">Undo and safety</a> lists every undo.</p>
+
+<h2 id="areas">Areas</h2>
+<div class="cards">
+  <div class="card"><h3><a href="colours.html">Colours</a></h3><p>Learn your colour scale, check your colours, colour new tracks.</p><p><code>colors train</code> <code>review</code> <code>explain</code> <code>apply</code> <code>guessed</code></p></div>
+  <div class="card"><h3><a href="library.html">Library and analysis</a></h3><p>Models, scanning, one track, the CSV and stats.</p><p><code>setup</code> <code>scan</code> <code>analyze</code> <code>stats</code> <code>export</code> <code>keys</code> <code>styles</code></p></div>
+  <div class="card"><h3><a href="genres.html">Genres and tags</a></h3><p>Genres into files and your DJ app, your own genres, holding and editing tracks.</p><p><code>tag</code> <code>untag</code> <code>names</code> <code>regenre</code> <code>train</code> <code>traktor</code> <code>hold</code> <code>edit</code></p></div>
+  <div class="card"><h3><a href="hype-sets.html">Hype, sets and crates</a></h3><p>Hype scores, planned sets, warm-up / peak / closing crates.</p><p><code>hype</code> <code>set</code> <code>crates</code></p></div>
+  <div class="card"><h3><a href="cues-grids-sync.html">Cues, grids and sync</a></h3><p>Cue points like yours, beat grids on the kicks, everything in one go.</p><p><code>cues</code> <code>grids</code> <code>sync</code></p></div>
+  <div class="card"><h3><a href="tempo.html">Tempo view</a></h3><p>Your catalogue as heard at your play tempo.</p><p><code>tempo</code> <code>install rubberband</code></p></div>
+  <div class="card"><h3><a href="mixes.html">Mixes and clips</a></h3><p>Recorded mixes, tracklists, chapters, video clips.</p><p><code>analyze --tracklist</code> <code>mixes</code> <code>clips</code> <code>clips describe</code></p></div>
+  <div class="card"><h3><a href="app.html">The app itself</a></h3><p>The web page, updating, the list of commands.</p><p><code>web</code> <code>update</code> <code>help</code></p></div>
+</div>
+<p>For everything on one page, see the <a href="terminal.html#commands">All commands</a> and <a href="terminal.html#options">Useful options</a> tables. In a terminal, <code>--help</code> after a command lists its options.</p>
+
+<footer class="legal">Puppi3's Track Analyzer · <a href="../GUIDE.html">Guide</a></footer>
+</main>
+</div>
+<script src="ref.js"></script>
+</body>
+</html>

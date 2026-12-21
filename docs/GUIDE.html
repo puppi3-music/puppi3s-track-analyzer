@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puppi3's Track Analyzer Guide</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<link rel="stylesheet" href="commands/ref.css">
+<script>(function (d) { d.classList.add('js'); try { var t = localStorage.getItem('guide-theme') || localStorage.getItem('ta-theme'); if (t) d.setAttribute('data-theme', t); var p = localStorage.getItem('ta-look'); if (p) d.setAttribute('data-look', p); } catch (e) {} })(document.documentElement);</script>
+</head>
+<body>
+<header class="gbar"><div class="gbar-in">
+  <a class="brand" href="#top"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer</a>
+  <nav aria-label="Pages"><a href="#top" aria-current="page">Guide</a><a href="commands/tabs.html">What's on each tab</a><a href="commands/terminal.html">Command line</a></nav>
+  <div class="rs" data-ref-search="commands/"></div>
+  <button class="theme" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">◐</button>
+</div></header>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="toc">Contents</button>
+  <div class="toc-list" id="toc">
+    <a class="h" href="#quick">Quick start</a>
+    <a class="sub" href="#start">Install and open it</a>
+    <a class="sub" href="#first">The Setup tab</a>
+    <a class="sub" href="#upkeep">The Upkeep tab</a>
+    <a class="sub" href="#writing">How changes are made</a>
+    <a class="h" href="#tasks">Tasks</a>
+    <a class="sub" href="#new-tracks">I bought new tracks</a>
+    <a class="sub" href="#sync">Everything into my DJ app</a>
+    <a class="sub" href="#recoloured">I recoloured some tracks</a>
+    <a class="sub" href="#check-colours">Check my colours</a>
+    <a class="sub" href="#hold">Keep a genre or colour</a>
+    <a class="sub" href="#cues">Cue points like mine</a>
+    <a class="sub" href="#grids">Fix my beat grids</a>
+    <a class="sub" href="#check-key">Check a key by ear</a>
+    <a class="sub" href="#genres">Give my tracks genres</a>
+    <a class="sub" href="#my-genres">My own genres</a>
+    <a class="sub" href="#model-switch">Starter model, or my own</a>
+    <a class="sub" href="#hype">Find hype tracks</a>
+    <a class="sub" href="#sets">Plan a set, or make crates</a>
+    <a class="sub" href="#tempo">Hear it at my play tempo</a>
+    <a class="sub" href="#mixes">My recorded mixes</a>
+    <a class="sub" href="#understand">Understand my collection</a>
+    <a class="h" href="commands/tabs.html">What's on each tab</a>
+    <a class="h" href="#how">How it works</a>
+    <a class="h" href="#undo">Undo and safety</a>
+    <a class="h" href="#storage">Where things are stored</a>
+    <a class="h" href="#trouble">When something goes wrong</a>
+    <a class="h" href="#update">Updating the app</a>
+    <a class="h" href="commands/terminal.html">Command line</a>
+  </div>
+</nav>
+
+<main>
+<h1 id="top">What do you want to do?</h1>
+<div class="rs big" data-ref-search="commands/" data-hint="Search: cue points, undo, beat grid…"></div>
+<div class="newhere"><b>New here?</b><span>Set up in five steps: install, models, library, scan, write.</span><a href="#quick">Start here</a></div>
+<div class="lists">
+<div><h2>After buying or sorting music</h2><ul>
+  <li><a href="#new-tracks">I bought new tracks</a></li>
+  <li><a href="#sync">Everything into my DJ app</a></li>
+  <li><a href="#recoloured">I recoloured some tracks</a></li>
+  <li><a href="#check-colours">Check my colours</a></li>
+  <li><a href="#hold">Keep a genre or colour</a></li>
+</ul></div>
+<div><h2>Prepare tracks</h2><ul>
+  <li><a href="#cues">Cue points like mine</a></li>
+  <li><a href="#grids">Fix my beat grids</a></li>
+  <li><a href="#check-key">Check a key by ear</a></li>
+  <li><a href="#genres">Give my tracks genres</a></li>
+  <li><a href="#my-genres">My own genres</a></li>
+  <li><a href="#model-switch">Starter model, or my own</a></li>
+</ul></div>
+<div><h2>Plan and play</h2><ul>
+  <li><a href="#hype">Find hype tracks</a></li>
+  <li><a href="#sets">Plan a set, or make crates</a></li>
+  <li><a href="#tempo">Hear it at my play tempo</a></li>
+  <li><a href="#mixes">My recorded mixes</a></li>
+  <li><a href="#understand">Understand my collection</a></li>
+</ul></div>
+</div>
+<p class="more">Looking something up? See <a href="commands/tabs.html">what's on each tab</a>, <a href="#undo">how to undo a change</a>, <a href="#trouble">what a message means</a> or <a href="#update">how to update</a>.</p>
+
+<h2 id="quick">Quick start</h2>
+<p class="lede">It listens to your tracks, then suggests colours, genres, cue points and a hype score for Traktor or Rekordbox. You see every change before it's written, and you can undo it.</p>
+<div class="split">
+<ol class="steps5">
+  <li><span class="pad" aria-hidden="true">1</span><div><h3>Install and open it</h3><p>For Mac, Windows or Linux. It opens as a page in your browser. <a href="#start">How to install it</a></p></div></li>
+  <li><span class="pad" aria-hidden="true">2</span><div><h3>Download the models</h3><p>Once, about 440 to 570 MB.</p></div></li>
+  <li><span class="pad" aria-hidden="true">3</span><div><h3>Point it at your library</h3><p>Traktor or Rekordbox. It's usually found by itself.</p></div></li>
+  <li><span class="pad" aria-hidden="true">4</span><div><h3>Scan your music</h3><p>About half an hour per 500 tracks. You can browse meanwhile.</p></div></li>
+  <li><span class="pad" aria-hidden="true">5</span><div><h3>Write it to your DJ app</h3><p>Quit the app, check the preview, then press <b>Write it</b>. <a href="#writing">How changes are made</a></p></div></li>
+</ol>
+<figure class="shot">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/overview-dark.png">
+    <img src="img/overview-light.png" alt="The Overview tab: tracks per DJ genre with average BPM, a BPM histogram, tracks per Traktor colour and a Camelot wheel of keys" loading="lazy">
+  </picture>
+  <figcaption>Overview: the whole collection by genre, BPM, colour and key. Click any bar to list those tracks.</figcaption>
+</figure>
+</div>
+<p>Steps 2 to 4 are on the Setup tab and step 5 on the Upkeep tab, and a strip under the tabs leads you through them: <a href="#first">the Setup tab, step by step</a>.</p>
+<p>Everything happens in a web page on your own computer: scanning, colours, hype, cue points, beat grids, and writing it all into Traktor or Rekordbox. Prefer a terminal? Every button has a command (see <a href="commands/terminal.html">Command line</a>).</p>
+
+<h3 id="start">Install and open it</h3>
+<ol>
+  <li><b>Install it</b> from the <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest">latest release</a> (under <b>Assets</b>):
+  <ul>
+    <li><b>On a Mac with Apple silicon (M1 or later):</b> download the <code>.dmg</code>, open it and drag <b>Puppi3's Track Analyzer</b> onto <b>Applications</b>. Open it from Applications. The first time, macOS says it can't verify the app (it isn't signed with a paid Apple certificate): press <b>Done</b>, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14: right-click the app and choose <b>Open</b>).</li>
+    <li><b>On an older Mac with an Intel chip:</b> 2.0 doesn't run there, so keep using version 1.5.</li>
+    <li><b>On Windows:</b> download <code>…-setup.exe</code> and run it. If Windows says <b>Windows protected your PC</b>, choose <b>More info → Run anyway</b> (it isn't signed with a paid Microsoft certificate). It installs for your user, with no admin prompt, adds <b>Puppi3's Track Analyzer</b> to the Start menu and starts it.</li>
+    <li><b>On Linux</b> (Ubuntu 24.04, Debian 13 or later): download the <code>.deb</code> and, in a terminal in the folder it went to, run <code>sudo apt install ./puppi3s-track-analyzer_<i>version</i>_amd64.deb</code>. Open <b>Puppi3's Track Analyzer</b> from your apps menu. Traktor and Rekordbox don't run on Linux, so the steps that read or write them don't apply: scan a folder instead (the full list is under Linux in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#linux">README.md</a>).</li>
+  </ul>
+  <p class="small">Prefer not to install anything? The zip runs from any folder: unzip it and double-click <code>Start Puppi3's Track Analyzer.command</code> (on Windows <code>.bat</code>; on Linux run it from a terminal), and keep its window open while you use the page. More in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#portable-the-zip">README.md</a>.</p></li>
+  <li><b>The page opens</b> in your browser. The analyzer runs in the background with no window; opening it again while it runs just opens the page. The page lives at <code>http://127.0.0.1:8766/</code> and runs only on this computer; no audio leaves it.</li>
+  <li><b>To stop it,</b> press <b>Quit the analyzer</b> at the bottom of the Setup tab (the zip: close its window).</li>
+</ol>
+
+<h3 id="first">First time: the Setup tab</h3>
+<p>Until you're set up, a strip under the tabs shows the steps, about how long the next one takes, and a button for it: <b>Models → Traktor's collection → Scan your music → Sync into Traktor</b>. Follow it and you need nothing else; <b>×</b> hides it.</p>
+<p>For the rest, work down the Setup tab. Each step shows whether it's done, what it needs, and the command it runs. The steps below are in the page's order, named as a fresh install shows them.</p>
+<ul>
+  <li><b>Download the analysis models:</b> press <b>Download</b>, once: about 360 MB of models, and TensorFlow, which runs them (209 MB on a Mac, 114 MB on Linux, 79 MB on Windows). The first time you open a track's loop ideas, Demucs (174 MB) comes too.</li>
+  <li><b>DJ app:</b> pick <b>Traktor</b> or <b>Rekordbox</b>.
+  <ul>
+    <li><b>Rekordbox:</b> its library (<code>master.db</code>) is found by itself, or pick it with <b>Browse…</b>. Everything this guide says about Traktor then works the same in Rekordbox: quit Rekordbox before writing, and its 8 colours stand in for Traktor's 7.</li>
+    <li><b>Traktor:</b> its collection is found by itself in Documents › Native Instruments › Traktor <i>version</i> (on Windows also when Documents is in OneDrive or on another drive).</li>
+    <li><b>Not found, or you want another one:</b> press <b>Browse…</b> (or <b>Change…</b>) and pick <code>collection.nml</code>, or paste its path (in Windows Explorer: Shift + right-click the file → <i>Copy as path</i>). <b>Find automatically</b> goes back to the newest Traktor version's collection.</li>
+    <li><b>After a Traktor update:</b> the step offers the new version's collection. A Traktor version newer than the analyzer has been tested with gets a note. It should still work, and every write is backed up and can be undone. The collection's file format is checked too, with a stronger warning if that changed.</li>
+  </ul></li>
+  <li><b>Scan your music:</b> <b>Scan Traktor's collection</b>, or type a folder and press <b>Scan folder</b>. About half an hour per 500 tracks the first time (a test collection of 470 tracks took 33 minutes with 5 workers); later scans only do new and changed files. The step says how many of Traktor's tracks aren't scanned yet and, after a folder's scan, which scanned files Traktor doesn't have: writes to Traktor leave those out until you add them there. Hype is worked out at the end, once 20 tracks are scanned (the <b>Hype scores</b> step shows them, or offers <b>Score hype</b>).
+  <ul>
+    <li><b>BPM measured</b> appears here once tracks are scanned (on the Simple page under <b>How BPM is measured</b>). Leave it on <b>Fitted to the whole track</b>, unless you want <b>Essentia's</b> BPM as it comes. Tracks from before this choice existed are fitted by your next scan.</li>
+  </ul></li>
+  <li><b>Learn from your own work</b> (optional): <b>Your colour scale → Learn your colours</b> learns your colour-coding from the tracks you've already coloured (needs 30). <b>Your cue points → Learn your cue points</b> learns where you put cues and loops (needs 30 tracks with 3+ of your own cues). Until you train them, a starter scale and starter cue model are used. <b>Learn your own genres</b> teaches it genres of your own from example folders (see <a href="#my-genres">My own genres</a>).</li>
+  <li><b>Extra tools</b> (optional): ffmpeg (loops, samples, exact MP3 timing) and Rubber Band (the tempo view). The page installs them (on a Mac with Homebrew, on Windows with winget or its own download); otherwise it shows the command to run. The same card has the <b>Tempo view</b> step (see <a href="#tempo">Hear it at my play tempo</a>) and the <b>Beat grids</b> step (see <a href="#grids">Fix my beat grids</a>).</li>
+</ul>
+<p>Writing into your files and Traktor is on the next tab, <a href="#upkeep">Upkeep</a>: a line at the bottom of Setup says so.</p>
+
+<h3 id="upkeep">After setup: the Upkeep tab</h3>
+<p>Everything that changes Traktor or your files, for whenever you add music or retrain.</p>
+<ul>
+  <li><b>Sync:</b> <b>Sync everything into Traktor</b> on top, with a line saying when it last wrote and what's waiting (scanned tracks Traktor doesn't have yet, tracks without a colour). Under it, each part on its own: <b>Genres</b>, <b>Colours</b>, <b>Hype</b> and <b>From Rekordbox</b>. See <a href="#new-tracks">I bought new tracks</a> and <a href="#genres">Give my tracks genres</a>.</li>
+  <li><b>Fix and tidy:</b> <b>Backups</b> (how many old ones to keep), <b>Undo</b> (the last sync, the last change, the last copy, each saying what it puts back) and <b>Take back</b> (your files' original tags, Hype out of Comment). The same buttons also sit beside the rows they belong to.</li>
+  <li><b>Recent changes:</b> the last writes, newest first; the newest has its <b>Undo</b>.</li>
+</ul>
+<p>When scanned tracks are waiting for a sync, the Upkeep tab shows a dot and how many. On the Simple page, the parts fold under <b>One part at a time</b> and <b>Fix and tidy</b> stays folded until it asks you something.</p>
+
+<h3 id="writing">How changes are made</h3>
+<p>Browsing changes nothing. The page only writes when you press a button that says so, and every change to your files or your DJ app goes the same way:</p>
+<ol>
+  <li><b>Preview…</b> shows how many tracks change and, for most, a row for every track with its old and new values. It changes nothing.</li>
+  <li><b>Write it</b> makes the change. Your DJ app's library is backed up first (Traktor's collection.nml, Rekordbox's master.db).</li>
+  <li><b>Undo</b> puts it back, as long as the DJ app hasn't saved its library since (Traktor does when it quits).</li>
+</ol>
+<p>What you approve or mark along the way (cues, grid fixes, colours, genres, keys, track names) waits in a bar at the bottom of the page, <b>7 changes ready for Traktor</b> for example. <b>Review &amp; write…</b> there previews and writes them together, with one undo. Track names go into your files, so they have a button of their own.</p>
+<div class="cards">
+  <div class="card no"><b>Quit your DJ app before writing</b><p>Traktor or Rekordbox would overwrite or clash with the change, so the page refuses to write while the DJ app you picked on the Setup tab is open. Previews work either way, and the dialog offers <b>Check again</b> once you've quit.</p></div>
+  <div class="card yes"><b>Fine with your DJ app open</b><p>These only read its files:</p>
+    <ul>
+      <li>scanning</li>
+      <li>learning your colours, cues and genres</li>
+      <li>checking beat grids</li>
+      <li>analysing a mix</li>
+      <li>scanning a tempo view</li>
+      <li>approving cues and grid fixes</li>
+      <li>browsing every tab</li>
+    </ul></div>
+</div>
+<p>Long steps (a scan, training) run in the background. A progress bar and the live log show on the Setup and Upkeep tabs and in a bar at the top of every tab, with about how long is left, so you can keep browsing. When it ends, a message links to the result. <b>Stop</b> is safe; a scan keeps what it has done and carries on from there next time.</p>
+
+<h2 id="tasks">Tasks</h2>
+<p>One section per job: the short way first, the rest folded under it. On the Simple page, the Setup tab keeps some of the steps named here under <b>More</b>, and the Upkeep tab its single writes under <b>One part at a time</b>. The same jobs as terminal commands are under <a href="commands/terminal.html#cli-tasks">Tasks from a terminal</a>.</p>
+
+<h3 id="new-tracks" class="task">I bought new tracks</h3>
+<p>Give them a colour and cue points before your next set.</p>
+<p class="glance"><span><b>Takes</b> 10–20 seconds a track</span> <span><b>Needs</b> <a href="#first">a first scan</a></span> <span><b>Undo</b> yes, until Traktor saves again</span></p>
+<div class="side">
+<ol class="do">
+  <li>Add the tracks to Traktor, let it analyse them, then <b>quit Traktor</b>.</li>
+  <li>The page says there are <b>tracks that aren't scanned yet</b>. Press <b>Scan now</b>; this doesn't colour them yet.</li>
+  <li>When it's done, the page says they have <b>no colour in Traktor yet</b>. Press <b>Review them</b> and tick the tracks whose suggested colour you agree with (the box at the top ticks them all).</li>
+  <li>Choose <b>Accept suggestions → Colours and new cues</b>, or just <b>Colours</b>.</li>
+  <li>Press <b>Review &amp; write…</b> in the bar at the bottom, check the list, then press <b>Write it</b>.</li>
+  <li>Open Traktor. The new tracks have their colours and cues. The colours count as yours straight away, so the app learns from them too.</li>
+</ol>
+<figure class="shot">
+  <div class="crop low"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/new-tracks-dark.png">
+    <img style="margin-bottom:-8.7%" src="img/new-tracks-light.png" alt="The Tracks tab with nine tracks without a colour: five are ticked, and the Accept suggestions menu in the bar above the list offers Colours, New cues, Genres, and Colours and new cues" loading="lazy">
+  </picture></div>
+  <figcaption>A <b>?</b> marks a colour the app suggests. Ticking tracks brings up the bar with <b>Accept suggestions</b>.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="new-tracks-all"><summary>Colour them all in one go instead</summary><div>
+  <ol class="do">
+    <li>Add the tracks to Traktor, let it analyse them, then quit Traktor.</li>
+    <li>On the Upkeep tab, press <b>Preview…</b> at <b>Colour new tracks</b>. It scans the new tracks first, then lists each colour it would set, e.g. <code>Track.mp3: no colour → Orange</code>.</li>
+    <li>Press <b>Write it</b>. Colours you set yourself are never changed.</li>
+    <li>Open Traktor and check the new tracks.</li>
+  </ol>
+  <p>These colours are guesses, marked <b>?</b> in the Tracks tab. The colour model doesn't learn from them until you've checked them:</p>
+  <ul>
+    <li><b>Wrong ones:</b> change them in Traktor.</li>
+    <li><b>Right ones:</b> on the Tracks tab pick <b>All tracks → Colour guessed by the app, not checked yet</b>, tick them and choose <b>Accept suggestions → Guessed colours are right</b>.</li>
+    <li>Then press <b>Update training</b> (Setup tab, <b>Your colour scale</b>).</li>
+  </ul>
+</div></details>
+<details id="new-tracks-more"><summary>Add genres and hype too</summary><div>
+  <p><b>Genres:</b> on the Upkeep tab, <b>Genre tags in your files</b>, then <b>Genres, colours and Smartlists in Traktor</b> (see <a href="#genres">Give my tracks genres</a>).</p>
+  <p><b>Hype:</b> on the same tab, <b>Hype in Traktor's Comment</b>. It rewrites every track's hype, because new tracks shift the ranking a little.</p>
+</div></details>
+<details id="new-tracks-undo"><summary>I changed my mind</summary><div>
+  <p>Before opening Traktor, press <b>Undo the last change…</b> on the Upkeep tab, under <b>Fix and tidy</b>. Each press undoes one write, newest first.</p>
+</div></details>
+</div>
+
+<h3 id="sync" class="task">Everything into my DJ app</h3>
+<p>Write genres, colours, hype, approved cues and the rest in one go, with one undo.</p>
+<p class="glance"><span><b>Needs</b> <a href="#first">a first scan</a>, your DJ app closed</span> <span><b>Undo</b> yes, until the DJ app saves again</span></p>
+<div class="side">
+<ol class="do">
+  <li>Quit your DJ app.</li>
+  <li>On the Upkeep tab, press <b>Preview…</b> at <b>Sync everything into Traktor</b> (or <b>… into Rekordbox</b>). It lists each step and, in a table, every track it would change: the old value → the new one.</li>
+  <li>Untick what you don't want, then press <b>Write it</b>.</li>
+  <li>Open your DJ app.</li>
+</ol>
+<figure class="shot">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/sync-dark.png">
+    <img src="img/sync-light.png" alt="The preview of Sync everything into Traktor: Genres and Approved cues are ticked, with each track's old value and new one in a table; then the steps with nothing to write, and the Write it button" loading="lazy">
+  </picture>
+  <figcaption>The preview: what each step would change, and a box to leave the step out.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="sync-steps"><summary>What it writes</summary><div>
+  <ul>
+    <li><b>tracks</b>: moved files are found again by name, analysed tracks the DJ app lacks are added</li>
+    <li><b>genres</b> and colours</li>
+    <li><b>keys</b> you chose after <a href="#check-key">checking them by ear</a> (Traktor only)</li>
+    <li><b>hype</b></li>
+    <li><b>cues</b> you approved. Ones you later deleted in the DJ app are put back; untick <b>cues</b> if you don't want that</li>
+    <li><b>grids</b>: grid fixes you approved</li>
+    <li><b>crates</b></li>
+    <li><b>samples</b>: loops you saved</li>
+  </ul>
+  <p>Steps with nothing to do are listed, not written.</p>
+</div></details>
+<details id="sync-undo"><summary>I changed my mind</summary><div>
+  <p>Press <b>Undo the last sync…</b> beside <b>Sync everything into Traktor</b> on the Upkeep tab (or under <b>Fix and tidy</b>). It puts back every step at once, and refuses if the DJ app saved its library since.</p>
+</div></details>
+<details id="sync-copy"><summary>I use both Traktor and Rekordbox</summary><div>
+  <p><b>Copy Rekordbox into Traktor</b> (or the other way round) brings over what the other app has. It shows on the Upkeep tab when the other app's library is found, and copies:</p>
+  <ul>
+    <li>tracks this app lacks</li>
+    <li>genres and colours (the other app's win; empty ones never erase yours)</li>
+    <li>hot cues, into free slots</li>
+    <li>its playlists, in a <b>From … (Track Analyzer)</b> folder</li>
+    <li>its samples</li>
+    <li>into Rekordbox only: Traktor's beat grids, if you tick them</li>
+  </ul>
+  <p>Recordings are never copied. <b>Undo copy…</b> takes back the copy alone.</p>
+</div></details>
+</div>
+
+<h3 id="recoloured" class="task">I recoloured some tracks</h3>
+<p>Let the app learn from the colours you changed in Traktor, so its suggestions follow your taste.</p>
+<p class="glance"><span><b>Takes</b> about a minute</span> <span><b>Needs</b> 30 coloured, scanned tracks</span> <span><b>Undo</b> not needed: it writes nothing to Traktor</span></p>
+<ol>
+  <li>Quit Traktor, so the collection is saved.</li>
+  <li>On the Setup tab, press <b>Update training</b> at <b>Your colour scale</b>.</li>
+  <li>The Colours tab then shows the new profile and how well the scale fits (see <a href="commands/tabs.html#read-colours">what its cards mean</a>).</li>
+</ol>
+<div class="folds">
+<details id="recoloured-first"><summary>It's my first time</summary><div>
+  <p>The step is then called <b>Learn your colours</b>. It needs 30 or more coloured, scanned tracks and takes much longer (see <a href="#first">Setup</a>).</p>
+</div></details>
+<details id="recoloured-grey"><summary>The button is greyed out</summary><div>
+  <p>There's nothing new to learn. The step says how many colours are new, changed or gone since the last training; with none, the button is off.</p>
+</div></details>
+</div>
+
+<h3 id="check-colours" class="task">Check my colours</h3>
+<p>Find the tracks whose sound disagrees with the colour you gave them.</p>
+<p class="glance"><span><b>Takes</b> only your listening: the list is already there</span> <span><b>Needs</b> <a href="#first">your colours learned</a></span> <span><b>Undo</b> yes, until Traktor saves again</span></p>
+<div class="side">
+<ol class="do">
+  <li>On the Colours tab, go to <b>Tracks that disagree with their colour</b>. It lists your colour (<b>Yours</b>) next to what the track <b>Sounds like</b>.</li>
+  <li>Click a row to open the track's panel and listen. Start at the top.</li>
+  <li>Press <b>Approve</b> to recolour the track to what it sounds like, or <b>Keep</b> to keep your colour always.</li>
+  <li>Quit Traktor, press <b>Write…</b> and check the preview, then press <b>Write it</b>.</li>
+  <li>Press <b>Retrain colours</b> in the bar at the top of the Colours tab, so the app learns from your new colours.</li>
+</ol>
+<figure class="shot">
+  <div class="crop"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/track-dark.png">
+    <img src="img/track-light.png" alt="The top of a track's panel: BPM, key, then the colour Green next to the model's guess and how sure it is, genre and hype" loading="lazy">
+  </picture></div>
+  <figcaption>The top of a track's panel: your colour, and beside it what the model says and how sure it is.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="check-colours-clear"><summary>Recolour the clear cases in one go</summary><div>
+  <p>The clearest cases are marked <b>over threshold</b>: a gap of 2.5 colours or more, where tracks placed there really had that colour or a neighbour at least 75% of the time.</p>
+  <p>Quit Traktor, then press <b>Recolour them in Traktor…</b> above the list. The Upkeep tab has the same under <b>Recolour clear disagreements</b>.</p>
+</div></details>
+<details id="check-colours-several"><summary>Mark several at once</summary><div>
+  <p>Tick them and use the bar above the list. You can pick any track, over the threshold or not. Nothing changes before you press <b>Write…</b> and then <b>Write it</b>.</p>
+</div></details>
+<details id="check-colours-myself"><summary>I'd rather recolour them in Traktor</summary><div>
+  <p>Listen to the tracks at the top of the list in Traktor and recolour the ones you agree are off. Then <a href="#recoloured">update the training</a>.</p>
+</div></details>
+<details id="check-colours-keep"><summary>What Keep does</summary><div>
+  <p><b>Keep</b> holds the track's colour, the same as <a href="#hold">holding it</a> on the Tracks tab. A held track is marked <b>kept</b> and never recoloured. Keeping alone writes nothing to Traktor, so Traktor can stay open.</p>
+</div></details>
+<details id="check-colours-retrain"><summary>The tracks I recoloured are still on the list</summary><div>
+  <p>They stay there, marked <b>recoloured</b> (or <b>colour removed</b>), until you retrain. <b>Retrain colours</b> is the same as <b>Update training</b> on the Setup tab: it learns from your new colours, lists the tracks the new model disagrees with, and refreshes your tempo views' colours.</p>
+</div></details>
+<details id="check-colours-undo"><summary>I changed my mind, or it won't write</summary><div>
+  <p>To take it back: on the Upkeep tab, press <b>Undo the last change…</b> under <b>Fix and tidy</b>.</p>
+  <p>It won't write while Traktor is open, if any track is recoloured. With a tempo view loaded, switch back first (Tempo view tab).</p>
+</div></details>
+</div>
+<p class="lookup">What's on the tab: <a href="commands/tabs.html#check-colours-gap">the columns of the list</a> and <a href="commands/tabs.html#read-colours">the other cards</a>.</p>
+
+<h3 id="hold" class="task">Keep a genre or colour</h3>
+<p>Stop the app from ever changing a track's genre or colour.</p>
+<p class="glance"><span><b>Takes</b> a few clicks</span> <span><b>Needs</b> <a href="#first">a first scan</a></span> <span><b>Undo</b> yes, any time</span></p>
+<ol>
+  <li>On the Tracks tab, tick the tracks. The box in the header ticks every track shown.</li>
+  <li>Press <b>Hold</b> and choose <b>Hold genre</b> or <b>Hold colour</b>. That's all: holding writes nothing.</li>
+</ol>
+<div class="folds">
+<details id="hold-what"><summary>What leaves a held track alone</summary><div>
+  <p>Genre tags, writes to Traktor and Lexicon, recolouring and the tempo view.</p>
+</div></details>
+<details id="hold-one"><summary>Hold one track from its panel</summary><div>
+  <p>Open the track and press <b>Hold</b> under <b>Hold genre or colour</b>.</p>
+</div></details>
+<details id="hold-release"><summary>See what's held, and let it go</summary><div>
+  <p>The <b>Held or not</b> menu on the Tracks tab lists what's held. To let go, tick the tracks, press <b>Hold</b> and choose <b>Release genre</b> or <b>Release colour</b>, or press <b>Held · release</b> in the panel.</p>
+</div></details>
+</div>
+
+<h3 id="cues" class="task">Cue points like mine</h3>
+<p>Get hot cues and loops suggested where you'd put them yourself, and choose which ones to keep.</p>
+<p class="glance"><span><b>Takes</b> about 13 minutes to learn, once</span> <span><b>Needs</b> 30 tracks with 3 or more cues of your own</span> <span><b>Undo</b> yes, until Traktor saves again</span></p>
+<div class="side">
+<ol class="do">
+  <li>Once: on the Setup tab, press <b>Learn your cue points</b>, then <b>Listen to the other tracks</b> so they get suggestions too.</li>
+  <li>Open a track and go to <b>Cues and phrases</b>. Your cues are on top, the suggested ones below.</li>
+  <li>Press <b>▶ Play</b> or any pad to hear them.</li>
+  <li>Tick the cues and loops you want (they're listed in the order they play), then press <b>Approve ticked</b>. This writes nothing yet, so you can do more tracks first.</li>
+  <li>Quit Traktor and press <b>Write to Traktor…</b> in the panel or at the top of the Tracks tab. It lists what will change first, then writes.</li>
+</ol>
+<figure class="shot">
+  <div class="crop"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/cues-dark.png">
+    <img src="img/cues-light.png" alt="The left half of a track's Cues and phrases section: the Play button, a row of pads each for your own cues, the suggested cues and the loop ideas, and the waveform with your cues above it and the suggested ones below">
+  </picture></div>
+  <figcaption>A track's own cues on top of the waveform, the suggested ones below it. Every pad plays. (Track names in these pictures are made up.)</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="cues-learn"><summary>I don't have 30 cued tracks, or I've cued more since</summary><div>
+  <p><b>Fewer than 30:</b> a starter cue model suggests them. Press <b>Listen to your tracks</b> on the Setup tab first. For just one track, press <b>Listen to this track</b> in its panel.</p>
+  <p><b>More since:</b> press <b>Update training</b> at <b>Your cue points</b>. It's greyed out while nothing is new or changed since the last training.</p>
+  <p>Learning listens to the tracks you cued yourself first; that's the 13 minutes, and only the first time.</p>
+</div></details>
+<details id="cues-read"><summary>Read the waveform</summary><div>
+  <figure class="shot">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="img/cues-dark.png">
+      <img src="img/cues-light.png" alt="A track's waveform coloured by lows, mids and highs, with the DJ's own hot cues 1-7 and loop 8 on top, suggested cues below it named Start, Bass in, Phrase, Breakdown, Drop and Outro, six loop ideas L1-L6 in the order they come, the box with what's left to decide, and whether the beat grid is on the kicks" loading="lazy">
+    </picture>
+    <figcaption>One track in the web page: your hot cues on Traktor's beat grid, the cues and loops the analyzer suggests (learned from where you put yours), and loop ideas named by what plays in them.</figcaption>
+  </figure>
+  <ul>
+    <li>Lows are red, mids green, highs blue.</li>
+    <li>Your cues are numbered on top, your loops with an orange number. Suggested cues are below (Start, Phrase, Breakdown, Drop…).</li>
+    <li>Up to six loop ideas are shaded orange: <b>L1</b> is the first in the track, and the one most like your own loops has thick edges.</li>
+    <li>Zoom with + / − or pinch, down to a single beat.</li>
+  </ul>
+</div></details>
+<details id="cues-listen"><summary>Listen and compare</summary><div>
+  <ul>
+    <li>The pads jump to your cues and the suggestions. Keys: <kbd>Space</kbd> plays, <kbd>1</kbd>–<kbd>8</kbd> jump to your cues, <kbd>←</kbd> <kbd>→</kbd> move a bar, with <kbd>Shift</kbd> a phrase.</li>
+    <li>The ▶ buttons in the list let you compare your cue with a proposed correction (press ⏸ to stop).</li>
+  </ul>
+</div></details>
+<details id="cues-tune"><summary>Correct, move, add or delete a cue</summary><div>
+  <p>Do this before you approve:</p>
+  <ul>
+    <li><b>Take a correction:</b> tick the yellow ones, which correct your own cues. A correction's list offers other bars the model found; its own pick has a ★. Hover a bar to see it on the waveform.</li>
+    <li><b>Move:</b> drag one of your cues on the waveform to another beat, or use <b>move my cue here…</b> next to a suggestion.</li>
+    <li><b>Add:</b> <b>+ Cue</b> (or <kbd>C</kbd>) sets a new cue at the playhead, on the nearest beat.</li>
+    <li><b>Delete:</b> the ✕ on a pad marks that cue for deletion. It goes when you approve and write.</li>
+    <li><b>Change a loop's length:</b> each loop has a length menu, set to the length you'd likely pick (learned from your own loops).</li>
+    <li><b>Renumber:</b> <b>Number cues in order</b> renumbers your cue points 1-7 in the order they play.</li>
+  </ul>
+</div></details>
+<details id="cues-sample"><summary>Save a loop as a sample</summary><div>
+  <p><b>Save sample</b> on a loop idea saves exactly that loop as a WAV in Traktor's sample folder, ready for a Remix Deck (in Rekordbox mode: Rekordbox's sampler folder).</p>
+</div></details>
+<details id="cues-write"><summary>What writing does to the cues I have</summary><div>
+  <p>They stay where they are in the track unless you ticked a correction or moved them, and are only deleted where you marked that.</p>
+  <p>Their pad numbers can shift, though: if your cues were in time order, a new cue between 3 and 4 becomes 4 and pushes the rest up, and a deleted cue's gap closes.</p>
+</div></details>
+<details id="cues-waiting"><summary>Find the cues I approved but haven't written</summary><div>
+  <p>Use the Tracks filter <b>Cues approved, not written to Traktor yet</b>.</p>
+</div></details>
+<details id="cues-undo"><summary>I changed my mind</summary><div>
+  <p>Writing makes a backup first. Press <b>Undo</b> right after it, or <b>Undo the last change…</b> on the Upkeep tab, under <b>Fix and tidy</b>.</p>
+</div></details>
+</div>
+
+<h3 id="grids" class="task">Fix my beat grids</h3>
+<p>Find the grids that don't sit on the kicks, and move them. Cue suggestions, loops and samples all trust your DJ app's beat grid.</p>
+<p class="glance"><span><b>Takes</b> about 3 minutes to check them all, once</span> <span><b>Needs</b> <a href="#first">a first scan</a></span> <span><b>Undo</b> yes, until Traktor saves again</span></p>
+<div class="side">
+<ol class="do">
+  <li>On the Setup tab, press <b>Check the beat grids</b>.</li>
+  <li>On the Tracks tab, filter on <b>Grid off the kicks or drifting</b> and open a track. Under its waveform, <b>Beat grid</b> says how far the kick lands from the grid lines.</li>
+  <li>Press <b>▶ Click on the grid now</b>, then <b>▶ Click on the moved grid</b>. Both loop four bars with a click on each grid line; switch between them while it plays.</li>
+  <li>Press <b>Approve</b>, or <b>The grid is right</b> to stop it being proposed.</li>
+  <li>Quit Traktor and press <b>Write grid fixes to Traktor…</b> under the waveform. It lists what moves, makes a backup, then writes.</li>
+</ol>
+<figure class="shot">
+  <div class="crop low"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/cues-dark.png">
+    <img src="img/cues-light.png" alt="The left half of a track's waveform, and under the Corrections box the line Beat grid: on the kicks, the kick lands 3 ms from the grid lines" loading="lazy">
+  </picture></div>
+  <figcaption><b>Beat grid</b>, under the waveform, says whether the grid is on the kicks. This one is.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="grids-close"><summary>See it up close, or change the amount</summary><div>
+  <p><b>Check it closely</b> zooms in to show how far off the grid is. If the moved grid isn't quite right either, adjust the amount before you approve.</p>
+  <p>To hear any other track's grid, tick <b>click on the beat</b> beside the volume.</p>
+</div></details>
+<details id="grids-right"><summary>I marked a grid as right by mistake</summary><div>
+  <p>The panel then says “✓ marked as right”; <b>Take back</b> undoes it.</p>
+</div></details>
+<details id="grids-stem"><summary>It says the stem file is off, or that the BPM drifts</summary><div>
+  <p><b>The track's stem file is off:</b> remake the stem first. Traktor uses one grid for both.</p>
+  <p><b>"BPM drifts":</b> Traktor's BPM is slightly off. Fix that in Traktor; moving the grid won't.</p>
+</div></details>
+<details id="grids-cues"><summary>What happens to my cues</summary><div>
+  <p>Each grid moves together with that track's cues and loops, so they stay on the beat. Nothing goes to your DJ app until you approve a fix.</p>
+</div></details>
+<details id="grids-later"><summary>Checking new tracks later</summary><div>
+  <p>Once you've checked them, each scan checks the grids of the tracks it analyses too, and listens to them for cue points. Untick <b>Check beat grids too</b> beside the scan to skip it.</p>
+  <p>The Setup button then reads <b>Update beat-grids</b>: it only takes new and changed grids, and is greyed out while there are none.</p>
+</div></details>
+<details id="grids-undo"><summary>I changed my mind</summary><div>
+  <p><b>Undo</b> right after writing puts it back.</p>
+</div></details>
+</div>
+
+<h3 id="check-key" class="task">Check a key by ear</h3>
+<p>Where your DJ app and the analyzer heard different keys, play a chord in each over the track and pick the one that fits.</p>
+<p class="glance"><span><b>Needs</b> <a href="#first">a first scan</a>, and the track <a href="#cues">listened to for its cues</a></span> <span><b>Undo</b> yes, until Traktor saves again</span></p>
+<ol class="do">
+  <li>On the Tracks tab, filter on <b>Key unsure: ours and Traktor's don't agree</b> and open a track.</li>
+  <li>Under its waveform, at <b>Corrections</b>, press <b>Check by ear</b>. A line says what to listen for between the two keys.</li>
+  <li>Press <b>▶ Traktor</b>, then <b>▶ Ours</b>. Eight bars loop with a soft chord in that key; switch between them while the music plays. The wrong key sounds sour against the track.</li>
+  <li>Press <b>Traktor's is right</b> or <b>Use ours</b>. If neither fits, try others under <b>Another key…</b>, then press <b>Neither: use …</b>.</li>
+  <li>If you changed any keys, quit Traktor and press <b>Review &amp; write…</b> in the bar at the bottom of the page.</li>
+</ol>
+<figure class="shot">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/key-dark.png">
+    <img src="img/key-light.png" alt="The Corrections box under a track's waveform, its Key line opened: Traktor says 8A, ours is 1A, a line on what to listen for, buttons to play each key, and Traktor's is right, Use ours and Neither" loading="lazy">
+  </picture>
+  <figcaption>The <b>Key</b> line, opened. These two keys are a semitone apart, so the wrong one clashes clearly.</figcaption>
+</figure>
+<div class="folds">
+<details id="check-key-hard"><summary>I can't hear a difference</summary><div>
+  <ul>
+    <li><b>Another place:</b> the list after <b>over</b> has parts without a kick, where a chord is easiest to judge, and the fullest groove for its bassline. <b>Loop from the playhead</b> takes any other.</li>
+    <li><b>Root note</b> plays only the key's home note. The track should sound finished when it lands there.</li>
+    <li><b>Chord volume</b> sets how loud the chord is against the track.</li>
+    <li>Some keys share all their notes (8A and 8B, for example) and mix either way, so a wrong pick there does little harm.</li>
+  </ul>
+</div></details>
+<details id="check-key-after"><summary>What happens to my choice</summary><div>
+  <p><b>Traktor's is right</b> writes nothing: the track just leaves the list. Another key waits in the bar at the bottom until you write it; from then on, <b>Mixes well with</b> and your sets go by it too. <b>Take back</b> on the track's <b>Key</b> line undoes either.</p>
+  <p>If the key changes in Traktor later, the track comes back to the list.</p>
+</div></details>
+<details id="check-key-rekordbox"><summary>I use Rekordbox</summary><div>
+  <p>Your choice is used here, for what mixes well and for sets. Rekordbox keeps its own key: nothing is written to it.</p>
+</div></details>
+<details id="check-key-tempo"><summary>At my play tempo</summary><div>
+  <p>Tick <b>at 145 BPM</b> beside the volume to judge it at the tempo you play (after <a href="#tempo">scanning a tempo view</a>); key lock keeps the key the same. With the tempo view itself chosen you can listen, but choose the key in the normal library.</p>
+</div></details>
+</div>
+
+<h3 id="genres" class="task">Give my tracks genres</h3>
+<p>Put the analyzer's genres into your files, for Navidrome, Lexicon and other players, and into Traktor, with a Smartlist per genre.</p>
+<p class="glance"><span><b>Needs</b> <a href="#first">a scan</a>, so new tracks have genres</span> <span><b>Undo</b> yes: your files' original tags any time, Traktor until it saves again</span></p>
+<div class="side">
+<ol class="do">
+  <li>On the Upkeep tab, press <b>Preview…</b> at <b>Genre tags in your files</b>, then <b>Write it</b>. Only want genres in Traktor? Skip this step.</li>
+  <li>Quit Traktor.</li>
+  <li>On the same tab, press <b>Preview…</b> at <b>Genres, colours and Smartlists in Traktor</b>, then <b>Write it</b>.</li>
+  <li>Open Traktor. Its tracks have their genres, and the <b>Genres (Track Analyzer)</b> folder has a Smartlist for each. Your players pick the tags up on their next scan.</li>
+</ol>
+<figure class="shot">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/genres-dark.png">
+    <img src="img/genres-light.png" alt="Two rows of the Upkeep tab: Genre tags in your files, with a Preview button and Put original tags back; and Genres, colours and Smartlists in Traktor, with Preview and the boxes colours too and only in Traktor" loading="lazy">
+  </picture>
+  <figcaption>The two rows on the Upkeep tab, under <b>Genres</b>.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="genres-traktor-only"><summary>Genres in Traktor only, my files left alone</summary><div>
+  <p>Skip step 1, and tick <b>only in Traktor</b> before the preview in step 3. The genres go straight into Traktor and your files keep their own tags.</p>
+</div></details>
+<details id="genres-two"><summary>Two genres for a track between two</summary><div>
+  <p>Tick <b>close runner-up genres too</b> at <b>Genre tags in your files</b>: such a track gets both, e.g. "Acid Trance; Hard Trance".</p>
+</div></details>
+<details id="genres-colours"><summary>What else the Traktor step changes</summary><div>
+  <ul>
+    <li>It gives uncoloured tracks their predicted colour. Untick <b>colours too</b> to leave colours alone.</li>
+    <li>A Smartlist whose genre isn't in your files any more is taken out: the preview lists it under <b>Playlists taken out</b>.</li>
+  </ul>
+</div></details>
+<details id="genres-hyperpop"><summary>Hyperpop, and scenes close to it</summary><div>
+  <p><b>The built-in genres don't know hyperpop.</b> The genre models learned a fixed list of Discogs styles, taken when they were trained, and Hyperpop isn't on it (Discogs has the style now, but the models never saw it). None of the DJ genres is Hyperpop. The same goes for scenes close to it, like digicore and glitchcore. Trans and queer artists built hyperpop, and many trans listeners call it home, so the gap hits them hardest. It says nothing about the music.</p>
+  <p>Out of the box, a hyperpop track gets the nearest styles the models do know (usually Glitch, Bubblegum, Dance-pop, Synth-pop, Experimental or Trap) and may come out as IDM or a pop genre.</p>
+  <p>To give one track its own name, open it, press <b>✎ Edit</b> and type <b>Hyperpop</b> as the genre; it's kept from then on, through rescans and in Traktor. For your whole collection, teach it hyperpop from example tracks: <a href="#my-genres">My own genres</a>.</p>
+</div></details>
+<details id="genres-rules"><summary>I edited the genre rules</summary><div>
+  <p>Working the genres out again from the saved analysis after a change to <code>dj_genres.json</code> is a terminal step for now: <a href="commands/terminal.html#cli-genres">Give my tracks genres</a>.</p>
+</div></details>
+<details id="genres-undo"><summary>I changed my mind</summary><div>
+  <p><b>In your files:</b> <b>Put original tags back…</b> on the Upkeep tab.</p>
+  <p><b>In Traktor:</b> <b>Undo the last change…</b> on the Upkeep tab, under <b>Fix and tidy</b>.</p>
+</div></details>
+</div>
+
+<h3 id="my-genres" class="task">My own genres</h3>
+<p>Teach it genres the built-in ones don't have (Hyperpop, Afro House, Big Room, …), or your own way of splitting them.</p>
+<p class="glance"><span><b>Needs</b> 30 scanned tracks, and 20–50 examples for each of two or more genres</span> <span><b>Undo</b> yes, any time: switch back to <b>Starter</b></span></p>
+<ol>
+  <li>Gather 20–50 typical tracks per genre, for at least two genres. The simplest way: a Traktor playlist for each, named after the genre.</li>
+  <li>On the Setup tab, go to <b>Learn your own genres</b>. Under <b>Learn from</b>, pick <b>Traktor playlists</b> and tick them.</li>
+  <li>Press <b>Learn your own genres</b>. The step, now called <b>Your genres</b>, then shows how well it did on your own tracks.</li>
+  <li>Under <b>Genres used</b>, pick <b>Both</b>. It shows how many tracks would change, and lists them. <b>Switch to Both</b> then uses your genres.</li>
+  <li>To get them into your files and Traktor, <a href="#genres">write the genres</a>. You get a Smartlist for each of yours too.</li>
+</ol>
+<div class="folds">
+<details id="my-genres-from"><summary>My examples are in folders or tags instead</summary><div>
+  <p><b>Learn from</b> has four choices:</p>
+  <ul>
+    <li><b>A folder</b> with one subfolder (or one playlist file) per genre: <b>Browse…</b> to it, or paste its path. Finder aliases and Windows shortcuts aren't followed, so use copies or playlists.</li>
+    <li><b>Genre tags in a folder</b>: each file's own genre tag is its genre; subfolders are searched too.</li>
+    <li><b>Traktor playlists</b>: each one you tick is a genre named after it; a track in two of them is left out.</li>
+    <li><b>Traktor's Genre field</b>: tick the genres to learn; tracks with several genres are left out, and genres with a built-in name are marked because this app may have written them.</li>
+  </ul>
+</div></details>
+<details id="my-genres-all"><summary>Do I have to train every genre I play?</summary><div>
+  <p>No. A track only gets one of your genres when it clearly sounds like it, and every other track keeps its built-in genre. That's also why it needs 30 scanned tracks first: it learns what the rest of your music sounds like.</p>
+</div></details>
+<details id="my-genres-report"><summary>What the report says</summary><div>
+  <p>How many examples it recognised, how many of your other tracks it would give one of your genres, and what it mixed up. Each track's panel shows <i>Your genre</i>.</p>
+</div></details>
+<details id="my-genres-switch"><summary>Starter, Both or Mine only</summary><div>
+  <ul>
+    <li><b>Starter</b>: the built-in genres, until you pick another.</li>
+    <li><b>Both</b>: your genre where one clearly fits, the built-in genre elsewhere.</li>
+    <li><b>Mine only</b>: the closest of your genres on every track, even tracks that sound like none of them; best when your genres cover all your music. Its button is <b>Switch to Mine only</b>.</li>
+  </ul>
+  <p>The Tracks tab, mix suggestions and sets show your genres at once. Your files and Traktor get them the next time you write genres. <b>Starter</b> goes back straight away (in a terminal: <code>train --use starter|both|mine</code>). Genres you set by hand stay either way.</p>
+</div></details>
+<details id="my-genres-grey"><summary>Both and Mine only are greyed out</summary><div>
+  <p>They stay off until there are 30 example tracks with at least 10 in each genre. Add examples to weak genres and press <b>Learn again</b>; only new tracks are listened to.</p>
+</div></details>
+<details id="my-genres-tested"><summary>Is it safe for my Traktor collection?</summary><div>
+  <p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and press <b>Undo the last change…</b> in the Upkeep tab's <b>Backups</b> heading.</p>
+</div></details>
+</div>
+
+<h3 id="model-switch" class="task">Starter model, or my own</h3>
+<p>Choose which model colours your tracks and suggests cue points, once you've trained your own. Until then the starter that ships with the app is used.</p>
+<p class="glance"><span><b>Takes</b> a short job for colours; cue points change at once</span> <span><b>Needs</b> <a href="#first">your own colours or cue points learned</a></span> <span><b>Undo</b> yes: pick another choice</span></p>
+<ol>
+  <li>On the Setup tab, find <b>Colours used</b> at <b>Your colour scale</b>, or <b>Cue points used</b> at <b>Your cue points</b>.</li>
+  <li>Compare the numbers: each button shows how well that choice did on your own tracks. The best one is tagged <b>best</b>.</li>
+  <li>Press a choice, or leave it on <b>Auto</b>, which uses the best one by itself.</li>
+</ol>
+<div class="folds">
+<details id="model-switch-choices"><summary>What the choices are</summary><div>
+  <ul>
+    <li><b>Starter</b>: the model that ships with the app.</li>
+    <li><b>Both (75% yours)</b>: a mix of the two. Training picks the share of yours (25%, 50% or 75%) that comes closest.</li>
+    <li><b>Mine only</b>: your model alone.</li>
+    <li><b>Auto</b> (the default): whichever measured best, shown on its button (<b>Auto: Both (75% yours)</b>).</li>
+  </ul>
+</div></details>
+<details id="model-switch-numbers"><summary>What the numbers mean</summary><div>
+  <p><b>Colours:</b> the average error per colour (lower is better).</p>
+  <p><b>Cue points:</b> how well it finds your cues to the bar (higher is better).</p>
+  <p>The line below the buttons says what is in use now.</p>
+</div></details>
+<details id="model-switch-after"><summary>What happens when I switch</summary><div>
+  <p><b>Colours:</b> a short job recolours your scanned tracks and tempo views; your DJ app gets them the next time colours are written.</p>
+  <p><b>Cue points:</b> suggestions change at once.</p>
+  <p>Neither works while another job runs.</p>
+</div></details>
+<details id="model-switch-none"><summary>There are no numbers</summary><div>
+  <p>There are two reasons:</p>
+  <ul>
+    <li>The starter learned from your own tracks, so it can't be measured fairly. It's only judged on tracks it didn't learn from, and needs 30 of those.</li>
+    <li>Your model was trained before the app could measure the three, or an app update brought a new starter. Press <b>Update training</b> once; it's not greyed out then.</li>
+  </ul>
+  <p>Without numbers, Auto uses Mine only.</p>
+</div></details>
+</div>
+
+<h3 id="hype" class="task">Find hype tracks</h3>
+<p>Sort your collection by energy, for peak time or for the chill end.</p>
+<p class="glance"><span><b>Takes</b> nothing extra: it's worked out after a scan</span> <span><b>Needs</b> <a href="#first">20 scanned tracks</a></span> <span><b>Undo</b> not needed: looking changes nothing</span></p>
+<div class="side">
+<ol class="do">
+  <li>Open the Hype tab. The most hype tracks are first; tick <b>least hype first</b> for the chill end.</li>
+  <li>Looking for the next track in a set? Type its BPM, and its key in <b>Mixes with key</b>, e.g. <code>8A</code>.</li>
+  <li>Pick a colour to stay within one.</li>
+</ol>
+<figure class="shot">
+  <div class="crop"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/hype-dark.png">
+    <img src="img/hype-light.png" alt="The left of the Hype tab: the colour, BPM and key filters, then the tracks from most hype down, with their stars, plays and colour" loading="lazy">
+  </picture></div>
+  <figcaption>The Hype tab: the filters, and your tracks with the most hype first.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="hype-gems"><summary>Find tracks I underrate</summary><div>
+  <p>Tick <b>gems</b>: very hype (8+) but rated 4★ or less, or played at most once. Worth a listen and maybe a fifth star.</p>
+</div></details>
+<details id="hype-traktor"><summary>See hype in Traktor</summary><div>
+  <ol class="do">
+    <li>Quit Traktor.</li>
+    <li>Press <b>Write to Traktor's Comment…</b> on the Hype tab (or <b>Write to Traktor…</b> beside Setup's <b>Hype scores</b>).</li>
+    <li>In Traktor's track list, right-click the column header, show the <b>Comment</b> column and sort by it.</li>
+  </ol>
+  <p>Your own text in Comment stays in front. <b>Take it out…</b> in the Upkeep tab's <b>Hype in Traktor's Comment</b> row removes only the Hype part again.</p>
+</div></details>
+</div>
+<p class="lookup">What's on the tab: <a href="commands/tabs.html#hype-columns">the filters and columns</a>.</p>
+
+<h3 id="sets" class="task">Plan a set, or make crates</h3>
+<p>Get warm-up, peak and closing playlists made from your colours and hype, or a whole set in an order that mixes.</p>
+<p class="glance"><span><b>Needs</b> <a href="#first">a first scan</a>, your DJ app closed</span> <span><b>Undo</b> yes, until the DJ app saves again</span></p>
+<ol>
+  <li>Quit your DJ app.</li>
+  <li>On the Upkeep tab, press <b>Preview…</b> at <a href="#sync"><b>Sync everything into Traktor</b></a>, and leave its <b>crates</b> step ticked. Untick the others if you only want crates.</li>
+  <li>Press <b>Write it</b>.</li>
+  <li>Open Traktor. The playlists are in the <b>Crates (Track Analyzer)</b> folder.</li>
+</ol>
+<div class="folds">
+<details id="sets-plan"><summary>Plan a whole set</summary><div>
+  <p>This runs from a terminal for now (no button on the page yet): see <a href="commands/terminal.html#cli-sets">Plan a set, or make crates</a>.</p>
+  <p>Pick an arc (warm-up, peak, journey, closing, or your own like <code>Magenta/3,Red/9</code>) and how many tracks. Every slot in the set gets a target colour (hard ↔ pretty) and hype (chill ↔ peak). The planner picks the order that stays closest to them with keys that mix from track to track.</p>
+  <p>It can be written as a playlist too, into a <b>Sets (Track Analyzer)</b> folder.</p>
+</div></details>
+<details id="sets-crates"><summary>What goes in each crate</summary><div>
+  <ul>
+    <li><b>Warm-up</b>: Green…Magenta, hype 1–5</li>
+    <li><b>Peak</b>: Red…Yellow, hype 8+</li>
+    <li><b>Closing</b>: Blue…Magenta, hype 6+</li>
+  </ul>
+  <p>Your own playlists aren't touched.</p>
+</div></details>
+<details id="sets-tempo"><summary>Crates for my play tempo</summary><div>
+  <p>With a <a href="#tempo">tempo view</a> loaded, the sync writes that view's crates ("Peak @145") next to the normal ones. After you switch to another view or back to normal, sync again and they're replaced.</p>
+</div></details>
+</div>
+
+<h3 id="tempo" class="task">Hear it at my play tempo</h3>
+<p>Play everything at one tempo with key lock? See the genre, moods, colour and hype your tracks have there.</p>
+<p class="glance"><span><b>Takes</b> about half an hour, the first time</span> <span><b>Needs</b> <a href="#first">a first scan</a> and Rubber Band</span> <span><b>Undo</b> not needed: your normal results are never touched</span></p>
+<div class="side">
+<ol class="do">
+  <li>Once: on the Setup tab, install <b>rubberband</b> (the time-stretcher) under <b>Extra tools</b>.</li>
+  <li>Set the <b>BPM</b> of the <b>Tempo view</b> step (145 by default; any tempo works) and press <b>Scan 145 BPM view</b>. Every track is stretched to that tempo, pitch kept, and analysed again.</li>
+  <li>Open the <b>Tempo view</b> tab to see what changes.</li>
+  <li>To browse your tracks as heard there, open <b>View</b> and set <b>This page shows</b> to <b>145 BPM</b>. Set it back to <b>Own BPM</b> to edit tracks.</li>
+</ol>
+<figure class="shot">
+  <div class="crop most"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/tempo-dark.png">
+    <img src="img/tempo-light.png" alt="The Tempo view tab at 145 BPM: how many tracks change genre, then the genres at each track's own tempo beside those heard at 145 BPM" loading="lazy">
+  </picture></div>
+  <figcaption>The Tempo view tab: your genres at each track's own tempo, and beside them as heard at 145 BPM.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="tempo-trust"><summary>How far to trust it</summary><div>
+  <p>The genre, mood and instrument models learned from millions of tracks, each at the tempo it was released at. Almost no house was released at 145, so stretched to 145 a rolling house track sounds to them like the trance and psytrance they <i>did</i> hear at that tempo. Read the view as how the models hear the sped-up track, not as facts.</p>
+  <p>Psytrance, the worst case, is held back: in the view, psy only counts as much as the track already had at its own tempo. Rubber Band also isn't Traktor's own stretcher, so it sounds close but not identical.</p>
+</div></details>
+<details id="tempo-browse"><summary>Which tabs follow the view, and how to hear it</summary><div>
+  <p>The Overview, Tracks and Hype tabs show the view. The Colours tab always shows your colours against each track at its own tempo. With more than one view scanned, picking a tempo on the Tempo view tab does the same as <b>This page shows</b>.</p>
+  <p>In a track's panel, the <b>at 145 BPM</b> tick box (on while the page shows the view) plays the track stretched, as the view hears it.</p>
+</div></details>
+<details id="tempo-load"><summary>Put the view into Traktor</summary><div>
+  <ol class="do">
+    <li>Quit Traktor.</li>
+    <li>Press <b>Load into Traktor…</b> (Tempo view or Setup tab), check the preview, and write it.</li>
+    <li>Open Traktor. The label at the top of the page shows the view is loaded.</li>
+  </ol>
+  <p>Traktor then shows the genres heard at that tempo, <i>your</i> colour moved by how far the model thinks the track shifts, and the view's hype in Comment. The genre Smartlist folder becomes <b>Genres @145 (Track Analyzer)</b>.</p>
+  <p>While a view is loaded, only sets and crates can still be written into your DJ app; its other writers and colour training refuse to run until you switch back.</p>
+</div></details>
+<details id="tempo-back"><summary>Switch Traktor back to normal</summary><div>
+  <p>With Traktor closed, press <b>Switch Traktor back to normal…</b> on the Tempo view tab (or <b>Switch Traktor back…</b> on Setup). Cue points, plays, History and new tracks from meanwhile all stay; a genre, colour or Comment you changed yourself meanwhile is kept.</p>
+</div></details>
+<details id="tempo-other"><summary>Another tempo, or new tracks in a view</summary><div>
+  <p><b>Each tempo is its own view.</b> For one already scanned the button says <b>Scan new tracks at 145 BPM</b>. A view missing tracks you added later says so on its Tracks tab, with a button that brings you to this step.</p>
+  <p><b>Another tempo while one is loaded:</b> <b>Switch Traktor to 165 BPM…</b> on the Tempo view tab goes straight from one view to the other in one write, and its Undo goes back to the view before.</p>
+  <p><b>The page and Traktor differ:</b> when Overview, Tracks or Hype show a different tempo than Traktor has, the line under the header offers the button that matches them (load, switch or back to normal); it never writes by itself.</p>
+</div></details>
+<details id="tempo-lexicon"><summary>Switch Lexicon too</summary><div>
+  <p>Open Lexicon, turn on Settings → Integrations → <b>Local API</b> once, then use the Setup tab's Tempo view step: <b>Load into Traktor and Lexicon…</b>, or <b>Load into Lexicon too…</b> when Traktor already has the view. Its genre, colour, comment and Energy switch to the view. <b>Switch Lexicon back…</b> (or <b>Switch Traktor and Lexicon back…</b>) puts them back.</p>
+  <p>While it's loaded, don't sync Lexicon → Traktor; syncing to your USB is fine (sync again after switching back).</p>
+</div></details>
+<details id="tempo-restamp"><summary>Tracks drop out of the view's genre Smartlists when you load them</summary><div>
+  <p>Traktor reads a file's tags again when a deck loads it if the file's modified time changed since Traktor noted it, and the file's own genre comes back. A sync tool such as Syncthing can touch every file without changing it. The page then says so in a line under the header, naming the first few tracks; it also lists tracks whose date in Traktor is later than their file's, or that have none. Quit Traktor and press <b>Fix…</b> there. It notes the files' times again and gives back the view's genre, colour and comment to tracks Traktor already read away. In a terminal: <code>dj-track-analyzer traktor --restamp</code>.</p>
+</div></details>
+</div>
+<p class="lookup">What's on the tab: <a href="commands/tabs.html#tempo-tab">the Tempo view tab</a>.</p>
+
+<h3 id="mixes" class="task">My recorded mixes</h3>
+<p>See what you played in a recorded set and how it built up, find clips and sub-mixes to post, and get the files ready to upload.</p>
+<p class="glance"><span><b>Takes</b> about a minute a mix</span> <span><b>Needs</b> a recording; Traktor's history for the tracklist</span> <span><b>Undo</b> not needed: your recording isn't touched</span></p>
+<div class="side">
+<ol class="do">
+  <li>Press <b>Analyse a mix…</b> on the Mixes tab.</li>
+  <li>Tick one or more of Traktor's recordings (<i>tick all not analysed yet</i> picks the new ones), or drop any other mix file on it.</li>
+  <li>Press <b>Analyse</b>. They run in the background, one after another; the bar at the top says how many are still to go.</li>
+  <li>Open the mix in the list. <b>In numbers</b>, at the top, sums it up.</li>
+</ol>
+<figure class="shot">
+  <div class="crop"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/mixes-dark.png">
+    <img src="img/mixes-light.png" alt="The left of the Mixes tab: the Analyse a mix button, the list of mixes with a small strip of hype and colours each, and the open mix's In numbers card" loading="lazy">
+  </picture></div>
+  <figcaption>The list of mixes, each with a strip of its hype and colours, and the open mix beside it.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="mixes-start"><summary>The tracklist is missing, or an analysis failed</summary><div>
+  <p>A recording whose name doesn't carry its start time (Traktor's do) can't be matched to Traktor's history: give it under <b>Started at</b> when you analyse that one mix.</p>
+  <p>The bar at the top says whether one failed. <b>Stop all</b> stops the one running and the rest.</p>
+</div></details>
+<details id="mixes-loud"><summary>Is a recording too loud?</summary><div>
+  <ul>
+    <li><b>Peak</b> is the highest level of the sound wave (the true peak). Streaming guides recommend -1 dB or lower, and <b>Before uploading</b> says how much to turn it down.</li>
+    <li><b>At the limit</b> is how much of the mix reaches the highest level a file can hold: the more, the harder a limiter works and the less punch the kicks have.</li>
+    <li>If it <b>clips</b>, the sound was cut off there and distorts: the mix says where, and the timeline marks it red.</li>
+  </ul>
+</div></details>
+<details id="mixes-upload"><summary>Make a file to upload</summary><div>
+  <p><b>Transcode…</b> on a mix makes a WAV, FLAC or MP3 of its recording: -14 LUFS, peaks up to -1 dB and without the silence at its ends, unless you change that. The recording isn't touched, and a file that's there already stays unless you tick <b>Replace</b>.</p>
+  <ul>
+    <li><b>WAV or FLAC:</b> from a 16-bit recording it stays 16-bit (dithered when its level changes), so it isn't bigger than the recording; others are 24-bit.</li>
+    <li><b>MP3:</b> comes out with slightly higher peaks, so it has its own loudness and peak there. If it still ends up too high, the page asks whether to lower it and recommends by how much (later too: <b>Lower it…</b> under <b>Before uploading</b>).</li>
+    <li><b>Its levels:</b> the mix then shows the new file's levels in brackets after the recording's, such as <i>Loudness -10.2 LUFS (-14.0)</i>, and <b>Before uploading</b> says when a file is ready.</li>
+    <li><b>Made the file somewhere else?</b> A FLAC or MP3 of the same name beside the recording is found by itself; for any other, press <b>Choose a file…</b> under <b>Transcoded</b>. Then <b>Fill in what's missing</b> measures it.</li>
+  </ul>
+</div></details>
+<details id="mixes-sub"><summary>Find sub-mixes to post on their own</summary><div>
+  <p>A possible sub-mix (a standalone piece) is a change where two or more tracks play near their own level for 2:30 or more: long enough to release as a track of its own. Leave <b>Find possible sub-mixes</b> ticked in <b>Analyse a mix…</b> (it's on), and the mix has a <b>Possible sub-mixes</b> panel after the video clip suggestions.</p>
+  <ul>
+    <li><b>Listen:</b> <b>▶ Preview</b> plays your recording from 4 bars before the piece and stops at its end. <b>Run start</b>, <b>Middle</b> and <b>Last 8 bars</b> jump into it, <b>After the end</b> plays on past it, and a click on the strip plays from there.</li>
+    <li><b>Find:</b> pieces are also marked green under the timeline; click one to go to it.</li>
+    <li><b>Post:</b> pick a <b>Name</b> (Live Mashup, Live Rework, …), paste the <b>Full set link</b> and press <b>Copy</b> for the title and credits.</li>
+  </ul>
+  <p>Each piece shows its span, why it qualifies and a strip of each track's level per bar (dashed: the tracks before and after the change; shaded: the run). The bars sit on the incoming track's beat grid, and each piece starts widened to whole 16-bar phrases of it.</p>
+  <p>Each section (picks, short edits, solo reworks) shows its 5 longest pieces; the blend with both tracks nearest full level is always among them, and <b>Show N more</b> opens the rest. When no change qualifies, the panel says so and shows the closest one: no piece is a valid answer.</p>
+</div></details>
+<details id="mixes-compare"><summary>Compare two sets</summary><div>
+  <p>Tick both in the list. A sentence or two says what differs, their timelines show one above the other, and a table has their numbers: hype, mood, vocals, how many changes of track stay in key, how often a new track comes in.</p>
+  <p>Below are both tracklists, with the tracks you played in both marked: press <b>in both</b> to go to that track in the other set.</p>
+</div></details>
+<details id="mixes-all"><summary>All my mixes together</summary><div>
+  <p>With two or more mixes analysed, the <b>All N mixes</b> button above the list adds them up:</p>
+  <ul>
+    <li><b>Your sets start to end.</b> Each set is stretched to the same length, so 50% is the middle of every set. Bars show the mean hype (or loudness) per 5%, in the colour you played there most. A thin mark on each bar runs from your lowest set to your highest: short means your sets agree, long means read the bar loosely. Click a set under the chart to draw its own line over the bars.</li>
+    <li><b>Keys Traktor may have wrong:</b> tracks whose key in your sets is our key but not Traktor's. Worth checking in Traktor.</li>
+    <li><b>Mood as played</b> for each track, against the track alone and in the tempo view.</li>
+    <li><b>Mood by fifth of the set.</b></li>
+    <li><b>Changes of track:</b> how often the key change from one track to the next was the same key, one step, two steps or a clash.</li>
+  </ul>
+  <p>The same in a terminal: <code>dj-track-analyzer mixes</code>.</p>
+</div></details>
+<details id="mixes-old"><summary>Mixes I analysed with an older version</summary><div>
+  <p><b>Before version 2.0:</b> loudness and peak may be missing. Press <b>Fill in what's missing</b> on one (it's there when there's something to fill in): it measures that mix in seconds, without a full analysis, or every mix with something missing if there are more.</p>
+  <p><b>Before November 2026:</b> they count in fully under <b>All N mixes</b> once analysed again.</p>
+</div></details>
+<details id="mixes-cli"><summary>From a terminal</summary><div>
+  <p>The same from a terminal: <a href="commands/terminal.html#cli-mix">recorded mixes</a>.</p>
+</div></details>
+</div>
+<p class="lookup">What's on the tab: <a href="commands/tabs.html#mixes-shows">what a mix shows</a>, <a href="commands/tabs.html#mixes-list">sorting the list and deleting older copies</a> and <a href="commands/tabs.html#mixes-sub-how">how sub-mixes are picked</a>.</p>
+
+<h3 id="understand" class="task">Understand my collection</h3>
+<p>See what you have by genre, BPM, colour and key, and find the tracks behind any number.</p>
+<p class="glance"><span><b>Needs</b> <a href="#first">a first scan</a></span> <span><b>Undo</b> not needed: looking changes nothing</span></p>
+<div class="side">
+<ol class="do">
+  <li>Open <b>Overview</b> for the big picture.</li>
+  <li>Click any bar to see those tracks.</li>
+  <li>On <b>Tracks</b>, search, or filter by genre, colour, BPM range or key to narrow them down.</li>
+  <li>Click a track for its panel: what the models hear in it, its cues and its beat grid.</li>
+  <li>Under the facts at the top of the panel, <b>Mixes well with</b> lists what to play next to it.</li>
+</ol>
+<figure class="shot">
+  <div class="crop"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/overview-dark.png">
+    <img src="img/overview-light.png" alt="The top left of the Overview tab: how many tracks are scanned, and a bar for each genre with its number of tracks and average BPM" loading="lazy">
+  </picture></div>
+  <figcaption>Overview: a bar for each genre, with its number of tracks and average BPM.</figcaption>
+</figure>
+</div>
+<div class="folds">
+<details id="understand-views"><summary>Save a set of filters</summary><div>
+  <p><b>☆ Save view</b> keeps the filters and the sort under a name, above the list. Click the name to bring them back, and again to clear them; <b>⋯</b> beside it renames, changes or removes the view. You can also bookmark the page: the address holds the filters.</p>
+</div></details>
+<details id="understand-next"><summary>Find what mixes with a track</summary><div>
+  <p><b>Mixes well with</b> lists tracks in the same genre within 4% of its BPM, in a key that mixes with it. Untick <b>same genre</b> or change the BPM range to widen it. The wheel counts the tracks in each key within that range: click an outlined key to list just that key, and again for all of them.</p>
+  <p>When it says the key is unsure, <b>Check the key</b> takes you to <a href="#check-key">check it by ear</a>: a wrong key gives the wrong matches.</p>
+</div></details>
+<details id="understand-sheet"><summary>Open it as a spreadsheet</summary><div>
+  <p>Open <code>collection.csv</code> in your data folder (its path is at the bottom of the Setup tab) in Numbers, Excel or LibreOffice. Sort by <code>color_position</code> to go from hardest to prettiest.</p>
+</div></details>
+</div>
+<p class="lookup">What's on the tab: <a href="commands/tabs.html#tracks-filter">search and filters</a>, <a href="commands/tabs.html#tracks-columns">columns</a>, <a href="commands/tabs.html#tracks-many">changing many tracks at once</a>, <a href="commands/tabs.html#overview-keys">the key wheel</a> and <a href="commands/tabs.html#tab-panel">a track's panel</a>.</p>
+
+<h2 id="how">How it works</h2>
+<p>Everything runs on your computer; no audio leaves it. The technical details are in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#7-how-the-analysis-works">README.md</a>.</p>
+
+<h3 id="how-listen">1. Listening to each track</h3>
+<p><code>scan</code> decodes every file once and measures it with the methods of <a href="https://essentia.upf.edu/">Essentia</a>, an open-source audio library (ported to Rust, so they run faster and on every platform):</p>
+<ul>
+  <li><b>BPM and key</b>: BPM in whole numbers, key shown as Camelot (8A), or as Open Key (1m) or Musical (Am) if you pick that under <b>View</b> → <b>Keys</b>. The BPM is Essentia's, then moved by up to 2.6 to the tempo that fits the beat of the whole track best: that gave 506 of 509 test tracks the BPM Traktor has, against 449 with Essentia's alone. The Setup tab's <b>BPM measured</b> switches it back to Essentia's. The key comes from a small neural network trained on electronic music (<a href="https://github.com/a1ex90/MusicalKeyCNN">MusicalKeyCNN</a> by Alexander Sommer, MIT License). It agreed with Traktor more often than Essentia's key-finder (75% vs 58% of a test collection). Where Traktor has its own BPM and key, those are used for searching and mixing; ours fill the gaps. Traktor's BPM is never changed, and its beat grid only moves when you approve a fix (<a href="#grids">beat grids</a>).</li>
+  <li><b>Loudness</b> and how the energy rises and falls through the track.</li>
+  <li><b>Style</b>: two AI models trained on Discogs (one hears 400 styles, the other 519) listen to the main, loudest part of the track and their opinions are blended. These models, and the mood and instrument ones below, are by the Music Technology Group of Universitat Pompeu Fabra (<a href="https://essentia.upf.edu/models/">Essentia's models</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>: non-commercial use only).</li>
+  <li><b>Mood, instruments and vocals</b>: smaller models on top say how aggressive, happy, party, relaxed or sad it sounds, which instruments they hear and whether there are vocals.</li>
+</ul>
+<p>The results are saved in <code>cache.db</code>, so each track is only analysed once. It's analysed again if its sound changes, or if the file moves or gets a new name. New tags, a cover or a date don't count, whichever app wrote them. Files over 12 minutes are treated as DJ mixes and get a timeline instead.</p>
+
+<h3 id="how-genre">2. From styles to DJ genres</h3>
+<p>Discogs styles are too fine-grained and named for record shops, so a rule list (<code>dj_genres.json</code>) turns them into DJ genre names. Each rule says which styles count and what BPM range fits; a track slightly outside the range loses points gradually instead of being ruled out. The top three become the track's genres. Edit the rules and <code>regenre</code> redoes the genres in seconds from the saved analysis. Genres you teach it yourself (<a href="#my-genres">your own genres</a>) are used too if <b>Genres used</b> is set to <b>Both</b> or <b>Mine only</b>.</p>
+
+<h3 id="how-colour">3. Learning your colours</h3>
+<div class="scale" aria-label="Colour scale from Red to Magenta">
+  <div style="background:var(--red)">Red<small>1</small></div><div style="background:var(--orange)">Orange<small>2</small></div><div style="background:var(--yellow)">Yellow<small>3</small></div><div style="background:var(--green)">Green<small>4</small></div><div style="background:var(--blue)">Blue<small>5</small></div><div style="background:var(--violet)">Violet<small>6</small></div><div style="background:var(--magenta)">Magenta<small>7</small></div>
+</div>
+<div class="scale-ends"><span>Hardest, darkest</span><span style="text-align:right">Softest, prettiest</span></div>
+<p><code>colors train</code> looks at the tracks you've already coloured in Traktor and learns which sounds go with which colour, treating Red to Magenta as a scale. Several combinations of measurements are tried and the one that guesses best on tracks it hasn't seen is kept. On a test collection of about 470 tracks it was off by about one colour on average (versus 1.6 for always guessing the middle colour). It reliably tells Red from Magenta, but neighbouring colours are close to a coin flip. That's why it only fills in missing colours and never overwrites yours unless you ask.</p>
+
+<h3 id="how-hype">4. Hype</h3>
+<p>Half "rave sound" (how much the style model hears Trance, Hard Trance, Hands Up, Hardstyle or Tech Trance rather than deep styles) and half energy (loudness, party and aggressive moods, minus relaxed). Each part is ranked within your own collection, so Hype 8 means "more hype than about 70–80% of my tracks", not an absolute value.</p>
+
+<h3 id="how-tempo">5. The tempo view</h3>
+<p>Played at 145 BPM with key lock, a 124 BPM house track sounds different. <code>tempo scan</code> stretches each track to the target tempo with Rubber Band (pitch kept, like Traktor's key lock) and runs the same analysis again, stored separately in the data folder's <code>at-145/</code>. Your colour is shifted by how much the colour model thinks the track changes next to the rest of your collection, not replaced. A colour you <a href="#hold">hold</a> stays as it is.</p>
+
+<h3 id="how-write">6. Writing to Traktor</h3>
+<p>Traktor keeps its own copy of track info in <code>collection.nml</code>. The app makes small text edits there rather than rewriting the file, so everything else stays byte-for-byte the same. It edits:</p>
+<ul>
+  <li>genre, colour and key, and the Hype in the Comment</li>
+  <li>cue points and beat grid fixes, only the ones you approve</li>
+  <li>a Smartlist folder, and its own folders of set and crate playlists</li>
+  <li>the tempo view's values while it's loaded</li>
+</ul>
+<p>A backup is taken first. Undo refuses if Traktor changed the file since, so it can't throw away your newer work.</p>
+
+<!-- New in 2.0: take this section out in 2.1 (docs/RELEASING.md) -->
+<h3 id="speed">How fast is 2.0</h3>
+<p>2.0 takes about half the time 1.5.0 did. Both ran the same jobs on a test collection of about 490 tracks, on an M1 Pro MacBook Pro in everyday use:</p>
+<div class="table-wrap"><table>
+<tr><th>Job</th><th>1.5.0</th><th>2.0</th><th>Faster</th></tr>
+<tr><td>First scan, every track analysed</td><td>45.3 min</td><td>37.6 min</td><td>1.2×</td></tr>
+<tr><td>Scan again, nothing new</td><td>0.4 s</td><td>0.8 s</td><td>0.5×</td></tr>
+<tr><td>Keys, every track</td><td>8.6 min</td><td>1.6 min</td><td>5.3×</td></tr>
+<tr><td>Cue suggestions</td><td>26.3 min</td><td>1.5 min</td><td>17.2×</td></tr>
+<tr><td>Beat grid check</td><td>3.1 min</td><td>2.0 min</td><td>1.6×</td></tr>
+<tr><td>Learning your colours</td><td>16.8 s</td><td>6.8 s</td><td>2.5×</td></tr>
+<tr><td>A recorded mix with its tracklist</td><td>5.0 min</td><td>1.1 min</td><td>4.7×</td></tr>
+<tr><td><b>All of the above</b></td><td><b>1 h 29 min</b></td><td><b>43.9 min</b></td><td><b>2.0×</b></td></tr>
+</table></div>
+<p><b>Same results, better BPMs:</b> in these runs every track got the same BPM, key, loudness, genres, colour and hype from both versions, so updating doesn't analyse your library again. Since then 2.0 also fits each BPM to the whole track, which corrected about one in nine (see <a href="#how-listen">Listening to each track</a>). Your next scan does that for tracks you already have, in about a minute per 500.</p>
+<p>The first scan gains least because most of it is the same AI models running on the same library.</p>
+
+<h2 id="undo">Undo and safety</h2>
+<p>How to take back each kind of change, and what the app never does. The quickest way: <b>Recent changes</b> on the Upkeep tab lists what was written and when, with <b>Undo…</b> on the newest one.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>If you…</th><th>Undo in the page</th><th>From a terminal</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Wrote genres, colours, recolourings, keys, cues or grid fixes into Traktor</td><td>The undo button in the dialog right after writing, or <b>Undo the last change…</b> in Setup's Backups heading</td><td><code>traktor --undo</code></td><td>Restores collection.nml from the backup taken before the change; again to step further back. Traktor must be closed. Refuses if Traktor saved the file since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses what Traktor saved. The cues, grid fixes, genres and keys you had approved are approved again.</td></tr>
+<tr><td>Ran <b>Sync everything</b> or a copy from the other DJ app</td><td><b>Undo sync…</b> / <b>Undo copy…</b> (Upkeep)</td><td><code>sync --undo</code> / <code>sync --copy --undo</code></td><td>Puts back every step at once, crates included; the cues, grid fixes, genres and keys you had approved are approved again. The DJ app must be closed. Refuses if it saved its library since; <b>Undo anyway</b> (or <code>--force</code>) restores all the same and loses those changes.</td></tr>
+<tr><td>Wrote anything into Rekordbox</td><td>as for Traktor above</td><td><code>traktor --undo</code></td><td>Restores master.db (and the analysis files a grid fix changed) from the data folder's <code>rekordbox-backups/</code>. Loading a tempo view and switching back aren't undone this way: see the tempo view row.</td></tr>
+<tr><td>Wrote hype into Comment</td><td><b>Take it out…</b> (Upkeep)</td><td><code>hype --traktor --remove</code></td><td>Takes only the Hype part out of Comment; your own text stays.</td></tr>
+<tr><td>Changed one track with <b>✎ Edit</b></td><td><b>Undo</b> under the track, right after saving</td><td><code>edit "&lt;track&gt;" --clear colour</code> (or <code>genre</code>, <code>hype</code>, <code>bpm</code>), or <code>traktor --undo</code></td><td>The DJ app must be closed. A backup is made first; <code>--clear</code> goes back to the analysis, <code>traktor --undo</code> to the backup.</td></tr>
+<tr><td>Wrote a set or crates as playlists in a terminal</td><td>(terminal only; crates from <b>Sync everything</b> go with <b>Undo sync…</b>)</td><td><code>set --remove "&lt;name&gt;"</code> / <code>crates --remove</code></td><td>The DJ app must be closed. Takes out only those playlists, so it works while a tempo view is loaded too; the folder goes when it's empty. In Traktor, <code>traktor --undo</code> doesn't undo these.</td></tr>
+<tr><td>Loaded a tempo view</td><td><b>Switch Traktor back to normal…</b> (Tempo view tab); after a switch from another view, its <b>Undo…</b> goes back to that view (<code>tempo load --previous</code>)</td><td><code>tempo native</code> (add <code>--lexicon</code> for Lexicon)</td><td>Puts back your genres, colours, Comment and genre Smartlists; everything else Traktor saved meanwhile stays. In Lexicon: genre, colour, comment and Energy where they still hold the view's value. Last resort for Lexicon: the copies in <code>lexicon-backups/</code>.</td></tr>
+<tr><td>Wrote genre tags into your files</td><td><b>Put original tags back…</b> (Upkeep)</td><td><code>untag</code></td><td>Restores the genre/BPM/key tags each file had before its first change.</td></tr>
+</tbody></table></div>
+<p>What the app never does:</p>
+<ul>
+  <li>change a colour you set yourself, unless you ask: <b>Recolour clear disagreements</b>, colours you mark on the Colours tab, <b>✎ Edit</b>, a copy from the other DJ app, or <code>--overwrite-colors</code> in a terminal (a tempo view only changes them until you switch back)</li>
+  <li>touch cue points or beat grids you didn't approve a change to (a copy from the other DJ app only adds its hot cues into free slots), play counts or your own playlists</li>
+  <li>change your own text in Comment: hype is added after it and taken out again on its own</li>
+  <li>write to your DJ app while it's running</li>
+  <li>save a Traktor collection that wouldn't be valid XML</li>
+</ul>
+
+<h2 id="storage">Where things are stored</h2>
+<p>Everything lives in one folder for your user, the <b>data folder</b>, outside the app, so updating, reinstalling or uninstalling the app leaves it as it is. The bottom of the Setup tab shows where it is:</p>
+<ul>
+  <li><b>Mac:</b> <code>~/Library/Application Support/Puppi3's Track Analyzer</code></li>
+  <li><b>Windows:</b> <code>%LOCALAPPDATA%\Puppi3's Track Analyzer</code></li>
+  <li><b>Linux:</b> <code>~/.local/share/puppi3s-track-analyzer</code> (<code>$XDG_DATA_HOME/puppi3s-track-analyzer</code> when that's set)</li>
+</ul>
+<p>The installers and the zip use the same one. A zip folder's own <code>data/</code> (from 1.x) moves there on 2.0's first start; a git clone keeps its own <code>data/</code>. In it:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>File</th><th>What</th></tr></thead>
+<tbody>
+<tr><td><code>collection.csv</code></td><td>The spreadsheet</td></tr>
+<tr><td><code>collection.db</code></td><td>The scanned collection (what the CSV and the page read), plus your approved cues, grid fixes and colours, colours kept always, hand edits and your files' original tags. Don't delete it</td></tr>
+<tr><td><code>cache.db</code></td><td>Saved analysis per track, so nothing is analysed twice</td></tr>
+<tr><td><code>my_colors.json</code></td><td>Your trained colour model</td></tr>
+<tr><td><code>my_genres.json</code></td><td>Your own trained genres, if you used <code>train</code></td></tr>
+<tr><td><code>my_cues.json</code></td><td>Your trained cue model (<b>Learn your cue points</b>)</td></tr>
+<tr><td><code>settings.json</code></td><td>Choices made on the page, such as which DJ app and where its library is; the terminal reads them too</td></tr>
+<tr><td><code>dj_genres.json</code></td><td>Optional: your edited copy of the genre rules, used instead of the app's</td></tr>
+<tr><td><code>models/</code></td><td>The downloaded AI models, and TensorFlow, which runs them (<code>tensorflow-2.15.0/</code>)</td></tr>
+<tr><td><code>at-145/</code></td><td>The 145 BPM view (one folder per tempo, e.g. <code>at-140/</code>): its own <code>cache.db</code>, <code>collection.db</code>, <code>collection.csv</code> and <code>collection.nml</code></td></tr>
+<tr><td><code>tempo-loaded.json</code></td><td>Only while a tempo view is loaded in Traktor: your own values, so <code>tempo native</code> can put them back. Don't delete it</td></tr>
+<tr><td><code>lexicon-backups/</code></td><td>A copy of Lexicon's library taken before every <code>tempo load --lexicon</code> / <code>native --lexicon</code> (newest 10). Last resort: quit Lexicon, copy one over <code>~/Library/Application Support/lexicon/main.db</code> (Windows: <code>%APPDATA%\lexicon\main.db</code>), delete <code>main.db-wal</code> and <code>main.db-shm</code></td></tr>
+<tr><td><code>tempo-loaded-lexicon.json</code></td><td>Only while a tempo view is loaded in Lexicon: your Lexicon values, for <code>tempo native --lexicon</code>. Don't delete it</td></tr>
+<tr><td><code>rekordbox-backups/</code></td><td>Copies of Rekordbox's library (and the analysis files a grid fix changed) taken before every write, for Undo</td></tr>
+<tr><td><code>sync-last.json</code>, <code>copy-last.json</code></td><td>What the last sync or copy wrote, for <b>Undo sync…</b> / <b>Undo copy…</b></td></tr>
+<tr><td><code>cues-last-written.json</code>, <code>grids-last-written.json</code></td><td>The approvals the last cue and grid writes used (a sync's too), so undoing them brings the approvals back</td></tr>
+<tr><td><code>genres-last-written.json</code></td><td>The genres you had accepted before the last syncs wrote them, so undoing one marks them again</td></tr>
+<tr><td><code>app-backups/</code>, <code>updates/</code></td><td>The app's previous version and the downloaded update, for <b>Update now…</b> and <b>Go back to …</b></td></tr>
+<tr><td><code>tools/</code></td><td>Tools the app installed itself (Rubber Band on Windows)</td></tr>
+<tr><td><code>art/</code></td><td>Small copies of your tracks' covers, for the page's lists. Safe to delete: they're made again as they're shown</td></tr>
+<tr><td><code>deck-audio/</code>, <code>uploads/</code></td><td>Temporary: audio for the page's player, and a mix dropped on the page while it's analysed. Safe to delete</td></tr>
+</tbody></table></div>
+<p>Traktor backups sit next to <code>collection.nml</code> in <code>~/Documents/Native Instruments/Traktor &lt;version&gt;/</code> (Windows: <code>Documents\Native Instruments\Traktor &lt;version&gt;\</code>), named <code>collection.nml.before-track-analyzer-&lt;date-time&gt;</code> (for set and crate playlists: <code>collection.nml.before-set-&lt;date-time&gt;</code>).</p>
+<p><b>Old Traktor backups</b> stay until you say how many to keep: on the Upkeep tab, press <b>Tidy up…</b> at <b>Old backups of Traktor's collection</b> (it's there once there are more than 10 of a kind). It shows how many would go and how much space they take. After that, every write keeps the newest 10 (or 20, or 50) of each kind by itself, and the ones the last sync's undo needs. <b>Change…</b> on the same row picks another number, or <b>all of them</b>. Rekordbox's and Lexicon's backups always keep the newest 10.</p>
+<p>A mix analysed on the page is saved as a <code>.json</code> in the Mixes tab's folder (normally the data folder's <code>logs/</code>).</p>
+<p>A track is only re-analysed if the file's audio changes, or it moves or gets renamed. Tagging, by this app or another tagger, doesn't count.</p>
+
+<h2 id="trouble">When something goes wrong</h2>
+<p>Messages you may see, and what to do about each.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>You see</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Mac: "Apple could not verify …" the first time you open the app</td><td>It isn't signed with a paid Apple certificate. Press <b>Done</b>, then <b>System Settings → Privacy &amp; Security</b>, scroll down, <b>Open Anyway</b> (on macOS 14: right-click the app, <b>Open</b>). Only the first time</td></tr>
+<tr><td>Windows: "Windows protected your PC" when you run the setup</td><td>It isn't signed with a paid Microsoft certificate. Choose <b>More info → Run anyway</b></td></tr>
+<tr><td>The page is empty after installing, but you used 1.x</td><td>1.x kept its data in its zip folder's <code>data/</code>. Quit the analyzer, copy everything in that <code>data/</code> into the <a href="#storage">data folder</a>, and start it again (README's <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#updating">Updating</a>, "From 1.x")</td></tr>
+<tr><td>"Traktor is running. Quit Traktor first" (or Rekordbox)</td><td>Quit the DJ app fully (⌘Q on a Mac), then press <b>Check again</b> in the dialog (or run the command again)</td></tr>
+<tr><td>"No colour model yet"</td><td>Setup tab: <b>Your colour scale → Learn your colours</b> (<code>colors train</code>)</td></tr>
+<tr><td>"…from before confidence was measured properly. Retrain it"</td><td>Setup tab: <b>Your colour scale → Update training</b> (<code>colors train</code>)</td></tr>
+<tr><td>"Not undone: … was written again since"</td><td>Something else was written after the change you wanted to undo. Undo the newest one first, from <b>Recent changes</b> on the Upkeep tab</td></tr>
+<tr><td>"Not undone: the newest backup was made while a tempo view was loaded …"</td><td>Nothing was changed. That backup holds the view's genres, colours and hype, and you've switched back since. The view's crates go with the next <b>Sync everything</b>; a set goes with <code>set --remove "&lt;name&gt;"</code></td></tr>
+<tr><td>"The 145 BPM view is loaded in this Traktor collection" (or another tempo)</td><td>Switch back first: <b>Switch Traktor back to normal…</b> on the Tempo view tab (<code>tempo native</code>), Traktor closed, then try again</td></tr>
+<tr><td>"Rubber Band isn't installed"</td><td>Setup tab, Extra tools: install <b>rubberband</b>, or <code>brew install rubberband</code> on a Mac (Windows: <code>dj-track-analyzer install rubberband</code>; Linux: <code>sudo apt install rubberband-cli</code>, version 3.0 or newer)</td></tr>
+<tr><td>"Can't reach Lexicon's Local API"</td><td>Open Lexicon and turn on Settings → Integrations → Local API, then <b>Check again</b> (or run the command again)</td></tr>
+<tr><td>"Traktor is set to write tags to your files"</td><td>In Traktor: Preferences → File Management, turn off writing tags to files, quit Traktor, then <b>Load into Traktor…</b> again (<code>tempo load</code>)</td></tr>
+<tr><td>Tracks drop out of the @145 genre Smartlists after loading them into a deck</td><td>Traktor read the file's own tags back in. A view loaded with an older version of the app doesn't prevent this. With Traktor closed, on the Tempo view tab: <b>Switch Traktor back to normal…</b>, then <b>Load into Traktor…</b> again (<code>tempo native</code>, then <code>tempo load</code>)</td></tr>
+<tr><td>"No 145 BPM analysis yet" (or another tempo)</td><td>Scan that tempo first: Setup tab, set the BPM and press <b>Scan 145 BPM view</b> (<code>tempo scan --bpm …</code>)</td></tr>
+<tr><td>"TensorFlow 2.15.0 isn't downloaded yet"</td><td>Setup tab: <b>Download the analysis models → Download</b> (<code>setup</code>). After an update from 1.x the card offers it too</td></tr>
+<tr><td>"Style models missing"</td><td>Setup tab: <b>Download the analysis models → Download</b> (<code>setup</code>). No command downloads models by itself, so <code>setup</code> has to come first</td></tr>
+<tr><td>"MAEST isn't downloaded" at the start of a scan, or <code>genre_basis</code> says "EffNet" without MAEST</td><td>Genres are using the EffNet model only. Setup tab: <b>Download MAEST too</b> (<code>setup</code> without <code>--no-maest</code>), then scan again (<b>Scan Traktor's collection</b>; <code>scan</code>): it adds MAEST to the tracks that lack it, no <code>--rescan</code> needed. If it still says this after <code>setup</code>, the reason is in <code>genre_basis.maest</code>: include that output when you report it</td></tr>
+<tr><td>"listed but missing" during a scan</td><td>Traktor knows tracks whose files moved or are on a disconnected drive. Reconnect the drive, or relocate them in Traktor</td></tr>
+<tr><td>"0:35 of 5:45 couldn't be read: the file may be damaged or cut short"</td><td>BPM, key and the rest come from the part that could be read. Get the file again (often an unfinished download), then scan again</td></tr>
+<tr><td>"Interrupted: the analyzer was started again while this ran"</td><td>The page can't tell how that job ended. Check what it did (<b>Recent changes</b> on the Upkeep tab for a write), then run it again if it isn't done. A scan carries on where it stopped</td></tr>
+<tr><td>A run seems slow</td><td>The first scan takes about half an hour per 500 tracks, and so does a <code>--rescan</code>; later ones only do new and changed files. The first colour training listens to every track once more. <b>Stop</b> (or Ctrl-C) is safe: run it again and it carries on where it stopped</td></tr>
+<tr><td>Smartlists look wrong in Traktor</td><td>Quit Traktor, press <b>Undo the last change…</b> in Setup's Backups heading (<code>traktor --undo</code>), then report what you saw</td></tr>
+<tr><td>Anything else</td><td>Copy the job's log from the Setup tab (and its <b>Everything it reported</b>), or rerun the command with <code>2>&amp;1 | tee logs/error.txt</code>, and include it when you report it</td></tr>
+</tbody></table></div>
+
+<h2 id="update">Updating the app</h2>
+<ol>
+  <li>When a new release is out, the <b>Setup</b> link gets a dot, and the card at the top of the Setup tab says <b>Version … is out</b>, with <b>What's new</b> under it.</li>
+  <li>Press <b>Update now…</b>. It shows what changes, then <b>Write it</b> installs it: on a Mac it puts the new app in place of this one, on Windows it runs the new setup without asking anything, and the zip replaces its own files. Your <a href="#storage">data folder</a> (scans, models, training, settings) isn't touched.</li>
+  <li>The page starts again by itself with the new version and reloads.</li>
+  <li>If the release needs something done once (work out the genres again, analyse everything again, new models), the card lists it under <b>After updating to version …</b>, each with a <b>Run</b> button. Press <b>Done, hide this</b> when you've done them.</li>
+  <li>Something wrong with the new version? <b>Go back to …</b> on the same card installs the version you had (the app, or its files, were kept before the update).</li>
+</ol>
+<p><b>Installed from the <code>.deb</code> (Linux)?</b> apt installs it, so instead of <b>Update now…</b> the card links the new <code>.deb</code> with the line to type in the folder it went to (<b>Copy</b> copies it): <code>sudo apt install ./puppi3s-track-analyzer_<i>version</i>_amd64.deb</code>. Then press <b>Restart</b> on the card. To go back, the card links the earlier release's <code>.deb</code> with the same line; apt asks before installing an older version: answer <b>y</b>.</p>
+<p class="small">The page asks GitHub for the newest release at most every 6 hours, and nothing else is sent; untick <b>check when the page opens</b> to turn that off.</p><p class="small"><b>Updates: Stable / Dev</b> (the zip only; installed copies stay on Stable): Stable installs only finished releases; Dev installs the newest work in progress (rebuilt after every change, may have bugs). Back on Stable you keep the dev build until the next release is out, nothing goes back. A clone is updated with <code>git pull</code> (only on <code>main</code> without changes of your own), then built again with <code>sh scripts/app-build.sh</code>. <i>Updating from 1.x:</i> 1.x was a zip: update it with its update card first, which installs 2.0 like any release and moves its data into the data folder, where the installers find it too. Your scans and trained models stay (models trained in 1.x are converted, the old files kept). Afterwards the card offers <b>Download the new analysis models</b>: 2.0 runs them on a TensorFlow of its own. On an Intel Mac, stay on 1.5. Installed a package straight away and the page is empty, or want to go back to 1.x? README's <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#updating">Updating</a> shows both, by hand. <i>Updating from 1.0.1 on Windows:</i> after that one update, close the launcher's window and double-click <code>Start Puppi3's Track Analyzer.bat</code> again; later updates restart by themselves.</p>
+
+<footer class="legal"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer © 2026 puppi3-music (DJ Puppi3), free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL v3</a>: <a href="https://github.com/puppi3-music/puppi3s-track-analyzer">source code</a>. Built on <a href="https://essentia.upf.edu/">Essentia</a>; models by the Music Technology Group, Universitat Pompeu Fabra, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>; key model <a href="https://github.com/a1ex90/MusicalKeyCNN">MusicalKeyCNN</a> © 2025 Alexander Sommer, MIT License; stems by <a href="https://github.com/facebookresearch/demucs">Demucs</a> © Meta Platforms (code: MIT License; its weights have no clear licence). <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/THIRD-PARTY.md">All third-party licences</a>.</footer>
+</main>
+</div>
+<script src="commands/ref.js"></script>
+</body>
+</html>

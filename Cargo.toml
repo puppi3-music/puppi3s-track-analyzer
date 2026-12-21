@@ -1,0 +1,22 @@
+# The track analyzer's Rust code (docs/RUST.md). `dsp/` is the DSP library; `crates/app` is the dj-track-analyzer
+# binary, built on the other crates.
+[workspace]
+members = ["dsp", "crates/audio", "crates/nets", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app", "crates/starter"]
+# crates/audio links FFmpeg (FFMPEG_DIR); crates/nets builds anywhere but its tests open libtensorflow (TRACK_ANALYZER_TENSORFLOW):
+# built only when asked for (-p audio / -p nets, or crates/app's ffmpeg / tf features)
+default-members = ["dsp", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app", "crates/starter"]
+resolver = "3"
+
+# The shipped build, on every core: 16 codegen units and no LTO. One unit with whole-program LTO compiled the app
+# crate and linked each binary on one core, for no gain: a scan of 24 tracks took the same time (CPU 748.5 s with
+# LTO, 751.4 s without, 3 runs each), every column of every track the same; the binary 46 MB instead of 38 (2026-12-04).
+[profile.release]
+opt-level = 3
+codegen-units = 16
+lto = "off"
+
+# CI's and local test runs (scripts/app-build.sh's APP_PROFILE; locally cargo test --profile release-test): release
+# with incremental builds, which a shipped build leaves out (fewer, reproducible units).
+[profile.release-test]
+inherits = "release"
+incremental = true

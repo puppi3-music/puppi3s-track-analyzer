@@ -1,0 +1,13 @@
+# Only what the image needs (Dockerfile): the Rust workspace, resources/, scripts/ and pyproject.toml (the version)
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!dsp
+!resources
+!scripts
+!pyproject.toml
+**/__pycache__
+**/target
+dsp/.venv
+*.local.*

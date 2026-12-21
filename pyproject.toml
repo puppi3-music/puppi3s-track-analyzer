@@ -1,0 +1,18 @@
+# Since 2.0 the app is the dj-track-analyzer binary (crates/app; docs/RUST.md). What's left of the Python package is a
+# shim for installs from 1.x: their launcher runs `uv sync --inexact`, then `uv run dj-track-analyzer web`, and the
+# shim's cli.py runs the binary with the same arguments. The version below is the app's (the update check, release.yml
+# and dev.yml read it).
+[project]
+name = "dj-track-analyzer"
+version = "2.0.0"
+description = "Local music analysis for DJs: BPM, key/Camelot, genre, mood and Traktor colour, Traktor/Lexicon sync and a local web page"
+requires-python = ">=3.11"
+license = "AGPL-3.0-only"
+dependencies = []
+
+[project.scripts]
+dj-track-analyzer = "dj_track_analyzer.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

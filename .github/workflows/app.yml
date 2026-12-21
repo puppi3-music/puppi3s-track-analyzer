@@ -1,0 +1,95 @@
+# The Rust app (crates/app, the dj-track-analyzer binary) built with the decoder and the model graphs
+# on macOS, Linux and Windows (docs/RUST.md stage 15-5d): scripts/app-build.sh downloads PyAV 18.1.0's
+# pinned wheel for FFmpeg's libraries; then its unit tests. The binary and the libraries copied beside it
+# (target/app-dist/: FFmpeg, and on Windows the VC++ runtime) are kept as an artifact, which release.yml puts in the
+# release zip's bin/<system>/; scripts/package.sh makes this system's installer from it (artifact package-<system>,
+# attached by release.yml). Then scripts/tf-check.sh runs that folder as an install would: `setup` downloads the
+# models and TensorFlow, and `analyze` runs on synthetic tracks.
+name: app
+
+on:
+  push:
+    branches: [main, rust-rewrite, "release-*"]
+    paths: ["crates/**", "dsp/**", "Cargo.*",
+            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
+            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
+  pull_request:
+    paths: ["crates/**", "dsp/**", "Cargo.*",
+            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
+            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
+  workflow_dispatch:
+  workflow_call:  # release.yml and dev.yml, with profile: release for the zips' binaries
+    inputs:
+      profile:
+        description: The Cargo profile (scripts/app-build.sh's APP_PROFILE)
+        type: string
+        required: false
+        default: release-test
+      systems:
+        description: The matrix as JSON ([{"os", "name"}, ...]); empty, all three. gate-1x.yml asks for Linux and Windows only
+        type: string
+        required: false
+        default: ''
+
+jobs:
+  # Linux on ubuntu-24.04, not -latest: the binary needs the glibc it was built against or newer, and README promises
+  # 2.38 (24.04 has 2.39; -latest became 26.04's 2.43, which Debian 13 and Ubuntu 24.04 can't run; gate-fresh.yml's
+  # container found it)
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.systems || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # Cargo.toml's release-test profile (release with incremental builds), except when release.yml asks for release
+    # (no incremental builds): the binaries it ships
+    env:
+      APP_PROFILE: ${{ inputs.profile || 'release-test' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      # a cache per profile, so one profile's folders aren't carried along in the other's. release-test's is shared with
+      # tests.yml's job (shared-key), which builds this and the tests too: only that job saves it
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          shared-key: ${{ inputs.profile || 'release-test' }}
+          save-if: ${{ (inputs.profile || 'release-test') != 'release-test' }}
+      - uses: ilammy/msvc-dev-cmd@v1  # dumpbin and lib for the import libraries
+        if: runner.os == 'Windows'
+      - name: Build and unit tests
+        run: sh scripts/app-build.sh test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: target/app-dist/
+          if-no-files-found: error
+      # this system's installer from that folder (scripts/package.sh, docs/RUST.md stage 15b-3): setup.exe, the .dmg
+      # or the .deb, which release.yml attaches next to the zip
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          command -v iscc >/dev/null || [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] \
+            || choco install innosetup -y --no-progress
+      - name: Package
+        run: sh scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.name }}
+          path: target/packages/
+          if-no-files-found: error
+      # Essentia's model files that `setup --no-maest` fetches, kept between runs (keyed by model_files.rs, whose pins
+      # change with the files): tf-check.sh copies them in (TF_CHECK_MODELS), so only TensorFlow is downloaded. The
+      # models' download itself is what gate-fresh.yml and gate-1x.yml check. A run that fails saves nothing.
+      - uses: actions/cache@v4
+        with:
+          path: .ci-models
+          key: essentia-models-${{ runner.os }}-${{ hashFiles('crates/library/src/model_files.rs') }}
+      - name: TensorFlow from its download
+        run: |
+          [ -n "$(ls .ci-models 2>/dev/null)" ] && export TF_CHECK_MODELS=.ci-models
+          sh scripts/tf-check.sh target/app-dist target/tf-check
+          mkdir -p .ci-models && cp target/tf-check/a/models/*.pb target/tf-check/a/models/*.json .ci-models/

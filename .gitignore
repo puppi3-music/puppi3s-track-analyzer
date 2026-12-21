@@ -1,5 +1,37 @@
-# macOS Finder files
+# Python environment (recreated with `uv sync`)
+.venv/
+__pycache__/
+*.pyc
+
+# Output you saved from runs (keep it in logs/)
+/logs/*
+!/logs/.gitkeep
+*.txt
+# Licence texts ship in the zip (licenses/ffmpeg/README.md lists them)
+!licenses/**/*.txt
+*.csv
+*.log
+
+# macOS
 .DS_Store
 
-# Local skill links so sessions opened at the repo root find the skills in track-analyzer/.claude/
-/.claude/
+# Personal Claude context and notes (see CLAUDE.md)
+CLAUDE.local.md
+*.local.md
+*.local.html
+docs/puppi3-icon-1024.png
+
+# Databases, models, caches and backups (TRACK_ANALYZER_HOME default)
+/data/
+
+# Docker data (compose.yaml, TRACK_ANALYZER_DATA default)
+/data-docker/
+
+# Rust build output (the workspace in Cargo.toml)
+/target/
+
+# Stage 15-8: the real-data goldens (dsp/check_native.py NATIVE_GOLDEN_SAVE=1), never committed
+/goldens-local/
+
+# uv sync of the 2.0 shim (pyproject.toml) writes one; the shim has no dependencies to lock
+/uv.lock
