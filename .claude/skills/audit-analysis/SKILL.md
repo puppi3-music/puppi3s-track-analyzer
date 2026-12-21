@@ -27,6 +27,9 @@ Re-run 2026-12-18 (517 tracks, 509 checked): rules, heads and calibration unchan
 (10.2 s wall; 10.8 s with other checks running). cache: "EffNet cache under the file's old key: 415" after a file-sync tool gave
 440 files a new mtime with the same bytes: a data state, not a finding (the next scan checks each one's sound and moves the
 row; made stems are found again by `remembered_audio_id`). A count like that with no such mtime change is a finding.
+Re-run 2026-12-20 (2.0 pre-release check, 517 tracks): rules and heads unchanged, calibration top score 0.561 vs 0.417, cache: nothing
+missing on 509, timing 9.2 s (10.6 wall). A cached embedding from an earlier build can differ by 1 float32 step (1.2e-7) from this
+build's: `emb_put` then drops the deep row and MAEST runs once more (expected; the same build is identical run to run).
 - rules: all valid; MAEST-only: Neo Trance, Hard Beat, Doomcore, J-Core, UK Funky, Footwork.
 - calibration: MAEST runs ~1.3x EffNet (top score 0.55 vs 0.42); MAEST-only styles are scaled by the per-track ratio (fixed 2026-10-22).
 - bpm: BPM input → 145 moves the colour by −0.15 on average (sd 0.19, −1.48 … +0.22) with the model trained 2026-10-22 14:39 (the older model: −0.30, sd 0.10). This is the model's sensitivity; since 2026-10-22 the view feeds it the native BPM, so this number should no longer show up in view shifts.

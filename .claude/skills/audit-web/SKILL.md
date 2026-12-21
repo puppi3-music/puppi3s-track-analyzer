@@ -61,6 +61,11 @@ Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rech
   "Busy with" named the finished job between two queued mixes; timeline time labels clipped to one bar's width
   (`tlAxis`); the no-tracklist note gave terminal flags on the page (`skippedNote`, **Started at**).
 
+- 2026-12-20 (2.1 build, 517 tracks): endpoints as on 12-18, but /api/setup 230-260 ms warm and 2.4 s cold: 1.5 s of it is
+  `gpu::status` hashing the downloaded stems models on the first call of each server run; fixed the same day (`.checked` in each model
+  folder): 0.27 s cold from the second run on.
+  /api/restamp 7 ms, lexicon/missing 27-38 ms (both now in `endpoints`); `overflow` visits #upkeep too: no sideways scroll; errors and
+  hosts ok.
 - 2026-12-18 (517 tracks, views 135/145/165, with the stems cache and the stems exports in): endpoints as on 12-10 (tracks 40 ms /
   778 KB, setup ~150 ms, /api/cues 60-90 ms, wave 0.4-0.9 s), errors all ok with eight stems cases added (`stems/lineup`,
   `stems/export-plan`), hosts refused, no sideways scroll, node ok. An unknown track's `stems/info` and `stems/traktor-stems`

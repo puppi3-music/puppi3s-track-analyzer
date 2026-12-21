@@ -124,6 +124,8 @@ def endpoints() -> None:
             _row(f"tempo/report {lib}", call(f"/api/tempo/report?bpm={lib[3:]}&limit=25"))
         _row("saved", call("/api/saved"))
         _row("samples/folders", call("/api/samples/folders"))
+        _row("restamp", call("/api/restamp"))  # the file-times banner: every file stat'ed on each page open
+        _row("lexicon/missing", call("/api/lexicon/missing"))
 
 
 def tracks() -> None:
@@ -227,7 +229,7 @@ def _chrome() -> str | None:
                              shutil.which("chromium") or "", shutil.which("google-chrome") or ""] if p and Path(p).exists()), None)
 
 
-PAGES = ["overview", "tracks", "hype", "colours", "tempo", "mixes", "files", "setup"]
+PAGES = ["overview", "tracks", "hype", "colours", "tempo", "mixes", "files", "upkeep", "setup"]
 
 
 def overflow() -> None:
