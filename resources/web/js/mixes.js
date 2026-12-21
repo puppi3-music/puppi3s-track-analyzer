@@ -236,10 +236,10 @@ async function mixDialog(file, again, was = {}) {
   const recs = R.recordings, mine = again ? recs.findIndex(r => r.saved.includes(again)) : -1,
     first = again ? mine : recs.findIndex(r => !r.saved.length);
   const rec = again && (LOGS?.files || []).find(x => x.id === again)?.recording || "", noExt = n => n.replace(/\.[^.]+$/, "");
-  const gone = mine < 0 ? rec : "";  // not in Traktor's Recordings folder
+  const gone = mine < 0 ? rec : "";  // not in a DJ app's Recordings folder
   dlg.innerHTML = `<h3>${again ? "Analyse again" : "Analyse a mix"}</h3>
-    ${gone ? `<div class="note">${esc(gone)} isn't in Traktor's Recordings folder: drop it below or choose its file to analyse it again.</div>` : ""}
-    <div class="small muted" title="${esc(R.folders.join("\n"))}">${R.folders.length ? "Traktor's recordings longer than 12 minutes" : "No Traktor Recordings folder found: drop your mix below or choose its file"}; tick several to analyse them one after another${recs.some(r => !r.saved.length) ? ` · <a href="#" id="mx-new-all">tick all not analysed yet</a>` : ""}</div>
+    ${gone ? `<div class="note">${esc(gone)} isn't in Traktor's or Rekordbox's Recordings folder: drop it below or choose its file to analyse it again.</div>` : ""}
+    <div class="small muted" title="${esc(R.folders.join("\n"))}">${R.folders.length ? "Recordings longer than 12 minutes (Traktor's and Rekordbox's Recordings folders)" : "No Traktor or Rekordbox Recordings folder found: drop your mix below or choose its file"}; tick several to analyse them one after another${recs.some(r => !r.saved.length) ? ` · <a href="#" id="mx-new-all">tick all not analysed yet</a>` : ""}</div>
     <div class="list" style="max-height:300px;overflow-y:auto;margin:6px 0">${recs.map((r, i) => `<label class="inline" style="display:flex;padding:4px 2px;white-space:normal">
       <input type="checkbox" name="mx-rec" value="${i}" ${i === (again ? first : Math.max(first, 0)) ? "checked" : ""}><span style="overflow-wrap:anywhere">${esc(mixTitle({ recording: r.name }))}
       ${r.saved.length ? `<span class="chip good">analysed</span>` : ""}<br><span class="dim small">${r.seconds ? mmss(r.seconds) + " · " : ""}${esc(r.name)}</span></span></label>`).join("") || `<div class="dim small">No recordings found.</div>`}</div>

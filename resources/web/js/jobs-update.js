@@ -315,7 +315,7 @@ async function exportStemsDialog(tracks) {
     q("[data-pnote]").textContent = k === "four" || k === "full" ? "Files that add up to the track: for a DAW, a remix or a stem player."
       : k === "ableton" ? "A folder per track: drag it into Live's Arrangement, the stems line up from the start."
       : k === "traktor" ? `One .stem.mp4 per track: the track and its four stems, to take elsewhere (another computer's Traktor, Mixxx). Not added to ${DJ()}: it would be the track twice.${tk ? " To give your tracks these stems in Traktor, use Make stems for Traktor (Upkeep tab, Stem links in Traktor)." : " Only Traktor reads stem files."}`
-      : `Tracks of their own to mix like any other. Sync everything's Stems step adds them to ${DJ()} with the track's ${tk ? "BPM, key and beat grid (locked)" : "BPM and key"}, in a "Track Analyzer stems" playlist.${tk ? "" : ` ${DJ()}'s own stems mode splits a track live; it doesn't read stem files.`}`;
+      : `Tracks of their own to mix like any other. Sync everything's Stems step adds them to ${DJ()} with the track's ${tk ? "BPM, key and beat grid (locked)" : "BPM and key, and its beat grid once Rekordbox has analysed them (the next sync)"}, in a "Track Analyzer stems" playlist.${tk ? "" : ` ${DJ()}'s own stems mode splits a track live; it doesn't read stem files.`}`;
   };
   dlg.querySelectorAll('input[name="ex-p"]').forEach(r => r.onchange = () => { pnote(); drawFormats(); plan(); });
   dlg.querySelectorAll('input[name="ex-q"]').forEach(r => r.onchange = plan);
@@ -523,7 +523,7 @@ document.addEventListener("input", e => {
   const q = e.target.value.toLowerCase().trim();
   e.target.closest(".chg").querySelectorAll("tr[data-find]").forEach(tr => { tr.hidden = !!q && !tr.dataset.find.includes(q); });
 });
-// What an undo of the last change to Traktor puts back, into `box` once it's read (nothing for Rekordbox)
+// What an undo of the last change to the DJ app puts back, into `box` once it's read
 async function undoTable(action, box) {
   try {
     const [r] = await Promise.all([api("undo/preview", { action }), getTracks("native").catch(() => null)]);
@@ -532,7 +532,7 @@ async function undoTable(action, box) {
 }
 // The sync's preview: each step that would change something, ticked, to choose what is written; the rest listed after
 const SYNC_STEPS = { tracks: "Tracks: relink moved files, add analysed tracks it doesn't have", colours: "Colours you accepted or picked", genres: "Genres, and colours for tracks without one", genre_picks: "Genres you accepted (as the Tracks tab shows them; files' tags left as they are)", keys: "Keys you chose", hype: "Hype", cues: "Approved cues", grids: "Grid fixes", crates: "Crates", samples: "Loops saved on this page", stems: "Stems you exported for DJ tools (acapellas, instrumentals), in a \"Track Analyzer stems\" playlist" };
-const COPY_STEPS = { tracks: "Tracks the other DJ app has and this one doesn't", genres: "Genres (the other DJ app's, where it has one)", colours: "Colours (the other DJ app's, where it has one)", cues: "Hot cues from the other DJ app (free slots only)", grids: "Beat grids from Traktor (replaces Rekordbox's; new, check a few tracks first)", playlists: "Playlists, in a \"From the other DJ app\" folder", samples: "Samples from the other DJ app (its sampler or loops folder)" };
+const COPY_STEPS = { tracks: "Tracks the other DJ app has and this one doesn't", genres: "Genres (the other DJ app's, where it has one)", colours: "Colours (the other DJ app's, where it has one)", cues: "Hot cues from the other DJ app (free slots only)", grids: "Beat grids from the other DJ app (replaces this one's; one tempo only into Traktor; new, check a few tracks first)", playlists: "Playlists, in a \"From the other DJ app\" folder", samples: "Samples from the other DJ app (its sampler or loops folder)" };
 function syncSteps(r, st, copy) {
   const other = st?.dj_app?.app === "rekordbox" ? "Traktor" : "Rekordbox";
   const name = s => ((copy ? COPY_STEPS : SYNC_STEPS)[s] || s).replaceAll("the other DJ app", other);
@@ -599,7 +599,7 @@ async function writeDialog(action, options = {}, onDone, after, seen) {
     show(`${nothing ? `<div><b>Nothing would change:</b> everything is already up to date.</div>` : `<div class="small muted">Preview, nothing written yet:</div>`}
       ${MULTI.has(act) && !nothing ? syncSteps(j.result, st, act === "copy") : resultSummary(colourResult(act, stemsResult(act, j.result)), 0, act)}${open && !nothing ? OPEN_WARN : ""}
       ${!nothing && j.result?.from && j.result?.to ? `<div><b>${act === "update_undo" ? "Back to" : "From"} version ${esc(j.result.from)} to ${esc(j.result.to)}.</b></div>` : ""}
-      ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `${act === "names" ? "Tags that already have something in them are left alone, and you can undo this here afterwards." : "Names you changed since are left alone."}${DJ() === "Traktor" ? ` Traktor's collection is backed up first.${j.result?.track_changes?.some(f => f.changes.some(c => c.in === "Traktor")) ? " The names Traktor shows change only where the table says <b>In Traktor</b>." : " The names Traktor shows stay as they are."}` : ""}`
+      ${nothing ? "" : `<div class="note">${NAMES.has(act) ? `${act === "names" ? "Tags that already have something in them are left alone, and you can undo this here afterwards." : "Names you changed since are left alone."}${` ${DJ() === "Rekordbox" ? "Rekordbox's library" : "Traktor's collection"} is backed up first.${j.result?.track_changes?.some(f => f.changes.some(c => c.in === DJ())) ? ` The names ${DJ()} shows change only where the table says <b>In ${DJ()}</b>.` : ` The names ${DJ()} shows stay as they are.`}`}`
         : act === "stems_fix" ? "The stem files are renamed in their folder, never copied or deleted, and Traktor's collection is backed up first: you can undo both here afterwards."
         : act === "stems_undo" ? (st?.stems?.undo_kind === "make" ? "The stem files it made are deleted (one changed since is kept), the ones it replaced go back from \"Stems backup\", and only the stems flags it set are cleared. Traktor must be closed."
           : "The stem files get their old names back and Traktor's collection goes back to before the repair. It refuses if Traktor saved the collection since.")

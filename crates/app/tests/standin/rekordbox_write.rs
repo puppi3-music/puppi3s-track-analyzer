@@ -171,8 +171,8 @@ fn backups_keep_ten() {
 
 #[test]
 fn hand_edit_goes_to_rekordbox_when_chosen() {
-    // a colour/genre edit in a track's panel writes master.db (one backup), not Traktor's collection.nml; the key
-    // stays in the analyzer
+    // a colour/genre/key edit in a track's panel writes master.db (one backup), not Traktor's collection.nml; the key
+    // in Rekordbox's own notation (8A is Am)
     let lib = library();
     let db = rb(&lib);
     let p = lib.files[1].to_str().unwrap();
@@ -181,8 +181,10 @@ fn hand_edit_goes_to_rekordbox_when_chosen() {
     let t = at(&j, "traktor");
     assert!(at(t, "changed").truthy() && at(t, "backup").truthy(), "{}", store::pyjson::dumps(&j));
     let fields: Vec<&str> = list(at(t, "changed_fields")).iter().map(str_of).collect();
-    assert_eq!(fields, ["ColorID", "Genre"]);
-    assert!(get(t, "key").is_some());
+    assert_eq!(fields, ["ColorID", "Genre", "Key"]);
+    let key = rb_query(&db, &format!("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID WHERE c.FolderPath = '{}'",
+                                     rb_path(&lib.files[1])));
+    assert_eq!(key, [["Am"]]);
     let (genre, colour, _) = row(&db, &lib.files[1]);
     assert_eq!((genre.as_str(), colour), ("Techno", 7)); // our Blue is Rekordbox's Blue (7)
     assert!(std::fs::read(&lib.nml).unwrap() == nml, "Traktor's collection changed");

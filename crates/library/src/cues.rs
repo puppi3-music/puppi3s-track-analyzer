@@ -493,6 +493,110 @@ pub fn cues_write(t: &str, todo: &HashMap<String, Todo>) -> Result<CuesPass> {
 
 // ---------------------------------------------------------------------------------------------------------------
 // gridfix.apply's pass
+
+/// What `grid_set` did.
+#[derive(Default)]
+pub struct GridSetPass {
+    pub text: Option<String>,
+    pub tracks: usize,
+    /// left alone, with why
+    pub skipped: Vec<String>,
+    /// no grid in Traktor yet (not analysed there)
+    pub not_analysed: Vec<String>,
+    pub examples: Vec<String>,
+}
+
+/// The copy's grids from Rekordbox (`sync --copy`, step grids), rbsync's write_grids the other way: each track's
+/// Traktor grid set to (BPM, beat 1 in ms on Traktor's timeline): TEMPO's BPM and the grid marker's START. Cues stay
+/// where they are (a copy, not a fix). Left alone: a track with no grid in Traktor (not analysed there yet) or with
+/// several grid markers; one already the same (Traktor's BPM is Rekordbox's to its hundredth, beat 1 within 1 ms of a
+/// bar line) isn't counted. Traktor's BPM stays where it is Rekordbox's to the hundredth: only beat 1 moves.
+pub fn grid_set(t: &str, todo: &HashMap<String, (f64, f64)>) -> Result<GridSetPass> {
+    let mut p = GridSetPass::default();
+    p.text = each_entry(t, |entry| {
+        let Some((ls, le)) = search_tag(entry, "LOCATION", 0) else { return Ok(entry.to_string()) };
+        let paths = location_paths(&attrs(&entry[ls..le]));
+        let Some(path) = paths.iter().find(|x| todo.contains_key(*x)) else { return Ok(entry.to_string()) };
+        let (to_bpm, to_ms) = todo[path];
+        let name = path_name(path);
+        let tags = cue_tags(entry);
+        let grid: Vec<&(usize, usize, crate::traktor::Attrs)> = tags.iter().filter(|x| get(&x.2, "TYPE") == Some("4")).collect();
+        let tempo = search_tag(entry, "TEMPO", 0);
+        let bpm = match tempo.and_then(|(s, e)| get(&attrs(&entry[s..e]), "BPM").map(str::to_string)) {
+            Some(v) if !v.is_empty() => pyfloat(&v)?,
+            _ => 0.0,
+        };
+        let (Some(tempo), [g]) = (tempo.filter(|_| bpm > 0.0), &grid[..]) else {
+            if grid.len() > 1 {
+                p.skipped.push(format!("{name}: several grid markers in Traktor (a tempo that changes): left as it is"));
+            } else {
+                p.not_analysed.push(name.to_string());
+            }
+            return Ok(entry.to_string());
+        };
+        let start = start_or(&g.2, 0.0)?;
+        let bar = 4.0 * 60000.0 / to_bpm;
+        let dd = (start - to_ms).rem_euclid(bar);
+        let same_bpm = same_hundredth(bpm, to_bpm);
+        if same_bpm && dd.min(bar - dd) < 1.0 {
+            return Ok(entry.to_string());
+        }
+        if one_frame_apart(path, start, to_ms, to_bpm) {
+            p.skipped.push(one_frame_note(&name, "Rekordbox"));
+            return Ok(entry.to_string());
+        }
+        // the later tag first, so the earlier one's place still holds
+        let mut edits = vec![((g.0, g.1), "START", fixed(to_ms, 6, false))];
+        if !same_bpm {
+            edits.push((tempo, "BPM", fixed(to_bpm, 6, false)));
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0.0));
+        let mut entry = entry.to_string();
+        for (hit, k, v) in &edits {
+            let tag = set_attr(&entry[hit.0..hit.1], k, v)?;
+            entry = splice(&entry, *hit, &tag);
+        }
+        p.tracks += 1;
+        p.examples.push(if !same_bpm {
+            format!("{name}: {} → {} BPM", crate::tempo::fmt_g(bpm), crate::tempo::fmt_g(to_bpm))
+        } else {
+            format!("{name}: beat 1 moved to Rekordbox's")
+        });
+        Ok(match first_stamp(&paths) {
+            Some(s) => set_entry_stamp(&entry, Some(&s))?,
+            None => entry,
+        })
+    })?;
+    Ok(p)
+}
+
+/// Whether Traktor's BPM `tk` is Rekordbox's `rb` as Rekordbox holds it: to the hundredth, rounded or cut off (real
+/// libraries hold both: Traktor's 129.999893 as 129.99). Rekordbox's can't say more, so writing it would only drop
+/// digits (the audit of 2026-12-21: 288 tracks, up to 47 ms off by the end of a track).
+pub fn same_hundredth(tk: f64, rb: f64) -> bool {
+    let d = tk - rb;
+    (-0.005 - 1e-9..0.01 - 1e-9).contains(&d)
+}
+
+/// Whether an MP3's two grids (beat 1 in ms on the same timeline, `a` and `b`) are one MP3 frame apart, give or take
+/// whole beats and 1 ms: 1,152 samples, 26.1 ms at 44.1 kHz, 24 ms at 48 kHz. That's the offset between the two apps'
+/// decoders, which the copy's fixed one doesn't match on this file; which grid sits on the beat takes listening, so
+/// the copy leaves it in both directions (the audit of 2026-12-21: 115 MP3s on a real library).
+pub fn one_frame_apart(path: &str, a: f64, b: f64, bpm: f64) -> bool {
+    if bpm <= 0.0 || !path.to_lowercase().ends_with(".mp3") {
+        return false;
+    }
+    let beat = 60000.0 / bpm;
+    let d = (a - b).rem_euclid(beat);
+    let d = d.min(beat - d);
+    [1152.0 / 44.1, 1152.0 / 48.0].iter().any(|f| (d - f).abs() < 1.0)
+}
+
+/// What the copy says about a grid `one_frame_apart` left alone.
+pub fn one_frame_note(name: &str, other: &str) -> String {
+    format!("{name}: beat 1 is one MP3 frame (about 25 ms) from {other}'s; which one is on the beat takes listening: left as \
+             it is, check it by ear")
+}
 // ---------------------------------------------------------------------------------------------------------------
 
 /// An approved grid fix: (bpm, grid_ms, shift_ms) as the plan has them.
@@ -573,4 +677,30 @@ pub fn grid_write(t: &str, todo: &HashMap<String, (f64, f64, f64)>) -> Result<Gr
         })
     })?;
     Ok(GridPass { text, counts: c, skipped, examples, done })
+}
+
+#[cfg(test)]
+mod copy_grid_tests {
+    use super::{one_frame_apart, same_hundredth};
+
+    /// Rekordbox's BPM in hundredths, rounded or cut off (the audit of 2026-12-21: Traktor's 129.999893 was 129.99 there).
+    #[test]
+    fn rekordbox_hundredths_are_the_same_bpm() {
+        assert!(same_hundredth(129.999893, 129.99)); // cut off
+        assert!(same_hundredth(129.996, 130.0)); // rounded
+        assert!(!same_hundredth(130.0, 129.99)); // a real hundredth apart
+        assert!(!same_hundredth(129.98, 129.99));
+    }
+
+    /// One MP3 frame (1,152 samples) apart, give or take whole beats, only for an MP3 (the audit: 115 real MP3s).
+    #[test]
+    fn one_frame_apart_only_on_mp3() {
+        let beat = 60000.0 / 128.0;
+        assert!(one_frame_apart("/a/x.MP3", 100.0 + 1152.0 / 44.1, 100.0, 128.0));
+        assert!(one_frame_apart("/a/x.mp3", 100.0, 100.0 + 1152.0 / 44.1 + 2.0 * beat, 128.0)); // the other way, beats on
+        assert!(one_frame_apart("/a/x.mp3", 124.0, 100.0, 128.0)); // 48 kHz
+        assert!(!one_frame_apart("/a/x.flac", 100.0 + 1152.0 / 44.1, 100.0, 128.0));
+        assert!(!one_frame_apart("/a/x.mp3", 110.0, 100.0, 128.0)); // 10 ms: a real difference, copied
+        assert!(!one_frame_apart("/a/x.mp3", 100.4, 100.0, 128.0)); // the same grid
+    }
 }

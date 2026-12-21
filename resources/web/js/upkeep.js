@@ -61,7 +61,7 @@ async function pageUpkeep(main, at) {
         `Not needed if you only want genres in ${APP}: tick "only in ${APP}" on the next row instead.`),
     copy: dj.other_found ? w("copy", `Copy ${OTHER} into ${APP}`, `Tracks, genres, colours, hot cues, playlists and samples ${APP} lacks.`,
         "", !LIB && "disabled", "",
-        `${OTHER}'s genres and colours win where it has one; empty ones never erase. Hot cues go into free slots${dj.app === "rekordbox" ? ", Traktor's beat grids if you tick them" : ""}. Its playlists land in a "From ${OTHER} (Track Analyzer)" folder. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`) : "",
+        `${OTHER}'s genres and colours win where it has one; empty ones never erase. Hot cues go into free slots, ${OTHER}'s beat grids if you tick them. Its playlists land in a "From ${OTHER} (Track Analyzer)" folder. Recordings are never copied. A preview comes first: tick which steps to write. One undo for all of it, separate from the sync's.`) : "",
     traktor: w("traktor", `Genres, colours and ${LISTS} in ${APP}`, `Genre tags, colours for uncoloured tracks, and a "Genres (Track Analyzer)" folder of ${LISTS}.`,
         "", (noScan || !LIB) && "disabled",
         `<label class="inline small"><input type="checkbox" id="wr-colours" ${SF.colours ? "checked" : ""}> colours too</label>
@@ -126,7 +126,7 @@ async function pageUpkeep(main, at) {
   const untested = untestedNote(st);
   main.innerHTML = `<div class="page-head"><div><h2>Upkeep</h2><div class="muted">Keep ${APP} in step with the analysis: after new tracks, new genres or new colours.</div></div></div>
     <div id="jobpanel"></div>
-    ${untested && dj.app !== "rekordbox" ? `<div class="note" style="margin:0 0 12px">${untested}</div>` : ""}
+    ${untested ? `<div class="note" style="margin:0 0 12px">${untested}</div>` : ""}
     <div id="app-open-warn" class="err" style="margin:0 0 12px" ${st.traktor_running ? "" : "hidden"}>${APP} is open. Previews work, but quit ${APP} before writing to it: it saves its collection when it quits and would undo the changes.</div>
     ${!sc.tracks ? `<div class="note" style="margin:0 0 12px">Scan your music on the <a href="#setup">Setup</a> tab first: the writes here send what the scan found.</div>` : ""}
     ${syncCard}${fixCard}<div class="card" id="changes" hidden></div>`;

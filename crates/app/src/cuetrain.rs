@@ -453,7 +453,7 @@ pub(super) fn train(nml: Option<&str>, workers: Option<i64>, use_: Option<&str>)
     let tracks: Vec<(String, Rc<rbsync::TkTrack>)> = one_path_each(&g).into_iter()
         .filter(|(_, d)| d.cues.iter().filter(|c| !c.1).count() >= MIN_CUES).collect();
     if tracks.len() < 30 {
-        return tk::exit(format!("Need at least 30 tracks with {MIN_CUES}+ of your own cue points in Traktor (found {}).", tracks.len()));
+        return tk::exit(format!("Need at least 30 tracks with {MIN_CUES}+ of your own cue points in {} (found {}).", super::super::app_read(nml)?, tracks.len()));
     }
     let jobs: Vec<(String, f64, f64)> = tracks.iter().map(|(p, d)| (p.clone(), d.bpm, d.grid_ms)).collect();
     let measuring = Json::Object(measure(&jobs, workers)?);

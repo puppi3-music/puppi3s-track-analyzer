@@ -121,3 +121,67 @@ fn old_backups_go_once_the_number_is_chosen() {
     assert!(dir.join("collection.nml.before-fix-20261101").exists());
     lib.cli(&["traktor", "--undo"]);
 }
+
+/// Rekordbox's backups follow the same choice: not asked yet, the newest 10 (as they always were); a choice made, that
+/// many; "all", none deleted; the last sync's undo backup stays whatever its age.
+#[test]
+fn rekordbox_backups_follow_the_choice() {
+    let lib = library();
+    if rekordbox_running() {
+        eprintln!("skipped: Rekordbox is running on this computer");
+        return;
+    }
+    lib.scan();
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let dir = lib.data.join("rekordbox-backups");
+    let made: Vec<std::path::PathBuf> = (0..14).map(|k| library::rbwrite::backup(&db, &dir, &format!("20261101-1000{k:02}"), None, &[]).unwrap()).collect();
+    let step = Json::Object(vec![("step".into(), Json::Str("hype".into())), ("backup".into(), Json::Str(made[1].display().to_string()))]);
+    std::fs::write(lib.data.join("sync-last.json"), store::pyjson::dumps(&Json::Object(vec![("app".into(), Json::Str("rekordbox".into())),
+        ("steps".into(), Json::List(vec![step]))]))).unwrap();
+    let count = || std::fs::read_dir(&dir).unwrap().count();
+    let web = lib.web();
+    let row = web.get("/api/setup");
+    let row = at(&row, "backups");
+    assert!(matches!(at(row, "keep"), Json::Null));
+    assert_eq!((int(at(row, "count")), int(at(row, "spare"))), (14, 3), "the sync's stays");
+    let (st, r) = web.post("/api/traktor/backups", r#"{"keep": 10}"#);
+    assert_eq!((st, int(at(&r, "deleted")), int(at(&r, "spare"))), (200, 3, 0));
+    assert!(made[1].exists() && !made[0].exists() && !made[2].exists() && made[4].exists());
+    let edit = |colour: &str| { lib.cli(&["edit", lib.files[0].to_str().unwrap(), "--colour", colour]); };
+    edit("Red");
+    assert_eq!(count(), 11, "the newest 10 and the sync's");
+    assert!(made[1].exists() && !made[4].exists());
+    web.post("/api/traktor/backups", r#"{"keep": "all"}"#);
+    edit("Blue");
+    assert_eq!(count(), 12);
+}
+
+/// Undo's preview on Rekordbox: what putting the newest backup back changes, as Traktor's says, and nothing left beside
+/// master.db or in the backup by reading them.
+#[test]
+fn rekordbox_undo_preview() {
+    let lib = library();
+    if rekordbox_running() {
+        eprintln!("skipped: Rekordbox is running on this computer");
+        return;
+    }
+    lib.scan();
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let web = lib.web();
+    assert_eq!(web.get("/api/undo/preview"), Json::Object(vec![]), "no backup yet");
+    let a = &lib.files[0];
+    lib.cli(&["edit", a.to_str().unwrap(), "--colour", "Red", "--genre", "Acid Trance"]);
+    let files = |d: &Path| { let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect(); v.sort(); v };
+    let (beside, backup) = (files(db.parent().unwrap()), files(&lib.rb_backups()[0]));
+    let p = web.get("/api/undo/preview?action=traktor_undo");
+    let rows = list(at(&p, "track_changes"));
+    assert_eq!(rows.len(), 1, "{}", store::pyjson::dumps(&p));
+    assert_eq!(str_of(at(&rows[0], "path")), a.to_str().unwrap());
+    let ch: Vec<(String, String, String)> = list(at(&rows[0], "changes")).iter()
+        .map(|c| (str_of(at(c, "field")).into(), str_of(at(c, "from")).into(), str_of(at(c, "to")).into())).collect();
+    assert!(ch.contains(&("colour".into(), "Red".into(), "".into())), "{ch:?}");
+    assert!(ch.iter().any(|c| c.0 == "genre" && c.1 == "Acid Trance"), "{ch:?}");
+    assert_eq!((files(db.parent().unwrap()), files(&lib.rb_backups()[0])), (beside, backup));
+}

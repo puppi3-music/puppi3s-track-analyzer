@@ -101,15 +101,17 @@ function step(state, n, title, body, actions = "") {
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const mega = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
-// How many old backups of Traktor's collection to keep (tidy.rs): what each choice deletes, then that choice saved
+// How many old backups of the DJ app's library to keep (tidy.rs; one choice for both apps): what each choice deletes,
+// then that choice saved
 function backupsDialog(b) {
+  const rb = DJ() === "Rekordbox";
   const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.append(dlg);
   dlg.addEventListener("close", () => dlg.remove());
-  dlg.innerHTML = `<h3>Old backups of Traktor's collection</h3>
-    <div>Each write to Traktor leaves a backup in <span class="mono" style="overflow-wrap:anywhere">${esc(b.folder)}</span>. Undo only needs the newest.</div>
-    <div style="margin:12px 0"><label class="inline">Keep <select id="bk-keep">${b.choices.map(n => `<option value="${n}" ${n === b.keep ? "selected" : ""}>the newest ${n} of each kind</option>`).join("")}<option value="all" ${b.keep === "all" ? "selected" : ""}>all of them</option></select></label></div>
+  dlg.innerHTML = `<h3>Old backups of ${rb ? "Rekordbox's library" : "Traktor's collection"}</h3>
+    <div>Each write to ${DJ()} leaves a backup in <span class="mono" style="overflow-wrap:anywhere">${esc(b.folder)}</span>. Undo only needs the newest.</div>
+    <div style="margin:12px 0"><label class="inline">Keep <select id="bk-keep">${b.choices.map(n => `<option value="${n}" ${n === b.keep ? "selected" : ""}>the newest ${n}${rb ? "" : " of each kind"}</option>`).join("")}<option value="all" ${b.keep === "all" ? "selected" : ""}>all of them</option></select></label></div>
     <div id="bk-what"></div>
-    <div class="note">The kinds: writes, crates and sets, tempo view switches, and Traktor's settings. The backups the last sync or copy needs for its undo always stay. Copies you made yourself aren't touched.</div>
+    <div class="note">${rb ? "One choice for both apps." : "The kinds: writes, crates and sets, tempo view switches, and Traktor's settings."} The backups the last sync or copy needs for its undo always stay. Copies you made yourself aren't touched.</div>
     <div class="filters" style="margin-top:12px"><button class="primary" id="bk-go" disabled>Save</button><button data-close>Cancel</button></div>`;
   const keep = dlg.querySelector("#bk-keep"), what = dlg.querySelector("#bk-what"), go = dlg.querySelector("#bk-go");
   const value = () => keep.value === "all" ? "all" : +keep.value, day = t => HISTORY.when(t).replace(/ \d\d:\d\d$/, "");
@@ -497,6 +499,13 @@ const suOpt = (key, fields) => !fields ? "" : `<details class="help opts" data-m
 const suAct = (key, fields, buttons) => SIMPLE() ? buttons + suOpt(key, fields) : fields + buttons;
 // A Traktor whose collection format or version the analyzer hasn't been tested with: said on Setup's collection step and on Upkeep
 function untestedNote(st) {
+  const issue0 = `<a href="https://github.com/puppi3-music/puppi3s-track-analyzer/issues" target="_blank" rel="noopener">report it</a>`;
+  if (st.dj_app?.app === "rekordbox") {
+    const R = st.dj_app.rekordbox?.version || {};
+    return R.untested === "newer"
+      ? `<b>Rekordbox ${esc(R.rekordbox)} isn't verified with the analyzer yet</b> (tested up to ${esc(R.tested_rekordbox)}). It should work fine; you might still run into issues. Every write is backed up and can be undone. If something looks wrong, ${issue0}.`
+      : "";
+  }
   const V = st.traktor.version || {}, issue = `<a href="https://github.com/puppi3-music/puppi3s-track-analyzer/issues" target="_blank" rel="noopener">report it</a>`;
   return V.untested === "format"
     ? `<b>This collection's file format is new to the analyzer</b> (NML version ${esc(V.format ?? "unknown")}; tested: ${esc(V.tested_formats.join(", "))}${V.traktor ? `, Traktor ${esc(V.traktor)}` : ""}). Reading it may go wrong in places: check each change in Traktor before relying on it. Every write is backed up and can be undone. If something looks wrong, ${issue}.`
@@ -571,7 +580,7 @@ async function pageSetup(main, at) {
   const rbAct = `${rb.database && !SF.rbPick ? jb("su-rb-change", "Change…") : ""}${rb.chosen ? jb("su-rb-auto", "Find automatically") : ""}${rbPick}`;
   const libStep = dj.app === "rekordbox"
     ? (rb.database
-      ? step("done", 2, "Rekordbox's library", `${appPick}<br>${rb.chosen ? "Using" : "Found"} <span class="mono">${esc(rb.database)}</span>${rb.chosen ? " (chosen here)" : ""}: ${plural(rb.tracks, "track")} on disk${rb.missing ? `, ${rb.missing} listed but missing (moved, or on a drive that isn't connected)` : ""}.${rb.coloured != null ? ` ${rb.coloured} coloured by you, ${rb.cued} with 3+ of your own cue points.` : ""}
+      ? step("done", 2, "Rekordbox's library", `${appPick}<br>${rb.chosen ? "Using" : "Found"} <span class="mono">${esc(rb.database)}</span>${rb.chosen ? " (chosen here)" : ""}: ${plural(rb.tracks, "track")} on disk${rb.missing ? `, ${rb.missing} listed but missing (moved, or on a drive that isn't connected)` : ""}.${rb.coloured != null ? ` ${rb.coloured} coloured by you, ${rb.cued} with 3+ of your own cue points.` : ""}${untested ? `<div class="note" style="margin:6px 0 0">${untested}</div>` : ""}
           Scanning, BPM/key comparison and learning genres from its playlists read it; the Write steps below write back to it (Rekordbox closed).<div id="su-nml-msg" class="small" hidden></div>`, rbAct)
       : step("blocked", 2, "Rekordbox's library", `${appPick}<br>${esc(rb.why || "Not found.")} It's the file <span class="mono">master.db</span> in Rekordbox's folder (Library › Pioneer › rekordbox on a Mac, AppData › Roaming › Pioneer › rekordbox on Windows).
           <div id="su-nml-msg" class="small" hidden></div>`, rbAct))

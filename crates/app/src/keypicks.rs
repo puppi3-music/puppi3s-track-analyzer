@@ -2,8 +2,9 @@
 //! Kept in the normal library's collection.db, table `key_plan` (path, dj: the DJ app's key when you decided, key: the one
 //! you chose, at). One row says all of it: `key` = `dj` is settled, another `key` waits for the next write into Traktor
 //! (sync step `keys`), which settles it. A decision stands while the DJ app's key is the one it was made over; changed
-//! there since, the track is up for checking again. Rekordbox gets no key: there the choice is the analyzer's own key for
-//! the track (`traktor_camelot`, put over Rekordbox's at each scan: `over_rekordbox`).
+//! there since, the track is up for checking again. Traktor and Rekordbox alike (2026-12-21): Rekordbox's KeyID gets
+//! its own name for the key (rbsync::set_keys). Before that, Rekordbox's choices were put into `traktor_camelot` at once;
+//! `stands` still takes those until the next scan reads Rekordbox's key again.
 
 use super::*;
 
@@ -17,13 +18,14 @@ pub(super) struct Pick {
 }
 
 impl Pick {
-    /// `now`: the DJ app's key for the track, as collection.db has it (with Rekordbox, the choice itself).
+    /// `now`: the DJ app's key for the track, as collection.db has it (with Rekordbox, a choice made before 2.1 may be
+    /// there itself until the next scan).
     pub fn stands(&self, now: Option<&str>, rb: bool) -> bool {
         now == Some(self.dj.as_str()) || (rb && now == Some(self.key.as_str()))
     }
     /// Whether it's still to go into the DJ app.
-    pub fn waits(&self, rb: bool) -> bool {
-        !rb && self.key != self.dj
+    pub fn waits(&self) -> bool {
+        self.key != self.dj
     }
 }
 
@@ -80,38 +82,31 @@ pub(super) fn decide(path: &str, key: Option<&str>) -> Result<Json, Error> {
         Some(k) => save(&mut con, path, &Pick { dj: dj.clone(), key: k.clone(), at: crate::web::local_now() })?,
         None => exec(&mut con, "DELETE FROM key_plan WHERE path=?", &[Value::Text(path.into())])?,
     }
-    if rb {
-        set_key(&mut con, path, Some(key.as_deref().unwrap_or(&dj)))?;
-    }
     con.commit().map_err(sql)?;
     let s = |v: Option<&String>| v.map_or(Json::Null, |v| Json::Str(v.clone()));
     let item = Json::Object(vec![("dj".into(), s(Some(&dj))), ("ours".into(), s(ours.as_ref())), ("key".into(), s(key.as_ref()))]);
     colledit::log_feedback(&mut con, "key_pick", &[(Value::Text(path.into()), item)])?;
     con.commit().map_err(sql)?;
-    let waits = !rb && key.as_ref().is_some_and(|k| *k != dj);
+    let waits = key.as_ref().is_some_and(|k| *k != dj);
     Ok(Json::Object(vec![("path".into(), Json::Str(path.into())), ("key".into(), s(key.as_ref())), ("dj".into(), Json::Str(dj)), ("waits".into(), Json::Bool(waits))]))
 }
 
-/// The scan's read of Rekordbox's keys (path, BPM, key) with your choices put over them.
-pub(super) fn over_rekordbox(info: &mut [(String, Value, Value)]) -> Result<(), Error> {
-    let picks = picks()?;
-    for (p, _, k) in info.iter_mut().filter(|_| !picks.is_empty()) {
-        let p = library::collection::nfc(p, cfg!(target_os = "macos"), WIN).or_else(|_| bad_value())?;
-        if let (Some(pick), Value::Text(now)) = (picks.get(&p), &*k)
-            && *now == pick.dj
-        {
-            *k = Value::Text(pick.key.clone());
-        }
-    }
-    Ok(())
-}
-
-/// The sync step `keys`: the chosen keys into Traktor, each where Traktor still has the key it was chosen over. Written,
-/// they're settled; what they were is kept with the write's backup for its undo (`back`).
+/// The sync step `keys`: the chosen keys into the DJ app, each where it still has the key it was chosen over. Written,
+/// they're settled; what they were is kept with the write's backup for its undo (`back`). Rekordbox: rbsync::set_keys.
 pub(super) fn step(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, Error> {
-    let todo: Vec<(String, Pick)> = picks()?.into_iter().filter(|(_, p)| p.waits(false)).collect();
+    let todo: Vec<(String, Pick)> = picks()?.into_iter().filter(|(_, p)| p.waits()).collect();
     if todo.is_empty() {
         return tk::exit("nothing to write: no other key chosen");
+    }
+    if nml.is_none() && tk::app()? == "rekordbox" {
+        let changes: Vec<(String, String, String)> = todo.iter().map(|(p, k)| (p.clone(), k.dj.clone(), k.key.clone())).collect();
+        let (mut out, pass) = super::rbsync::set_keys(&changes, dry)?;
+        if !pass.other.is_empty() {
+            out.push(("note".into(), Json::Str(format!("{} left alone, its key in Rekordbox isn't the one you chose over any more: check {} \
+                again", tracks(pass.other.len()), if pass.other.len() == 1 { "it" } else { "them" }))));
+        }
+        settle(&todo, &pass, &out, dry)?;
+        return Ok(out);
     }
     let path = tk::find_collection(nml)?;
     tk::refuse_if_tempo_view(&path)?;
@@ -122,7 +117,7 @@ pub(super) fn step(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, 
             value: camelot_value(&pick.key).or_bad()?.to_string(), open: open_key(&pick.key).or_bad()? });
     }
     let pass = library::write::set_keys(&text, &changes)?;
-    let Some(new) = pass.text else {
+    let Some(new) = pass.text.clone() else {
         return tk::exit(format!("{} doesn't look like a Traktor collection (no COLLECTION section).", path.display()));
     };
     let mut out = vec![("collection".to_string(), Json::Str(path.display().to_string())), ("keys_changed".into(), Json::Int(pass.changed.len() as i64))];
@@ -138,6 +133,13 @@ pub(super) fn step(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, 
     if !notes.is_empty() {
         out.push(("note".into(), Json::Str(notes.join(". "))));
     }
+    settle(&todo, &pass, &out, dry)?;
+    Ok(out)
+}
+
+/// After the keys went in (or a preview): the written ones settled and kept with the backup for undo, the ones the app
+/// had already, and the others' keys read again.
+fn settle(todo: &[(String, Pick)], pass: &library::write::KeyPass, out: &[(String, Json)], dry: bool) -> Result<(), Error> {
     let by: HashMap<&str, &Pick> = todo.iter().map(|(p, k)| (p.as_str(), k)).collect();
     let mut con = plan_db()?;
     if !dry {
@@ -162,7 +164,7 @@ pub(super) fn step(nml: Option<&str>, dry: bool) -> Result<Vec<(String, Json)>, 
         set_key(&mut con, p, now.as_deref())?;
     }
     con.commit().map_err(sql)?;
-    Ok(out)
+    Ok(())
 }
 
 fn tracks(n: usize) -> String {

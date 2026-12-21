@@ -693,6 +693,19 @@ pub fn rekordbox_own_dirs_in(home: &str, settings: &str) -> Result<RbOwnDirs> {
     Ok(o)
 }
 
+/// The Rekordbox version last started: rekordbox3.settings' `LaunchedVersion` (70300 = 7.3.0). None without the file
+/// or the value.
+pub fn rekordbox_version() -> Option<[u128; 3]> {
+    let f = rekordbox_settings_file().ok()??;
+    rekordbox_version_in(&String::from_utf8_lossy(&std::fs::read(f).ok()?))
+}
+
+/// `rekordbox_version` of this settings text.
+pub fn rekordbox_version_in(settings: &str) -> Option<[u128; 3]> {
+    let n: u128 = rekordbox_setting(settings, "LaunchedVersion")?.trim().parse().ok()?;
+    Some([n / 10000, n / 100 % 100, n % 100])
+}
+
 /// `rekordbox.auto_database()`.
 pub fn auto_database() -> Result<Option<String>> {
     for d in default_dirs()? {
@@ -790,6 +803,14 @@ mod tests {
     /// Rekordbox's own folders: the defaults, plus the settings' folders; one inside a default (Sampler/Capture) adds
     /// nothing, and a missing settings file leaves the defaults.
     #[cfg(not(windows))]
+    #[test]
+    fn rekordbox_version_from_settings() {
+        let s = "<PROPERTIES>\n  <VALUE name=\"LaunchedVersion\" val=\"70218\"/>\n</PROPERTIES>\n";
+        assert_eq!(super::rekordbox_version_in(s), Some([7, 2, 18]));
+        assert_eq!(super::rekordbox_version_in("<PROPERTIES/>"), None);
+        assert_eq!(super::rekordbox_version_in("<VALUE name=\"LaunchedVersion\" val=\"x\"/>"), None);
+    }
+
     #[test]
     fn rekordbox_own_folders() {
         let o = rekordbox_own_dirs_in("/h", RB_SETTINGS).unwrap();

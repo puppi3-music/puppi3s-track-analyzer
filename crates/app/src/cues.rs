@@ -969,7 +969,7 @@ fn show(text: &str, nml: Option<&str>) -> Result<Json, Error> {
     let mut hits: Vec<String> = one_path_each(&g).into_iter().map(|(p, _)| p).filter(|p| py_lower(p).contains(&want)).collect();
     hits.sort();
     if hits.is_empty() {
-        return tk::exit(format!("No track in Traktor with a beat grid has \"{text}\" in its path."));
+        return tk::exit(format!("No track in {} with a beat grid has \"{text}\" in its path.", super::app_read(nml)?));
     }
     if hits.len() > 1 {
         return tk::exit(format!("\"{text}\" matches {} tracks, e.g. {}; use more of the name.", hits.len(), name(&hits[0])));

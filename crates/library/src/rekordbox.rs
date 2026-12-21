@@ -255,12 +255,23 @@ pub fn meta_rows(path: &Path) -> Res<Vec<Row>> {
     let albums = names(&c, "djmdAlbum", "Name", true)?;
     let labels = names(&c, "djmdLabel", "Name", true)?;
     let genres = names(&c, "djmdGenre", "Name", true)?;
+    // Last played: Rekordbox keeps no date on the track, so the newest History row's time (a library without the table: none)
+    let mut last: HashMap<String, String> = HashMap::new();
+    for h in rows(&c, "SELECT ContentID, created_at, rb_local_deleted FROM djmdSongHistory").unwrap_or_default() {
+        if let (false, Ok(id), Val::Text(at)) = (deleted(&h), get(&h, "ContentID").key(), get(&h, "created_at")) {
+            let e = last.entry(id).or_default();
+            if at > e {
+                *e = at.clone();
+            }
+        }
+    }
     let mut out = vec![];
     for r in rows(&c, "SELECT * FROM djmdContent")? {
         if get(&r, "rb_local_deleted").truthy() {
             continue;
         }
         let g = |k: &str| get(&r, k).clone();
+        let played = get(&r, "ID").key().ok().and_then(|id| last.get(&id).cloned()).map_or(Val::Null, Val::Text);
         let path = if get(&r, "FolderPath").truthy() { g("FolderPath") } else { Val::Text(String::new()) };
         let released = if get(&r, "ReleaseDate").truthy() { g("ReleaseDate") } else { g("ReleaseYear") };
         out.push(vec![
@@ -278,6 +289,7 @@ pub fn meta_rows(path: &Path) -> Res<Vec<Row>> {
             ("comment", g("Commnt")),
             ("rating", g("Rating")),
             ("plays", g("DJPlayCount")),
+            ("last_played", played),
             ("added", g("StockDate")),
             ("released", released),
             ("track_no", g("TrackNo")),
@@ -295,6 +307,35 @@ pub fn anlz_path(db_path: &Path, analysis: &Val, kind: &str) -> Option<PathBuf> 
     let a = analysis.text().filter(|a| !a.is_empty())?;
     let share = db_path.parent().unwrap_or(Path::new(".")).join("share");
     Some(share.join(a.trim_start_matches(['/', '\\'])).with_extension(kind))
+}
+
+/// A Camelot key ("8A") in the classic notation Rekordbox's own analysis writes, flats but F# ("Am", "F#m", "Dbm", "Ab"):
+/// the name a key goes into Rekordbox under when no djmdKey row means it yet (rbwrite::key_row). None for anything else.
+pub fn classic_name(camelot: &str) -> Option<String> {
+    const MINOR: [&str; 12] = ["Am", "Em", "Bm", "F#m", "Dbm", "Abm", "Ebm", "Bbm", "Fm", "Cm", "Gm", "Dm"];
+    const MAJOR: [&str; 12] = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"];
+    let c = camelot.trim();
+    let (n, l) = c.split_at(c.len().checked_sub(1)?);
+    let n: usize = n.parse().ok().filter(|n| (1..=12).contains(n))?;
+    let open = (n + 4) % 12; // Open Key n - 1: Camelot 8 = Open Key 1
+    match l {
+        "A" | "a" => Some(MINOR[open].to_string()),
+        "B" | "b" => Some(MAJOR[open].to_string()),
+        _ => None,
+    }
+}
+
+/// Whether each track's grid keeps one tempo all through (PQTZ), by content ID: a grid of several can't go into
+/// Traktor's single one. Tracks without a grid file aren't there.
+pub fn steady_grids(path: &Path) -> Res<HashMap<String, bool>> {
+    let c = open(path, false)?;
+    let mut out = HashMap::new();
+    for r in rows(&c, "SELECT ID, AnalysisDataPath FROM djmdContent")? {
+        let Some(beats) = anlz_path(path, get(&r, "AnalysisDataPath"), "DAT").and_then(|d| crate::anlz::read_grid(&d)) else { continue };
+        let first = beats.first().map(|b| b.1);
+        out.insert(get(&r, "ID").key()?, beats.iter().all(|b| Some(b.1) == first));
+    }
+    Ok(out)
 }
 
 /// rekordbox.first_downbeat: seconds of the first beat 1 in the .DAT's PQTZ; None when there's none or it can't be
@@ -660,6 +701,14 @@ mod key_tests {
             assert_eq!(key_camelot(Some(&format!("{n}M"))), key_camelot(Some(minor[n - 1])), "{n}M");
             assert_eq!(key_camelot(Some(&format!("{n}D"))), key_camelot(Some(major[n - 1])), "{n}D");
         }
+        // and back: every Camelot key to the classic name, which reads as the same key
+        for n in 1..=12 {
+            for l in ["A", "B"] {
+                let c = format!("{n}{l}");
+                assert_eq!(key_camelot(classic_name(&c).as_deref()).as_deref(), Some(c.as_str()), "{c}");
+            }
+        }
+        assert_eq!((classic_name("8A").as_deref(), classic_name("1B").as_deref(), classic_name("13A")), (Some("Am"), Some("B"), None));
         // the folded minor: "mİn" isn't read as A major (docs/notes/bugs.md)
         assert_eq!(key_camelot(Some("Amİn")).as_deref(), Some("8A"));
         assert_eq!(key_camelot(Some("AMAJ")).as_deref(), Some("11B"));

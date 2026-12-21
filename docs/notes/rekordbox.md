@@ -20,7 +20,7 @@ in the Docker test image. Nothing has been written to Rekordbox yet. Plan: stage
 - `BPM`: an integer, BPM × 100 (12800 = 128.00). It matched Traktor's TEMPO on every track but one (161.38 vs 121).
 - `KeyID` → `djmdKey.ScaleName`: **free text**, in whatever notation was imported. Here it's Open Key in a
   Rekordbox-ish spelling: `1M` = Am, `1D` = C (`M` = minor = Open Key "m", `D` = major = "d"), all 24 seen.
-  Rekordbox's own analysis writes names like `Am` / `C#`. A reader has to parse all three notations (classic,
+  Rekordbox's own analysis writes names like `Am` / `Db` (flats but F#). A reader has to parse all three notations (classic,
   Open Key, Camelot) and must not trust the ID numbers.
 - `ColorID` → `djmdColor`: 8 fixed colours, IDs 1–8 = Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple; 0 = none.
 - `GenreID` → `djmdGenre.Name`, `Commnt` = the comment text, `Rating` 0–5 (0 = none).
@@ -127,3 +127,64 @@ in the Docker test image. Nothing has been written to Rekordbox yet. Plan: stage
   leaves the tables, USNs and masterPlaylists6.xml as pyrekordbox would; the details are in docs/RUST.md 10b-1.
 - Rekordbox 7 keeps many playlists out of masterPlaylists6.xml (about 50 in a real library): deleting one is not an
   error. `rekordbox.fixed(now, seed)` fixes a write's clock and IDs (the gate uses it).
+
+## Parity with Traktor (audit 2026-12-21, code read on release-2.1.0 at 822d201)
+Rule: Rekordbox works as much like Traktor as it can. Each Traktor behaviour, its Rekordbox counterpart and a verdict:
+**matches**, **gap** (what's missing, where), **can't match** (why). Read in the code; the live checks
+(`.claude/skills/audit-sync`) weren't run for this: their last baseline (2026-12-20) has sync, copy, locks, stems and undo
+right on both apps.
+
+| Area | Traktor | Rekordbox | Verdict |
+|---|---|---|---|
+| Scan | the collection's tracks, `forget_unlisted`, own files left out | master.db's, the same rules (`scanhost::dj_tracks`, `tk::left_out`) | matches |
+| Sync: tracks, colours, genres + Smartlists, genre picks, hype, crates, samples | `native::sync` steps | `rbsync` steps, smart playlists, sampler folder | matches |
+| Sync: keys chosen by ear | step `keys` writes MUSICAL_KEY + INFO KEY (`keypicks::step`) | step `keys` writes djmdContent.KeyID, finding or making the djmdKey row in Rekordbox's own notation (`rbsync::set_keys`, `keypicks::step`) | **matches** (fixed 2026-12-21) |
+| Sync: cues | free slots, approvals | djmdCue rows, Kind 1-3, 5-9, MP3 +1 frame | matches (the MP3 offset is from a median, still open) |
+| Sync: grids | anchor + BPM | PQTZ rewrite, cues moved; needs the track's ANLZ (analysed in Rekordbox once), else skipped with the reason | matches |
+| Sync: stems as DJ tools | BPM, key and the track's grid, locked | BPM and key on the first sync; once Rekordbox has analysed them a later sync writes the track's grid and BPM into each (`rbsync::stem_grid`, `stem_grids`) | **matches** from the sync after Rekordbox's analysis (no ANLZ to write into before); no lock in Rekordbox, so the track's grid goes back whenever they differ (fixed 2026-12-21) |
+| Copy, the other app into the chosen one | Rekordbox → Traktor: tracks, genres, colours, cues, playlists, samples | Traktor → Rekordbox: the same and grids; Rekordbox → Traktor grids too (`copy_grids`, `library::cues::grid_set`) | **matches**, steady grids; a multi-tempo one is listed as left out with the reason (can't match: Traktor's grid is one tempo) (fixed 2026-12-21) |
+| Crates, sets, Smartlists | folders in the NML, undo | playlists in "Crates/Sets (Track Analyzer)", smart playlists for genres, undo | matches |
+| Cues and grids by hand (approve, apply, undo) | `cues`, `grids`, gridcheck.js | the same, backup of master.db and the ANLZ files | matches; errors say "Traktor" (below) |
+| Tempo view: load, back to normal, with Lexicon | `tempo load` / `native`, `--lexicon` | `tempo_load_rb`, the same state file, `--lexicon` too (lexicon.rs:458) | matches |
+| Tempo view: switch straight to another | `tempo load --switch`, `--previous` | `rbsync::tempo_switch`: back to normal and the new view in one write, one backup (`native::switch_views_rb`) | **matches** (fixed 2026-12-21) |
+| Tempo view: master clock | Settings.tsi's clock switched | none | can't match: no Rekordbox setting known to hold a master tempo |
+| Colours apply, explain, train | `colorapply`, `colors` | `rb_colours`, the same, refused under a view | matches; `colors` explain's error says "Traktor" |
+| Tags in files (`tag`, `untag`) | files only | files only | matches |
+| Names fixed in the files (`names`) | Traktor's entries corrected too, or it reads the old tags back (native.rs:655) | djmdContent.Title and its djmdArtist row set, where Rekordbox still shows the old name (`rbsync::set_names`) | **matches** (fixed 2026-12-21) |
+| File times (`traktor --restamp`, the header warning) | Traktor re-reads tags when a file's date moves | refused: Rekordbox doesn't (native.rs:4099) | not needed |
+| Upkeep counts | tracks, missing, coloured, cued (+ with_grid, unused by the page) | tracks, missing, coloured, cued (`rb_status`) | matches |
+| Upkeep: old backups | the user picks how many (10/20/50/all), the last sync's and copy's undo backups always kept (tidy.rs) | the same choice (`tidy::rb_keep`), the last sync's backups kept (`rbwrite::backup`'s `needed`), the dialog worded per app | **matches** (fixed 2026-12-21) |
+| Upkeep: "not verified yet" note | `TESTED_TRAKTOR` / `TESTED_FORMATS`, `untested_note` on every write | `TESTED_REKORDBOX` (7.3.0) against `find::rekordbox_version` (rekordbox3.settings' LaunchedVersion), noted on every write and on Setup/Upkeep | **matches** (fixed 2026-12-21) |
+| Upkeep: stem links, stem check, Make stems for Traktor | stems.rs, stemsmake.rs | no row; the dialog says Rekordbox splits live | can't match: Rekordbox reads no stem files (stems.md "Other DJ apps") |
+| Lexicon check (header: tracks not in Lexicon yet) | `lexicon_missing` | master.db's live paths, minus the apps' own files | **matches** (fixed 2026-12-21) |
+| Player's stems | Traktor's stem file, or a `stems --make` run's | none (stemcache.rs `for_player`, deck.js:95) | can't match, by design: the player plays only what the DJ app will |
+| Mixes: the recordings list | `Browser.Dir.Recordings` (webread.rs:800 `recording_folders`) | both apps' recordings folders, the chosen app's first (`find::rekordbox_own_dirs`) | **matches**; a Rekordbox recording's start time from its name still unchecked on a real file (fixed 2026-12-21) |
+| Mixes: tracklist from the history, `set --arc mine` | History/*.nml | djmdSongHistory (`mix::rb_prepare`, `histories`) | matches |
+| Backups and undo | timestamped backups, `--undo`, the Upkeep history | rekordbox-backups/, undo, the same history (webhistory.rs) | matches |
+| Undo's preview | `/api/undo/preview` compares the NML with the backup | `rbsync::undo_changes`: copies of master.db and the backup compared (tracks and playlists) | **matches** (fixed 2026-12-21) |
+| Hand edits on the track panel | colour, genre, hype, key into Traktor | colour, genre, hype and key (`rbsync::set_track`) | **matches** (fixed 2026-12-21) |
+| Tracks tab columns | Catalog no., Comment 2, Last played | Original artist, Lyricist, Sample rate; Last played from djmdSongHistory | can't match for Catalog and Comment 2 (no such fields); Last played **matches** (fixed 2026-12-21) |
+| "App is running" refusals, tempo-view refusals | `tk::check_closed`, `refuse_if_tempo_view` | `rbsync::check_closed`, its own | matches |
+| Errors' wording | — | `native::app_read` / `app_name`: the chosen app's name | **matches** (fixed 2026-12-21) |
+
+### Gaps, ranked (most useful first): all 12 fixed 2026-12-21 (tests named in each row's code)
+1. **Copy Rekordbox's grids into Traktor** (native.rs:6063): the only copy step one way only; a Rekordbox user moving to
+   Traktor loses their grids. Steady grids only; multi-tempo PQTZ skipped with the reason.
+2. **Keys into Rekordbox** (rbsync.rs:2193, native.rs:1145, keycheck.js:99): the key check's choices and hand edits never
+   reach Rekordbox. Needs a decision: which notation to write (Rekordbox's own `Am`, or the library's existing one).
+3. **Mixes' recordings from Rekordbox's RecordSaveDirectory** (webread.rs:800, mixes.js:239-248): small; the folder is
+   read already. A real Rekordbox recording's file name is needed for the start time.
+4. **Lexicon check with Rekordbox** (webread.rs:194, library-overview.js:73): small.
+5. **Names fixed into Rekordbox's Title and artist** (native.rs:655): medium (djmdArtist rows, backup, undo).
+6. **Undo's preview for Rekordbox** (webhistory.rs:271): medium (compare master.db with the backup an undo restores).
+7. **Tempo view switch on Rekordbox** (native.rs:3720, 4010): medium; two writes instead of one stacked preview.
+8. **Old backups on Rekordbox follow the user's choice**, the last sync's kept (rbsync.rs:18, tidy.rs): small.
+9. **Errors that say "Traktor" with Rekordbox chosen** (four lines above): tiny.
+10. **Stems DJ tools get their track's grid on a later sync**, once Rekordbox has analysed them: small to medium.
+11. **A tested Rekordbox version and a "not verified yet" note**: small, after finding where its version is kept.
+12. **Last played column for Rekordbox** from djmdSongHistory: small.
+
+Decisions for the fixes (2026-12-21, the user): all 12 gaps fixed. Keys go into Rekordbox under the djmdKey row that already means
+the key, in any notation (`9m`, `4A`, `Fm`); only when there's none, one in Rekordbox's own spelling (`Am`, `Db`, `F#m`: flats but
+F#; the audit of 2026-12-21). A grid one MP3 frame from the other app's is left in both directions, listed "check it by ear". A multi-tempo Rekordbox grid isn't copied into Traktor: the preview lists it as left out, with the reason. New
+Rekordbox writes are on wherever their Traktor counterparts are, with the same preview, backup and undo.

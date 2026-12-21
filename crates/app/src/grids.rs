@@ -1068,7 +1068,7 @@ fn show(track: &str, nml: Option<&str>) -> Result<Json, Error> {
     let want = py_lower(track);
     let hits: Vec<(String, f64, f64)> = tracks(nml)?.into_iter().filter(|t| py_lower(&name(&t.0)).contains(&want)).collect();
     if hits.is_empty() {
-        return tk::exit(format!("No Traktor track with a beat grid matches {}", crate::argparse::py_repr(track)));
+        return tk::exit(format!("No {} track with a beat grid matches {}", super::app_read(nml)?, crate::argparse::py_repr(track)));
     }
     if hits.len() > 10 {
         return tk::exit(format!("{} tracks match {}: be more specific", hits.len(), crate::argparse::py_repr(track)));

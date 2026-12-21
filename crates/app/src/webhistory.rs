@@ -265,11 +265,25 @@ fn rows(noted: Vec<Json>, backups: &[Backup], app: &str) -> Vec<Json> {
 }
 
 /// GET /api/undo/preview?action=: what undoing the last change to Traktor (a sync: all its steps) puts back, as the previews'
-/// rows. Empty for Rekordbox and where there's nothing to read: the undo itself says why it can't.
+/// rows (Rekordbox: master.db against the backup folder's, rbsync::undo_changes). Empty where there's nothing to read: the
+/// undo itself says why it can't.
 pub fn undo_preview(_: &Ctx, q: &Query) -> J {
     let none = || Ok(obj(vec![]));
-    if tk::app()? != "traktor" {
-        return none();
+    let first_step = |a: &str| -> Option<std::path::PathBuf> {
+        let f = host::home().join(if a == "copy_undo" { super::COPY_LAST } else { super::SYNC_LAST });
+        let Some(Ok(v)) = std::fs::read_to_string(f).ok().map(|t| pyjson::loads(&t)) else { return None };
+        let Some(Json::List(steps)) = jget(&v, "steps") else { return None };
+        // the first step's: the library before any of them
+        steps.iter().map(|w| text(w, "backup")).find(|b| !std::path::Path::new(&format!("{b}.restored")).exists())
+            .map(std::path::PathBuf::from)
+    };
+    if tk::app()? == "rekordbox" {
+        let last = match q.get("action") {
+            Some(a @ ("sync_undo" | "copy_undo")) => first_step(a),
+            _ => super::rbsync::to_undo()?.last().map(std::path::PathBuf::from),
+        };
+        let Some(b) = last.filter(|b| b.is_dir()) else { return none() };
+        return Ok(Json::Object(super::rbsync::undo_changes(&b)?));
     }
     let nml = tk::find_collection(None)?;
     let last = match q.get("action") {

@@ -528,7 +528,7 @@
 </div>
 
 <h3 id="dj-stems" class="task">Stems for any DJ app</h3>
-<p>An acapella, an instrumental, drums + bass and a drumless version of a track, as tracks in your DJ app, with the track's BPM and key, and in Traktor its beat grid.</p>
+<p>An acapella, an instrumental, drums + bass and a drumless version of a track, as tracks in your DJ app, with the track's BPM, key and beat grid.</p>
 <p class="glance"><span><b>Needs</b> a stems model, your DJ app closed for the last step</span> <span><b>Undo</b> <b>Undo last export</b> for the files, <b>Undo sync…</b> for the DJ app</span></p>
 <ol class="do">
   <li>Press <b>Export stems…</b> as for <a href="#export-stems">Ableton</a> and pick <b>DJ tools</b>. They're written as AIFF, which older Pioneer players play too (they don't play FLAC).</li>
@@ -537,7 +537,7 @@
 </ol>
 <div class="folds">
 <details id="dj-stems-grid"><summary>Beat grids</summary><div>
-  <p><b>Traktor</b>: each file gets the track's grid, BPM and key, and is locked, so Traktor's analysis doesn't make a new grid from an acapella's or a drum loop's beats. A track that has no grid in Traktor gives its stems none, and the preview names them: check their grids. <b>Rekordbox</b>: each file gets the track's BPM and key, and Rekordbox makes the grid when it analyses it. An acapella's grid can come out wrong, so check those, and set the grid by hand where it's off.</p>
+  <p><b>Traktor</b>: each file gets the track's grid, BPM and key, and is locked, so Traktor's analysis doesn't make a new grid from an acapella's or a drum loop's beats. A track that has no grid in Traktor gives its stems none, and the preview names them: check their grids. <b>Rekordbox</b>: each file gets the track's BPM and key; it has no grid until Rekordbox analyses it, and the next sync then gives it the track's grid in place of Rekordbox's own (Rekordbox has no lock, so a sync puts the track's back whenever they differ). A track whose Rekordbox grid has tempo changes gives its stems none, and the preview names them.</p>
 </div></details>
 <details id="dj-stems-apps"><summary>Rekordbox's, Serato's and Engine DJ's own stems</summary><div>
   <p>Rekordbox (its STEMS mode) and Serato DJ Pro (Serato Stems) split a track into stems live on the deck, and Engine DJ (4.2 and later) makes its own on the computer. None of them reads stem files, so exported stems play in them as tracks of their own, which is what DJ tools are for: an acapella over another track, say. Traktor's own stem decks read <code>.stem.mp4</code> files: the <b>Traktor stem file</b> profile writes one per track (the track and its four stems), to take to another computer or app (the sync leaves it out: it would be the track twice in Traktor); to give your own tracks these stems, put them where Traktor looks for each track's own (<a href="#traktor-stems">Better stems for Traktor</a>).</p>
@@ -633,7 +633,7 @@
   <p>If the key changes in Traktor later, the track comes back to the list.</p>
 </div></details>
 <details id="check-key-rekordbox"><summary>I use Rekordbox</summary><div>
-  <p>Your choice is used here, for what mixes well and for sets. Rekordbox keeps its own key: nothing is written to it.</p>
+  <p>The same as Traktor: another key waits until you write it, then goes into Rekordbox's Key, under the name your library already uses for that key (<i>9m</i>, <i>4A</i> or <i>Fm</i>), or as Rekordbox's own analysis names keys (<i>Am</i>, <i>F#m</i>, <i>Db</i>) when it has none yet. If the key changes in Rekordbox later, the track comes back to the list.</p>
 </div></details>
 <details id="check-key-tempo"><summary>At my play tempo</summary><div>
   <p>Tick <b>at 145 BPM</b> beside the volume to judge it at the tempo you play (after <a href="#tempo">scanning a tempo view</a>); key lock keeps the key the same. With the tempo view itself chosen you can listen, but choose the key in the normal library.</p>
@@ -865,7 +865,7 @@
 </div></details>
 <details id="tempo-other"><summary>Another tempo, or new tracks in a view</summary><div>
   <p><b>Each tempo is its own view.</b> For one already scanned the button says <b>Scan new tracks at 145 BPM</b>. A view missing tracks you added later says so on its Tracks tab, with a button that brings you to this step.</p>
-  <p><b>Another tempo while one is loaded:</b> <b>Switch Traktor to 165 BPM…</b> on the Tempo view tab goes straight from one view to the other in one write, and its Undo goes back to the view before.</p>
+  <p><b>Another tempo while one is loaded:</b> <b>Switch Traktor to 165 BPM…</b> (or Rekordbox) on the Tempo view tab goes straight from one view to the other in one write, and its Undo goes back to the view before.</p>
   <p><b>The page and Traktor differ:</b> when Overview, Tracks or Hype show a different tempo than Traktor has, the line under the header offers the button that matches them (load, switch or back to normal); it never writes by itself.</p>
 </div></details>
 <details id="tempo-lexicon"><summary>Switch Lexicon too</summary><div>

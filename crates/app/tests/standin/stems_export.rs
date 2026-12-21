@@ -495,7 +495,7 @@ fn the_sync_adds_dj_tools_stems() {
     let prev = sync(&["--dry-run"]);
     let s = stems(&prev);
     assert!(int(at(&s, "added")) == 16 && at(&s, "changed").truthy(), "{}", said(&prev));
-    assert!(str_of(at(&s, "note")).contains("set the grid by hand") && str_of(at(&s, "note")).contains("4 without a BPM"), "{}", said(&s));
+    assert!(str_of(at(&s, "note")).contains("the next sync gives each one its track's grid") && str_of(at(&s, "note")).contains("4 without a BPM"), "{}", said(&s));
     assert_eq!(std::fs::read(&db).unwrap(), before);
     let out = sync(&[]);
     assert!(at(&stems(&out), "backup").truthy(), "{}", said(&out));
@@ -510,8 +510,32 @@ fn the_sync_adds_dj_tools_stems() {
     assert_eq!(n[0][0], "16");
     let again = sync(&["--dry-run"]);
     assert!(str_of(at(&stems(&again), "skipped")).contains("every DJ-tools stem is in Rekordbox already (16)"), "{}", said(&again));
+
+    // Rekordbox analyses them (its own grid: 120 BPM from 5 s) and the track (124 BPM from 0.3 s): the next sync gives
+    // each stem of a track with a grid that track's grid and BPM, as Traktor's are locked to it
+    grid_all(&db, 5.0);
+    let anlz = |id: &str| db.parent().unwrap().join("share/PIONEER/USBANLZ").join(id).join("ANLZ0000.DAT");
+    write_dat(&anlz("1"), 0.3, &[124.0], 60);
+    let caf: Vec<PathBuf> = rb_query(&db, "SELECT ID FROM djmdContent WHERE FolderPath LIKE '%DJ tools%' AND BPM = 12400")
+        .iter().map(|r| anlz(&r[0])).collect();
+    assert_eq!(caf.len(), 12);
+    let analysed: Vec<Vec<u8>> = caf.iter().map(|d| std::fs::read(d).unwrap()).collect();
+    let before = std::fs::read(&db).unwrap();
+    let prev = sync(&["--dry-run"]);
+    assert!(int(at(&stems(&prev), "gridded")) == 12 && int(at(&stems(&prev), "added")) == 0, "{}", said(&prev));
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    let out = sync(&[]);
+    assert_eq!(int(at(&stems(&out), "gridded")), 12, "{}", said(&out));
+    for d in &caf {
+        let g = library::anlz::read_grid(d).unwrap();
+        assert!(g.iter().all(|b| b.1 == 12400) && g.iter().any(|b| b.0 == 1), "{g:?}");
+    }
+    let again = sync(&["--dry-run"]);
+    assert!(str_of(at(&stems(&again), "skipped")).contains("every DJ-tools stem is in Rekordbox already (16)"), "{}", said(&again));
     lib.cli(&["sync", "--undo"]);
-    assert_eq!(rb_query(&db, "SELECT count(*) FROM djmdContent WHERE FolderPath LIKE '%DJ tools%'")[0][0], "0");
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    assert_eq!(caf.iter().map(|d| std::fs::read(d).unwrap()).collect::<Vec<_>>(), analysed);
+    assert_eq!(rb_query(&db, "SELECT count(*) FROM djmdContent WHERE FolderPath LIKE '%DJ tools%'")[0][0], "16");
 }
 
 /// `--profile traktor`: one Traktor stem file per track (stems::stemfile), and the words for what doesn't fit it.

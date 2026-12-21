@@ -1479,7 +1479,7 @@ pub(super) fn kept_with(forget: Option<&str>, forget_paths: &[String], keep: Opt
         drop(con);
         let hits: Vec<(String, i64)> = colors.into_iter().filter(|(p, _)| lower(p).contains(&lower(k)) && scanned.contains(p)).collect();
         if hits.is_empty() {
-            return exit(format!("No coloured track in Traktor has \"{k}\" in its path."));
+            return exit(format!("No coloured track in {} has \"{k}\" in its path.", super::app_name()?)); // read_traktor_colors reads the chosen app's
         }
         if hits.len() > 10 {
             return exit(format!("\"{k}\" matches {} tracks; use more of the name.", hits.len()));

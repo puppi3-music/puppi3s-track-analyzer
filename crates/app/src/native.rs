@@ -533,7 +533,7 @@ fn names_report(stats: &mut Vec<(String, Json)>, list: &[(String, Vec<NameChange
     let (mut rows, mut examples) = (vec![], vec![]);
     for (path, changes) in list.iter().filter(|(_, c)| !c.is_empty()) {
         if examples.len() < 15 {
-            let parts: Vec<String> = changes.iter().map(|c| format!("{}{} {} → {}", c.field, if c.place == "file" { "" } else { " in Traktor" }, q(&c.from), q(&c.to))).collect();
+            let parts: Vec<String> = changes.iter().map(|c| format!("{}{} {} → {}", c.field, if c.place == "file" { String::new() } else { format!(" in {}", c.place) }, q(&c.from), q(&c.to))).collect();
             examples.push(Json::Str(format!("{}: {}", library::pathpy::name(path, WIN)?, parts.join(", "))));
         }
         rows.push(library::changes::row(path, changes.iter().map(|c| {
@@ -550,12 +550,18 @@ fn names_report(stats: &mut Vec<(String, Json)>, list: &[(String, Vec<NameChange
 }
 
 fn in_traktor<'a>(set: &'a [library::names::Rename], path: &'a str) -> impl Iterator<Item = NameChange> + 'a {
-    set.iter().filter(move |r| r.path == path).map(|r| NameChange { place: "Traktor", field: r.field, from: r.from.clone(), to: r.to.clone() })
+    let place = app_name().unwrap_or("Traktor");
+    set.iter().filter(move |r| r.path == path).map(move |r| NameChange { place, field: r.field, from: r.from.clone(), to: r.to.clone() })
 }
 
-/// names._before_writing on Traktor (the only app run here): the collection, after the tempo-view and running checks.
+/// names._before_writing: Traktor's collection, after the tempo-view and running checks; with Rekordbox the same checks on
+/// its master.db (when there is one) and None: its names go in through rbsync::set_names.
 fn names_before_writing(dry: bool) -> Result<Option<PathBuf>, Error> {
-    if tk::app()? != "traktor" {
+    if tk::app()? == "rekordbox" {
+        if let Ok(db) = rbsync::find(None) {
+            rbsync::refuse_if_tempo_view(&db)?;
+            rbsync::check_closed(dry, "the names")?;
+        }
         return Ok(None);
     }
     let nml = tk::find_collection(None)?;
@@ -624,6 +630,11 @@ fn app_name() -> Result<&'static str, Error> {
     Ok(if tk::app()? == "rekordbox" { "Rekordbox" } else { "Traktor" })
 }
 
+/// The app a read went to, for its messages: a path given is always Traktor's collection, else the chosen app.
+fn app_read(nml: Option<&str>) -> Result<&'static str, Error> {
+    if nml.is_some() { Ok("Traktor") } else { app_name() }
+}
+
 /// `names`: names.write / names.undo (Rekordbox: its artist and title, no stamps).
 fn names(ns: &Namespace, note: &dyn Fn()) -> R {
     let dry = truthy(ns, "dry_run");
@@ -650,9 +661,10 @@ fn names_write(con: &mut Con, mut rec: Vec<(String, Vec<(String, Json)>)>, dry: 
         .map(|t| (t.path, t.want.into_iter().map(|(k, v)| (k.to_string(), Json::Str(v))).collect())).collect();
     let named = todo.iter().filter(|(_, f)| f.is_empty()).count() as i64; // their files got the names since the scan
     let mut stats = vec![("dj_app".to_string(), Json::Str(app_name()?.into())), ("dry_run".into(), Json::Bool(dry))];
-    // names Traktor cut short (names::usable made them whole): corrected in Traktor too, or it would read the file's tags again
+    // names the DJ app cut short (names::usable made them whole): corrected there too (Traktor would read the file's tags
+    // again; Rekordbox never would, and would keep showing the old name)
     let mut set = vec![];
-    if tk::app()? == "traktor" {
+    {
         for (p, f) in &todo {
             for (i, field) in NAME_FIELDS.into_iter().enumerate() {
                 let there = have[p].iter().find(|(k, now, v)| *k == field && library::text::nfc(now) == *v).map(|h| h.2.as_str());
@@ -732,6 +744,8 @@ fn names_write(con: &mut Con, mut rec: Vec<(String, Vec<(String, Json)>)>, dry: 
             && !done.is_empty()
         {
             names_stamp(nml, &done, &set, &mut stats)?;
+        } else if !set.is_empty() && tk::app()? == "rekordbox" {
+            rbsync::set_names(&set, false, &mut stats)?;
         }
         Ok(Json::Object(stats))
     });
@@ -803,6 +817,8 @@ fn names_undo(con: &mut Con, rec: Vec<(String, Vec<(String, Json)>)>, dry: bool)
             && !done.is_empty()
         {
             names_stamp(nml, &done, &set, &mut stats)?;
+        } else if !set.is_empty() && tk::app()? == "rekordbox" {
+            rbsync::set_names(&set, false, &mut stats)?;
         }
         Ok(Json::Object(stats))
     }))
@@ -1142,15 +1158,7 @@ pub(super) fn edit_json(path: &str, changes: &[(String, String)], clear: &[Strin
     } else if !has_tk {
         Json::Str("nothing for Traktor (BPM stays in the analyzer: Traktor's BPM goes with its beat grid)".into())
     } else if rb {
-        if colour.is_none() && genre.is_none() && !hype_set {
-            Json::Str("nothing for Rekordbox (the key stays in the analyzer)".into())
-        } else {
-            let mut o = rbsync::set_track(&path, colour, genre.clone(), hype, dry)?;
-            if cam.is_some() {
-                o.push(("key".into(), Json::Str("not written to Rekordbox: kept in the analyzer".into())));
-            }
-            Json::Object(o)
-        }
+        Json::Object(rbsync::set_track(&path, colour, genre.clone(), cam.as_deref(), hype, dry)?)
     } else if let Some(n) = &nml {
         let hype_only = !needs;
         let comment = if hype_only { library::traktor::read_track(&path, n)?.and_then(|t| t.comment) } else { None };
@@ -3721,8 +3729,7 @@ fn switch_views(ns: &Namespace, to: Option<f64>, say: &dyn Fn()) -> Result<Json,
     let was_j = jget(&st, "bpm").cloned().unwrap_or(Json::Null);
     let was = tk::g(&was_j)?;
     if state_app(&st) != "Traktor" {
-        return tk::exit(format!("Rekordbox has the {was} BPM view loaded. Going straight from one view to another works in \
-            Traktor only: switch Rekordbox back to normal first (Switch Rekordbox back to normal… on the Tempo view tab)."));
+        return switch_views_rb(ns, &st, to, say);
     }
     let mut previous = match jget(&st, "previous") {
         None | Some(Json::Null) => vec![],
@@ -3932,10 +3939,27 @@ fn tempo_load_rb(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error
         return already_loaded(&st, bpm);
     }
     let g = tt::fmt_g(bpm);
+    let Some(view) = rb_view(bpm)? else { return no_view(&g) };
+    say();
+    host::log(&format!("Rekordbox: putting the {g} BPM view's genres, colours and hype into master.db…"));
+    let (mut stats, remembered) = rbsync::tempo_load(&view, dry)?;
+    stats.push(("bpm".into(), get(ns, "bpm").clone()));
+    if !dry && jtruthy(jget(&Json::Object(stats.clone()), "changed")) {
+        let state = vec![("bpm".to_string(), get(ns, "bpm").clone()), ("app".into(), Json::Str("rekordbox".into())),
+            ("collection".into(), jget(&Json::Object(stats.clone()), "collection").cloned().unwrap_or(Json::Null)),
+            ("loaded_at".into(), Json::Str(library::collection::now_minute()?)), ("tracks".into(), Json::Object(remembered))];
+        std::fs::write(host::home().join(tk::TEMPO_STATE), pyjson::dumps_utf8(&Json::Object(state)))?;
+        stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view. Back to normal: dj-track-analyzer tempo native"))));
+    }
+    Ok(Json::Object(stats))
+}
+
+/// A tempo view's values for Rekordbox, by path (a value you hold by hand left out); None when the view has no tracks.
+fn rb_view(bpm: f64) -> Result<Option<HashMap<String, rbsync::ViewRb>>, Error> {
     let mut con = view_db(bpm)?;
     let v = Rows::read(&mut con, OK_TRACKS)?;
     if v.rows.is_empty() {
-        return no_view(&g);
+        return Ok(None);
     }
     let (genre_held, colour_held) = (held_paths("genre")?, held_paths("colour")?);
     let mut view = HashMap::new();
@@ -3945,14 +3969,53 @@ fn tempo_load_rb(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error
         let colour = if colour_held.contains(&p) { None } else { Some((v.f(i, "color_position")?, v.f(i, "native_color_position")?)) };
         view.insert(p, rbsync::ViewRb { genre, colour, hype: v.int(i, "hype")? });
     }
+    Ok(Some(view))
+}
+
+/// switch_views with the view loaded in Rekordbox: back to normal and the other view in, one write to master.db
+/// (rbsync::tempo_switch); the state's `previous` as Traktor's, so `--previous` goes back.
+fn switch_views_rb(ns: &Namespace, st: &Json, to: Option<f64>, say: &dyn Fn()) -> Result<Json, Error> {
+    let dry = truthy(ns, "dry_run");
+    let was_j = jget(st, "bpm").cloned().unwrap_or(Json::Null);
+    let was = tk::g(&was_j)?;
+    let mut previous = match jget(st, "previous") {
+        None | Some(Json::Null) => vec![],
+        Some(Json::List(l)) => l.clone(),
+        _ => return bad_value(),
+    };
+    let (bpm, bpm_j) = match to {
+        Some(b) => (b, get(ns, "bpm").clone()),
+        None => match previous.pop() {
+            Some(p) => (jnum(&p).ok_or_else(|| Error::Py("ValueError: a tempo view's BPM that isn't a number".into()))?, p),
+            None => return tk::exit(format!("Rekordbox's {was} BPM view wasn't switched to from another view, so there's none \
+                to go back to. Switch Rekordbox back to normal… on the Tempo view tab instead.")),
+        },
+    };
+    if jnum(&was_j) == Some(bpm) {
+        return already_loaded(st, bpm);
+    }
+    if to.is_some() {
+        previous.push(was_j.clone());
+    }
+    let g = tt::fmt_g(bpm);
+    let Some(view) = rb_view(bpm)? else { return no_view(&g) };
+    let Some(Json::Object(tr)) = jget(st, "tracks") else { return bad_value() };
+    let mut tracks = HashMap::new();
+    for (k, v) in tr {
+        tracks.insert(k.clone(), change_list(v)?);
+    }
     say();
-    host::log(&format!("Rekordbox: putting the {g} BPM view's genres, colours and hype into master.db…"));
-    let (mut stats, remembered) = rbsync::tempo_load(&view, dry)?;
-    stats.push(("bpm".into(), get(ns, "bpm").clone()));
-    if !dry && jtruthy(jget(&Json::Object(stats.clone()), "changed")) {
-        let state = vec![("bpm".to_string(), get(ns, "bpm").clone()), ("app".into(), Json::Str("rekordbox".into())),
+    host::log(&format!("Rekordbox: from the {was} BPM view to the {g} BPM view's genres, colours and hype in master.db…"));
+    let (mut stats, remembered) = rbsync::tempo_switch(&tracks, &view, dry)?;
+    stats.push(("bpm".into(), bpm_j.clone()));
+    stats.push(("switched".into(), Json::Str(format!("{was} BPM view → {g} BPM view"))));
+    if !dry {
+        let mut state = vec![("bpm".to_string(), bpm_j), ("app".into(), Json::Str("rekordbox".into())),
             ("collection".into(), jget(&Json::Object(stats.clone()), "collection").cloned().unwrap_or(Json::Null)),
             ("loaded_at".into(), Json::Str(library::collection::now_minute()?)), ("tracks".into(), Json::Object(remembered))];
+        if !previous.is_empty() {
+            state.push(("previous".into(), Json::List(previous)));
+        }
         std::fs::write(host::home().join(tk::TEMPO_STATE), pyjson::dumps_utf8(&Json::Object(state)))?;
         stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view. Back to normal: dj-track-analyzer tempo native"))));
     }
@@ -4007,7 +4070,7 @@ fn tempo_switch(ns: &Namespace, action: &str, bpm: f64, say: &dyn Fn()) -> Resul
     let lex = truthy(ns, "lexicon");
     if action == "load" && (truthy(ns, "switch") || truthy(ns, "previous")) {
         if lex {
-            return tk::exit("Going straight from one tempo view to another works in Traktor only, without --lexicon.");
+            return tk::exit("Going straight from one tempo view to another works without --lexicon: switch Lexicon back to normal first.");
         }
         return switch_views(ns, (!truthy(ns, "previous")).then_some(bpm), say);
     }
@@ -5829,6 +5892,63 @@ fn tk_grids_ungridded(text: &str) -> Result<Vec<(String, std::rc::Rc<TkGrid>)>, 
 }
 
 /// cues.apply(nml, dry_run, other="only") on Traktor: Rekordbox's hot cues into free slots.
+/// The copy's grids step into Traktor (rbsync's copy_grids the other way): Rekordbox's BPM and beat 1 (on Traktor's
+/// timeline) for each track both have, where they differ (library::cues::grid_set). A grid with tempo changes in Rekordbox
+/// is left out, with why: Traktor's holds one tempo.
+fn copy_grids(nml: Option<&str>, dry: bool, rb: &Result<Vec<(String, library::rekordbox::Grid)>, String>,
+              src: &Result<RbSource, String>) -> Result<Vec<(String, Json)>, Error> {
+    let path = tk::find_collection(nml)?;
+    tk::refuse_if_tempo_view(&path)?;
+    tk::check_closed(dry, "these changes")?;
+    let (grids, db) = match (rb, src) {
+        (Ok(g), Ok(s)) => (g, s),
+        (Err(m), _) | (_, Err(m)) => return tk::exit(format!("Couldn't read Rekordbox's grids: {m}")),
+    };
+    let steady = library::rekordbox::steady_grids(&db.path).map_err(|e| Error::Py(format!("ValueError: Couldn't read Rekordbox's grids: {e}")))?;
+    let mut todo = HashMap::new();
+    let mut changing = vec![];
+    for (p, g) in grids {
+        let Some(ms) = g.grid_ms.filter(|_| g.bpm > 0.0) else { continue };
+        if steady.get(&g.content_id) == Some(&false) {
+            changing.push(format!("{}: its grid in Rekordbox changes tempo, Traktor's holds one: left as it is", library::pathpy::name(p, WIN)?));
+            continue;
+        }
+        todo.insert(p.clone(), (g.bpm, ms));
+    }
+    let text = library::traktor::read_text(&path)?;
+    let pass = library::cues::grid_set(&text, &todo)?;
+    let Some(new) = pass.text else {
+        return tk::exit(format!("{} doesn't look like a Traktor collection (no COLLECTION section).", path.display()));
+    };
+    let mut skipped = changing;
+    skipped.extend(pass.skipped);
+    let strs = |v: &[String]| Json::List(v.iter().cloned().map(Json::Str).collect());
+    let mut changes = pass.examples.clone();
+    if !pass.not_analysed.is_empty() {
+        changes.push(format!("{} track(s) not analysed in Traktor yet (analyse them there, then copy again): {}",
+                             pass.not_analysed.len(), pass.not_analysed[..pass.not_analysed.len().min(5)].join(", ")));
+    }
+    if pass.tracks == 0 {
+        let n = pass.not_analysed.len();
+        return tk::exit(format!("every analysed track already has Rekordbox's grid{}{}",
+                                if n > 0 { format!("; {n} not analysed in Traktor yet") } else { String::new() }, left_alone(&skipped)));
+    }
+    let mut stats: Vec<(String, Json)> = vec![
+        ("collection".into(), Json::Str(path.display().to_string())), ("tracks".into(), Json::Int(pass.tracks as i64)),
+        ("not_analysed".into(), strs(&pass.not_analysed)), ("skipped".into(), strs(&skipped)), ("changes".into(), strs(&changes)),
+    ];
+    tk::save(&path, &text, &new, &mut stats, dry, tk::BACKUP_PREFIX)?;
+    Ok(stats)
+}
+
+/// The copy's grids step with nothing to write: the grids it left alone, with why ("" when none).
+pub(crate) fn left_alone(skipped: &[String]) -> String {
+    match skipped.len() {
+        0 => String::new(),
+        n => format!("; {n} left as {}: {}", if n == 1 { "it is" } else { "they are" }, skipped[..n.min(3)].join("; ")),
+    }
+}
+
 fn copy_cues(nml: Option<&str>, dry: bool, rb: &Result<Vec<(String, library::rekordbox::Grid)>, String>, pending: &[String]) -> Result<Vec<(String, Json)>, Error> {
     use library::cues::{Add, Plan, Todo};
     let path = tk::find_collection(nml)?;
@@ -6036,7 +6156,7 @@ fn sync_copy(ns: &Namespace, nml: Option<&str>, dry: bool) -> R {
     tk::check_closed(dry, "the copy")?;
     let has = |s: &str| steps.iter().any(|x| x == s);
     let src = rb_source(None)?;
-    let rb_grids = if has("cues") {
+    let rb_grids = if has("cues") || has("grids") {
         match &src {
             Ok(rb) => Ok(library::rekordbox::grids(&rb.path, false, rbsync::norm)
                 .map_err(|e| Error::Py(format!("ValueError: Couldn't read Rekordbox's grids: {e}")))?),
@@ -6060,7 +6180,7 @@ fn sync_copy(ns: &Namespace, nml: Option<&str>, dry: bool) -> R {
                 "genres" => copy_field(nml, dry, &src, true),
                 "colours" => copy_field(nml, dry, &src, false),
                 "cues" => copy_cues(nml, dry, &rb_grids, &pending),
-                "grids" => tk::exit("Rekordbox's beat grids into Traktor aren't copied yet: only Traktor's into Rekordbox"),
+                "grids" => copy_grids(nml, dry, &rb_grids, &src),
                 "playlists" => copy_playlists(nml, dry, &src, &pending),
                 _ => copy_samples(nml, dry, &src),
             };

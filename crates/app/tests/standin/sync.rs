@@ -648,6 +648,71 @@ fn copy_traktor_grid_into_rekordbox() {
     assert_eq!(bpm(), "12500");
 }
 
+/// The other way: Rekordbox's grid into Traktor's (TEMPO's BPM and the grid marker), cues where they are; a grid that
+/// changes tempo in Rekordbox is left out with why, a track with no grid in Traktor is listed; the undo puts the
+/// collection back byte for byte.
+#[test]
+fn copy_rekordbox_grid_into_traktor() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    let k = t.find("</ENTRY>").unwrap();
+    let t = format!("{}{}{}", &t[..k], cue_v2("AutoGrid", 4, 250.0, -1), &t[k..]);
+    let k = t[k + 100..].find("</ENTRY>").unwrap() + k + 100;
+    std::fs::write(&lib.nml, format!("{}{}{}", &t[..k], cue_v2("AutoGrid", 4, 80.0, -1), &t[k..])).unwrap();
+    let db = lib.master_db(&[], Some(12500), &[]);
+    other_db(&lib, &db);
+    let share = db.parent().unwrap().join("share/PIONEER/USBANLZ");
+    let (d1, d2) = (share.join("a/1/ANLZ0000.DAT"), share.join("b/2/ANLZ0000.DAT"));
+    write_dat(&d1, 0.3, &[125.0], 60);
+    write_dat(&d2, 0.1, &[125.0, 128.0], 60);
+    rb_anlz(&db, "1", &d1);
+    rb_anlz(&db, "2", &d2);
+    let before = std::fs::read(&lib.nml).unwrap();
+    let prev = sync(&lib, &["--copy", "--dry-run", "--only", "grids"]);
+    let g = step(&prev, "grids");
+    assert_eq!(n(g, "tracks"), 1, "{}", store::pyjson::dumps(&prev));
+    assert!(list(at(g, "skipped")).iter().any(|s| str_of(s).contains("changes tempo")), "{}", store::pyjson::dumps(g));
+    assert_eq!(std::fs::read(&lib.nml).unwrap(), before);
+    sync(&lib, &["--copy", "--only", "grids"]);
+    let text = std::fs::read_to_string(&lib.nml).unwrap();
+    let name = esc(&lib.files[0].file_name().unwrap().to_string_lossy());
+    let entry = text.split("<ENTRY ").find(|x| x.contains(&name)).unwrap();
+    assert!(entry.contains("BPM=\"125.000000\"") && entry.contains("START=\"300.000000\""), "{entry}");
+    skipped(&sync(&lib, &["--copy", "--dry-run", "--only", "grids"]), "grids"); // already the same
+    lib.cli(&["sync", "--undo", "--copy"]);
+    assert_eq!(std::fs::read(&lib.nml).unwrap(), before);
+}
+
+/// Rekordbox holds a BPM to the hundredth, rounded or cut off: Traktor's 125.009 is its 125.00, so the copy leaves that
+/// grid alone, and where only beat 1 differs it moves beat 1 and keeps Traktor's finer BPM (the audit of 2026-12-21:
+/// 288 real tracks got Rekordbox's coarser BPM).
+#[test]
+fn copy_rekordbox_grid_keeps_traktors_finer_bpm() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    let t = std::fs::read_to_string(&lib.nml).unwrap().replacen("BPM=\"124.000000\"", "BPM=\"125.009000\"", 1);
+    let k = t.find("</ENTRY>").unwrap();
+    std::fs::write(&lib.nml, format!("{}{}{}", &t[..k], cue_v2("AutoGrid", 4, 300.4, -1), &t[k..])).unwrap();
+    let db = lib.master_db(&[], Some(12500), &[]);
+    other_db(&lib, &db);
+    let dat = db.parent().unwrap().join("share/PIONEER/USBANLZ/a/1/ANLZ0000.DAT");
+    write_dat(&dat, 0.3, &[125.0], 60);
+    rb_anlz(&db, "1", &dat);
+    skipped(&sync(&lib, &["--copy", "--dry-run", "--only", "grids"]), "grids"); // the same to Rekordbox's precision
+    let t = std::fs::read_to_string(&lib.nml).unwrap().replacen("START=\"300.4\"", "START=\"310.0\"", 1);
+    std::fs::write(&lib.nml, t).unwrap();
+    sync(&lib, &["--copy", "--only", "grids"]);
+    let text = std::fs::read_to_string(&lib.nml).unwrap();
+    let name = esc(&lib.files[0].file_name().unwrap().to_string_lossy());
+    let entry = text.split("<ENTRY ").find(|x| x.contains(&name)).unwrap();
+    assert!(entry.contains("BPM=\"125.009000\"") && entry.contains("START=\"300.000000\""), "{entry}");
+}
+
 /// Genre and colour on Traktor's first entry.
 fn traktor_values(lib: &Lib, genre: &str, colour: i64) {
     let t = std::fs::read_to_string(&lib.nml).unwrap();
@@ -1086,8 +1151,9 @@ fn key_picks_traktor() {
     assert_eq!(key_row(&lib, a), keyed("11B", "11B", "", false));
 }
 
-/// With Rekordbox a chosen key is the analyzer's own: nothing to write, Rekordbox's still shown as its own, and a rescan
-/// keeps the choice until Rekordbox's key changes.
+/// With Rekordbox, as with Traktor: a chosen key waits, is previewed, written into KeyID under Rekordbox's own name for it
+/// (a djmdKey row that means it in any notation, "3d" for 10B and "Am" for 8A, is used; none is added), settles, and waits again after the undo. A rescan keeps
+/// the choice until Rekordbox's key changes.
 #[test]
 fn key_picks_rekordbox() {
     let lib = library();
@@ -1096,25 +1162,37 @@ fn key_picks_rekordbox() {
     }
     let db = lib.master_db(&[], None, &[]);
     let c = rb_open(&db);
-    for (id, name) in [("1", "7A"), ("2", "9A")] {
+    for (id, name) in [("1", "7A"), ("2", "9A"), ("3", "Am"), ("4", "3d")] {
         rb_insert(&c, "djmdKey", &[("ID", rusqlite::types::Value::Text(id.into())), ("ScaleName", rusqlite::types::Value::Text(name.into()))]);
     }
     c.execute_batch("UPDATE djmdContent SET KeyID = '1'").unwrap();
     drop(c);
     lib.choose_rekordbox(&db);
-    let f = &lib.files[0];
+    let (f, g) = (&lib.files[0], &lib.files[1]);
     let rescan = || { lib.cli(&["scan", lib.music.to_str().unwrap(), "--workers", "1"]); };
     rescan();
     assert_eq!(key_row(&lib, f), keyed("7A", "7A", "", false));
-    let before = std::fs::read(&db).unwrap();
     assert_eq!(decide_key(&lib, f, Some("10B")).0, 200);
-    assert_eq!(key_row(&lib, f), keyed("7A", "10B", "10B", false));
+    assert_eq!(key_row(&lib, f), keyed("7A", "7A", "10B", true));
     rescan();
-    assert_eq!(key_row(&lib, f), keyed("7A", "10B", "10B", false));
-    assert!(skipped(&sync(&lib, &["--only", "keys"]), "keys").contains("nothing to write"));
+    assert_eq!(key_row(&lib, f), keyed("7A", "7A", "10B", true));
+    assert_eq!(decide_key(&lib, g, Some("8A")).0, 200);
+    let before = std::fs::read(&db).unwrap();
+    let prev = sync(&lib, &["--only", "keys", "--dry-run"]);
+    assert_eq!(int(at(step(&prev, "keys"), "keys_changed")), 2, "{}", store::pyjson::dumps(&prev));
     assert_eq!(std::fs::read(&db).unwrap(), before);
+    assert_eq!(written(&sync(&lib, &["--only", "keys"])), ["keys"]);
+    let name = |f: &Path| rb_query(&db, &format!("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID \
+                                                  WHERE c.FolderPath = '{}'", f.to_str().unwrap().replace('\'', "''"))).remove(0).remove(0);
+    assert_eq!((name(f), name(g)), ("3d".to_string(), "Am".to_string()));
+    assert_eq!(rb_query(&db, "SELECT count(*) FROM djmdKey").remove(0).remove(0), "4", "no row added");
+    assert_eq!(rb_query(&db, "SELECT count(*) FROM djmdKey WHERE ScaleName = 'Am'").remove(0).remove(0), "1", "the one there is used");
+    assert_eq!(key_row(&lib, f), keyed("10B", "10B", "10B", false));
+    assert!(skipped(&sync(&lib, &["--only", "keys"]), "keys").contains("nothing to write"));
+    sync(&lib, &["--undo"]);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    assert_eq!(key_row(&lib, f).3, true, "waits again");
     assert_eq!(decide_key(&lib, f, None).0, 200);
-    assert_eq!(key_row(&lib, f), keyed("7A", "7A", "", false));
     assert_eq!(decide_key(&lib, f, Some("10B")).0, 200);
     rb_open(&db).execute_batch("UPDATE djmdContent SET KeyID = '2'").unwrap();
     rescan();
@@ -1417,4 +1495,52 @@ fn copy_leaves_playlists_already_the_same() {
     assert!(copy().0);
     assert_eq!(names(), ["C", "A", "B"]);
     assert!(!copy().0);
+}
+
+/// A Rekordbox newer than the one tested with is noted, as a newer Traktor is: on every write and preview, and on Setup.
+#[test]
+fn a_newer_rekordbox_is_noted() {
+    let lib = scanned();
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files[..1], &[], None, &[]);
+    lib.choose_rekordbox(&db);
+    lib.rb_settings(&[]);
+    let f = if cfg!(windows) { lib.home.join("AppData").join("Roaming") } else { lib.home.join("Library").join("Application Support") }
+        .join("Pioneer").join("rekordbox6").join("rekordbox3.settings");
+    let tested = sync(&lib, &["--dry-run", "--only", "tracks"]);
+    assert!(get(step(&tested, "tracks"), "untested").is_none());
+    std::fs::write(&f, "<PROPERTIES>\n  <VALUE name=\"LaunchedVersion\" val=\"80100\"/>\n</PROPERTIES>\n").unwrap();
+    let newer = sync(&lib, &["--dry-run", "--only", "tracks"]);
+    assert!(str_of(at(step(&newer, "tracks"), "untested")).contains("Rekordbox 8.1.0 isn't verified"), "{}", store::pyjson::dumps(&newer));
+    let st = lib.web().get("/api/setup");
+    let v = at(at(at(&st, "dj_app"), "rekordbox"), "version");
+    assert_eq!((str_of(at(v, "rekordbox")), str_of(at(v, "untested"))), ("8.1.0", "newer"));
+}
+
+/// A key edited by hand goes into Rekordbox as into Traktor, under Rekordbox's own name for it.
+#[test]
+fn key_edit_into_rekordbox() {
+    let lib = library();
+    if skip_if_running() {
+        return;
+    }
+    lib.scan();
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let f = &lib.files[0];
+    let out = lib.cli(&["edit", f.to_str().unwrap(), "--key", "4A"]).json();
+    assert!(store::pyjson::dumps(at(&out, "traktor")).contains("Key"), "{}", store::pyjson::dumps(&out));
+    let got = rb_query(&db, &format!("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID WHERE c.FolderPath = '{}'",
+                                     f.to_str().unwrap().replace('\'', "''")));
+    assert_eq!(got, vec![vec!["Fm".to_string()]]);
+    // the same key in another notation stays as it is; a new row is spelled as Rekordbox spells it (flats, but F#)
+    let c = rb_open(&db);
+    rb_insert(&c, "djmdKey", &[("ID", rusqlite::types::Value::Text("90".into())), ("ScaleName", rusqlite::types::Value::Text("9m".into()))]);
+    c.execute_batch("UPDATE djmdContent SET KeyID = '90'").unwrap();
+    drop(c);
+    let out = lib.cli(&["edit", f.to_str().unwrap(), "--key", "4A"]).json();
+    assert!(!store::pyjson::dumps(at(&out, "traktor")).contains("Key"), "{}", store::pyjson::dumps(&out));
+    lib.cli(&["edit", f.to_str().unwrap(), "--key", "4B"]);
+    let got = rb_query(&db, &format!("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID WHERE c.FolderPath = '{}'",
+                                     f.to_str().unwrap().replace('\'', "''")));
+    assert_eq!(got, vec![vec!["Ab".to_string()]]);
 }

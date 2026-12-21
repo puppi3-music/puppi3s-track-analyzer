@@ -164,7 +164,7 @@ dj-track-analyzer tempo load --previous</pre></div>
   <li>While the view is loaded, <code>hype</code>, <code>stats</code> and <code>export</code> use its data; add <code>--native</code> for each track at its own tempo. Commands that write your own values refuse to run so they can't mix them into the view: <code>traktor</code>, <code>hype --traktor</code>, <code>colors apply</code>, <code>colors train</code>, <code>cues apply</code>, <code>grids apply</code>, <code>edit</code> and others.</li>
   <li>Set and crate playlists still go in. <code>sync</code> then writes only the crates, the view's own ("Peak @145"), next to the normal ones, which stay as they are. Loading or switching a view doesn't change the crates itself: the next <code>sync</code> does, and takes the old view's out.</li>
   <li>With a view already loaded it refuses. <code>--switch</code> (Traktor) goes straight from that view to this one in one write: the preview shows what really changes, and <code>--previous</code> undoes it, back to the view before. On the page: <b>Switch Traktor to 165 BPM…</b> on the Tempo view tab, or the button in the header line when the page shows another tempo than Traktor has.</li>
-  <li>Works with Rekordbox as your DJ app too (chosen on the Setup tab); it has no clock tempo to switch, and no <code>--switch</code>: switch it back to normal first.</li>
+  <li>Works with Rekordbox as your DJ app too (chosen on the Setup tab); it has no clock tempo to switch; <code>--switch</code> and <code>--previous</code> work there too, in one write to master.db.</li>
   <li><code>--lexicon</code> also switches <a href="https://www.lexicondj.com">Lexicon</a>: its genre, colour, comment and Energy (the view's hype, 1–10), plus a "Genres @145 (Track Analyzer)" Smartlist folder. Once: open Lexicon and turn on Settings → Integrations → <b>Local API</b>. Lexicon's library is copied to the data folder's <code>lexicon-backups/</code> first. While Lexicon has the view, don't sync Lexicon → Traktor or import from Traktor into Lexicon; syncing to a USB is fine.</li>
 </ul>
 <h3>Options</h3>
@@ -176,8 +176,8 @@ dj-track-analyzer tempo load --previous</pre></div>
 <tr><td><code>--force</code></td><td>Loads even while Traktor is set to write tags to your files.</td><td class="def">off</td></tr>
 <tr><td><code>--lexicon</code></td><td>Switches Lexicon too (Lexicon open, Local API on). If your DJ app already has the view, only Lexicon is switched.</td><td class="def">off</td></tr>
 <tr><td><code>--nml PATH</code></td><td>Uses this <code>collection.nml</code> instead of the one chosen on the Setup tab or found automatically.</td><td class="def">found</td></tr>
-<tr><td><code>--switch</code></td><td>Goes straight from the view Traktor has loaded to this one, in one write (Traktor only, not with <code>--lexicon</code>). With no view loaded it's a plain load.</td><td class="def">off</td></tr>
-<tr><td><code>--previous</code></td><td>Loads the view Traktor had before the last <code>--switch</code> again: that switch's undo. <code>--bpm</code> is ignored.</td><td class="def">off</td></tr>
+<tr><td><code>--switch</code></td><td>Goes straight from the view Traktor or Rekordbox has loaded to this one, in one write (not with <code>--lexicon</code>). With no view loaded it's a plain load.</td><td class="def">off</td></tr>
+<tr><td><code>--previous</code></td><td>Loads the view the DJ app had before the last <code>--switch</code> again: that switch's undo. <code>--bpm</code> is ignored.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
 <h2 id="tempo-native"><code>tempo native</code></h2>

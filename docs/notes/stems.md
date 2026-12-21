@@ -608,8 +608,12 @@ DJ tools in the DJ app.
   Analyzer stems". Traktor (`library::tracks`: `entry_at`, `copied`, `lock_attrs`, `into_playlist`): the track's
   INFO KEY, TEMPO, MUSICAL_KEY and type-4 CUE_V2 grid markers, the markers moved by the grid shift (whole beats later if
   that puts one before 0), and `LOCK="1" LOCK_MODIFICATION_TIME` when there's a tempo and a grid; cues aren't copied.
-  Rekordbox: the track's row's BPM and KeyID copied (no key names guessed); it analyses the grid itself (the preview
-  says to check acapellas). The sync's backup and one undo, as every step.
+  Rekordbox: the track's row's BPM and KeyID copied (no key names guessed); there's no ANLZ to put a grid in until
+  Rekordbox analyses the file, so a later sync's step (`rbsync::stem_grid`, `stem_grids`, 2026-12-21) writes the track's
+  Rekordbox grid into each stem it has analysed, moved by the same grid shift (a whole bar later if that's before 0),
+  and the track's BPM. Rekordbox has no lock: whenever the stem's grid differs again the next sync puts the track's
+  back (as the grid step does for tracks). A track whose grid has tempo changes gives none (`stems_skipped`). The
+  sync's backup and one undo, as every step.
 - **Grid shift** (`stemexport::grid_shift`, worked out at export): Traktor's time of a file is the decoder's time plus
   `grids::audio_offset`. The stems are in the track's decoded time, so the track's offset comes off; the file's offset
   goes on, plus its `decode_delay`. The click set (an ignored unit test, `stemexport::tests::click_set`, `CLICK_SET=dir`;

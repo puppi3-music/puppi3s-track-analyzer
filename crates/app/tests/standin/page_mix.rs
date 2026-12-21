@@ -526,6 +526,30 @@ fn recordings_without_their_transcoded_copies() {
     assert_eq!(got, want.map(|(n, k)| (n.to_string(), k)));
 }
 
+/// Analyse a mix… lists both DJ apps' recordings, whichever app is chosen: Rekordbox's RecordSaveDirectory too, its folder
+/// first once Rekordbox is chosen (a dropped mix kept goes into the first one).
+#[test]
+fn recordings_of_both_dj_apps() {
+    let lib = library();
+    let rb_rec = lib.tmp.0.join("rb mixes").join("rb set.wav");
+    std::fs::create_dir_all(rb_rec.parent().unwrap()).unwrap();
+    write_wav(&rb_rec, 2, 8000, 0.1);
+    write_wav(&lib.recording, 2, 8000, 0.1);
+    lib.rb_settings(&[("RecordSaveDirectory", rb_rec.parent().unwrap())]);
+    let names = |l: &Json| { let mut v: Vec<String> = list(at(l, "recordings")).iter().map(|r| str_of(at(r, "name")).to_string()).collect(); v.sort(); v };
+    let first = |l: &Json| str_of(&list(at(l, "folders"))[0]).to_string();
+    let env = [("TRACK_ANALYZER_MIX_THRESHOLD", std::ffi::OsStr::new("0.01"))];
+    let tk_name = lib.recording.file_name().unwrap().to_string_lossy().into_owned();
+    let l = lib.web_with(&[], &env).get("/api/recordings");
+    assert_eq!(names(&l), { let mut v = vec![tk_name.clone(), "rb set.wav".to_string()]; v.sort(); v });
+    assert_eq!(first(&l), lib.recording.parent().unwrap().display().to_string());
+    let db = lib.master_db(&[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let l = lib.web_with(&[], &env).get("/api/recordings");
+    assert_eq!(names(&l).len(), 2);
+    assert_eq!(first(&l), rb_rec.parent().unwrap().display().to_string());
+}
+
 /// A dropped mix whose dialog is closed while it's copied over, or before a job takes it: the copy goes.
 #[test]
 fn a_closed_upload_leaves_no_copy() {

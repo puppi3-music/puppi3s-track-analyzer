@@ -491,3 +491,25 @@ fn own_stems_model() {
     let (ok, out) = cli(&["--own-model", g.join("sw.json").to_str().unwrap()]);
     assert!(!ok && out.contains("its size differs"), "{out}");
 }
+
+/// The header's Lexicon check, for the chosen DJ app: Traktor's tracks or Rekordbox's that Lexicon doesn't have yet.
+#[test]
+fn tracks_lexicon_is_missing_in_either_app() {
+    let lib = library();
+    let lx = if cfg!(windows) { lib.home.join("AppData").join("Roaming") } else { lib.home.join("Library").join("Application Support") }
+        .join("lexicon").join("main.db");
+    std::fs::create_dir_all(lx.parent().unwrap()).unwrap();
+    let c = rusqlite::Connection::open(&lx).unwrap();
+    c.execute("CREATE TABLE Track (location TEXT)", []).unwrap();
+    c.execute("INSERT INTO Track VALUES (?1)", [lib.files[0].to_str().unwrap()]).unwrap();
+    drop(c);
+    let count = || int(at(&lib.web().get("/api/lexicon/missing"), "count"));
+    let in_traktor = count();
+    assert!(in_traktor > 0);
+    // Rekordbox holding the first two tracks: Lexicon has the first, so one is missing
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files[..2], &[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let d = lib.web().get("/api/lexicon/missing");
+    assert_eq!(int(at(&d, "count")), 1, "{}", store::pyjson::dumps(&d));
+    assert_eq!(str_of(&list(at(&d, "missing"))[0]), lib.files[1].file_name().unwrap().to_str().unwrap());
+}

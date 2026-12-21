@@ -321,7 +321,7 @@ dj-track-analyzer export "/path/to/collection.csv"</pre></div>
   <li><b>Where:</b> the exports folder (the Setup tab's <b>Stems cache</b> step; <code>Music/Track Analyzer Stems</code> in your home folder until you change it), a subfolder per profile: <code>Four stems</code>, <code>Every stem</code>, <code>Ableton</code>, <code>DJ tools</code>, <code>Traktor stem files</code>. <code>--to</code> picks another folder for one export. A scan leaves these folders out.</li>
   <li><b>Again:</b> a file there already is replaced only when the app wrote it; a track whose file name another file has is skipped and said. Each track's files are kept for <code>--undo</code> as soon as they're written, so a stopped export can be undone too.</li>
   <li><b><code>--undo</code></b> deletes the last export's files that haven't changed since, then the folders it made, once empty; run it again for the export before (the last 20 are kept).</li>
-  <li><b>Into your DJ app:</b> <a href="cues-grids-sync.html#sync">sync</a>'s <code>stems</code> step adds the DJ tools to Traktor or Rekordbox, in a "Track Analyzer stems" playlist, with each track's BPM and key; in Traktor also its beat grid, locked.</li>
+  <li><b>Into your DJ app:</b> <a href="cues-grids-sync.html#sync">sync</a>'s <code>stems</code> step adds the DJ tools to Traktor or Rekordbox, in a "Track Analyzer stems" playlist, with each track's BPM, key and beat grid (in Traktor locked; in Rekordbox on the first sync after Rekordbox has analysed them).</li>
   <li>The Tracks tab's <b>Export stems…</b> and a track panel's <b>Stems: Export…</b> run it; Simple offers each profile's format and a smaller one, Full every format, the bit rate, the rate, the template and another folder.</li>
 </ul>
 <h3>Options</h3>

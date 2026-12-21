@@ -106,6 +106,8 @@ looped 8 bars, then **Traktor's is right**, **Use ours** or **Neither: use …**
   settled. It stands only while the app's key is `dj`, so a key changed in Traktor brings the track back to "Key unsure"
   (`CHECKS.key`) at the next scan, or at the write, which leaves that track alone and reads its key again.
 - Undo: keys-last-written.json has the choices by backup (`keep_written`), and `undo_last` makes them wait again.
-- Rekordbox gets no key: the choice is put into `traktor_camelot`, over Rekordbox's own at each scan (`over_rekordbox`),
-  so mixes, sets and the wheel use it. /api/tracks still says Rekordbox's own (`dj`).
+- Rekordbox the same way (2026-12-21; before, it got no key and the choice went over its own at each scan): the step
+  writes KeyID (`rbsync::set_keys`), under the name Rekordbox's own analysis writes (`rekordbox::classic_name`: Am, F#m,
+  C#; an existing djmdKey row of that name is used, else one is added), only where Rekordbox still has the key it was
+  chosen over. The track panel's key edit goes in the same way (`rbsync::set_track`). The previews show the key.
 - Tests: sync.rs `key_picks_*`, web-tests/corrections.test.mjs and keycheck.test.mjs.

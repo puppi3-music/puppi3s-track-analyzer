@@ -96,7 +96,7 @@ function renderKeyRow(t, c, state) {
 const otherKeys = (a, b) => `<select id="kr-other" aria-label="Another key" data-tip="Neither sounds right: try any other key"><option value="">Another key…</option>${
   keysInOrder().filter(k => k !== a && k !== b).map(k => `<option value="${k}"${k === KEYROW.other ? " selected" : ""}>${esc(keyName(k))}${KEYNOTE === "musical" ? "" : ` · ${esc(keyName(k, "musical", true))}`}</option>`).join("")}</select>`;
 function renderKeyPicks(t, plays) {  // without chords to play, the list of keys is here
-  const a = t.traktor_camelot, b = t.camelot, o = KEYROW.other, where = DJ() === "Rekordbox" ? "used here; Rekordbox keeps its own" : `goes into ${DJ()} with your next write`;
+  const a = t.traktor_camelot, b = t.camelot, o = KEYROW.other, where = `goes into ${DJ()} with your next write`;
   const pick = (k, text, tip) => `<button type="button" data-keypick="${k}" aria-pressed="${t.key_pick === k}" data-tip="${esc(tip)}">${t.key_pick === k ? "✓ " : ""}${text}</button>`;
   return `<div class="gridpart small keypicks" role="group" aria-label="Which key is right">${pick(a, `${DJ()}'s is right`, `Keep ${keyName(a)}: the track leaves the Key unsure list, unless its key changes in ${DJ()}`)}${pick(b, `Use ours, ${esc(keyName(b))}`, `${keyName(b)} ${where}`)}${
     plays ? "" : otherKeys(a, b)}${o ? pick(o, `Neither: use ${esc(keyName(o))}`, `${keyName(o)} ${where}`) : plays ? `<button type="button" id="kr-neither" data-tip="Pick another key above and hear it first">Neither: pick a key…</button>` : ""}</div>`;

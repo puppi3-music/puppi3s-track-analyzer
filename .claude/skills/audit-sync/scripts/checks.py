@@ -493,6 +493,19 @@ MAY = re.compile(r"""track\.(ENTRY\.MODIFIED_(DATE|TIME)|INFO\.(GENRE|COMMENT|CO
     |agentRegistry\.(int_1|updated_at|str_1|date_1)""", re.X)
 
 
+KEY_AT = re.compile(r"INFO\.KEY|MUSICAL_KEY\.VALUE|KeyID")  # a track's key: may change only where one was chosen on the copy
+
+
+def keys_chosen(a: dict, b: dict, paths) -> collections.Counter:
+    """`delta`'s key fields on the tracks in `paths` (a key chosen on the copy): they may change there, nowhere else."""
+    n = collections.Counter()
+    for k in a.keys() & b.keys():
+        p = k[1] if k[0] == "track" else nfc(a[k].get("FolderPath") or "") if k[0] == "djmdContent" else None
+        if p in paths:
+            n.update(f"{k[0]}.{f}" for f in a[k].keys() | b[k].keys() if KEY_AT.fullmatch(f) and a[k].get(f) != b[k].get(f))
+    return n
+
+
 SHIFT = 12.0  # ms the seeded grid fixes move
 
 
@@ -519,19 +532,21 @@ def harm(was, now, moved: dict[str, str], copy: bool) -> list[str]:
             bad.append(f"track gone: {Path(p).name}")
             continue
         for f in ("title", "artist", "stars", "key"):
+            if f == "key" and moved.get(p, "").startswith("key:"):  # chosen on the copy: c_roundtrip checks it went in
+                continue
             if a[f] != b[f]:
                 bad.append(f"{f} changed: {Path(p).name}: {a[f]!r} → {b[f]!r}")
         if strip(a["comment"]) != strip(b["comment"]):
             bad.append(f"your comment text changed: {Path(p).name}: {a['comment']!r} → {b['comment']!r}")
         if a["colour"] and a["colour"] != b["colour"] and not copy:
             bad.append(f"colour changed: {Path(p).name}: {COLOURS[a['colour'] - 1]} → {b['colour'] and COLOURS[b['colour'] - 1]}")
-        if p in moved:
+        if p in moved and not moved[p].startswith("key:"):
             if not as_approved(a, b, moved[p]):
                 bad.append(f"approved {moved[p]} not written as approved: {Path(p).name}")
         elif lost := [c for c in a["cues"] + a["marks"] if c not in b["cues"] + b["marks"]]:
             bad.append(f"cue gone or moved: {Path(p).name}: {some(lost, 2)}")
     for n, files in was[1].items():
-        if OURS not in n and now[1].get(n) != files:
+        if OURS not in n and not n.endswith("Track Analyzer stems") and now[1].get(n) != files:  # the Stems step's own playlist
             bad.append(f"your playlist changed: {n} ({len(files)} → {len(now[1].get(n, []))})")
     return bad
 
@@ -638,10 +653,23 @@ def c_match(arg) -> None:
                 say("info", "match", f"{len(moved)} of them have a file of the same name in another folder (moved?): {some(Path(p).name for p in moved)}")
 
 
+def key_pick(tracks: dict, page: dict, skip=()) -> tuple[str, str] | None:
+    """A track whose key the app and the page agree on, not in `skip`: (its path, the next key round the Camelot wheel)."""
+    ok = sorted(p for p, t in tracks.items() if p in page and p not in skip and t.get("key") and os.path.isfile(p)
+                and page[p].get("traktor_camelot") == t["key"])
+    if not ok:
+        return None
+    p = ok[len(ok) // 2]
+    k = tracks[p]["key"]
+    return p, f"{int(k[:-1]) % 12 + 1}{k[-1]}"
+
+
 def seed(lab: Lab) -> dict[str, str]:
-    """Approve one new cue, one moved cue and two grid shifts on the copy's page, so a sync has every kind of work."""
+    """Approve one new cue, one moved cue and two grid shifts on the copy's page, and choose another key for one track
+    (the keys step: KeyID in Rekordbox), so a sync has every kind of work. {path: "add" / "move" / "grid" / "key:<to>"}"""
     tracks, web = read(lab)[0], lab.web()
-    page = {nfc(t["path"]): t["path"] for t in web("/api/tracks")["tracks"]}
+    listing = {nfc(t["path"]): t for t in web("/api/tracks")["tracks"]}
+    page = {p: t["path"] for p, t in listing.items()}
     ok = [p for p, t in tracks.items() if p in page and t["grid"] and t["grid"][0] > 0 and t.get("steady", True) and os.path.isfile(p)
           and 2 <= len({c[0] for c in t["cues"] if c[0] >= 0}) < 8]
     used, err = {}, []
@@ -659,6 +687,13 @@ def seed(lab: Lab) -> dict[str, str]:
             err.append(f"{Path(p).name}: {r['error']}")
         else:
             used[p] = ("add", "move", "grid", "grid")[i]
+    if pick := key_pick(tracks, listing, used):
+        p, to = pick
+        r = web("/api/key/decide", {"path": page[p], "key": to})
+        if "error" in r:
+            err.append(f"{Path(p).name}: {r['error']}")
+        else:
+            used[p] = f"key:{to}"
     lab.stop()
     if err:
         say("info", f"seed {lab.app}", f"approvals refused on the copy: {some(err)}")
@@ -669,7 +704,9 @@ def approvals(lab: Lab) -> dict[str, list]:
     """The approved cues and grid fixes on the copy, and the cues written before, which a sync puts back if they're gone."""
     con = sqlite3.connect(f"file:{lab.data / 'collection.db'}?mode=ro", uri=True)
     try:
-        return {t: sorted(con.execute(f"SELECT * FROM {t}").fetchall()) for t in ("cue_plan", "grid_plan", "cue_written")}
+        have = {n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        return {t: sorted(con.execute(f"SELECT * FROM {t}").fetchall()) if t in have else []
+                for t in ("cue_plan", "grid_plan", "cue_written", "key_plan")}
     finally:
         con.close()
 
@@ -685,6 +722,10 @@ JOBS = {
     "genres": (["traktor", "--genres-from-analysis"], ["traktor", "--genres-from-analysis", "--dry-run"], ["traktor", "--undo"], True, False),
     "set": (["set", "--traktor", "--name", "Audit", "--json"], ["set", "--traktor", "--name", "Audit", "--dry-run", "--json"], ["set", "--remove", "Audit"], False, False),
     "view": (["tempo", "load"], ["tempo", "load", "--dry-run"], ["tempo", "native"], False, False),
+    # Traktor only: each entry's MODIFIED back to its file's time where the tags still match
+    "restamp": (["traktor", "--restamp"], ["traktor", "--restamp", "--dry-run"], ["traktor", "--undo"], True, False),
+    # a key set by hand (the track panel), for one track c_roundtrip picks: `edit <path> --key <key>` (KeyID in Rekordbox)
+    "edit": (["edit"], ["edit", "--dry-run"], ["traktor", "--undo"], True, False),
 }
 
 
@@ -702,6 +743,8 @@ def c_roundtrip(arg) -> None:
             name = f"roundtrip {app}"
             if copy and len(apps(None)) < 2:
                 continue
+            if job == "restamp" and app != "traktor":
+                continue
             if job == "view":
                 if not (bpm := view_bpm()):
                     say("skip", name, "no tempo view has been scanned")
@@ -710,8 +753,24 @@ def c_roundtrip(arg) -> None:
             step(f"{app}: {job}")
             lab = Lab(app, normal=True)
             moved = seed(lab) if job == "sync" else {}
+            if job == "edit":
+                web = lab.web()
+                listing = {nfc(t["path"]): t for t in web("/api/tracks")["tracks"]}
+                lab.stop()
+                if not (pick := key_pick(read(lab)[0], listing)):
+                    say("skip", name, "edit: no track with the same key in the app and on the page")
+                    continue
+                moved = {pick[0]: f"key:{pick[1]}"}
+                write, dry = ["edit", listing[pick[0]]["path"], "--key", pick[1]], ["edit", listing[pick[0]]["path"], "--key", pick[1], "--dry-run"]
+            if job == "restamp":  # a few entries with an old date, as a sync tool's touch leaves them: something to fix
+                t, n = lab.nml.read_text(encoding="utf-8"), 0
+                def old(m):
+                    nonlocal n
+                    n += 1
+                    return 'MODIFIED_DATE="2020/1/1"' if n <= 5 else m.group(0)
+                lab.nml.write_text(re.sub(r'MODIFIED_DATE="[^"]*"', old, t), encoding="utf-8")
             before, was, rows = lab.state(), read(lab), raw(lab)
-            mine = approvals(lab) if moved else None
+            mine = approvals(lab) if moved and job == "sync" else None
             code, told, said = lab.run(*dry)
             if lab.state() != before:
                 say("FINDING", name, f"{job}: the preview wrote")
@@ -727,8 +786,14 @@ def c_roundtrip(arg) -> None:
             other = [f for f in before if before[f] != after.get(f) and ("collection.nml" in f) != (app == "traktor")]
             if other:
                 say("FINDING", name, f"{job}: wrote into the other DJ app's library: {some(other)}")
-            d = delta(rows, raw(lab))
-            odd = {k: n for k, n in d.items() if not MAY.fullmatch(k)}
+            keyed = {p: m[4:] for p, m in moved.items() if m.startswith("key:")}
+            now_rows = raw(lab)
+            d = delta(rows, now_rows)
+            odd = {k: n for k, n in (d - keys_chosen(rows, now_rows, keyed)).items() if not MAY.fullmatch(k)}
+            for p, to in keyed.items():
+                got = read(lab)[0].get(p, {}).get("key")
+                say("ok" if got == to else "FINDING", name, f"{job}: the chosen key went in: {Path(p).name} "
+                    f"{was[0][p]['key']} → {got}" + ("" if got == to else f" (chose {to})"))
             say("ok" if not odd else "FINDING", name, f"{job} wrote ({steps(j) or 'one step'}); changed "
                 + ", ".join(f"{k} {n}" for k, n in d.most_common(9)) + (f"; NOT EXPECTED: {odd}" if odd else ""))
             if job in ("sync", "genres"):  # a genre's Smartlist goes when no file has the genre any more
@@ -852,7 +917,7 @@ def c_agree(arg) -> None:
         say("ok" if not gone and not off else "FINDING", name, f"{n} hot cues had a free slot: {len(gone)} not copied, {len(off)} more than 1.5 ms off"
             + (f": {some(gone + off)}" if gone or off else ""))
         if app == "rekordbox":
-            bad, n = [], 0
+            bad, frame, n = [], [], 0
             for p in both:
                 a, b = S[p]["grid"], N[p]["grid"]
                 if not a or not b or not a[0]:
@@ -861,8 +926,17 @@ def c_agree(arg) -> None:
                 bar = 240000 / a[0]
                 ph = (b[1] - a[1] + bar / 2) % bar - bar / 2
                 if abs(a[0] - b[0]) > 0.011 or abs(ph) > 2:
-                    bad.append(f"{Path(p).name}: {a[0]:.3f} / {b[0]:.2f} BPM, beat 1 off by {ph:.1f} ms")
-            say("ok" if not bad else "FINDING", name, f"grids on the same beat 1 and BPM on {n - len(bad)}/{n}" + (f": {some(bad)}" if bad else ""))
+                    # one MP3 frame apart (library::cues::one_frame_apart): the copy leaves these for checking by ear
+                    beat = 60000 / a[0]
+                    d = (b[1] - a[1]) % beat
+                    if p.lower().endswith(".mp3") and any(abs(min(d, beat - d) - f) < 1 for f in (1152 / 44.1, 1152 / 48)):
+                        frame.append(Path(p).name)
+                    else:
+                        bad.append(f"{Path(p).name}: {a[0]:.3f} / {b[0]:.2f} BPM, beat 1 off by {ph:.1f} ms")
+            say("ok" if not bad else "FINDING", name, f"grids on the same beat 1 and BPM on {n - len(bad) - len(frame)}/{n}"
+                + (f", {len(frame)} one MP3 frame apart, left to check by ear" if frame else "") + (f": {some(bad)}" if bad else ""))
+            if frame:
+                say("info", name, f"one MP3 frame apart (the copy leaves them): {some(frame)}")
         folder = f"From {src_app.capitalize()} {OURS}"
         # Traktor's own lists (crates/library/src/traktor.rs TRAKTOR_LISTS) aren't copied: they're its recorder's and its loops'
         theirs = {n: [f for f in fs if f in N] for n, fs in src[1].items()

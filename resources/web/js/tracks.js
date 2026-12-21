@@ -251,7 +251,7 @@ const TCOLS = {
   dj_comment2: { h: "Comment 2", apps: ["Traktor"], ...djText("comment2") },
   dj_rating: { h: "Rating", ...djNum("rating", v => `<span class="stars" data-tip="${v} of 5">${"★".repeat(v)}</span>`), r: 0 },
   dj_plays: { h: "Plays", ...djNum("plays") },
-  dj_last_played: { h: "Last played", apps: ["Traktor"], ...djDate("last_played") },
+  dj_last_played: { h: "Last played", apps: ["Traktor", "Rekordbox"], ...djDate("last_played") },
   dj_added: { h: "Date added", ...djDate("added") },
   dj_released: { h: "Released", ...djDate("released") },
   dj_bitrate: { h: "Bitrate", ...djNum("bitrate", v => `${fmt(v)} kbps`) },

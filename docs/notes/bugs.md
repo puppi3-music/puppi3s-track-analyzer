@@ -910,3 +910,18 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   playlist with no tracks as `<PLAYLIST ENTRIES="0" … />`, and `tracks::into_playlist` only knew `</PLAYLIST>`: "the playlist Track
   Analyzer stems has no </PLAYLIST>" on every run. It's opened for the new keys; with none, nothing changes. Found by audit-sync's
   `stems` check on the real collection. Test: tracks.rs `the_stems_playlist_saved_empty_by_traktor`.
+- **`sync --copy` put Rekordbox's coarser BPM into Traktor's grids (fixed 2026-12-21, 2.1 only)**: the copy's grids step from
+  Rekordbox (`library::cues::grid_set`) took a grid as the same only within 0.005 BPM, finer than Rekordbox holds it (hundredths,
+  rounded or cut off: Traktor's 129.999893 is 129.99 there). On a real library it wrote 288 tracks' BPM, up to 0.01 off,
+  so up to 47 ms off by the end of a track. Now `same_hundredth` takes Traktor's BPM as Rekordbox's when Rekordbox's could
+  hold it, and where only beat 1 differs the copy moves beat 1 and keeps Traktor's BPM. 115 MP3s had their two grids one
+  1,152-sample frame apart (the two decoders' offset, which the fixed one didn't match on those files): now
+  `one_frame_apart` leaves such a grid in both directions and lists it "check it by ear". Found by audit-sync's
+  `roundtrip` (`TEMPO.BPM` outside `MAY`). Tests: sync.rs `copy_rekordbox_grid_keeps_traktors_finer_bpm`, cues.rs
+  `copy_grid_tests`.
+- **Rekordbox key writes added a second djmdKey row for a key already there (fixed 2026-12-21, 2.1 only)**: keys went in
+  under `classic_name`, spelled with sharps (`G#`, `C#m`), and a row was reused only under that exact name. A library
+  in Open Key (`9m`) or spelled as Rekordbox spells (`Ab`, `Dbm`: flats but F#) got a new row beside its own. Now
+  `rbwrite::key_row` reuses the row that means the key in any notation (the one most tracks have), `classic_name` spells
+  as Rekordbox does, and a hand edit to the key a track already has in another notation changes nothing. Found by
+  audit-sync's new `edit` job on a real library. Tests: sync.rs `key_picks_rekordbox`, `key_edit_into_rekordbox`.

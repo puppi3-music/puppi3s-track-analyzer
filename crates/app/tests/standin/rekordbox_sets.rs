@@ -162,6 +162,19 @@ fn history_plays() {
     assert!(a.seconds == 300.0 && b.seconds > 0.0);
 }
 
+/// The Tracks tab's Last played for Rekordbox: the newest History row of each track (it keeps no date on the track).
+#[test]
+fn last_played_from_history() {
+    let lib = library();
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files, &[], None, &[]);
+    add_history(&db, &[("1", Some("2026-11-01 22:00:00.000")), ("1", Some("2026-11-03 23:10:00.000")), ("2", None)]);
+    let rows = library::rekordbox::meta_rows(&db).unwrap();
+    let played = |f: &PathBuf| rows.iter().find(|r| r[0].1 == library::rekordbox::Val::Text(f.to_str().unwrap().into()))
+        .and_then(|r| r.iter().find(|x| x.0 == "last_played")).map(|x| x.1.clone());
+    assert_eq!(played(&lib.files[0]), Some(library::rekordbox::Val::Text("2026-11-03 23:10:00.000".into())));
+    assert_eq!(played(&lib.files[1]), Some(library::rekordbox::Val::Null));
+}
+
 #[test]
 fn history_play_before_a_row_without_a_time() {
     // a row without created_at gave the play before it 0 s, so it was never placed (docs/notes/bugs.md)
@@ -328,4 +341,39 @@ fn tempo_view_swap_and_back() {
     let names: Vec<String> = playlists(&db).into_iter().filter(|p| p.1.0.as_deref() == Some(CRATES)).map(|p| p.0).collect();
     assert_eq!(names, ["Warm-up", "Peak", "Closing"]);
     assert!(playlist(&db, "At 145").is_some(), "a set is yours to take out");
+}
+
+/// Straight from one tempo view to another in Rekordbox, as in Traktor: one write (one backup) whose preview is the real
+/// change; `--previous` goes back; back to normal from there puts your own values back.
+#[test]
+fn tempo_view_switch() {
+    let lib = library();
+    let db = rb(&lib, &lib.files, false);
+    let before = first(&db);
+    view_145(&lib);
+    lib.cli(&["tempo", "scan", "--bpm", "165", "--workers", "1"]);
+    let c = open_db(lib.data.join("at-165").join("collection.db"));
+    c.execute("UPDATE tracks SET genre = NULL, hype = NULL, color_position = 2.0, native_color_position = 2.0", []).unwrap();
+    c.execute("UPDATE tracks SET genre = 'Hard Techno', genre_2 = NULL, genre_3 = NULL, hype = 9 WHERE path = ?1",
+              [lib.files[0].to_str().unwrap()]).unwrap();
+    drop(c);
+    lib.cli(&["tempo", "load", "--bpm", "145"]);
+    assert_eq!(first(&db)[0], "Techno");
+    let (at145, n) = (std::fs::read(&db).unwrap(), lib.rb_backups().len());
+    let prev = lib.cli(&["tempo", "load", "--bpm", "165", "--switch", "--dry-run"]).json();
+    assert!(std::fs::read(&db).unwrap() == at145 && lib.rb_backups().len() == n, "a preview writes nothing");
+    // the terminal's JSON leaves the preview's rows out (a job prints them); the counts and examples say it
+    let shown = store::pyjson::dumps(&prev);
+    assert!(at(&prev, "changed").truthy() && int(at(&prev, "restored")) == 3 && shown.contains("Hard Techno"), "{shown}");
+    let out = lib.cli(&["tempo", "load", "--bpm", "165", "--switch"]).json();
+    assert_eq!(str_of(at(&out, "switched")), "145 BPM view → 165 BPM view");
+    let now = first(&db);
+    assert!(now[0] == "Hard Techno" && now[2].contains("Hype 09"), "{now:?}");
+    assert_eq!(lib.rb_backups().len(), n + 1, "one write");
+    lib.cli(&["tempo", "load", "--bpm", "165", "--previous"]);
+    assert_eq!(first(&db)[0], "Techno");
+    let r = lib.run(&["tempo", "load", "--bpm", "165", "--previous"]);
+    assert!(r.code != 0 && r.both().contains("wasn't switched to from another view"), "{}", r.both());
+    lib.cli(&["tempo", "native"]);
+    assert_eq!(first(&db), before);
 }

@@ -35,7 +35,7 @@ About 4 minutes for everything (give the user the `tail -f` line). Check names r
 |---|---|
 | `read` | Both libraries read without the app (XML, SQLCipher, ANLZ) match what the page says: BPM, key, cue counts, cue slots and times. |
 | `match` | Which tracks each side has; pairs that differ only in spelling (Unicode form, case). |
-| `roundtrip` | Sync, copy, genres, a set, a tempo view: the preview writes nothing, the write changes only the fields in `MAY`, the user's cues, colours, stars, comment text and playlists stay, a genre's Smartlist goes only if the preview names it, undo is byte for byte. The sync has a cue add, a cue move and two grid fixes approved on the copy; its undo brings them back. |
+| `roundtrip` | Sync, copy, genres, a set, a tempo view: the preview writes nothing, the write changes only the fields in `MAY`, the user's cues, colours, stars, comment text and playlists stay, a genre's Smartlist goes only if the preview names it, undo is byte for byte. The sync has a cue add, a cue move, two grid fixes and a key choice approved on the copy; its undo brings them back. `edit` sets one track's key by hand (`edit --key`). Key fields (`KeyID`, Traktor's `INFO.KEY`, `MUSICAL_KEY`) may change only on those tracks. |
 | `twice` | A second sync or copy writes nothing, for Traktor also after its playlist tree is spelled as Traktor saves it. |
 | `agree` | After a copy, genre, colour, hot cues, grids and playlists are the same in both apps. |
 | `locks` | With a tempo view loaded only playlists go in (sets, the view's crates); every other write refuses, the normal crates stay as they were, and switching back restores the rest. Undo takes out a playlist written over the view (Rekordbox) and never brings the view back. |
@@ -71,6 +71,21 @@ Baselines (2026-12-10, Traktor 520 tracks, Rekordbox 505, about 3.5 min):
   second (it scanned first, 7 minutes on this library, then refused: docs/notes/bugs.md). The checker itself: master.db's `-wal`
   and `-shm` count as left behind only when a command made them (Rekordbox's own come with the copy); Traktor's `_RECORDINGS` and
   `_LOOPS` lists are left out of `agree` (Traktor's own, never copied).
+- 2026-12-20 (2.1 build, Traktor 518 tracks, Rekordbox 611, about 5.5 min): read, match, roundtrip, twice, locks as above; agree: 0
+  hot cues had a free slot (the libraries were already in step). `roundtrip` has a `restamp` job (Traktor: 5 entries' dates set old on
+  the copy first; only MODIFIED_DATE changes, undo byte for byte). `stems`: 8 DJ tools each side, second run writes nothing, undo byte
+  for byte (Traktor's failed on an empty playlist Traktor saved self-closing: fixed). Backups: Traktor 113 kept, 143 MB.
+- 2026-12-21 (2.1 build with the Rekordbox-parity writes, Traktor 518 tracks, Rekordbox 611, about 5 min): read, match, twice,
+  locks, agree, stems as above; Rekordbox: no field outside `MAY`. The new KeyID, Title and ArtistID writes didn't run on the real
+  libraries: the sync's keys step had no key choices waiting and no name fixes were pending.
+- Rerun the same day, with a key choice seeded and the `edit` job: 0 findings. Each app's chosen key went in (KeyID on
+  Rekordbox) and every undo was byte for byte. After the grid fix, the copy into Traktor changes `CUE_V2` (beat 1) on 158 tracks
+  and no `TEMPO.BPM`.
+- Fixed the same day (docs/notes/bugs.md): the one-frame grids are left in both directions, and keys reuse the row that
+  means them in any notation (this library: about 470 of 600 tracks in Open Key, `12M`, `9D`; classic spelled with flats but F#).
+  Rerun: 0 findings. The copy into Traktor changes `CUE_V2` on 43 tracks, and `agree` lists 115 MP3s one frame apart as `info`
+  (left to check by ear). The Rekordbox `edit` adds no djmdKey row. Names (Title, ArtistID) can't be seeded: the `names` command
+  writes the audio files first, which the sandbox refuses; the Rust tests cover them.
 - Known findings, not fixed yet: none.
 
 ## 2. Read the code with this checklist
@@ -80,6 +95,10 @@ Read docs/notes/bugs.md's "Traktor and Rekordbox audit" entries first: each line
 **Rekordbox rows** (rekordbox.rs, rbwrite.rs, rbsync.rs)
 - Every query skips `rb_local_deleted` rows, in lookups before a write too (a deleted cue or genre was reused).
 - Hot cue `Kind` is 1, 2, 3, 5–9 (4 is skipped); key names are free text in three notations.
+- Since 2026-12-21 Rekordbox gets what Traktor gets (docs/notes/rekordbox.md "Parity with Traktor"): chosen keys and hand-edited
+  keys under the djmdKey row that means the key in any notation, else one made in Rekordbox's spelling (`Am`, `Db`), fixed names (Title, ArtistID, only
+  where Rekordbox still shows the old name), a stem's grid and BPM from its track's once Rekordbox has analysed it, and
+  steady Rekordbox grids into Traktor by `--copy`. A roundtrip on a library with key choices waiting writes `KeyID`.
 - Master.db's `-wal` counts as part of it: in the undo mark, the backup, and nothing left behind after a read.
 
 **Traktor's XML** (traktor.rs, write.rs, setplan.rs)

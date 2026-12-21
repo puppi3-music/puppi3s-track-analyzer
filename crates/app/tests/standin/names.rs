@@ -148,3 +148,39 @@ fn names_the_files_got_since_the_scan() {
     assert_eq!(int(at(&out, "restored")), 1);
     assert_eq!((entry_attr(&nml, &f, "ARTIST").as_deref(), tag(&f, "artist").as_deref()), (Some("Ay"), Some("Ayū")));
 }
+
+/// With Rekordbox: its artist cut short is made whole there too (a new artist row), with one backup, and the undo puts
+/// the old one back, as Traktor's entry is.
+#[test]
+fn names_renamed_in_rekordbox() {
+    let mut lib = library();
+    if rekordbox_running() {
+        eprintln!("skipped: Rekordbox is running on this computer");
+        return;
+    }
+    let old = lib.files[2].clone();
+    let c = old.with_file_name("Ayū - Song.flac");
+    std::fs::rename(&old, &c).unwrap();
+    lib.files[2] = c.clone();
+    let db = lib.master_db(&[], None, &[]);
+    let con = rb_open(&db);
+    rb_insert(&con, "djmdArtist", &[("ID", rusqlite::types::Value::Text("77".into())), ("Name", rusqlite::types::Value::Text("Ay".into()))]);
+    con.execute("UPDATE djmdContent SET ArtistID = '77', Title = 'Song' WHERE ID = '3'", []).unwrap();
+    drop(con);
+    lib.choose_rekordbox(&db);
+    lib.scan();
+    let names = || rb_query(&db, "SELECT a.Name, c.Title FROM djmdContent c LEFT JOIN djmdArtist a ON a.ID = c.ArtistID WHERE c.ID = '3'").remove(0);
+    let before = std::fs::read(&db).unwrap();
+    let prev = lib.job_json(&["names", "--dry-run"]);
+    assert_eq!(int(at(&prev, "would_rename_in_traktor")), 1, "{}", store::pyjson::dumps(&prev));
+    assert!(list(at(&prev, "examples")).iter().any(|x| str_of(x).contains("artist in Rekordbox “Ay” → “Ayū”")), "{}", store::pyjson::dumps(&prev));
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    let out = lib.job_json(&["names"]);
+    assert_eq!(int(at(&out, "renamed_in_traktor")), 1, "{}", store::pyjson::dumps(&out));
+    assert_eq!(names(), ["Ayū", "Song"]);
+    assert_eq!(tag(&c, "artist").as_deref(), Some("Ayū"));
+    assert_eq!(lib.rb_backups().len(), 1);
+    lib.job_json(&["names", "--undo"]);
+    assert_eq!(names(), ["Ay", "Song"]);
+    assert_eq!(tag(&c, "artist"), None);
+}

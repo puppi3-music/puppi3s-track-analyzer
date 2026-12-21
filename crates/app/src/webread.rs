@@ -189,12 +189,24 @@ pub fn restamp_status(_: &Ctx, _: &Query) -> J {
                 ("examples", Json::List(p.view_back.iter().take(3).cloned().map(Json::Str).collect())), ("view", view)]))
 }
 
-/// web.lexicon_missing().
+/// web.lexicon_missing(): the chosen DJ app's tracks Lexicon doesn't have yet (Traktor's collection, or Rekordbox's live
+/// master.db rows), both apps' own files left out as the scan does.
 pub fn lexicon_missing(_: &Ctx, _: &Query) -> J {
-    if tk::app()? != "traktor" || !lexicon_library().exists() {
+    if !lexicon_library().exists() {
         return Ok(obj(vec![("missing", Json::List(vec![])), ("count", Json::Int(0))]));
     }
+    let rb = tk::app()? == "rekordbox";
     let r = (|| -> Result<(Vec<String>, usize), Error> {
+        if rb {
+            let rows = rb_rows(&rbsync::find(None)?)?;
+            let skip = tk::left_out(None)?;
+            let mut files: Vec<String> = rb_live(&rows).into_values()
+                .filter(|p| !skip.iter().any(|d| library::collection::under(p, d, WIN))).collect();
+            library::collection::sort_paths(&mut files, WIN)?;
+            let known = lexicon_known(&lexicon_library())?;
+            let miss: Vec<String> = files.into_iter().filter(|f| !known.contains(&library::text::nfc(f))).collect();
+            return Ok((miss.iter().take(5).map(|m| library::pathpy::basename(m, WIN).to_string()).collect(), miss.len()));
+        }
         let mut rec: Vec<String> = library::find::recording_dirs(&tk::settings(), None,
             &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])?.into_iter().map(|d| sep_end(&d)).collect();
         rec.extend(rbsync::own()?.all().iter().map(|d| sep_end(d))); // Rekordbox's own files too, as the scan
@@ -797,9 +809,21 @@ pub fn mixes_report(c: &Ctx, _: &Query) -> J {
     library::mixtools::report(&dirs, Some(&db.to_string_lossy()), &moods, &mut cb).map_err(un)
 }
 
-/// traktor.recording_dirs(settings=("Browser.Dir.Recordings",)).
+/// Both DJ apps' mix recordings folders, whichever app is chosen, the chosen app's first (a dropped mix kept goes
+/// there): Traktor's (traktor.recording_dirs(settings=("Browser.Dir.Recordings",))) and Rekordbox's that are there (its
+/// settings' RecordSaveDirectory and the default, library::find::rekordbox_own_dirs).
 pub(super) fn recording_folders() -> Result<Vec<String>, Error> {
-    library::find::recording_dirs(&tk::settings(), None, &["Browser.Dir.Recordings".to_string()])
+    let traktors = library::find::recording_dirs(&tk::settings(), None, &["Browser.Dir.Recordings".to_string()])?;
+    let rekordboxs: Vec<String> = library::find::rekordbox_own_dirs().map(|o| o.recordings).unwrap_or_default()
+        .into_iter().filter(|d| Path::new(d).is_dir()).collect();
+    let (first, then) = if tk::app()? == "rekordbox" { (rekordboxs, traktors) } else { (traktors, rekordboxs) };
+    let mut out: Vec<String> = vec![];
+    for d in first.into_iter().chain(then) {
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    Ok(out)
 }
 
 /// Path(d).rglob("*")'s files, in its order (each folder's entries, then its subfolders', links followed).
@@ -1347,7 +1371,7 @@ fn rb_meta_of(rows: &[library::rekordbox::Row]) -> Result<HashMap<String, Json>,
                     Val::Text(t) => s(t.clone()),
                     _ => return bad_value(),
                 },
-                "added" => match v {
+                "added" | "last_played" => match v {
                     v if !v.truthy() => Json::Null,
                     Val::Text(t) => s(t.chars().take(10).collect::<String>()),
                     _ => return bad_value(), // a slice of a number: Python's TypeError
@@ -1762,9 +1786,9 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
         tk::put(r, "mix_camelot", mc);
         // the key check: your choice, while the DJ app's key is the one you made it over
         if let Some(k) = key_picks.get(&p).filter(|k| k.stands(rtext(r, "traktor_camelot").as_deref(), rb)) {
-            tk::put(r, "traktor_camelot", s(k.dj.clone())); // Rekordbox keeps its own; mix_camelot is the choice
+            tk::put(r, "traktor_camelot", s(k.dj.clone()));
             r.push(("key_pick".into(), s(k.key.clone())));
-            if k.waits(rb) {
+            if k.waits() {
                 r.push(("key_set".into(), Json::Bool(true)));
             }
         }
@@ -2297,6 +2321,11 @@ fn rb_status() -> Result<(Row, Option<String>), Error> {
     };
     let db = path.display().to_string();
     rb.push(("database".into(), s(&db)));
+    // as Traktor's version row: the Rekordbox last started and the one tested with
+    let v = library::find::rekordbox_version();
+    rb.push(("version".into(), obj(vec![("rekordbox", opt_s(v.map(rbsync::dotted))),
+        ("untested", if v.is_some_and(|v| v > rbsync::TESTED_REKORDBOX) { s("newer") } else { Json::Null }),
+        ("tested_rekordbox", s(rbsync::dotted(rbsync::TESTED_REKORDBOX)))])));
     rb.push(("tracks".into(), Json::Int(n as i64)));
     rb.push(("missing".into(), Json::Int(missing)));
     // counted as the Traktor side counts them; a failed count only hides the colour/cue steps' numbers
@@ -2594,7 +2623,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     st.push(("next_step".into(), super::webjobs::next_step(wrote)?));
     st.push(("traktor_backup".into(), backup));
     st.push(("undo_backup".into(), opt_s(undo_backup)));
-    st.push(("backups".into(), if app == "rekordbox" { Json::Null } else { super::tidy::row() }));
+    st.push(("backups".into(), super::tidy::row()));
     // stems' device (gpu.rs): the choice, the device line, the GPU plugin and the compiled models; null without the decoder
     #[cfg(feature = "ffmpeg")]
     st.push(("gpu".into(), super::gpu::status()));

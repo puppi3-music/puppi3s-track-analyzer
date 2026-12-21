@@ -319,13 +319,13 @@ function colourProfile(e) {
 // a tempo view into the DJ app, and back (a preview first): this tab's buttons and the palette
 const tempoLoad = bpm => writeDialog("tempo_load", { bpm });  // the DJ app only: Lexicon has its own button on the Setup tab
 const tempoNative = () => writeDialog("tempo_native", { lexicon: !!S.libs.lexicon_view });
-const tempoSwitch = bpm => writeDialog("tempo_switch", { bpm });  // Traktor only: from the view it has straight to another, one undo back
+const tempoSwitch = bpm => writeDialog("tempo_switch", { bpm });  // Traktor or Rekordbox: from the view it has straight to another, one undo back
 // What makes the DJ app hold `want` (a BPM; null: each track's own tempo) when L.loaded_view isn't it: the button's
-// action and words. Rekordbox goes back to normal first: it can't go straight from one view to another.
+// action and words. Traktor and Rekordbox go straight from one view to another; Lexicon goes back to normal first.
 function tempoMatch(want, L, dj, viewApp) {
   if (!want) return { act: "native", text: `Switch ${viewApp} back to normal…` };
   if (!L.loaded_view) return { act: "load", text: `Load ${want} BPM into ${dj}…` };
-  return viewApp === "Traktor" ? { act: "switch", text: `Switch Traktor to ${want} BPM…` } : { act: "native", text: `Switch ${viewApp} back to normal…` };
+  return viewApp === "Traktor" || viewApp === "Rekordbox" ? { act: "switch", text: `Switch ${viewApp} to ${want} BPM…` } : { act: "native", text: `Switch ${viewApp} back to normal…` };
 }
 const tempoMatchBtn = (want, cls = "") => { const m = tempoMatch(want, S.libs, DJ(), VIEWAPP());  // libNote's (cls "mini": its 12 px line) and the Tempo view tab's (data-tv-match: the handler below)
   return `<button${cls ? ` class="${cls}"` : ""} data-tv-match="${m.act}" data-bpm="${want || ""}" data-tip="Shows what changes first; nothing is written until you say so">${esc(m.text)}</button>`; };
@@ -381,7 +381,7 @@ async function pageTempo(main, bpmArg) {
       <div class="spacer"></div>${views.length > 1 ? `<select aria-label="Which tempo view" data-tip="Overview, Tracks and Hype show the one you pick too. To go back: View → This page shows → Own BPM" onchange="setLib(this.value)">${views.map(v => `<option value="${esc(v.id)}" ${v.bpm === bpm ? "selected" : ""}>${v.bpm} BPM</option>`).join("")}</select>` : ""}
       ${!SNAP && apps.length ? `<button id="tv-native">Switch ${esc(apps.join(" and "))} back to normal…</button>` : ""}
       ${SNAP ? "" : !S.libs.loaded_view ? `<button id="tv-load" data-tip="${DJ()}'s genres, colours and hype as heard at ${d.bpm} BPM (shows what changes first; switch back any time)">Load into ${DJ()}…</button>`
-        : +S.libs.loaded_view !== d.bpm && VIEWAPP() === "Traktor" ? tempoMatchBtn(d.bpm) : ""}</div>
+        : +S.libs.loaded_view !== d.bpm && ["Traktor", "Rekordbox"].includes(VIEWAPP()) ? tempoMatchBtn(d.bpm) : ""}</div>
     <div class="tiles">
       <div class="tile"><div class="v">${d.tracks}</div><div class="l">tracks compared</div></div>
       <div class="tile"><div class="v">${d.tempo_change.median_pct > 0 ? "+" : ""}${d.tempo_change.median_pct}%</div><div class="l">median tempo change (${d.tempo_change.min_pct > 0 ? "+" : ""}${d.tempo_change.min_pct}% … ${d.tempo_change.max_pct > 0 ? "+" : ""}${d.tempo_change.max_pct}%)</div></div>

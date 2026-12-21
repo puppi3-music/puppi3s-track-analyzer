@@ -137,5 +137,6 @@ test("the header's tempo button: load, switch straight from one view to another 
   assert.deepEqual(m(145, null), { act: "load", text: "Load 145 BPM into Traktor…" });
   assert.deepEqual(m(165, 145), { act: "switch", text: "Switch Traktor to 165 BPM…" });
   assert.deepEqual(m(null, 145), { act: "native", text: "Switch Traktor back to normal…" });
-  assert.deepEqual(m(165, 145, "Rekordbox"), { act: "native", text: "Switch Rekordbox back to normal…" });  // no straight switch there
+  assert.deepEqual(m(165, 145, "Rekordbox"), { act: "switch", text: "Switch Rekordbox to 165 BPM…" });  // straight, as Traktor
+  assert.deepEqual(m(165, 145, "Lexicon"), { act: "native", text: "Switch Lexicon back to normal…" });
 });

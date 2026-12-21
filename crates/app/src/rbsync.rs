@@ -15,7 +15,6 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 pub(super) const BACKUPS: &str = "rekordbox-backups";
-const KEEP_BACKUPS: usize = 10;
 const PLAYLIST: i64 = 0;
 const FOLDER: i64 = 1;
 const SMART: i64 = 4;
@@ -204,6 +203,7 @@ struct TrackNow {
     genre: String,
     colour: &'static str,
     comment: String,
+    key: String,
     cues: Vec<library::changes::Cue>,
 }
 
@@ -217,9 +217,73 @@ fn tracks_now(s: &Session, cues: bool) -> Result<Vec<TrackNow>, Error> {
             ch::Cue { loop_: out > ms, ms: ms as f64, len: if out > ms { (out - ms) as f64 } else { 0.0 }, name: String::new(),
                       hotcue: q.kind.and_then(|k| rbl::HOT_CUE_KINDS.iter().position(|x| *x == k)).map_or(-1, |i| i as i64) }
         }).collect();
-        Ok(TrackNow { id: c.id, path, genre: genre.unwrap_or_default(), cues, comment: comment.unwrap_or_default(),
+        let key = s.key_of(&c.id).map_err(werr)?.unwrap_or_default();
+        Ok(TrackNow { id: c.id, path, genre: genre.unwrap_or_default(), cues, comment: comment.unwrap_or_default(), key,
                       colour: ch::colour(colour.and_then(|c| c.parse().ok()).and_then(rb_to_our)) })
     }).collect()
+}
+
+/// GET /api/undo/preview's Rekordbox side: what putting `backup` (a backup folder) back changes in master.db, as the
+/// writes' previews show it: tracks (file, genre, colour, comment, cues) and playlists by their place in the tree. Both
+/// are read from copies in a temp folder, so neither the library nor the backup gets a journal file.
+pub(super) fn undo_changes(backup: &Path) -> Result<Stats, Error> {
+    let path = find(None)?;
+    let tmp = std::env::temp_dir().join(format!("djta-undo-preview-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+    let copy = |from: &Path, to: &str| -> Result<PathBuf, Error> {
+        let d = tmp.join(to);
+        std::fs::create_dir_all(&d)?;
+        let db = from.join(path.file_name().unwrap_or_default());
+        for name in std::iter::once(db.file_name().unwrap_or_default().to_string_lossy().into_owned()).chain(rw::SIDE_FILES.iter().map(|s| s.to_string())) {
+            if from.join(&name).is_file() {
+                std::fs::copy(from.join(&name), d.join(&name))?;
+            }
+        }
+        Ok(d.join(db.file_name().unwrap_or_default()))
+    };
+    let read = || -> Result<Stats, Error> {
+        let now = copy(path.parent().unwrap_or(Path::new(".")), "now")?;
+        let then = copy(backup, "then")?;
+        let clk = write_clock()?;
+        let look = |p: &Path| -> Result<(Vec<TrackNow>, HashMap<(String, &'static str), Vec<String>>), Error> {
+            let s = Session::open(p, clk.now, rw::Ids::Os).map_err(werr)?;
+            let lists = s.playlists().map_err(werr)?;
+            let names: HashMap<String, (String, Option<String>)> = lists.iter()
+                .map(|l| (l.id.clone(), (l.name.text().unwrap_or_default().to_string(), l.parent.clone()))).collect();
+            let place = |id: &str| {
+                let mut parts = vec![];
+                let mut at = Some(id.to_string());
+                while let Some((name, parent)) = at.as_deref().and_then(|i| names.get(i)) {
+                    parts.push(name.clone());
+                    at = parent.clone().filter(|p| p != "root" && parts.len() < 64);
+                }
+                parts.reverse();
+                parts.join(" / ")
+            };
+            let mut out = HashMap::new();
+            for l in lists.iter().filter(|l| l.attribute != 1) {
+                let kind = if l.attribute == 4 { "smartlist" } else { "playlist" };
+                let tracks = if kind == "playlist" { s.playlist_tracks(&l.id).map_err(werr)? } else { vec![] };
+                out.insert((place(&l.id), kind), tracks);
+            }
+            Ok((tracks_now(&s, true)?, out))
+        };
+        let (was, was_lists) = look(&now)?;
+        let (back, back_lists) = look(&then)?;
+        let mut keys: Vec<&(String, &'static str)> = was_lists.keys().chain(back_lists.keys()).collect();
+        keys.sort();
+        keys.dedup();
+        let lists = keys.into_iter().filter_map(|k| match (was_lists.get(k), back_lists.get(k)) {
+            (Some(a), Some(b)) if a == b => None,
+            (a, b) => Some(library::changes::list(&k.0, k.1, a.map(Vec::len), b.map(Vec::len))),
+        }).collect();
+        let mut out = vec![];
+        tk::put_changes(&mut out, tracks_changed(&was, &back), lists);
+        Ok(out)
+    };
+    let r = read();
+    let _ = std::fs::remove_dir_all(&tmp);
+    r
 }
 
 /// library::changes' rows for what a write changed in master.db.
@@ -229,7 +293,8 @@ fn tracks_changed(was: &[TrackNow], now: &[TrackNow]) -> Vec<Json> {
     now.iter().filter_map(|t| {
         let Some(o) = old.get(t.id.as_str()) else { return Some(ch::row(&t.path, vec![ch::change("track", "", "added")])) };
         let mut c = vec![];
-        for (field, from, to) in [("file", o.path.as_str(), t.path.as_str()), ("genre", &o.genre, &t.genre), ("colour", o.colour, t.colour)] {
+        for (field, from, to) in [("file", o.path.as_str(), t.path.as_str()), ("genre", &o.genre, &t.genre), ("colour", o.colour, t.colour),
+                                  ("key", &o.key, &t.key)] {
             if from != to {
                 c.push(ch::change(field, from, to));
             }
@@ -271,6 +336,22 @@ fn tempo_view_in(path: &Path) -> Result<Option<Json>, Error> {
     Ok(Some(st))
 }
 
+/// The Rekordbox version tested with (its writes checked in the app; rekordbox.md), as traktor::TESTED_TRAKTOR.
+pub(super) const TESTED_REKORDBOX: [u128; 3] = [7, 3, 0];
+
+/// "7.3.0".
+pub(super) fn dotted(v: [u128; 3]) -> String {
+    v.map(|x| x.to_string()).join(".")
+}
+
+/// A Rekordbox newer than the one tested with (find::rekordbox_version), noted on every write and preview as
+/// tk::untested_note does for Traktor.
+pub(super) fn untested_note() -> Option<String> {
+    let v = library::find::rekordbox_version()?;
+    (v > TESTED_REKORDBOX).then(|| format!("Note: Rekordbox {} isn't verified with the analyzer yet (tested up to {}). If \
+        anything looks wrong in Rekordbox, undo and report it.", dotted(v), dotted(TESTED_REKORDBOX)))
+}
+
 /// What may be written while a tempo view is loaded: the view itself, and set and crate playlists, as in Traktor (they
 /// hold tracks, not the view's values: switching back leaves them, and the view's own, "@145", are for playing it).
 const VIEW_WRITES: [&str; 6] = ["the tempo view", "switching back from the tempo view", "the set playlist", "removing the playlist",
@@ -288,11 +369,15 @@ fn write(db: Option<&str>, dry: bool, what: &str, stats: &mut Stats,
     check_closed(dry, what)?;
     tk::put(stats, "collection", Json::Str(path.display().to_string()));
     tk::put(stats, "dry_run", Json::Bool(dry));
+    if let Some(n) = untested_note() {
+        tk::put(stats, "untested", Json::Str(n.clone()));
+        host::log(&n);
+    }
     let clk = write_clock()?;
     if !dry {
         super::webhistory::settle("rekordbox");  // rw::backup deletes the oldest ones
     }
-    let saved = if dry { None } else { Some(rw::backup(&path, &host::home().join(BACKUPS), &clk.stamp, KEEP_BACKUPS).map_err(werr)?) };
+    let saved = if dry { None } else { { let (keep, needed) = super::tidy::rb_keep(); Some(rw::backup(&path, &host::home().join(BACKUPS), &clk.stamp, keep, &needed).map_err(werr)?) } };
     if let Some(b) = &saved {
         // what `undo_allowed` goes by
         if VIEW_WRITES[..2].contains(&what) {
@@ -706,8 +791,18 @@ pub(super) struct ViewRb {
 
 /// rekordbox.tempo_load(view, None, dry_run): (stats, remembered {path: {field: [yours, view]}}).
 pub(super) fn tempo_load(view: &HashMap<String, ViewRb>, dry: bool) -> Result<(Stats, Vec<(String, Json)>), Error> {
-    let mut stats: Stats = ["tracks_in_view", "genres_set", "colours_moved", "hype_set"].iter().map(|k| (k.to_string(), Json::Int(0))).collect();
+    let mut stats: Stats = LOAD_COUNTS.iter().map(|k| (k.to_string(), Json::Int(0))).collect();
     let (mut remembered, mut examples): (Vec<(String, Json)>, Vec<String>) = (vec![], vec![]);
+    write(None, dry, VIEW_WRITES[0], &mut stats, |s, st, _| load_in(s, st, view, &mut remembered, &mut examples))?;
+    stats.push(("examples".into(), strs(&examples)));
+    Ok((stats, remembered))
+}
+
+const LOAD_COUNTS: [&str; 4] = ["tracks_in_view", "genres_set", "colours_moved", "hype_set"];
+
+/// tempo_load's change in an open session: the view's values in, what they replaced remembered.
+fn load_in(s: &mut Session, st: &mut Stats, view: &HashMap<String, ViewRb>, remembered: &mut Vec<(String, Json)>,
+           examples: &mut Vec<String>) -> Result<bool, Error> {
     let show = |f: &str, x: &Option<String>| -> Result<String, Error> {
         if f == "ColorID" {
             let o = rb_to_our(rbl::color_id(&x.clone().map_or(Val::Null, Val::Text)).map_err(Error::Unsupported)?);
@@ -715,7 +810,7 @@ pub(super) fn tempo_load(view: &HashMap<String, ViewRb>, dry: bool) -> Result<(S
         }
         Ok(x.clone().filter(|x| !x.is_empty()).unwrap_or_else(|| "(empty)".into()))
     };
-    write(None, dry, VIEW_WRITES[0], &mut stats, |s, st, _| {
+    {
         let mut made = HashMap::new();
         let mut n = [0i64; 4];
         for (p, c) in by_path(s)? {
@@ -744,7 +839,7 @@ pub(super) fn tempo_load(view: &HashMap<String, ViewRb>, dry: bool) -> Result<(S
             let fields: Vec<(String, Option<String>)> = changed.iter().map(|(f, _, w)| (FIELDS[*f].to_string(), w.clone())).collect();
             set_fields(s, &c.id, &fields, &mut made)?;
             let ostr = |x: &Option<String>| x.clone().map_or(Json::Null, Json::Str);
-            tk::put(&mut remembered, &p, Json::Object(changed.iter()
+            tk::put(remembered, &p, Json::Object(changed.iter()
                 .map(|(f, a, b)| (FIELDS[*f].to_string(), Json::List(vec![ostr(a), ostr(b)]))).collect()));
             let has = |k: usize| changed.iter().any(|x| x.0 == k);
             n[1] += has(0) as i64;
@@ -756,13 +851,11 @@ pub(super) fn tempo_load(view: &HashMap<String, ViewRb>, dry: bool) -> Result<(S
                 examples.push(format!("{}: {}", name_of(&p), parts.join("; ")));
             }
         }
-        for (k, v) in ["tracks_in_view", "genres_set", "colours_moved", "hype_set"].iter().zip(n) {
+        for (k, v) in LOAD_COUNTS.iter().zip(n) {
             tk::put(st, k, Json::Int(v));
         }
         Ok(!remembered.is_empty())
-    })?;
-    stats.push(("examples".into(), strs(&examples)));
-    Ok((stats, remembered))
+    }
 }
 
 /// One track's remembered changes: (field, yours, the view's).
@@ -771,14 +864,43 @@ pub(super) type Remembered = Vec<(String, Option<String>, Option<String>)>;
 /// rekordbox.tempo_unload(tracks, None, dry_run): what tempo_load remembered put back; a field changed in Rekordbox
 /// while the view was loaded is kept.
 pub(super) fn tempo_unload(tracks: &HashMap<String, Remembered>, dry: bool) -> Result<Stats, Error> {
+    check_fields(tracks)?;
+    let mut stats: Stats = vec![("restored".into(), Json::Int(0)), ("kept_your_changes".into(), Json::Int(0))];
+    let mut kept: Vec<String> = vec![];
+    write(None, dry, VIEW_WRITES[1], &mut stats, |s, st, _| unload_in(s, st, tracks, &mut kept))?;
+    stats.push(("kept".into(), strs(&kept)));
+    Ok(stats)
+}
+
+fn check_fields(tracks: &HashMap<String, Remembered>) -> Result<(), Error> {
     for t in tracks.values() {
         for (f, _, _) in t {
             field_at(f)?; // Python would setattr any other name
         }
     }
-    let mut stats: Stats = vec![("restored".into(), Json::Int(0)), ("kept_your_changes".into(), Json::Int(0))];
-    let mut kept: Vec<String> = vec![];
-    write(None, dry, VIEW_WRITES[1], &mut stats, |s, st, _| {
+    Ok(())
+}
+
+/// `tempo load --switch` / `--previous` in Rekordbox: back to normal (`tracks`, what the loaded view remembered) and
+/// `view` in, in one write as Traktor's switch: one backup, and the preview is the real change.
+pub(super) fn tempo_switch(tracks: &HashMap<String, Remembered>, view: &HashMap<String, ViewRb>, dry: bool)
+                           -> Result<(Stats, Vec<(String, Json)>), Error> {
+    check_fields(tracks)?;
+    let mut stats: Stats = LOAD_COUNTS.iter().chain(&["restored", "kept_your_changes"]).map(|k| (k.to_string(), Json::Int(0))).collect();
+    let (mut remembered, mut examples, mut kept): (Vec<(String, Json)>, Vec<String>, Vec<String>) = (vec![], vec![], vec![]);
+    write(None, dry, VIEW_WRITES[0], &mut stats, |s, st, _| {
+        let back = unload_in(s, st, tracks, &mut kept)?;
+        let put = load_in(s, st, view, &mut remembered, &mut examples)?;
+        Ok(back || put)
+    })?;
+    stats.push(("examples".into(), strs(&examples)));
+    stats.push(("kept".into(), strs(&kept)));
+    Ok((stats, remembered))
+}
+
+/// tempo_unload's change in an open session: what the view remembered put back where it still holds the view's value.
+fn unload_in(s: &mut Session, st: &mut Stats, tracks: &HashMap<String, Remembered>, kept: &mut Vec<String>) -> Result<bool, Error> {
+    {
         let mut made = HashMap::new();
         let (mut restored, mut keep) = (0i64, 0i64);
         for (p, c) in by_path(s)? {
@@ -806,19 +928,94 @@ pub(super) fn tempo_unload(tracks: &HashMap<String, Remembered>, dry: bool) -> R
         tk::put(st, "restored", Json::Int(restored));
         tk::put(st, "kept_your_changes", Json::Int(keep));
         Ok(restored > 0)
+    }
+}
+
+/// The sync step `keys` in Rekordbox, as library::write::set_keys in Traktor: each (path, the key it was chosen over, the
+/// key chosen; Camelot) where the track still has the key it was chosen over, into KeyID under Rekordbox's own name
+/// for it (rekordbox::classic_name; its djmdKey row, added when there's none). The pass: changed, already the chosen
+/// key, another key (left alone, with the one it has).
+pub(super) fn set_keys(changes: &[(String, String, String)], dry: bool) -> Result<(Stats, library::write::KeyPass), Error> {
+    let mut stats: Stats = vec![("keys_changed".into(), Json::Int(0))];
+    let mut pass = library::write::KeyPass::default();
+    let by: HashMap<String, &(String, String, String)> = changes.iter().map(|c| (norm(&c.0), c)).collect();
+    write(None, dry, "the keys", &mut stats, |s, st, _| {
+        let mut made: HashMap<String, String> = HashMap::new();
+        for (p, c) in by_path(s)? {
+            let Some((path, from, to)) = by.get(&p).copied() else { continue };
+            let now = s.key_of(&c.id).map_err(werr)?.and_then(|k| rbl::key_camelot(Some(&k)));
+            if now.as_deref() == Some(to.as_str()) {
+                pass.already.push(path.clone());
+                continue;
+            }
+            if now.as_deref() != Some(from.as_str()) {
+                pass.other.push((path.clone(), now));
+                continue;
+            }
+            let name = rbl::classic_name(to).ok_or_else(|| Error::Py(format!("ValueError: {to} isn't a key")))?;
+            let id = match made.get(&name) {
+                Some(id) => id.clone(),
+                None => {
+                    let id = s.key_row(&name).map_err(werr)?;
+                    made.insert(name, id.clone());
+                    id
+                }
+            };
+            s.set_content(&c.id, "KeyID", &Val::Text(id)).map_err(werr)?;
+            pass.changed.push(path.clone());
+        }
+        tk::put(st, "keys_changed", Json::Int(pass.changed.len() as i64));
+        Ok(!pass.changed.is_empty())
     })?;
-    stats.push(("kept".into(), strs(&kept)));
-    Ok(stats)
+    Ok((stats, pass))
+}
+
+/// `names` in Rekordbox, as names_stamp's renames in Traktor: each track's artist or title set to the file's corrected
+/// name where Rekordbox still shows the one it had (`from`); one write, backup and undo as every write. The renames done.
+pub(super) fn set_names(set: &[library::names::Rename], dry: bool, stats: &mut Stats) -> Result<usize, Error> {
+    let by: HashMap<String, Vec<&library::names::Rename>> = set.iter().fold(HashMap::new(), |mut m, r| {
+        m.entry(norm(&r.path)).or_insert_with(Vec::new).push(r);
+        m
+    });
+    let mut done = 0;
+    let mut st: Stats = vec![];
+    write(None, dry, "the names", &mut st, |s, _, _| {
+        for (p, c) in by_path(s)? {
+            let Some(rs) = by.get(&p) else { continue };
+            let (artist, title) = s.names_of(&c.id).map_err(werr)?;
+            for r in rs {
+                let now = if r.field == "artist" { &artist } else { &title };
+                if library::text::nfc(now.as_deref().unwrap_or("").trim()) != library::text::nfc(r.from.trim()) {
+                    continue; // changed in Rekordbox since: left alone
+                }
+                if r.field == "artist" {
+                    let id = if r.to.is_empty() { Val::Null } else { Val::Text(s.artist_row(&r.to).map_err(werr)?) };
+                    s.set_content(&c.id, "ArtistID", &id).map_err(werr)?;
+                } else {
+                    s.set_content(&c.id, "Title", &Val::Text(r.to.clone())).map_err(werr)?;
+                }
+                done += 1;
+            }
+        }
+        Ok(done > 0)
+    })?;
+    for (k, v) in st.into_iter().filter(|(k, _)| k == "backup" || k == "untested") {
+        tk::put(stats, &k, v);
+    }
+    tk::put(stats, "renamed_in_traktor", Json::Int(done as i64));
+    Ok(done)
 }
 
 /// rekordbox.set_track(path, colour, genre, hype, None, dry_run): one track's colour (our 1-7), genre (Some("")
-/// clears it) and the Hype in Comment only where Comment already has one; None leaves a field as it is.
-pub(super) fn set_track(path: &str, colour: Option<i64>, genre: Option<String>, hype: Option<i64>, dry: bool) -> Result<Stats, Error> {
+/// clears it), key (Camelot, into KeyID under Rekordbox's own name, as the hand edit does in Traktor) and the Hype in
+/// Comment only where Comment already has one; None leaves a field as it is.
+pub(super) fn set_track(path: &str, colour: Option<i64>, genre: Option<String>, key: Option<&str>, hype: Option<i64>, dry: bool)
+                        -> Result<Stats, Error> {
     // a tempo view loaded: `write` refuses
     let mut stats: Stats = vec![("changed_fields".into(), Json::List(vec![]))];
-    let key = norm(path);
+    let at = norm(path);
     write(None, dry, "this edit", &mut stats, |s, st, _| {
-        let Some((_, c)) = by_path(s)?.into_iter().find(|(p, _)| *p == key) else {
+        let Some((_, c)) = by_path(s)?.into_iter().find(|(p, _)| *p == at) else {
             // not an error: the edit still lands in the analyzer (and the backup is dropped)
             tk::put(st, "not_in_collection", Json::Bool(true));
             return Ok(false);
@@ -843,9 +1040,18 @@ pub(super) fn set_track(path: &str, colour: Option<i64>, genre: Option<String>, 
             .map(|(f, w)| (FIELDS[f].to_string(), w)).collect();
         set_fields(s, &c.id, &changed, &mut HashMap::new())?;
         let mut names: Vec<String> = changed.iter().map(|x| x.0.clone()).collect();
+        if let Some(k) = key {
+            let name = rbl::classic_name(k).ok_or_else(|| Error::Py(format!("ValueError: {k} isn't a key")))?;
+            // the same key in another notation ("4A", "9m" for Fm) is left as it is
+            if rbl::key_camelot(s.key_of(&c.id).map_err(werr)?.as_deref()) != rbl::key_camelot(Some(&name)) {
+                let id = s.key_row(&name).map_err(werr)?;
+                s.set_content(&c.id, "KeyID", &Val::Text(id)).map_err(werr)?;
+                names.push("Key".into());
+            }
+        }
         names.sort();
         tk::put(st, "changed_fields", strs(&names));
-        Ok(!changed.is_empty())
+        Ok(!names.is_empty())
     })?;
     Ok(stats)
 }
@@ -1130,7 +1336,7 @@ fn write_grids(tk: &[(String, Rc<TkTrack>)], db: Option<&str>, dry: bool) -> Res
     let mut stats: Stats = vec![("tracks".into(), Json::Int(0)), ("not_analysed".into(), Json::List(vec![])),
                                 ("changes".into(), Json::List(vec![]))];
     let mut files: Vec<(PathBuf, Vec<u8>)> = vec![];
-    let (mut not_analysed, mut changes, mut n) = (vec![], vec![], 0);
+    let (mut not_analysed, mut changes, mut skipped, mut n) = (vec![], vec![], vec![], 0);
     let dir = find(db)?.parent().map(Path::to_path_buf).unwrap_or_default();
     write(db, dry, "the beat grids", &mut stats, |s, st, _| {
         let have: HashMap<String, rbl::Grid> = s.grids(true, norm).map_err(werr)?.into_iter().collect();
@@ -1142,6 +1348,10 @@ fn write_grids(tk: &[(String, Rc<TkTrack>)], db: Option<&str>, dry: bool) -> Res
                 let dd = (gm - t.grid_ms).rem_euclid(bar);
                 let same = (d.bpm - t.bpm).abs() <= 0.005 && dd.min(bar - dd) < 1.0;
                 if same && got.as_ref().is_none_or(|g| tempos(&g.1) <= 1) {
+                    continue;
+                }
+                if library::cues::one_frame_apart(p, gm, t.grid_ms, t.bpm) {
+                    skipped.push(library::cues::one_frame_note(&name_of(p), "Traktor"));
                     continue;
                 }
             }
@@ -1160,6 +1370,7 @@ fn write_grids(tk: &[(String, Rc<TkTrack>)], db: Option<&str>, dry: bool) -> Res
         }
         tk::put(st, "tracks", int(n));
         tk::put(st, "not_analysed", strs(&not_analysed));
+        tk::put(st, "skipped", strs(&skipped));
         Ok(!files.is_empty())
     })?;
     if !not_analysed.is_empty() {
@@ -1815,11 +2026,24 @@ fn stems_step(dry: bool) -> Result<Stats, Error> {
     let rd = read_tracks(None)?;
     let present: HashSet<String> = rd.live.iter().map(|(_, p)| library::text::nfc(p)).collect();
     let todo: Vec<&super::DjTool> = files.iter().filter(|f| !present.contains(&library::text::nfc(&f.path))).collect();
-    if todo.is_empty() {
-        return tk::exit(format!("every DJ-tools stem is in Rekordbox already ({})", files.len()));
+    // stems Rekordbox has analysed since they went in, whose grid isn't their track's (as Traktor's are, locked)
+    let path = find(None)?;
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let have: HashMap<String, rbl::Grid> = rbl::grids(&path, false, norm)
+        .map_err(|e| Error::Py(format!("ValueError: Couldn't read Rekordbox's grids: {e}")))?.into_iter().collect();
+    let regrid: Vec<&super::DjTool> = files.iter()
+        .filter(|f| present.contains(&library::text::nfc(&f.path)) && stem_grid(&have, f).is_some()).collect();
+    if todo.is_empty() && regrid.is_empty() {
+        return tk::exit(format!("every DJ-tools stem is in Rekordbox already ({}), with its track's beat grid where Rekordbox has \
+            analysed it", files.len()));
     }
-    let mut stats: Stats = vec![("added".into(), int(0))];
+    let mut stats: Stats = vec![("added".into(), int(0)), ("gridded".into(), int(0))];
+    let mut anlz: Vec<(PathBuf, Vec<u8>)> = vec![];
     write(None, dry, "adding stems", &mut stats, |s, st, date| {
+        let gridded = stem_grids(s, &dir, &regrid, &mut anlz, st)?;
+        if todo.is_empty() {
+            return Ok(gridded > 0);
+        }
         let rows: HashMap<String, String> = by_path(s)?.into_iter().map(|(p, c)| (p, c.id)).collect();
         let (mut added, mut not_added, mut bare): (Vec<String>, Vec<String>, Vec<String>) = (vec![], vec![], vec![]);
         let mut ids = vec![];
@@ -1858,7 +2082,7 @@ fn stems_step(dry: bool) -> Result<Stats, Error> {
         }
         tk::put(st, "added", int(added.len()));
         if ids.is_empty() {
-            return Ok(false);
+            return Ok(gridded > 0);
         }
         let (pl, made) = match s.playlists().map_err(werr)?.into_iter()
             .find(|p| pl_name(p) == Some(super::STEMS_LIST) && p.attribute == PLAYLIST && p.parent.as_deref() == Some("root")) {
@@ -1874,8 +2098,8 @@ fn stems_step(dry: bool) -> Result<Stats, Error> {
         let was = (!made).then_some(had.len());
         tk::put_changes(st, vec![], vec![library::changes::list(super::STEMS_LIST, "playlist", was, Some(n as usize))]);
         let mut note = format!("Each stem gets its track's BPM and key from Rekordbox and goes in the playlist \"{}\". Rekordbox \
-            makes their beat grids when it analyses them: an acapella's or a drum stem's grid can come out wrong, so check \
-            those and set the grid by hand where it's off.", super::STEMS_LIST);
+            makes no beat grid until it analyses them: once it has, the next sync gives each one its track's grid, as Traktor's \
+            are locked to it.", super::STEMS_LIST);
         if !bare.is_empty() {
             note += &format!(" {} without a BPM to copy (the track isn't in Rekordbox, or not analysed there): {}.", bare.len(),
                              bare.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
@@ -1883,7 +2107,57 @@ fn stems_step(dry: bool) -> Result<Stats, Error> {
         tk::put(st, "note", Json::Str(note));
         Ok(true)
     })?;
+    if !dry {
+        save_anlz(&stats, &anlz)?;
+    }
     Ok(stats)
+}
+
+/// Where a DJ-tools stem's beat 1 goes (ms, our time) and its BPM: its track's Rekordbox grid moved by the stem's
+/// `shift_ms` (`library::tracks::copied`, which gives Traktor's stems theirs), a whole bar on when that's before the
+/// start. None: the stem or its track has no grid in Rekordbox yet, or the stem's is the track's already.
+fn stem_grid(have: &HashMap<String, rbl::Grid>, f: &super::DjTool) -> Option<(f64, f64)> {
+    let src = have.get(&norm(&f.source)).filter(|g| g.bpm > 0.0)?;
+    let stem = have.get(&norm(&f.path))?;
+    let (gm, at) = (src.grid_ms?, stem.grid_ms?);
+    let bar = 4.0 * 60000.0 / src.bpm;
+    let mut want = gm + f.shift_ms;
+    if want < 0.0 {
+        want += (-want / bar).ceil() * bar;
+    }
+    let dd = (at - want).rem_euclid(bar);
+    ((stem.bpm - src.bpm).abs() > 0.005 || dd.min(bar - dd) >= 1.0).then_some((want, src.bpm))
+}
+
+/// The Stems step's grid pass in a write session: each stem in `regrid` gets its track's steady grid (its ANLZ files
+/// queued in `files`) and BPM. A track whose Rekordbox grid has tempo changes is skipped, named in `stems_skipped`.
+fn stem_grids(s: &mut Session, dir: &Path, regrid: &[&super::DjTool], files: &mut Vec<(PathBuf, Vec<u8>)>, st: &mut Stats) -> Result<usize, Error> {
+    if regrid.is_empty() {
+        return Ok(0);
+    }
+    let have: HashMap<String, rbl::Grid> = s.grids(false, norm).map_err(werr)?.into_iter().collect();
+    let (mut changes, mut skipped) = (vec![], vec![]);
+    for f in regrid {
+        let Some((want, bpm)) = stem_grid(&have, f) else { continue };
+        let (src, stem) = (&have[&norm(&f.source)], &have[&norm(&f.path)]);
+        if anlz_grid(s, dir, &src.content_id)?.0.is_some_and(|g| tempos(&g.1) > 1) {
+            skipped.push(format!("{}: its track's Rekordbox grid has tempo changes; set the stem's grid by hand", name_of(&f.path)));
+            continue;
+        }
+        let (got, length) = anlz_grid(s, dir, &stem.content_id)?;
+        let Some((dat, _)) = got else { continue };
+        set_grid(&dat, (want - stem.shift_ms) / 1000.0, bpm, length, files)?;
+        s.set_content(&stem.content_id, "BPM", &Val::Int(pround(bpm * 100.0)?)).map_err(werr)?;
+        changes.push(format!("{}: its track's beat grid", name_of(&f.path)));
+    }
+    tk::put(st, "gridded", int(changes.len()));
+    if !skipped.is_empty() {
+        tk::put(st, "stems_skipped", strs(&skipped));
+    }
+    if !changes.is_empty() {
+        tk::put(st, "changes", strs(&changes));
+    }
+    Ok(changes.len())
 }
 
 /// cues._apply_rekordbox(db, dry_run, restore, other) with its todo made (todo_plans): plan_for, the preview's
@@ -2189,7 +2463,7 @@ pub(super) fn sync(ns: &Namespace, nml: Option<&str>, dry: bool, steps: &[String
         "genres" => genres_step(dry),
         "genre_picks" => super::genre_picks_step(dry, |a| sync_lib(dry, &SyncOpts { update_genres: true, make_smartlists: true, colors: false,
                                                                                overwrite: false, min_conf: 0.0, analysed: Some(a) })),
-        "keys" => tk::exit("nothing to write: Rekordbox gets no keys, the ones you chose are used here"),
+        "keys" => super::keypicks::step(None, dry),
         "hype" => {
             let h: HashMap<String, i64> = db().and_then(|mut c| hype_compute(&mut c))?.into_iter().collect();
             write_hype(&h, dry, false, false)
@@ -2300,8 +2574,13 @@ fn copy_grids(dry: bool, tkg: &Result<Vec<(String, Rc<TkTrack>)>, String>) -> Re
     let out = write_grids(tkg, None, dry)?;
     if !out.iter().any(|(k, v)| k == "changed" && v.truthy()) {
         let n = match out.iter().find(|(k, _)| k == "not_analysed") { Some((_, Json::List(l))) => l.len(), _ => 0 };
-        return tk::exit(format!("every analysed track already has Traktor's grid{}",
-                                if n > 0 { format!("; {n} not analysed in Rekordbox yet") } else { String::new() }));
+        let skipped: Vec<String> = match out.iter().find(|(k, _)| k == "skipped") {
+            Some((_, Json::List(l))) => l.iter().filter_map(|x| if let Json::Str(s) = x { Some(s.clone()) } else { None }).collect(),
+            _ => vec![],
+        };
+        return tk::exit(format!("every analysed track already has Traktor's grid{}{}",
+                                if n > 0 { format!("; {n} not analysed in Rekordbox yet") } else { String::new() },
+                                super::left_alone(&skipped)));
     }
     Ok(out)
 }

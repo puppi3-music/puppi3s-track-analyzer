@@ -208,7 +208,8 @@ top-level name declared twice.
   writer is covered without doing anything. Rekordbox: `rbsync::write` compares master.db inside the session (grids
   live in ANLZ files, so they still come as `changes`, in words). `tag`, `untag` and `names` list their files
   themselves. The terminal's JSON leaves the rows out (`for_terminal`): only a job (`DJTA_JOB`) prints them.
-  `/api/undo/preview` compares Traktor's collection with the backup an undo would restore (nothing for Rekordbox).
+  `/api/undo/preview` compares Traktor's collection with the backup an undo would restore; for Rekordbox, master.db with the
+  backup folder's, both copied to a temp folder first (`rbsync::undo_changes`: tracks and playlists).
 - The tray counts only what a write would write: `cues_wait` (webread.rs) is "done" for approved cues Traktor has
   already, else why they can't be written (shown as a chip); `names_wait` is a file that isn't there. A preview from the
   tray that finds nothing anyway takes that kind out of the count (`TRAY_NONE`) until what it counted changes.

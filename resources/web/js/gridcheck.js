@@ -387,7 +387,7 @@ function editBar(t) {
   const msg = S.editMsg?.path === t.path ? S.editMsg : null;
   if (!editing(t)) return msg ? `<div class="filters small" id="ed-bar">${msg.undo ? `<button type="button" id="ed-undo">Undo</button>` : ""}<span class="muted" id="ed-msg">${esc(msg.text)}</span></div>` : "";
   return `<div class="filters" id="ed-bar"><button type="button" class="primary" id="ed-save" disabled>Save</button><button type="button" id="ed-cancel">Cancel</button><span class="small muted" id="ed-msg"></span></div>
-    <div class="note">${DJ() === "Rekordbox" ? "Colour and genre are written into Rekordbox as well (the key stays in the analyzer; quit Rekordbox first;" : "Colour, key and genre are written into Traktor as well (quit Traktor first;"} a backup is made, and Undo puts it back).
+    <div class="note">${`Colour, key and genre are written into ${DJ()} as well (quit ${DJ()} first;`} a backup is made, and Undo puts it back).
       A colour you set is kept always and teaches the colour model; a genre you set is held. Genre, hype and BPM stay yours when the
       analysis runs again (↺ goes back to it). BPM changes only what the analyzer uses: ${DJ()}'s BPM goes with its beat grid.</div>`;
 }

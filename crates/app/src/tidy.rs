@@ -99,10 +99,63 @@ fn status(path: &Path, keep: Keep) -> Vec<(&'static str, Json)> {
          ("spare", Json::Int(old.len() as i64)), ("spare_bytes", bytes(&old)), ("from", at(old.first())), ("to", at(old.last()))]
 }
 
-/// Setup's row; null without a collection of Traktor's.
+/// Setup's row, of the chosen app's backups; null without its library.
 pub(super) fn row() -> Json {
-    let read = || -> Result<Json, Error> { Ok(obj(status(&tk::find_collection(None)?, Keep::saved()?))) };
+    let read = || -> Result<Json, Error> {
+        if tk::app()? == "rekordbox" {
+            return Ok(obj(rb_status(&super::rbsync::find(None)?, Keep::saved()?)));
+        }
+        Ok(obj(status(&tk::find_collection(None)?, Keep::saved()?)))
+    };
     read().unwrap_or(Json::Null)
+}
+
+// ---- Rekordbox's backups (data/rekordbox-backups/, a folder each): the same choice ----------------------------------
+
+/// What a Rekordbox write keeps of its kind: the choice (not asked yet: 10, as Rekordbox's always were; "all": None), and
+/// never the backups the last sync's and copy's undo go by.
+pub(super) fn rb_keep() -> (Option<usize>, Vec<PathBuf>) {
+    let keep = match Keep::saved() {
+        Ok(Keep::All) => None,
+        Ok(Keep::Newest(n)) => Some(n),
+        _ => Some(CHOICES[0]),
+    };
+    (keep, needed())
+}
+
+fn rb_dir() -> PathBuf {
+    host::home().join(super::rbsync::BACKUPS)
+}
+
+/// A backup folder's files, in bytes.
+fn dir_size(d: &Path) -> i64 {
+    std::fs::read_dir(d).map(|r| r.flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len() as i64).sum())
+        .unwrap_or(0)
+}
+
+/// A backup folder's stamp (its name without "-2" or ".restored").
+fn stamp_of(b: &Path) -> String {
+    b.file_name().map(|n| n.to_string_lossy().chars().take(15).collect()).unwrap_or_default()
+}
+
+fn rb_spare(db: &Path, keep: Keep) -> Vec<PathBuf> {
+    match keep {
+        Keep::Newest(n) => library::rbwrite::spare(db, &rb_dir(), n, &needed()).unwrap_or_default(),
+        _ => vec![],
+    }
+}
+
+/// `status` for Rekordbox's master.db.
+fn rb_status(db: &Path, keep: Keep) -> Vec<(&'static str, Json)> {
+    let (live, done) = library::rbwrite::own_backups(db, &rb_dir()).unwrap_or_default();
+    let all: Vec<PathBuf> = live.into_iter().chain(done).collect();
+    let mut old = rb_spare(db, if keep == Keep::NotAsked { Keep::Newest(CHOICES[0]) } else { keep });
+    old.sort_by_key(|b| stamp_of(b));
+    let size = |l: &[PathBuf]| Json::Int(l.iter().map(|b| dir_size(b)).sum());
+    let at = |b: Option<&PathBuf>| b.map_or(Json::Null, |b| s(stamp_of(b)));
+    vec![("keep", keep.json()), ("choices", Json::List(CHOICES.iter().map(|n| Json::Int(*n as i64)).collect())),
+         ("count", Json::Int(all.len() as i64)), ("bytes", size(&all)), ("folder", s(rb_dir().display().to_string())),
+         ("spare", Json::Int(old.len() as i64)), ("spare_bytes", size(&old)), ("from", at(old.first())), ("to", at(old.last()))]
 }
 
 /// POST /api/traktor/backups: {keep: 10 | 20 | 50 | "all", dry_run?}: what that would delete, or the choice saved and the
@@ -110,6 +163,27 @@ pub(super) fn row() -> Json {
 pub fn set_keep(_: &Ctx, b: &[(String, Json)]) -> Result<Json, Error> {
     let field = |k: &str| b.iter().find(|(n, _)| n == k).map(|(_, v)| v);
     let Some(keep) = field("keep").and_then(Keep::read) else { return webwrite::value_err("Keep how many backups? 10, 20, 50 or all.") };
+    if tk::app()? == "rekordbox" {
+        let db = super::rbsync::find(None)?;
+        let mut out = rb_status(&db, keep);
+        if field("dry_run").is_some_and(Json::truthy) {
+            return Ok(obj(out));
+        }
+        webjobs::refuse_busy("Wait for it to finish first.")?;
+        let _l = webread::lib_lock();
+        store::settings::save(&tk::settings(), SETTING, Some(keep.json())).map_err(|e| Error::Unsupported(format!("{e:?}")))?;
+        webhistory::settle("rekordbox");
+        let gone = rb_spare(&db, keep).iter().filter(|b| match std::fs::remove_dir_all(b) {
+            Ok(()) => true,
+            Err(e) => {
+                host::log(&format!("Couldn't delete the old backup {}: {e}", b.display()));
+                false
+            }
+        }).count();
+        out = rb_status(&db, keep);
+        out.push(("deleted", Json::Int(gone as i64)));
+        return Ok(obj(out));
+    }
     let path = tk::find_collection(None)?;
     let mut out = status(&path, keep);
     if field("dry_run").is_some_and(Json::truthy) {

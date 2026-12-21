@@ -589,6 +589,8 @@ pub enum T {
     Playlist,
     Song,
     Cue,
+    Key,
+    Artist,
 }
 
 impl T {
@@ -599,6 +601,8 @@ impl T {
             T::Playlist => "djmdPlaylist",
             T::Song => "djmdSongPlaylist",
             T::Cue => "djmdCue",
+            T::Key => "djmdKey",
+            T::Artist => "djmdArtist",
         }
     }
 }
@@ -648,7 +652,7 @@ const CONTENT_COLS: [&str; 78] = ["ID", "FolderPath", "FileNameL", "FileNameS", 
 /// pyrekordbox's FileType names (an IntEnum, looked up by the suffix in capitals).
 const FILE_TYPES: [(&str, i64); 11] = [("INVALID", 0), ("MP3", 1), ("MP4", 3), ("M4A", 4), ("AAC", 4), ("FLAC", 5),
     ("ALAC", 6), ("WAV", 11), ("AIFF", 12), ("AIF", 12), ("VIDEO", 16)];
-const CONTENT_SET: [&str; 7] = ["ColorID", "Commnt", "BPM", "KeyID", "FolderPath", "OrgFolderPath", "FileNameL"];
+const CONTENT_SET: [&str; 9] = ["ColorID", "Commnt", "BPM", "KeyID", "FolderPath", "OrgFolderPath", "FileNameL", "Title", "ArtistID"];
 
 /// str(Path(p)) with pyrekordbox's to_posix_path around it: forward slashes, empty and "." parts dropped, a
 /// trailing slash dropped, exactly two leading slashes kept (PurePosixPath's rules; Windows' drive rules aren't
@@ -1000,6 +1004,66 @@ impl Session {
                        rusqlite::params_from_iter(vals)).map_err(sq)?;
         self.step(vec![(T::Cue, id)]);
         Ok(())
+    }
+
+    /// A track's key as Rekordbox shows it (its djmdKey row's ScaleName; None without one, or one marked deleted).
+    pub fn key_of(&self, content: &str) -> WRes<Option<String>> {
+        let v: Option<Val> = self.c.query_row("SELECT k.ScaleName FROM djmdContent c JOIN djmdKey k ON k.ID = c.KeyID \
+                                               WHERE c.ID = ?1 AND coalesce(k.rb_local_deleted, 0) = 0 ORDER BY k.rowid LIMIT 1",
+                                              [content], |r| Ok(Val::from_sql(r.get_ref(0)?))).optional().map_err(sq)?;
+        Ok(v.and_then(|v| v.text().map(str::to_string)))
+    }
+
+    /// The djmdKey row for the key `name` means (not one marked deleted), in whatever notation it is there; added under
+    /// `name` when there's none: its ID.
+    pub fn key_row(&mut self, name: &str) -> WRes<String> {
+        // a row that means the same key in any notation ("8A", "1m", "Am"), the one most tracks have first: a library keeps
+        // its own spelling (one in Open Key gets no "Am" beside its "1m")
+        let want = crate::rekordbox::key_camelot(Some(name));
+        let rows: Vec<(Val, Val)> = {
+            let mut st = self.c.prepare("SELECT k.ID, k.ScaleName FROM djmdKey k WHERE coalesce(k.rb_local_deleted, 0) = 0 \
+                                         ORDER BY (SELECT count(*) FROM djmdContent c WHERE c.KeyID = k.ID AND \
+                                         coalesce(c.rb_local_deleted, 0) = 0) DESC, k.rowid").map_err(sq)?;
+            let it = st.query_map([], |r| Ok((Val::from_sql(r.get_ref(0)?), Val::from_sql(r.get_ref(1)?)))).map_err(sq)?;
+            it.collect::<Result<_, _>>().map_err(sq)?
+        };
+        if let Some((v, _)) = rows.iter().find(|(_, n)| want.is_some() && crate::rekordbox::key_camelot(n.text()) == want) {
+            return text_id(v, "a key ID");
+        }
+        let id = self.unused_id(T::Key)?;
+        let uuid = self.ids.uuid4();
+        let seq: i64 = self.c.query_row("SELECT coalesce(max(Seq), 0) + 1 FROM djmdKey", [], |r| r.get(0)).map_err(sq)?;
+        self.c.execute("INSERT INTO djmdKey (ID, ScaleName, Seq, UUID, rb_data_status, rb_local_data_status, rb_local_deleted, \
+                        rb_local_synced, usn, rb_local_usn, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 0, 0, 0, 0, NULL, \
+                        NULL, ?5, ?5)", params![id, name, seq, uuid, self.stamp]).map_err(sq)?;
+        self.step(vec![(T::Key, id.clone())]);
+        Ok(id)
+    }
+
+    /// A track's (artist, title) as Rekordbox shows them: its djmdArtist row's Name (not one marked deleted) and Title.
+    pub fn names_of(&self, content: &str) -> WRes<(Option<String>, Option<String>)> {
+        let (a, t): (Val, Val) = self.c.query_row("SELECT (SELECT a.Name FROM djmdArtist a WHERE a.ID = c.ArtistID AND \
+                                                   coalesce(a.rb_local_deleted, 0) = 0 ORDER BY a.rowid LIMIT 1), c.Title \
+                                                   FROM djmdContent c WHERE c.ID = ?1", [content],
+                                                  |r| Ok((Val::from_sql(r.get_ref(0)?), Val::from_sql(r.get_ref(1)?)))).map_err(sq)?;
+        Ok((a.text().map(str::to_string), t.text().map(str::to_string)))
+    }
+
+    /// The djmdArtist row named `name` (not one marked deleted), added when there's none (as pyrekordbox's add_artist:
+    /// no SearchStr): its ID.
+    pub fn artist_row(&mut self, name: &str) -> WRes<String> {
+        let v: Option<Val> = self.c.query_row("SELECT ID FROM djmdArtist WHERE Name = ?1 AND coalesce(rb_local_deleted, 0) = 0 \
+                                               ORDER BY rowid LIMIT 1", [name], |r| Ok(Val::from_sql(r.get_ref(0)?))).optional().map_err(sq)?;
+        if let Some(v) = v {
+            return text_id(&v, "an artist ID");
+        }
+        let id = self.unused_id(T::Artist)?;
+        let uuid = self.ids.uuid4();
+        self.c.execute("INSERT INTO djmdArtist (ID, Name, SearchStr, UUID, rb_data_status, rb_local_data_status, rb_local_deleted, \
+                        rb_local_synced, usn, rb_local_usn, created_at, updated_at) VALUES (?1, ?2, NULL, ?3, 0, 0, 0, 0, NULL, \
+                        NULL, ?4, ?4)", params![id, name, uuid, self.stamp]).map_err(sq)?;
+        self.step(vec![(T::Artist, id.clone())]);
+        Ok(id)
     }
 
     /// add_genre(name): its ID.
@@ -1374,7 +1438,7 @@ fn all_backups(path: &Path, dir: &Path) -> WRes<Vec<PathBuf>> {
 }
 
 /// backup: master.db and its side files into dir/<stamp>/, keeping the last `keep`.
-pub fn backup(path: &Path, dir: &Path, stamp: &str, keep: usize) -> WRes<PathBuf> {
+pub fn backup(path: &Path, dir: &Path, stamp: &str, keep: Option<usize>, needed: &[PathBuf]) -> WRes<PathBuf> {
     std::fs::create_dir_all(dir).map_err(io)?;
     let (mut dest, mut n) = (dir.join(stamp), 1);
     while dest.exists() || dir.join(format!("{}.restored", dest.file_name().unwrap().to_string_lossy())).exists() {
@@ -1390,24 +1454,43 @@ pub fn backup(path: &Path, dir: &Path, stamp: &str, keep: usize) -> WRes<PathBuf
     }
     let me = resolved(path)?;
     std::fs::write(dest.join(SOURCE), &me).map_err(io)?;
-    // The prune: this master.db's backups only (another library's, a test copy's, keep their undo), the ones still
-    // to undo and the undone (".restored") ones each kept to `keep`, so undone ones don't push out ones to undo
+    if let Some(keep) = keep {
+        for old in spare(path, dir, keep, needed)? {
+            std::fs::remove_dir_all(&old).map_err(io)?;
+        }
+    }
+    Ok(dest)
+}
+
+/// This master.db's backups in `dir` (another library's, a test copy's, keep their undo): (still to undo, undone
+/// ".restored" ones), each oldest first.
+pub fn own_backups(path: &Path, dir: &Path) -> WRes<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let me = resolved(path)?;
     let (mut live, mut done) = (vec![], vec![]);
-    for e in std::fs::read_dir(dir).map_err(io)? {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Ok((live, done)) };
+    for e in rd {
         let b = e.map_err(io)?.path();
         if b.is_dir() && std::fs::read_to_string(b.join(SOURCE)).is_ok_and(|s| s.trim() == me) {
             let restored = b.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".restored"));
             if restored { done.push(b) } else { live.push(b) }
         }
     }
-    for mut all in [live, done] {
+    for all in [&mut live, &mut done] {
         all.sort_by_cached_key(|b| backup_order(b));
-        let cut = all.len().saturating_sub(keep);
-        for old in &all[..cut] {
-            std::fs::remove_dir_all(old).map_err(io)?;
-        }
     }
-    Ok(dest)
+    Ok((live, done))
+}
+
+/// The prune's choice: the ones still to undo and the undone ones each kept to `keep` (so undone ones don't push out
+/// ones to undo), never one in `needed` (the last sync's and copy's undo go by them, whatever their age).
+pub fn spare(path: &Path, dir: &Path, keep: usize, needed: &[PathBuf]) -> WRes<Vec<PathBuf>> {
+    let (live, done) = own_backups(path, dir)?;
+    let mut out = vec![];
+    for all in [live, done] {
+        let cut = all.len().saturating_sub(keep);
+        out.extend(all[..cut].iter().filter(|b| !needed.contains(b)).cloned());
+    }
+    Ok(out)
 }
 
 /// Whether master.db-wal holds frames SQLite would read: its first frame's salts match the header's (after a
@@ -1585,7 +1668,7 @@ mod tests {
         std::fs::create_dir_all(db.parent().unwrap()).unwrap();
         std::fs::write(&db, "x").unwrap();
         let bk = tmp.join("bk");
-        let made: Vec<String> = (0..11).map(|_| backup(&db, &bk, "20261130-120000", 10).unwrap())
+        let made: Vec<String> = (0..11).map(|_| backup(&db, &bk, "20261130-120000", Some(10), &[]).unwrap())
             .map(|b| b.file_name().unwrap().to_string_lossy().into_owned()).collect();
         let want: Vec<String> = std::iter::once("20261130-120000".to_string())
             .chain((2..12).map(|n| format!("20261130-120000-{n}"))).collect();
@@ -1607,17 +1690,37 @@ mod tests {
             std::fs::write(db, "x").unwrap();
         }
         let bk = tmp.join("bk");
-        let theirs = backup(&b, &bk, "20261130-110000", 2).unwrap();
-        let undone = backup(&a, &bk, "20261130-110001", 2).unwrap();
+        let theirs = backup(&b, &bk, "20261130-110000", Some(2), &[]).unwrap();
+        let undone = backup(&a, &bk, "20261130-110001", Some(2), &[]).unwrap();
         std::fs::rename(&undone, bk.join("20261130-110001.restored")).unwrap();
         for s in ["20261130-120000", "20261130-120001", "20261130-120002"] {
-            backup(&a, &bk, s, 2).unwrap();
+            backup(&a, &bk, s, Some(2), &[]).unwrap();
         }
         assert!(theirs.is_dir());
         assert!(bk.join("20261130-110001.restored").is_dir());
         let kept: Vec<String> = backups(&a, &bk).unwrap().iter()
             .map(|b| b.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(kept, ["20261130-120001", "20261130-120002"]);
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    /// A backup the last sync's undo needs stays whatever its age; keep None (the user's "all") deletes nothing.
+    #[test]
+    fn prune_keeps_needed_backups() {
+        let tmp = std::env::temp_dir().join(format!("rb-needed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let db = tmp.join("a").join("master.db");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, "x").unwrap();
+        let bk = tmp.join("bk");
+        let first = backup(&db, &bk, "20261130-120000", Some(2), &[]).unwrap();
+        for s in ["20261130-120001", "20261130-120002", "20261130-120003"] {
+            backup(&db, &bk, s, Some(2), std::slice::from_ref(&first)).unwrap();
+        }
+        let names = || backups(&db, &bk).unwrap().iter().map(|b| b.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(names(), ["20261130-120000", "20261130-120002", "20261130-120003"]);
+        backup(&db, &bk, "20261130-120004", None, &[]).unwrap();
+        assert_eq!(names().len(), 4);
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
@@ -1631,10 +1734,10 @@ mod tests {
         std::fs::create_dir_all(db.parent().unwrap()).unwrap();
         std::fs::write(&db, "x").unwrap();
         let bk = tmp.join("bk");
-        let saved = backup(&db, &bk, "20261130-120000", 10).unwrap();
+        let saved = backup(&db, &bk, "20261130-120000", Some(10), &[]).unwrap();
         assert!(drop_if_unchanged(&saved, &db).unwrap());
         assert!(!saved.exists());
-        let saved = backup(&db, &bk, "20261130-120001", 10).unwrap();
+        let saved = backup(&db, &bk, "20261130-120001", Some(10), &[]).unwrap();
         std::fs::write(&db, "y").unwrap();
         assert!(!drop_if_unchanged(&saved, &db).unwrap());
         assert!(saved.join(WRITTEN).is_file());
@@ -1646,7 +1749,7 @@ mod tests {
         std::fs::write(&wal, &w).unwrap();
         undo(&db, &bk, false).unwrap();  // stale frames: the mark matches, undo goes ahead
         std::fs::write(&db, "y").unwrap();
-        let saved = backup(&db, &bk, "20261130-120002", 10).unwrap();
+        let saved = backup(&db, &bk, "20261130-120002", Some(10), &[]).unwrap();
         mark_written(&saved, &db).unwrap();
         w[40..48].copy_from_slice(b"saltsalt");
         std::fs::write(&wal, &w).unwrap();
