@@ -358,7 +358,7 @@ top-level name declared twice.
   the jobs tray, not writeDialog: it runs for hours). Setup's row JSON adds `undo_kind` ("make": its own Undo row
   wording and writeDialog note) and `kept` (the **Keep the new stems…** button in the Stems heading, `writeDialog("tk_stems_keep")`). UNDO:
   tk_stems_make → stems_undo. Those sections read the DJ app's name from `DJ()`: `APP` is the Setup render's local.
-  Tests: crates/app/tests/stems_export.rs `stems_made_for_traktor`, `the_stems_sound_check`.
+  Tests: crates/app/tests/standin/stems_export.rs `stems_made_for_traktor`, `the_stems_sound_check`.
 - Phone (docs/UX.md, 17-8): under 760 px (`PHONE`, core.js) `#nav` hides and `#tabbar` shows (`TABBAR`'s four
   tabs + More, `tabbarSync()` from `route()`, `navCounts()` and `setupDot()` copies the `.on` and the dots).
   `sheet(title, body, foot)` is a bottom `<dialog>` (Escape, ✕, a tap outside or a `#` link closes it); More's lists
@@ -402,5 +402,5 @@ top-level name declared twice.
   alone) instead of `/api/deck/stretch` for stems, and `deckPrefetch` skips the track's stretch while stems play
   (stemsLoad asks again when the track has none, `stemsSwitch(false)` too), so the cores go to the stems. The
   "Stretching to 145 BPM…" note shows while the first cut is made. A solo on a stem the next track lacks (SW's guitar) is dropped. `jobEnded` reloads the info after stems_make/resume/clear/folder.
-  The sync's `stems` step is labelled in SYNC_STEPS. Tests: crates/app/tests/stems_export.rs (page part: setup, plan,
+  The sync's `stems` step is labelled in SYNC_STEPS. Tests: crates/app/tests/standin/stems_export.rs (page part: setup, plan,
   job, info, stem cuts adding up to the track, the sync preview's rows).

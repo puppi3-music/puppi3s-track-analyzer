@@ -395,7 +395,7 @@ mod tests {
     }
 
     /// tests/test_ml.py's newer_joblib_is_exported_again and trained_in_rust_saved_as_json_old_joblib_still_loads
-    /// (the loading half; the retrain that removes the .joblib: tests/mygenres.rs): a 1.x model's .joblib is read
+    /// (the loading half; the retrain that removes the .joblib: tests/standin/mygenres.rs): a 1.x model's .joblib is read
     /// and its JSON written beside it; the .json is read from then on, until the .joblib is newer again.
     #[test]
     fn joblib_until_its_json_is_newer() {

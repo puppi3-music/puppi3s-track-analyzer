@@ -117,9 +117,8 @@ pub(super) fn running() -> Option<bool> {
         return None;
     }
     if cfg!(windows) {
-        let out = std::process::Command::new("tasklist").args(["/FO", "CSV", "/NH"]).output().ok()?;
-        let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
-        return rw::running_from(true, out.status.code().unwrap_or(-1) as i64, &text);
+        let (code, text) = library::write::tasklist()?;
+        return rw::running_from(true, code, &text);
     }
     let out = std::process::Command::new("pgrep").args(["-x", "rekordbox"]).output().ok()?;
     rw::running_from(false, out.status.code().unwrap_or(-1) as i64, &String::from_utf8_lossy(&out.stdout))

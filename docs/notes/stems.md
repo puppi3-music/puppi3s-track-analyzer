@@ -279,7 +279,7 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
   remembered outcome stood until the driver or the app's version changed: a GPU that failed once (even a single failure
   during a run) stayed on the CPU with no way to try it again, and a remembered pass skipped the comparison Check now
   says it makes. Opens for stems, loop parts and exports still go by devices.json; a device that failed during a run in
-  the same process is still passed over (a reopen after it mustn't take it again). Test: app tests/gpu.rs.
+  the same process is still passed over (a reopen after it mustn't take it again). Test: app tests/standin/gpu.rs.
   Check SW… (`--check-own`) checks again too (the user's pick, same day); its dialog always asks first (about 30 s and
   up to 8 GB for the comparison, the compile's 4 minutes the first time), unless the CPU is chosen (nothing to compare).
 - **What a check says** (`gpu.rs` `checking`, `report`; 2026-12-18, after the user asked whether Check now gave the
@@ -326,7 +326,7 @@ Release `plugin-webgpu-1` (pre-release, like `models-demucs-1`), one zip per sys
 - **crates/demucs/tests/stand_in.rs:** the Separator's stems on the stand-in (shares, the same every run, cancel);
   macOS: CoreML, then `coreml:run` faked, so the first chunk is done again on the CPU, the stems equal the CPU run's,
   and devices.json keeps the error.
-- **crates/app/tests/gpu.rs** (stand-in build: `TRACK_ANALYZER_DEMUCS_MODEL` names the model, no pin or download,
+- **crates/app/tests/standin/gpu.rs** (stand-in build: `TRACK_ANALYZER_DEMUCS_MODEL` names the model, no pin or download,
   only while `DJTA_STAND_IN` is set): `gpu --check` on the CPU (nothing downloaded or remembered); off macOS Auto
   with the plugin named but missing; on macOS CoreML checked then remembered, the check and the open faked to fail
   (the command's and the Setup tab's reasons, remembered), `--clear-cache`.
@@ -697,7 +697,7 @@ DJ tools in the DJ app.
   of audio, ~125 GB for the test collection's 509 tracks, so it went.) `--quality traktor` without `--make` is
   refused. The page's /api/stems/traktor-stems says how many of the chosen tracks have one, for the dialog's choice.
 - **Page**: docs/notes/web.md "Stems on the page". **Tests**: crate `stems` (`tests/export.rs`: profiles, sums, gain,
-  dither, names, tags, replace rules, cancel); `app/tests/stems_export.rs` (the command, undo run by run, the page, the
+  dither, names, tags, replace rules, cancel); `app/tests/standin/stems_export.rs` (the command, undo run by run, the page, the
   stems in the player, the sync's step on Traktor and Rekordbox with MP3 and AAC grid shifts, the scan skip, Traktor's
   stem files: a 5-stream ALAC file made by `audio::mux`, one late by its AUDIO_ID, one early found as an orphan, checked
   sample for sample);
@@ -767,7 +767,7 @@ DJ tools in the DJ app.
 - **Keep** (`stems --keep`, Upkeep's "Keep the new stems", job `tk_stems_keep`): deletes every original in
   `Stems backup/`; the last run's undo goes with it when that run replaced any.
 - **The maker tag** records the track's full AUDIO_ID (`traktorAudioId`), for 5-4's check.
-- Tests: `crates/app/tests/stems_export.rs` `stems_made_for_traktor` (counts, refusal of --quality traktor, fill +
+- Tests: `crates/app/tests/standin/stems_export.rs` `stems_made_for_traktor` (counts, refusal of --quality traktor, fill +
   replace + flag, NUO's untouched, the page's counts and row, nothing left to do, undo, --limit, keep).
 
 ### The stem check: how they sound (Phase 5-4, 2026-12-20)
@@ -785,7 +785,7 @@ DJ tools in the DJ app.
   since, with a "Check them all" button.
 - Checked on four real tracks of a test collection (two MP3, two FLAC; NUO's): all fine, which confirms the rule on
   real files.
-- Tests: `crates/app/tests/stems_export.rs` `the_stems_sound_check` (fine, 48 ms early, not matching; kept the second
+- Tests: `crates/app/tests/standin/stems_export.rs` `the_stems_sound_check` (fine, 48 ms early, not matching; kept the second
   time; the dialog's counts with a changed stem file); `crates/stems/tests/stemfile.rs` (ours state 2112).
 
 ### The stem check by itself, and Fix… (Phase 5-6, 2026-12-21)
@@ -815,6 +815,6 @@ DJ tools in the DJ app.
   (`Todo.was`: the maker it expects; just before writing, a file whose maker changed or that isn't flagged any more is
   left alone). The original goes to `Stems backup` as Traktor's own do: the same undo and Keep. NUO Stems then lists
   the track as having no stems (it counts only its own files).
-- Tests: `crates/app/tests/stems_export.rs` `the_stem_check_by_itself_and_fix` (the server's check finds the two,
+- Tests: `crates/app/tests/standin/stems_export.rs` `the_stem_check_by_itself_and_fix` (the server's check finds the two,
   the setup row, the player's flag, dry run counts, track 1's replaced and no longer flagged, NUO's good one never,
   undo puts NUO's back flagged again, the tick saved).
