@@ -122,6 +122,10 @@ pub trait ScanHooks: Sounds {
     fn dj_tracks(&mut self) -> Result<(Vec<String>, Vec<String>, i64, Vec<String>)>;
     /// traktor.recording_dirs.
     fn recording_dirs(&mut self) -> Result<Vec<String>>;
+    /// The files the DJ app itself lists as its recordings (Traktor's `_RECORDINGS` and `_LOOPS`), wherever they are.
+    fn recording_files(&mut self) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
     /// load_traktor_info: its (path, bpm, camelot) and whether every entry crossed (if not, `store_py` stores it).
     fn traktor_info(&mut self) -> Result<(TkInfo, bool)>;
     /// store_traktor_info (Python's), for a dict that didn't cross whole.
@@ -486,6 +490,21 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
         if !old.is_empty() {
             delete_paths(sql, &old)?;
             h.log(&format!("Removed {} earlier results from excluded folders", old.len()))?;
+        }
+    }
+    if !o.include_recordings {
+        // saved outside the recordings folder (its drive wasn't there), still listed as one by the DJ app
+        let rec = h.recording_files()?;
+        let listed = |p: &str| rec.iter().any(|r| under(p, r, WIN));
+        let before = files.len();
+        files.retain(|f| !listed(f));
+        if before > files.len() {
+            h.log(&format!("Skipping {} files your DJ app lists as its recordings or loops", before - files.len()))?;
+        }
+        let old: Vec<String> = known_all(sql)?.into_iter().filter(|p| listed(p)).collect();
+        if !old.is_empty() {
+            delete_paths(sql, &old)?;
+            h.log(&format!("Removed {} earlier results for your DJ app's recordings and loops", old.len()))?;
         }
     }
     let mut known: HashMap<String, (Value, Value, Value)> = HashMap::new();

@@ -296,6 +296,30 @@ fn scan_finds_the_tracks_traktor_has() {
     assert!(got.is_subset(&in_nml));
 }
 
+/// Traktor saves a recording elsewhere when its Recordings folder's drive isn't there (seen 2026-12-21: in /Users/Shared).
+/// It's still in Traktor's `_RECORDINGS` list, so the scan leaves it out wherever it is, and a result from before goes.
+#[test]
+fn a_recording_traktor_lists_is_left_out_wherever_it_is() {
+    let lib = library();
+    let tk = lib.nml.parent().unwrap();
+    std::fs::write(tk.join("Traktor Settings.tsi"), settings_tsi(&lib.tmp.0.join("1TB").join("Recordings"), &lib.music.join("Samples")))
+        .unwrap();
+    let loc = location(&lib.recording);
+    let list = format!("<NODE TYPE=\"PLAYLIST\" NAME=\"_RECORDINGS\"><PLAYLIST ENTRIES=\"1\" TYPE=\"LIST\" UUID=\"1\">\
+                        <ENTRY><PRIMARYKEY TYPE=\"TRACK\" KEY=\"{}\"></PRIMARYKEY>\n</ENTRY>\n</PLAYLIST>\n</NODE>\n</SUBNODES>",
+                       esc(&format!("{}{}{}", loc[2].1, loc[0].1, loc[1].1)));
+    std::fs::write(&lib.nml, std::fs::read_to_string(&lib.nml).unwrap().replacen("</SUBNODES>", &list, 1)).unwrap();
+    let mut all = lib.files.clone();
+    all.push(lib.recording.clone());
+    let (music, nml) = (lib.music.to_str().unwrap(), lib.nml.to_str().unwrap());
+    lib.cli(&["scan", music, "--workers", "1", "--nml", nml, "--include-recordings"]);
+    assert_eq!(scanned(&lib), paths(&all));
+    let out = lib.scan().both();
+    assert_eq!(scanned(&lib), paths(&lib.files), "{out}");
+    assert!(out.contains("Skipping 1 files your DJ app lists as its recordings or loops"), "{out}");
+    assert!(out.contains("Removed 1 earlier results for your DJ app's recordings and loops"), "{out}");
+}
+
 #[test]
 fn write_into_traktor_and_undo() {
     let lib = library_alone();

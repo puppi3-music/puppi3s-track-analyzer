@@ -3,6 +3,13 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## Unreleased
+
+- Fixed: a mix Traktor recorded somewhere other than its Recordings folder (it does that when the folder's drive isn't
+  connected) was scanned as a track. A scan now also leaves out every file Traktor lists under its Recordings and Loops,
+  wherever it is, and removes the results it saved for them before. Upkeep's counts and the Lexicon check leave them
+  out too. `scan --include-recordings` still scans them.
+
 ## 2.0.0 (2026-12-20)
 
 **2.0 is the analyzer rewritten as one program, with a new page.** The same results, commands and writes to Traktor
