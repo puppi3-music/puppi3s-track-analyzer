@@ -39,6 +39,31 @@ pub fn find_collection(nml: Option<&str>) -> Result<PathBuf> {
     library::find::find_collection(&settings(), nml).map(PathBuf::from)
 }
 
+/// The files Traktor lists as its own mix and loop recordings (`_RECORDINGS`, `_LOOPS`), wherever they were saved: the
+/// scan and the counts leave them out with the Recordings and samples folders. None when there's no Traktor
+/// collection or it can't be read (the scan says so itself when it reads the collection).
+pub fn recording_files(nml: Option<&str>) -> Vec<String> {
+    own_files(nml, &tr::TRAKTOR_LISTS)
+}
+
+/// `recording_files` of these lists only (the copy between the apps: `_RECORDINGS` left out, `_LOOPS` samples).
+pub fn own_files(nml: Option<&str>, lists: &[&str]) -> Vec<String> {
+    let exts: Vec<String> = crate::media::AUDIO_EXTS.iter().map(|s| s.to_string()).collect();
+    let Ok(c) = find_collection(nml) else { return vec![] };
+    tr::own_list_files_of(&c, &exts, lists).unwrap_or_default().iter()
+        .filter_map(|f| library::pathpy::path_str(f, library::pathpy::WIN).ok()).collect()
+}
+
+/// Both apps' own files and folders, for a list of either app's tracks: Traktor's Recordings and Loops folders and the
+/// files in its `_RECORDINGS`/`_LOOPS` lists, Rekordbox's recordings, sampler and demo tracks folders
+/// (library::find::rekordbox_own_dirs). Each one a folder or a file, for `collection::under`.
+pub fn left_out(nml: Option<&str>) -> Result<Vec<String>> {
+    let mut skip = library::find::recording_dirs(&settings(), nml, &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])?;
+    skip.extend(recording_files(nml));
+    skip.extend(library::find::rekordbox_own_dirs()?.all());
+    Ok(skip)
+}
+
 /// traktor.running_state(): Some(true/false), or None where this process can't tell.
 pub fn running_state() -> Option<bool> {
     if std::env::var("TRACK_ANALYZER_CONTAINER").as_deref() == Ok("1") {

@@ -332,7 +332,7 @@ dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 | `--traktor` | Scan every track in Traktor's collection | off |
 | `--nml <path>` | Use another `collection.nml` | the one chosen on the Setup tab, else the newest `Documents/Native Instruments/Traktor */` |
 | `--exclude <folder>` | Leave a folder out; repeat for several. Earlier results from it are removed | none |
-| `--include-recordings` | Also scan your Traktor recordings and samples | off |
+| `--include-recordings` | Also scan your DJ apps' recordings and samples (Traktor's and Rekordbox's) | off |
 | `--workers N` | Parallel analysers | half your cores, max 5 |
 | `--rescan` | Analyse everything again, even unchanged files (slow; some updates need it) | off |
 | `--no-grid-check` | Don't check the beat grids of the tracks just analysed (a scan does, and listens to them for cue points, once you've run `grids check`; nothing is written to Traktor) | they're checked |
@@ -437,8 +437,8 @@ The Upkeep tab's writers each show **Preview…** first (the command's `--dry-ru
 | Button | Same as | Undo |
 |---|---|---|
 | Genre tags in your files | `tag` (`--multi` when "close runner-up genres" is ticked) | `untag` |
-| Sync everything into Traktor | `sync` (tick the steps in the preview: `--only`) | **Undo sync…** (`sync --undo`) |
-| Copy Rekordbox into Traktor (when both are found) | `sync --copy` | **Undo copy…** (`sync --copy --undo`) |
+| Sync everything into Traktor | `sync` (tick the steps in the preview: `--only`) | **Undo the last sync…** (`sync --undo`) |
+| Copy Rekordbox into Traktor (when both are found) | `sync --copy` | **Undo the last copy…** (`sync --copy --undo`) |
 | Genres, colours and Smartlists in Traktor | `traktor` (`--no-colors` when "colours too" is off) | `traktor --undo` |
 | Hype in Traktor's Comment | `hype --traktor` | `traktor --undo`, or **Take it out…** (`hype --traktor --remove`) |
 | Colour new tracks | `colors apply` | `traktor --undo` |

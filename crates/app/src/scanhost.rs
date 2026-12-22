@@ -47,6 +47,7 @@ pub(super) struct Hooks {
     /// "Scan: <the other app> left out (...)"
     pub left_out: Option<String>,
     pub rec: Vec<String>,
+    pub rec_files: Vec<String>,
     pub info: TkInfo,
     /// "(<the chosen app>'s BPM/key not used: ...)"
     pub info_log: Option<String>,
@@ -61,7 +62,7 @@ pub(super) struct Hooks {
 
 impl Hooks {
     pub(super) fn new(con: *mut Con, read: Reads, csv: Option<PathBuf>, analyse: bool) -> Hooks {
-        Hooks { con, cache: None, dj: Some(read.dj), left_out: read.left_out, rec: read.rec, info: read.info,
+        Hooks { con, cache: None, dj: Some(read.dj), left_out: read.left_out, rec: read.rec, rec_files: read.rec_files, info: read.info,
                 info_log: read.info_log, csv, analyse, analysed: vec![], pool: Pool::Off }
     }
 }
@@ -126,6 +127,10 @@ impl ScanHooks for Hooks {
 
     fn recording_dirs(&mut self) -> Result<Vec<String>, Error> {
         Ok(self.rec.clone())
+    }
+
+    fn recording_files(&mut self) -> Result<Vec<String>, Error> {
+        Ok(self.rec_files.clone())
     }
 
     fn traktor_info(&mut self) -> Result<(TkInfo, bool), Error> {
@@ -458,6 +463,8 @@ pub(super) struct Reads {
     pub dj: Result<DjTracks, Error>,
     pub left_out: Option<String>,
     pub rec: Vec<String>,
+    /// Traktor's own recordings and loops (tk::recording_files), when left out like `rec`
+    pub rec_files: Vec<String>,
     pub info: TkInfo,
     pub info_log: Option<String>,
 }
@@ -495,13 +502,20 @@ pub(super) fn dj_tracks(nml: Option<&str>) -> Result<(Result<DjTracks, Error>, O
     let mut missing = 0i64;
     let mut left_out = None;
     let mut unread = vec![];
+    // Rekordbox's sampler and demo tracks, as Traktor's own content, from either app's list; its recordings go with
+    // the recordings folders (`reads`), so --include-recordings keeps them
+    let own = rbsync::own()?;
+    let skip = [own.samples, own.demo].concat();
     let found = tk::find_collection(nml);
     let tk_found = found.is_ok();
     match found.and_then(|p| library::traktor::collection_tracks(&p, &exts).map(|v| (p, v))) {
         Ok((path, (files, m))) => {
             apps.push(format!("Traktor {}", path.display()));
             for f in &files {
-                all.insert(library::pathpy::path_str(f, library::pathpy::WIN)?);
+                let f = library::pathpy::path_str(f, library::pathpy::WIN)?;
+                if !skip.iter().any(|d| rbsync::in_sampler(&f, d)) {
+                    all.insert(f);
+                }
             }
             missing += m as i64;
         }
@@ -519,10 +533,9 @@ pub(super) fn dj_tracks(nml: Option<&str>) -> Result<(Result<DjTracks, Error>, O
     match rb_source(None) {
         Ok(Ok(src)) => {
             apps.push(format!("Rekordbox {}", src.path.display()));
-            let smp = rbsync::sampler()?;
             let live: HashSet<&str> = src.live.iter().map(|l| l.0.as_str()).collect();
             for (_, p, _) in &src.live {
-                if !rbsync::in_sampler(p, &smp) {
+                if !skip.iter().any(|d| rbsync::in_sampler(p, d)) {
                     all.insert(library::pathpy::path_str(p, library::pathpy::WIN)?);
                 }
             }
@@ -582,17 +595,20 @@ pub(super) fn traktor_info(con: &mut Con, nml: Option<&str>) -> Result<(TkInfo, 
     Ok((out.or_else(|_| bad_value())?, None))
 }
 
-/// Everything the scan reads, before it starts: the DJ apps' tracks (with `use_traktor`), the recordings folders,
-/// Traktor's BPM and key.
+/// Everything the scan reads, before it starts: the DJ apps' tracks (with `use_traktor`), both apps' recordings and
+/// samples folders (Traktor's and Rekordbox's) and the files Traktor lists as its own, the chosen app's BPM and key.
 pub(super) fn reads(con: &mut Con, nml: Option<&str>, use_traktor: bool, include_recordings: bool) -> Result<Reads, Error> {
     let (dj, left_out) = if use_traktor { dj_tracks(nml)? } else { (not_here("the DJ apps"), None) };
     let rec = if include_recordings {
         vec![]
     } else {
         let r = kept(library::find::recording_dirs(&tk::settings(), nml, &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()]))?;
-        let Ok(r) = r else { return bad_value() };
+        let Ok(mut r) = r else { return bad_value() };
+        let own = rbsync::own()?; // Rekordbox's recordings and sampler too, whichever app is chosen
+        r.extend([own.recordings, own.samples].concat());
         r
     };
+    let rec_files = if include_recordings { vec![] } else { tk::recording_files(nml) };
     let (info, info_log) = traktor_info(con, nml)?;
-    Ok(Reads { dj, left_out, rec, info, info_log })
+    Ok(Reads { dj, left_out, rec, rec_files, info, info_log })
 }

@@ -739,6 +739,51 @@ fn copy_samples_rekordbox_into_traktor() {
     assert_eq!(n(step(&prev, "samples"), "added"), 1, "{}", store::pyjson::dumps(step(&prev, "samples")));
 }
 
+/// Both apps' own files in the copy, either way: Traktor's `_RECORDINGS` and Rekordbox's recordings folder (its
+/// settings') are left out and counted, a loop Traktor lists and Rekordbox's drum captures go to the samples step,
+/// Rekordbox's demo tracks go nowhere.
+#[test]
+fn copy_leaves_out_both_apps_own_files() {
+    let lib = scanned();
+    let rec = lib.tmp.0.join("1TB").join("rb mixes").join("set.wav");
+    let drum = lib.tmp.0.join("Drums").join("kick.wav");
+    let demo = lib.home.join("Music").join("PioneerDJ").join("Demo Tracks").join("demo.wav");
+    let tk_rec = lib.tmp.0.join("Shared").join("Recording_2026-12-13.wav");
+    let tk_loop = lib.tmp.0.join("Shared").join("Loop_1.wav");
+    for f in [&rec, &drum, &demo, &tk_rec, &tk_loop] {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, b"RIFF0000WAVE").unwrap();
+    }
+    lib.rb_settings(&[("RecordSaveDirectory", rec.parent().unwrap()), ("DrumCaptureSaveDirectory", drum.parent().unwrap())]);
+    // Traktor → Rekordbox: its collection holds all of them, its lists name the recording and the loop
+    let mut all: Vec<PathBuf> = lib.files.iter().cloned().collect();
+    all.extend([lib.recording.clone(), rec.clone(), drum.clone(), demo.clone(), tk_rec.clone(), tk_loop.clone()]);
+    let key = |f: &Path| { let l = location(f); esc(&format!("{}{}{}", l[2].1, l[0].1, l[1].1)) };
+    let lists = format!("<NODE TYPE=\"PLAYLIST\" NAME=\"_RECORDINGS\"><PLAYLIST ENTRIES=\"1\" TYPE=\"LIST\" UUID=\"1\"><ENTRY>\
+                         <PRIMARYKEY TYPE=\"TRACK\" KEY=\"{}\"></PRIMARYKEY>\n</ENTRY>\n</PLAYLIST>\n</NODE>\n<NODE TYPE=\"PLAYLIST\" \
+                         NAME=\"_LOOPS\"><PLAYLIST ENTRIES=\"1\" TYPE=\"LIST\" UUID=\"2\"><ENTRY><PRIMARYKEY TYPE=\"TRACK\" KEY=\"{}\">\
+                         </PRIMARYKEY>\n</ENTRY>\n</PLAYLIST>\n</NODE>\n</SUBNODES>", key(&tk_rec), key(&tk_loop));
+    std::fs::write(&lib.nml, collection_nml(&all, &lib.files[..2]).replacen("</SUBNODES>", &lists, 1)).unwrap();
+    let db = make_master_db(&lib.tmp.0.join("rekordbox"), &lib.files[..1], &[], None, &[]);
+    lib.choose_rekordbox(&db);
+    let prev = sync(&lib, &["--copy", "--dry-run", "--only", "tracks,samples"]);
+    let tr = step(&prev, "tracks");
+    assert_eq!(n(tr, "added"), lib.files.len() as i64 - 1, "{}", store::pyjson::dumps(tr));
+    assert_eq!(n(tr, "recordings_left_out"), 3); // Traktor's folder, its list, Rekordbox's folder
+    let smp = step(&prev, "samples");
+    assert_eq!(n(smp, "added"), 2, "{}", store::pyjson::dumps(smp)); // the listed loop and the drum capture
+
+    // Rekordbox → Traktor: master.db holds the tracks Traktor has and Rekordbox's own files
+    std::fs::write(&lib.nml, collection_nml(&lib.files, &lib.files[..2])).unwrap();
+    library::find::choose_app(&lib.data.join("settings.json"), "traktor").unwrap();
+    let mut rb: Vec<PathBuf> = lib.files.clone();
+    rb.extend([rec, drum, demo]);
+    other_db(&lib, &make_master_db(&lib.tmp.0.join("rekordbox"), &rb, &[], None, &[]));
+    let prev = sync(&lib, &["--copy", "--dry-run", "--only", "tracks,samples"]);
+    assert_eq!(skipped(&prev, "tracks"), "every track in Rekordbox is already in Traktor (1 recordings left out)");
+    assert_eq!(n(step(&prev, "samples"), "added"), 1, "{}", store::pyjson::dumps(step(&prev, "samples")));
+}
+
 /// A playlist gone from Rekordbox (here renamed) goes from Traktor's "From Rekordbox (Track Analyzer)" folder too;
 /// one Traktor saved again (">" raw in its name) is replaced, not given a twin.
 #[test]

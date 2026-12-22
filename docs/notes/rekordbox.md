@@ -96,6 +96,16 @@ in the Docker test image. Nothing has been written to Rekordbox yet. Plan: stage
 - Do synced loops show in Rekordbox's sampler ("All Samples")? If not, IDEAS stage B (sampler tree).
 - MP3 +1-frame cue offset: from a median, not checked per file.
 
+## Rekordbox's own files (2026-12-21)
+- `rekordbox3.settings` (`~/Library/Application Support/Pioneer/rekordbox6/` on a Mac, `%APPDATA%\Pioneer\rekordbox6\` on
+  Windows; Rekordbox 7 keeps the rekordbox6 folder) is XML, one `<VALUE name="…" val="…"/>` a line. Its folders:
+  `RecordSaveDirectory` (mix recordings, default `~/Music/rekordbox/Recording`), `SamplerSaveDirectory` and
+  `DrumCaptureSaveDirectory` (both `~/Music/rekordbox/Sampler/Capture` on a real Rekordbox 7: inside the Sampler folder,
+  so that folder stays the samples root), also `masterDbDirectory`, `MovedFromCloudDir`, `downloadFolderInflyte`.
+- Demo tracks: `~/Music/PioneerDJ/Demo Tracks`, installed with Rekordbox.
+- `library::find::rekordbox_own_dirs` reads them (a missing file: the defaults); `tk::left_out` = both apps' own files,
+  which every list of either app's tracks leaves out (scan, Upkeep's counts, colours apply, the Lexicon check).
+
 ## Stage 1b: what reads Rekordbox now
 - Setup tab, step 2: "DJ app: Traktor / Rekordbox" (`POST /api/dj-app`, saved as `dj_app`), and for Rekordbox its
   master.db (`POST /api/rekordbox/database`: Browse…, pasted path, or find automatically). `jobs.dj_app_status()`.

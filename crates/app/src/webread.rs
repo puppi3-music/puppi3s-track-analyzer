@@ -195,14 +195,16 @@ pub fn lexicon_missing(_: &Ctx, _: &Query) -> J {
         return Ok(obj(vec![("missing", Json::List(vec![])), ("count", Json::Int(0))]));
     }
     let r = (|| -> Result<(Vec<String>, usize), Error> {
-        let rec: Vec<String> = library::find::recording_dirs(&tk::settings(), None,
+        let mut rec: Vec<String> = library::find::recording_dirs(&tk::settings(), None,
             &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])?.into_iter().map(|d| sep_end(&d)).collect();
+        rec.extend(rbsync::own()?.all().iter().map(|d| sep_end(d))); // Rekordbox's own files too, as the scan
         let mut exts: Vec<String> = crate::media::AUDIO_EXTS.iter().map(|s| s.to_string()).collect();
         exts.sort();
         let (files, _) = library::traktor::collection_tracks(&tk::find_collection(None)?, &exts)?;
         let mut files: Vec<String> = files.iter().map(|f| library::pathpy::path_str(f, WIN)).collect::<Result<_, _>>()?;
         library::collection::sort_paths(&mut files, WIN)?;
-        let files: Vec<String> = files.into_iter().filter(|f| !rec.iter().any(|d| f.starts_with(d.as_str()))).collect();
+        let own = tk::recording_files(None);
+        let files: Vec<String> = files.into_iter().filter(|f| !rec.iter().any(|d| f.starts_with(d.as_str())) && !own.contains(f)).collect();
         let known = lexicon_known(&lexicon_library())?;
         let miss: Vec<String> = files.into_iter().filter(|f| !known.contains(&library::text::nfc(f))).collect();
         Ok((miss.iter().take(5).map(|m| library::pathpy::basename(m, WIN).to_string()).collect(), miss.len()))
@@ -2268,7 +2270,10 @@ fn rb_status() -> Result<(Row, Option<String>), Error> {
     let counted = (|| -> Result<(usize, i64), Error> {
         let rows = rb_rows(&path)?;
         let live = rb_live(&rows);
-        let files: std::collections::HashSet<String> = live.values().filter(|p| !rbsync::in_sampler(p, &rbsync::sampler().unwrap_or_default())).cloned().collect();
+        // as the scan: both apps' recordings and samples, Rekordbox's demo tracks
+        let skip = tk::left_out(None)?;
+        let files: std::collections::HashSet<String> = live.values()
+            .filter(|p| !skip.iter().any(|d| library::collection::under(p, d, WIN))).cloned().collect();
         let missing = rows.tracks.iter().filter(|t| {
             let id = rb_text(t, "id");
             !live.contains_key(&id) && !rb_text(t, "path").is_empty()
@@ -2338,13 +2343,14 @@ fn rb_live(rows: &library::rekordbox::Rows) -> HashMap<String, String> {
     out
 }
 
-/// jobs._rekordbox_files(db): Rekordbox's tracks on disk, Syncthing's conflict copies left out.
+/// jobs._rekordbox_files(db): Rekordbox's tracks on disk, Syncthing's conflict copies and both apps' own files
+/// (`tk::left_out`: recordings, samples, demo tracks) left out.
 fn rb_files(db: &str) -> Result<std::collections::HashSet<String>, Error> {
     let rows = rb_rows(Path::new(db))?;
-    let sampler = rbsync::sampler()?;
+    let skip = tk::left_out(None)?;
     let mut out = std::collections::HashSet::new();
     for p in rb_live(&rows).into_values() {
-        if !rbsync::in_sampler(&p, &sampler) && !library::collection::sync_conflict(&p, cfg!(windows))? {
+        if !skip.iter().any(|d| library::collection::under(&p, d, WIN)) && !library::collection::sync_conflict(&p, cfg!(windows))? {
             out.insert(p);
         }
     }
@@ -2620,7 +2626,8 @@ fn traktor_side(nml: &Path) -> Result<(Vec<String>, Row), Error> {
     exts.sort();
     let (files, missing) = library::traktor::collection_tracks(nml, &exts)?;
     let n = nml.display().to_string();
-    let skip = library::find::recording_dirs(&tk::settings(), Some(&n), &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])?;
+    // as the scan: Traktor's own recordings and loops wherever they are, both apps' recordings and samples folders
+    let skip = tk::left_out(Some(&n))?;
     let mut out = vec![];
     for f in files {
         let f = library::pathpy::path_str(&f, WIN)?;

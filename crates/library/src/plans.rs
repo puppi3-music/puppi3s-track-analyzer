@@ -77,17 +77,20 @@ pub fn is_relative_to(p: &str, d: &str) -> bool {
     crate::pathpy::is_relative_to(p, d, cfg!(windows))
 }
 
-/// sync._sorted_out on the folders Python found: (tracks, samples, recordings left out), sorted.
-pub fn sorted_out(paths: &[String], rec: &[String], loops: &[String], sampler: &str) -> (Vec<String>, Vec<String>, usize) {
-    let loops: Vec<&String> = loops.iter().filter(|d| !rec.contains(d)).collect();
+/// sync._sorted_out: (tracks, samples, recordings left out), sorted. `rec`: both apps' recordings, folders and the
+/// files Traktor lists as its recordings wherever they are; `samples`: both apps' sample folders (Traktor's Loops,
+/// Rekordbox's sampler) and the loops Traktor lists, a folder that's a recordings folder too counting as one;
+/// `skip`: the apps' own content, left out without a word (Rekordbox's demo tracks; Traktor's TraktorContent always).
+pub fn sorted_out(paths: &[String], rec: &[String], samples: &[String], skip: &[String]) -> (Vec<String>, Vec<String>, usize) {
+    let loops: Vec<&String> = samples.iter().filter(|d| !rec.contains(d)).collect();
     let mut all: Vec<&String> = paths.iter().collect();
     all.sort();
     let (mut tracks, mut samples, mut n_rec) = (vec![], vec![], 0);
     for p in all {
-        if crate::traktor::in_traktor_content(p) {
+        if crate::traktor::in_traktor_content(p) || skip.iter().any(|d| is_relative_to(p, d)) {
             continue;
         }
-        if is_relative_to(p, sampler) || loops.iter().any(|d| is_relative_to(p, d)) {
+        if loops.iter().any(|d| is_relative_to(p, d)) {
             samples.push(p.clone());
         } else if rec.iter().any(|d| is_relative_to(p, d)) {
             n_rec += 1;
@@ -149,6 +152,24 @@ pub fn text(app: &str, from: Option<&str>, dry_run: bool, steps: &[Step], undo: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The copy's sorting, both apps' own files: recordings (a folder, or a file Traktor lists wherever it is) are
+    /// counted and left out, samples (a sampler folder, a loop Traktor lists) go to the samples step, the apps' own
+    /// content goes without a word; a folder that's both recordings and loops counts as recordings.
+    #[cfg(not(windows))]
+    #[test]
+    fn sorted_out_both_apps_own_files() {
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let paths = v(&["/m/a.mp3", "/rb/Recording/set.wav", "/Users/Shared/Recording_2026-12-13.wav", "/tk/Rec/mix.wav",
+                        "/rb/Sampler/Capture/hit.wav", "/Users/Shared/loop.wav", "/demo/Demo Tracks/x.mp3",
+                        "/Users/Shared/TraktorContent/f.mp3", "/both/b.wav"]);
+        let rec = v(&["/tk/Rec", "/rb/Recording", "/Users/Shared/Recording_2026-12-13.wav", "/both"]);
+        let samples = v(&["/rb/Sampler", "/Users/Shared/loop.wav", "/both"]);
+        let (tracks, smp, n_rec) = sorted_out(&paths, &rec, &samples, &v(&["/demo/Demo Tracks"]));
+        assert_eq!(tracks, ["/m/a.mp3"]);
+        assert_eq!(smp, ["/Users/Shared/loop.wav", "/rb/Sampler/Capture/hit.wav"]);
+        assert_eq!(n_rec, 4);
+    }
 
     /// tests/test_sync.py: a step that ran tells from a skipped one.
     #[test]

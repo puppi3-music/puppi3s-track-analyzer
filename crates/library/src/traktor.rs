@@ -914,6 +914,35 @@ pub fn playlists(path: &Path, exts: &[String]) -> Result<Vec<Playlist>> {
     Ok(out)
 }
 
+/// The files on disk of the tracks in Traktor's own lists (`_RECORDINGS`, `_LOOPS`): its mix and loop recordings, wherever
+/// they were saved. Traktor saves a recording elsewhere when its Recordings folder's drive isn't there (seen
+/// 2026-12-21: three in /Users/Shared, the folder on a drive not mounted), so the folders alone miss them.
+pub fn own_list_files(path: &Path, exts: &[String]) -> Result<Vec<String>> {
+    own_list_files_of(path, exts, &TRAKTOR_LISTS)
+}
+
+/// `own_list_files` of these lists only (the copy between the apps: `_RECORDINGS` left out, `_LOOPS` samples).
+pub fn own_list_files_of(path: &Path, exts: &[String], lists: &[&str]) -> Result<Vec<String>> {
+    let d = parse_file(path)?;
+    let files: std::collections::HashMap<String, String> =
+        collection_files(&d, exts)?.into_iter().map(|(k, (f, _))| (k, f)).collect();
+    let mut out: Vec<String> = Vec::new();
+    for top in d.findall(d.root, "PLAYLISTS") {
+        for node in d.iter(top, "NODE") {
+            let c = &d.els[node];
+            if c.get("TYPE") != Some("PLAYLIST") || !lists.contains(&c.get("NAME").unwrap_or("")) {
+                continue;
+            }
+            for pk in d.iter(node, "PRIMARYKEY") {
+                if let Some(f) = files.get(d.els[pk].get("KEY").unwrap_or("")).filter(|f| !out.contains(f)) {
+                    out.push(f.clone());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// `genre_field(nml)` of the collection at `path`: (sorted (genre, sorted unique files), multi).
 pub fn genre_field(path: &Path, exts: &[String]) -> Result<(Vec<(String, Vec<String>)>, usize)> {
     let d = parse_file(path)?;
@@ -1074,6 +1103,34 @@ mod tests {
         let (more, was) = install_smartlists(&two, &g(&["House", "Techno"]), &g(&[]), "Genres").unwrap();
         assert!(was && more.contains("SUBNODES COUNT=\"2\"") && more.contains("NAME=\"Techno\""));
         assert!(more.find("NAME=\"Crates\"").unwrap() < more.find("NAME=\"Genres\"").unwrap());
+    }
+
+    /// A recording Traktor saved outside its Recordings folder (the drive wasn't there) is known by its `_RECORDINGS`
+    /// list; a track in another playlist isn't one, nor one listed that isn't on disk.
+    #[test]
+    fn own_lists_name_the_recordings() {
+        let d = std::env::temp_dir().join(format!("tk-own-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let ds = d.display().to_string();
+        for f in ["Recording_2026-12-13.wav", "loop.wav", "track.mp3"] {
+            std::fs::write(d.join(f), b"x").unwrap();
+        }
+        let dir = format!("{}/:", ds.replace('/', "/:"));
+        let key = |f: &str| format!("{dir}{f}");
+        let entry = |f: &str| format!("<ENTRY><LOCATION DIR=\"{dir}\" FILE=\"{f}\" VOLUME=\"\"/></ENTRY>");
+        let list = |name: &str, fs: &[&str]| format!("<NODE TYPE=\"PLAYLIST\" NAME=\"{name}\"><PLAYLIST ENTRIES=\"{}\">{}</PLAYLIST></NODE>",
+            fs.len(), fs.iter().map(|f| format!("<ENTRY><PRIMARYKEY TYPE=\"TRACK\" KEY=\"{}\"/></ENTRY>", key(f))).collect::<String>());
+        let nml = d.join("collection.nml");
+        std::fs::write(&nml, format!("<NML><COLLECTION>{}{}{}{}</COLLECTION><PLAYLISTS><NODE TYPE=\"FOLDER\" NAME=\"$ROOT\"><SUBNODES>{}{}{}</SUBNODES></NODE></PLAYLISTS></NML>",
+            entry("Recording_2026-12-13.wav"), entry("loop.wav"), entry("track.mp3"), entry("gone.wav"),
+            list("_RECORDINGS", &["Recording_2026-12-13.wav", "gone.wav"]), list("_LOOPS", &["loop.wav"]),
+            list("Set", &["track.mp3", "Recording_2026-12-13.wav"]))).unwrap();
+        let exts: Vec<String> = [".wav", ".mp3"].iter().map(|s| s.to_string()).collect();
+        let got = own_list_files(&nml, &exts).unwrap();
+        let loops = own_list_files_of(&nml, &exts, &["_LOOPS"]).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(got, vec![format!("{ds}/Recording_2026-12-13.wav"), format!("{ds}/loop.wav")]);
+        assert_eq!(loops, vec![format!("{ds}/loop.wav")]);
     }
 
     #[test]
