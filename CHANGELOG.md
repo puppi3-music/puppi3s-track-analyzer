@@ -73,16 +73,20 @@ or any DJ app. Everything new is optional, and nothing is downloaded until you a
   new stems** in its heading. **Sync everything** covers the DJ tools too.
 - Fixed: with a tempo view loaded, **Colour new and uncoloured tracks** (`colors apply`) refused only after scanning for
   new and changed files, which can take minutes. It says so at once.
+
+## 2.0.1 (2026-12-21)
+
 - Fixed: a mix Traktor recorded somewhere other than its Recordings folder (it does that when the folder's drive isn't
   connected) was scanned as a track. A scan now also leaves out every file Traktor lists under its Recordings and Loops,
-  wherever it is, and removes the results it saved for them before. Upkeep's counts, the Lexicon check and **Make
-  stems for Traktor** leave them out too. `scan --include-recordings` still scans them.
+  wherever it is, and removes the results it saved for them before. Upkeep's counts and the Lexicon check leave them
+  out too. `scan --include-recordings` still scans them.
 - Fixed: Rekordbox's own files were left out only in its Sampler folder, and only from Rekordbox's list. Now both apps'
   recordings and samples are left out whichever app you chose: Rekordbox's recordings folder, sampler and drum-capture
   folders as its Preferences set them (else `~/Music/rekordbox/Recording` and `Sampler`) and its demo tracks, from the
-  scan, Upkeep's counts, colours apply, the Lexicon check and **Make stems for Traktor**. Copying between the apps leaves
-  out both apps' recordings (Traktor's Recordings list too) and sends Traktor's Loops list and Rekordbox's drum captures
-  to the samples step; demo tracks aren't copied.
+  scan, Upkeep's counts, colours apply and the Lexicon check. Copying between the apps leaves out both apps' recordings
+  (Traktor's Recordings list too) and sends Traktor's Loops list and Rekordbox's drum captures to the samples step;
+  demo tracks aren't copied.
+- Fixed: in the look menu, choosing "High contrast" made its name wrap and its row grow taller.
 
 ## 2.0.0 (2026-12-20)
 
