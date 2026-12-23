@@ -2,6 +2,29 @@
 let SETUP = null;
 async function getSetup(force) { if (!SETUP || force) SETUP = await api("setup"); return SETUP; }
 const setupReady = st => st.models.ready && st.scan.tracks > 0;
+// The debug log's row under the data folder (debuglog.rs): the switch, and where this run's log is. `d`: /api/setup's
+// `debug_log` {on, env, file}. What takes over 5 seconds is logged with the switch off too.
+function debugLogRow(d) {
+  if (!d) return "";
+  const where = d.file
+    ? `Log: <span class="mono" style="overflow-wrap:anywhere">${esc(d.file)}</span> <button class="mini" id="su-debug-show" title="Shows the log's file in its folder, to attach it to a report">Show in folder</button>`
+    : "The analyzer was started in a terminal: its log lines are in that window.";
+  const kept = d.env ? ` <span class="small muted">(kept on by TRACK_ANALYZER_DEBUG)</span>` : "";
+  return `<div class="note" id="su-debug" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px"><label class="inline" title="For finding what is slow or stuck: every request, step and file check goes in the log with its time. Track paths appear in it. Anything that takes over 5 seconds is logged with this off too."><input type="checkbox" id="su-debug-on" ${d.on ? "checked" : ""} ${d.env ? "disabled" : ""}> Debug log</label>${kept}<span style="min-width:0">${where}</span><span id="su-debug-msg" hidden></span></div>`;
+}
+
+function debugLogBind() {
+  const box = $("#su-debug-on"), msg = $("#su-debug-msg"), show = $("#su-debug-show");
+  const say = text => { if (msg) { msg.textContent = text; msg.hidden = !text; } };
+  if (box) box.onchange = async () => {
+    box.disabled = true;
+    try { await postJSON("/api/debug-log", { on: box.checked }); say(box.checked ? "On from now." : "Off."); }
+    catch (err) { box.checked = !box.checked; say(err.message); }
+    box.disabled = false;
+  };
+  if (show) show.onclick = () => postJSON("/api/debug-log", { reveal: true }).then(() => say("")).catch(err => say(err.message));
+}
+
 async function refreshSetupNote() {
   if (SNAP) return;
   let st; try { st = await getSetup(); } catch (e) { return; }
@@ -471,9 +494,11 @@ async function pageSetup(main, at) {
     <div id="su-learn"></div>
     <div class="card"><h3>Get started</h3>${setupReady(st) ? "" : `<div class="small" style="margin-bottom:8px">${WHYDOT}<b>Not set up yet:</b> ${[!st.models.ready && "download the analysis models", !st.scan.tracks && "scan your music"].filter(Boolean).join(", then ")}.</div>`}<div class="steps">${models}${libStep}${scanStep}${hypeStep}</div>${st.next_step?.hidden && NEXT.plan(st, true) ? `<div class="note"><button class="linkish" id="su-strip">Show the next step at the top of the other tabs</button> (you hid it)</div>` : ""}</div>
     ${simple ? toUpkeep + details("setup", ["Learn from your own work", "Extra tools"], learnExtra, "More") : learnExtra + toUpkeep}
-    <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
+    <div class="note">Data folder: <span class="mono" style="overflow-wrap:anywhere">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>
+    ${debugLogRow(st.debug_log)}`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("su-quit", quitApp);
+  debugLogBind();
   if (setupReady(st)) retrainBars($("#su-learn"), learnKinds(st), {}, 1, st);
   const go = runJob;
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };

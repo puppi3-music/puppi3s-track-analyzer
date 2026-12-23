@@ -22,6 +22,7 @@ pub mod memory;
 pub mod mixes;
 pub mod mixtools;
 pub mod model_files;
+pub mod ondisk;
 pub mod plans;
 pub mod standalone;
 pub mod standalone_find;

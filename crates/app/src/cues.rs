@@ -66,9 +66,10 @@ pub(super) fn rb_tracks(db: Option<&str>) -> Result<Vec<(String, Rc<TkTrack>)>, 
 pub(super) fn one_path_each(g: &[(String, Rc<TkTrack>)]) -> Vec<(String, Rc<TkTrack>)> {
     let mut seen: Vec<*const TkTrack> = vec![];
     let mut out = vec![];
+    let mut files = crate::debuglog::Files::new("Which gridded tracks are on disk");
     for (p, d) in g {
         let id = Rc::as_ptr(d);
-        if !seen.contains(&id) && Path::new(p).exists() {
+        if !seen.contains(&id) && files.check(p, || library::ondisk::exists(p)) {
             seen.push(id);
             out.push((p.clone(), d.clone()));
         }

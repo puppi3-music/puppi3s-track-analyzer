@@ -15,6 +15,7 @@ mod offsets;
 mod page_art;
 mod page_bad_input;
 mod page_colours;
+mod page_debug_log;
 mod page_doing;
 mod page_history;
 mod page_hype;

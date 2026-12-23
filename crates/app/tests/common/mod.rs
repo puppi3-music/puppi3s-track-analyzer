@@ -430,6 +430,11 @@ impl Web {
         Some(format!("the page on port {} ended ({status}){}", self.port, self.said()))
     }
 
+    /// Everything the page wrote so far (its log lines).
+    pub fn wrote(&self) -> String {
+        std::fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
     /// The last lines the page wrote, for a failure's message.
     fn said(&self) -> String {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();

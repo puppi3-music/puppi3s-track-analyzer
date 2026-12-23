@@ -499,7 +499,7 @@ fn offset_db() -> Result<Con, store::BoxError> {
 }
 
 fn stamp(p: &str) -> Option<(i64, i64)> {
-    let m = std::fs::metadata(p).ok()?;
+    let m = library::ondisk::metadata(p)?;
     Some((m.len() as i64, library::pathpy::st_mtime_ns(&m).ok()?))
 }
 
@@ -611,14 +611,16 @@ fn warm_offsets(paths: &[&str]) {
     let todo: Vec<String> = {
         let mut o = OFFSETS.lock().unwrap();
         let _ = disk_table(&mut o);
+        let mut files = crate::debuglog::Files::new("Which audio files changed since their start was read");
         paths.iter().map(|p| crate::py_path(p))
             .filter(|p| matches!(suffix(p).as_str(), ".mp3" | ".m4a" | ".mp4") && !o.known.contains_key(p))
-            .filter(|p| !stamp(p).is_some_and(|s| o.disk.as_ref().unwrap().get(p).is_some_and(|d| (d.0, d.1) == s)))
+            .filter(|p| !files.check(p, || stamp(p)).is_some_and(|s| o.disk.as_ref().unwrap().get(p).is_some_and(|d| (d.0, d.1) == s)))
             .collect()
     };
     if todo.len() < 2 {
         return;
     }
+    let (t, n) = (std::time::Instant::now(), todo.len());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
     let got: Vec<(String, Option<i64>)> = std::thread::scope(|s| {
         let chunks: Vec<_> = todo.chunks(todo.len().div_ceil(threads)).map(|c| s.spawn(move || {
@@ -634,6 +636,8 @@ fn warm_offsets(paths: &[&str]) {
             offset_save(&mut o, &p, s, n);
         }
     }
+    drop(o);
+    crate::debuglog::timed(|| format!("Reading where the sound starts in {} audio files, and saving it", crate::debuglog::count(n)), t.elapsed());
 }
 
 /// traktor.offset_key
@@ -720,13 +724,14 @@ pub fn job(j: &Json) -> Json {
 /// exists. With Rekordbox chosen and no nml, Rekordbox's grids.
 fn tracks(nml: Option<&str>) -> Result<Vec<(String, f64, f64)>, Error> {
     let mut out = vec![];
+    let mut files = crate::debuglog::Files::new("Which tracks the beat grid check can read");
     if nml.is_none() && tk::app()? == "rekordbox" {
         let path = rbsync::find(None)?;
         let g = library::rekordbox::grids(&path, false, rbsync::norm)
             .map_err(|e| Error::Py(format!("ValueError: Couldn't read Rekordbox's grids: {e}")))?;
         for (p, d) in g {
             let Some(gm) = d.grid_ms else { return bad_value() };
-            if Path::new(&p).exists() {
+            if files.check(&p, || library::ondisk::exists(&p)) {
                 out.push((p, d.bpm, gm));
             }
         }
@@ -736,7 +741,7 @@ fn tracks(nml: Option<&str>) -> Result<Vec<(String, f64, f64)>, Error> {
     let mut seen: Vec<*const rbsync::TkTrack> = vec![];
     for (p, d) in g {
         let id = std::rc::Rc::as_ptr(&d);
-        if !seen.contains(&id) && Path::new(&p).exists() {
+        if !seen.contains(&id) && files.check(&p, || library::ondisk::exists(&p)) {
             seen.push(id);
             out.push((p, d.bpm, d.grid_ms));
         }
@@ -755,8 +760,13 @@ pub(super) fn results(nml: Option<&str>) -> Result<Vec<(String, Json)>, Error> {
 
 /// `results` for these tracks (path, bpm, grid_ms).
 fn results_of(each: &[(String, f64, f64)]) -> Result<Vec<(String, Json)>, Error> {
-    warm_offsets(&each.iter().map(|t| t.0.as_str()).collect::<Vec<_>>());
     let mut c = cache().map_err(Error::Unsupported)?;
+    // only tracks the check has measured: a key needs the audio file opened (`audio_offset`), and the Setup checks ask
+    // for every track of a collection that may never have been checked, on a disk that may be a network share
+    let checked: std::collections::HashSet<String> = c.query("SELECT DISTINCT path FROM gridcheck", &[]).map_err(sql)?.into_iter()
+        .filter_map(|r| if let Some(Value::Text(p)) = r.first() { Some(crate::py_path(p)) } else { None }).collect();
+    let each: Vec<&(String, f64, f64)> = each.iter().filter(|t| checked.contains(&crate::py_path(&t.0))).collect();
+    warm_offsets(&each.iter().map(|t| t.0.as_str()).collect::<Vec<_>>());
     let mut out = vec![];
     for (p, bpm, g) in each {
         let k = key(p, *bpm, *g).map_err(Error::Unsupported)?;

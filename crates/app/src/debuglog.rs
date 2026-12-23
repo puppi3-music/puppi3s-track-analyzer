@@ -1,0 +1,360 @@
+//! The web page's log lines beyond errors: what was slow (always), and with the debug log on every request, named
+//! step and run of file checks with its time. They go to stderr, which the launcher saves as
+//! `<data folder>/logs/web.log` (web-previous.log: the run before); a terminal run shows them there.
+//!
+//! Why: a Windows report (2026-12-23) of the Setup checks sitting two hours on one step, with a 7,179-track
+//! collection, came with a one-line log: nothing said which step it was, which files, or which request the rest of
+//! the page was waiting for.
+//!
+//! On: `TRACK_ANALYZER_DEBUG=1`, or `"debug_log": true` in settings.json (the Setup tab's switch; by hand when the
+//! page won't load). Only the `web` command's own process writes these lines: a job's or a worker's output is the
+//! page's job panel, and a command in a terminal prints what it always printed.
+
+use std::cell::RefCell;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::{Duration, Instant};
+
+/// settings.json's key (a bool; left out when off).
+pub const SETTING: &str = "debug_log";
+pub const ENV: &str = "TRACK_ANALYZER_DEBUG";
+/// What takes this long gets its line with the debug log off too (`slow_after`).
+pub const SLOW: Duration = Duration::from_secs(5);
+/// With the debug log on: the shortest step or wait worth a line (a poll's Setup checks are eight steps a second).
+const WORTH: Duration = Duration::from_millis(100);
+
+/// `SLOW`, or `TRACK_ANALYZER_SLOW_MS` milliseconds: the tests' way to a slow line without a slow disk (0: everything
+/// is slow), and a lower bar for a report where nothing reaches five seconds.
+fn slow_after() -> Duration {
+    static AFTER: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *AFTER.get_or_init(|| std::env::var("TRACK_ANALYZER_SLOW_MS").ok().and_then(|v| v.trim().parse().ok()).map_or(SLOW, Duration::from_millis))
+}
+
+static SERVER: AtomicBool = AtomicBool::new(false);
+/// 0: not read yet, 1: off, 2: on.
+static STATE: AtomicU8 = AtomicU8::new(0);
+/// The request that took the library lock last (`holds`).
+static HOLDER: Mutex<String> = Mutex::new(String::new());
+
+thread_local! {
+    /// The request this thread is answering (`named`).
+    static CURRENT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The `web` command's start: from here on this process writes the lines.
+pub fn start_server() {
+    SERVER.store(true, Ordering::Relaxed);
+}
+
+fn server() -> bool {
+    SERVER.load(Ordering::Relaxed)
+}
+
+/// `TRACK_ANALYZER_DEBUG` says yes: anything but nothing, 0, false, no or off.
+pub fn env_on() -> bool {
+    env_says(std::env::var(ENV).ok().as_deref())
+}
+
+fn env_says(v: Option<&str>) -> bool {
+    let v = v.unwrap_or("").trim().to_ascii_lowercase();
+    !matches!(v.as_str(), "" | "0" | "false" | "no" | "off")
+}
+
+fn setting_on() -> bool {
+    store::settings::get(&crate::host::home().join("settings.json"), SETTING).ok().flatten() == Some(store::pyjson::Json::Bool(true))
+}
+
+/// The debug log is on (read once; the page's switch tells `set`).
+pub fn on() -> bool {
+    if !server() {
+        return false;
+    }
+    match STATE.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            let v = env_on() || setting_on();
+            STATE.store(if v { 2 } else { 1 }, Ordering::Relaxed);
+            v
+        }
+    }
+}
+
+/// The Setup tab's switch, just saved. The environment variable keeps it on.
+pub fn set(v: bool) {
+    STATE.store(if v || env_on() { 2 } else { 1 }, Ordering::Relaxed);
+}
+
+/// Where the launcher saves this run's lines; None for a run started in a terminal (they are in that window).
+pub fn file() -> Option<std::path::PathBuf> {
+    (std::env::var("TRACK_ANALYZER_LAUNCHER").as_deref() == Ok("1")).then(|| crate::host::home().join("logs").join("web.log"))
+}
+
+fn stamp() -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let [y, mo, d, h, mi, s] = library::localtime::local(t).as_ref().map_or([1900, 1, 0, 0, 0, 0], library::localtime::fields);
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")
+}
+
+fn line(kind: &str, m: &str) {
+    eprintln!("{}  {kind}: {m}", stamp());
+}
+
+/// A line whatever the switch says: something took `SLOW` or longer.
+fn slow(m: &str) {
+    if server() {
+        line("slow", m);
+    }
+}
+
+/// A line with the debug log on (`m` isn't built otherwise).
+pub fn debug(m: impl FnOnce() -> String) {
+    if on() {
+        line("debug", &m());
+    }
+}
+
+/// "0.42 s", "12.3 s", "6780.2 s (1 h 53 min)".
+pub fn secs(d: Duration) -> String {
+    let s = d.as_secs_f64();
+    let base = if s < 10.0 { format!("{s:.2} s") } else { format!("{s:.1} s") };
+    let min = (s / 60.0) as u64;
+    match min {
+        0 | 1 => base,
+        2..=59 => format!("{base} ({min} min)"),
+        _ => format!("{base} ({} h {} min)", min / 60, min % 60),
+    }
+}
+
+/// 7179 → "7,179".
+pub fn count(n: usize) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The disk or share a file is on, without its folders and name: `Z:`, `\\server\share`, `/Volumes/Name`, else `/`.
+pub fn root_of(p: &str) -> String {
+    let b = p.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        return p[..2].to_string();
+    }
+    let sep = |c: char| c == '\\' || c == '/';
+    if p.len() > 2 && p.starts_with(|c| sep(c)) && p[1..].starts_with(|c| sep(c)) {
+        let mut parts = p[2..].split(sep).filter(|x| !x.is_empty());
+        return match (parts.next(), parts.next()) {
+            (Some(server), Some(share)) => format!("\\\\{server}\\{share}"),
+            (Some(server), None) => format!("\\\\{server}"),
+            _ => "\\\\".into(),
+        };
+    }
+    if let Some(rest) = p.strip_prefix("/Volumes/")
+        && let Some(name) = rest.split('/').next().filter(|n| !n.is_empty())
+    {
+        return format!("/Volumes/{name}");
+    }
+    "/".into()
+}
+
+/// One thing that ended: its line when it was slow, or with the debug log on when it was worth one.
+pub fn timed(what: impl FnOnce() -> String, d: Duration) {
+    if d >= slow_after() {
+        slow(&format!("{} took {}", what(), secs(d)));
+    } else if d >= WORTH {
+        debug(|| format!("{} took {}", what(), secs(d)));
+    }
+}
+
+/// A request's answer. With the debug log on every request has its line, but for the page's two once-a-second polls
+/// when they answer at once.
+pub fn request(what: &str, path: &str, status: u16, d: Duration) {
+    if d >= slow_after() {
+        slow(&format!("{what} took {} ({status})", secs(d)));
+    } else if d >= WORTH || !matches!(path, "/api/doing" | "/api/jobs") {
+        debug(|| format!("{what} took {} ({status})", secs(d)));
+    }
+}
+
+/// A named step of the page's "Loading…" line that ended (`web::Doing`).
+pub fn step(text: &str, d: Duration) {
+    timed(|| format!("\"{text}\""), d);
+}
+
+/// A step that hasn't ended: said after a minute, after ten, then every half hour (`n`: how often it was said).
+pub fn still_after(n: u32) -> Duration {
+    Duration::from_secs(match n {
+        0 => 60,
+        1 => 600,
+        n => 600 + 1800 * (n as u64 - 1),
+    })
+}
+
+pub fn still_running(text: &str, d: Duration) {
+    slow(&format!("still running after {}: \"{text}\"", secs(d)));
+}
+
+/// `f` as the answer to the request `what` ("GET /api/setup"): the name the lock's lines say.
+pub fn named<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    CURRENT.with(|c| *c.borrow_mut() = what.to_string());
+    let v = f();
+    CURRENT.with(|c| c.borrow_mut().clear());
+    v
+}
+
+fn current() -> String {
+    let c = CURRENT.with(|c| c.borrow().clone());
+    if c.is_empty() { "a request".into() } else { c }
+}
+
+/// Who has the library lock now, asked by a request that finds it taken.
+pub fn holder() -> String {
+    let h = HOLDER.lock().map(|h| h.clone()).unwrap_or_default();
+    if h.is_empty() { "another request".into() } else { h }
+}
+
+/// This request has the library lock now.
+pub fn holds() {
+    if server()
+        && let Ok(mut h) = HOLDER.lock()
+    {
+        *h = current();
+    }
+}
+
+/// This request waited `d` for the library lock, which `behind` had when it asked.
+pub fn waited(d: Duration, behind: &str) {
+    timed(|| format!("{} waited for {behind}; that wait", current()), d);
+}
+
+/// A run of file checks (is it there, its size and time), timed: how many, how long together, and the slowest one.
+/// One line when it ends: always when the run took `SLOW` or longer, else with the debug log on. The slowest file is
+/// named in full only with the debug log on; else by its disk or share (`root_of`).
+pub struct Files {
+    what: &'static str,
+    n: usize,
+    total: Duration,
+    worst: Duration,
+    at: String,
+}
+
+impl Files {
+    pub fn new(what: &'static str) -> Files {
+        Files { what, n: 0, total: Duration::ZERO, worst: Duration::ZERO, at: String::new() }
+    }
+
+    /// `f`, the check of the file `p`.
+    pub fn check<T>(&mut self, p: &str, f: impl FnOnce() -> T) -> T {
+        if !server() {
+            return f();
+        }
+        let t = Instant::now();
+        let v = f();
+        let d = t.elapsed();
+        self.n += 1;
+        self.total += d;
+        if d > self.worst || self.at.is_empty() {
+            self.worst = d;
+            self.at = p.to_string();
+        }
+        v
+    }
+
+    fn text(&self, full: bool) -> String {
+        let at = if full { self.at.clone() } else { root_of(&self.at) };
+        format!("{}: {} file checks took {}; the slowest {} ({at})", self.what, count(self.n), secs(self.total), secs(self.worst))
+    }
+}
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        if self.n == 0 {
+            return;
+        }
+        if self.total >= slow_after() {
+            slow(&self.text(on()));
+        } else {
+            debug(|| self.text(true));
+        }
+    }
+}
+
+/// One look at many files, several at a time (`library::ondisk`): how many, how long, and the slowest one, named as
+/// `Files` names it.
+pub fn looked(n: usize, took: Duration, worst: Duration, at: &str) {
+    timed(|| format!("Looking at {} tracks' files (the slowest {} on {})", count(n), secs(worst),
+                     if on() { at.to_string() } else { root_of(at) }), took);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_read_as_seconds_with_the_minutes_beside_a_long_one() {
+        assert_eq!(secs(Duration::from_millis(420)), "0.42 s");
+        assert_eq!(secs(Duration::from_millis(12_340)), "12.3 s");
+        assert_eq!(secs(Duration::from_secs(119)), "119.0 s");
+        assert_eq!(secs(Duration::from_secs(600)), "600.0 s (10 min)");
+        assert_eq!(secs(Duration::from_millis(6_780_200)), "6780.2 s (1 h 53 min)");
+    }
+
+    #[test]
+    fn counts_have_their_commas() {
+        assert_eq!([count(0), count(999), count(1000), count(7179), count(1_234_567)], ["0", "999", "1,000", "7,179", "1,234,567"]);
+    }
+
+    /// The always-on line names the slowest file's disk or share, never its folders or name.
+    #[test]
+    fn a_files_root_is_its_drive_share_or_volume() {
+        assert_eq!(root_of(r"Z:\Sets\a.mp3"), "Z:");
+        assert_eq!(root_of(r"\\nas\music\Sets\a.mp3"), r"\\nas\music");
+        assert_eq!(root_of("//nas/music/Sets/a.mp3"), r"\\nas\music");
+        assert_eq!(root_of(r"\\nas"), r"\\nas");
+        assert_eq!(root_of("/Volumes/1TB/Sets/a.mp3"), "/Volumes/1TB");
+        assert_eq!(root_of("/Users/someone/Music/a.mp3"), "/");
+        assert_eq!(root_of(""), "/");
+    }
+
+    #[test]
+    fn the_variable_is_on_unless_it_says_no() {
+        for v in ["1", "true", "yes", " on ", "debug"] {
+            assert!(env_says(Some(v)), "{v}");
+        }
+        for v in ["", " ", "0", "false", "No", "OFF"] {
+            assert!(!env_says(Some(v)), "{v}");
+        }
+        assert!(!env_says(None));
+    }
+
+    /// A slow run's line always says how many checks, how long, and the slowest one's disk or share; the file's own
+    /// path only with the debug log on.
+    #[test]
+    fn a_run_of_file_checks_names_its_slowest_file_only_with_the_debug_log_on() {
+        let f = Files { what: "Which gridded tracks are on disk", n: 7179, total: Duration::from_millis(6_780_200),
+                        worst: Duration::from_millis(2100), at: r"\\nas\music\Sets\a.mp3".into() };
+        assert_eq!(f.text(false), r"Which gridded tracks are on disk: 7,179 file checks took 6780.2 s (1 h 53 min); the slowest 2.10 s (\\nas\music)");
+        assert!(f.text(true).ends_with(r"the slowest 2.10 s (\\nas\music\Sets\a.mp3)"), "{}", f.text(true));
+    }
+
+    /// A step still running is said after a minute, after ten, then every half hour.
+    #[test]
+    fn a_long_step_is_said_less_and_less_often() {
+        let at: Vec<u64> = (0..5).map(|n| still_after(n).as_secs()).collect();
+        assert_eq!(at, [60, 600, 2400, 4200, 6000]);
+    }
+
+    /// Outside the `web` command nothing is timed or written: the check just runs.
+    #[test]
+    fn a_command_in_a_terminal_writes_nothing() {
+        assert!(!on());
+        let mut f = Files::new("test");
+        assert_eq!(f.check("a", || 3), 3);
+        assert_eq!(f.n, 0);
+    }
+}

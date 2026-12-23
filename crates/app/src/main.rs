@@ -3,6 +3,7 @@
 
 mod argparse;
 mod cuebars;
+mod debuglog;
 mod fail;
 mod host;
 mod media;

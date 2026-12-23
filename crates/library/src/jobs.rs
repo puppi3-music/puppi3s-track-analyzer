@@ -632,7 +632,7 @@ fn changed(path: &str, size: &Value, mtime: &Value) -> Result<bool> {
     if path.contains('\0') {
         return uns("a NUL in a path: Python raises ValueError");
     }
-    let Ok(m) = std::fs::metadata(path) else { return Ok(false) };
+    let Some(m) = crate::ondisk::metadata(path) else { return Ok(false) };
     let Ok(st_mtime) = pp::st_mtime(&m) else { return Ok(false) };
     let mt = st_mtime.trunc();
     if !(-9.2e18..9.2e18).contains(&mt) {
