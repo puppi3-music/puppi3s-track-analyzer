@@ -18,7 +18,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   summary, search and mix suggestions too (colledit.rs, stage 13-3); the scan loop too (scanloop.rs, stage 13-4: the
   worker pool, `analyze_file`, hype and the genre models are hooks back into Python until the Rust shell).
   Scan forgets a row when its file is gone for good (`missing_for_good`: an unplugged drive's rows stay), when it's
-  under a scanned folder and not found, and (with `--traktor`, `ScanOpts::forget_unlisted`, 1.5.0's #89) when it's in
+  under a scanned folder and not found (not a folder that itself isn't there, nor one that couldn't be listed: the scan
+  names it, `collection::Found::unread`), and (with `--traktor`, `ScanOpts::forget_unlisted`, 1.5.0's #89) when it's in
   no DJ app and under no scanned folder, file still there: the apps are the source of truth. Skipped while an app
   that's here can't be read (scanhost.rs `dj_tracks`' unread list) and by `colors apply`'s folderless scan
   (colorapply.rs: folder-only tracks would go).
@@ -44,11 +45,16 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on
   Windows also the real Documents folder via SHGetKnownFolderPath and OneDrive's); `newer_collection()` offers a newer
-  Traktor version's. `TESTED_TRAKTOR` / `TESTED_FORMATS` (NML VERSION): above them Setup says "not verified yet"
+  Traktor version's. Found automatically, the newest folder is followed by itself after a Traktor update, and the page
+  says so once: `folder_note()` (find.rs) compares it with settings.json's `traktor_collection_seen` (`Moved`; the
+  first time `Several` with more than one folder, a single one is remembered without a word; none with a chosen
+  collection), `folder_seen()` saves it (the notice's ×, POST /api/traktor/collection {seen}, and every choice made
+  there). A folder reached through two Documents folders counts once (`collection_files_in`). `TESTED_TRAKTOR` / `TESTED_FORMATS` (NML VERSION): above them Setup says "not verified yet"
   (`collection_version`) and `_save` logs `untested_note` on every write and preview; raise them after checking a new
   Traktor version for real. A "Traktor 4.5.0 copy" folder loses to "Traktor 4.5.0" (`_version_key`). The NML text helpers, reads and the writers sync, write_hype, set_track, set_colors and set_genres run in Rust (crates/library, docs/RUST.md stage 9; `python=True` / `python_only()` is the Python reference). Surgical text edits of collection.nml (never a full XML rewrite),
   timestamped backups (old ones: `tidy.rs`, below) + `--undo` (refuses if the NML changed since our write, via a `.written-sha1` file next to
-  the backup; `--force` overrides), refuses while Traktor runs (`check_closed(dry_run)`, used by every NML writer;
+  the backup; `--force` overrides; a backup path kept in a record is read through `tk::backup_here` / `same_backup`,
+  as Traktor copies its folder when it updates: docs/notes/bugs.md), refuses while Traktor runs (`check_closed(dry_run)`, used by every NML writer;
   `running_state()`: pgrep, on Windows tasklist's list read through the process snapshot API (`library::write::tasklist`;
   the tasklist command took 0.4 s a call on CI, and is only the fallback), None when it can't tell. Never assumed closed: in a container
   (`CONTAINER` = TRACK_ANALYZER_CONTAINER=1, pgrep can't see Traktor) or when the check fails, it needs a y in a terminal,
@@ -61,8 +67,14 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `recording_dirs()` (skips recordings + samples; with it `own_list_files()`: the files in Traktor's `_RECORDINGS`
   and `_LOOPS` lists, wherever they are, via `tk::recording_files`; Rekordbox's own folders too, rekordbox.md; `mac_path()` converts the .tsi's colon-style paths like
   `"Macintosh HD:Users:Shared:Traktor:Samples:"`; Windows Traktor's plain `C:\…` paths pass through).
-  `location_paths()`: a drive-letter VOLUME (`"C:"`, Windows Traktor) gives `C:\…`; folder checks go through
-  `collection.under()` (any case and `/` or `\` on Windows).
+  `location_paths()`: a drive-letter VOLUME (`"C:"`, Windows Traktor) gives `C:\…`, a VOLUME that starts with two
+  slashes (a network share; its real form not seen yet, WINDOWS.md) gives `\\server\share\…`; folder checks go through
+  `collection.under()` (any case and `/` or `\` on Windows). A folder the user names (scan, `--exclude`, tag, untag)
+  on a mapped drive keeps its letter (`pathpy::resolve_named`, never plain `resolve` for such a folder: bugs.md). A
+  file on a mapped drive has a spelling by each letter and one by the share's name (`collection::Twins`): in a scan it
+  goes by the DJ apps' when they list it, else by the one it's stored under, else as walked, and what's stored under
+  another moves to it (`spell_files`, `respell`); folder checks against stored paths take the folder in every
+  spelling (`Twins::wide`). The analysis cache's keys stay on the resolved path.
 
 ## Traktor NML facts (verified on real Traktor 4 files)
 - Smartlist node: `<NODE TYPE="SMARTLIST" NAME="X"><SMARTLIST UUID="hex"><SEARCH_EXPRESSION VERSION="1" QUERY="$GENRE % &quot;X&quot;"></SEARCH_EXPRESSION></SMARTLIST></NODE>`.

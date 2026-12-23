@@ -239,6 +239,30 @@ pub fn refuse_if_tempo_view(path: &Path) -> Result<()> {
         normal on the page, or: dj-track-analyzer tempo native)"))
 }
 
+/// A backup that a record names, as it is next to the collection in use. Traktor makes a new folder when it updates
+/// and copies the old one's files into it, the analyzer's backups and their `.written-sha1` marks too, so a record
+/// written before the update names the old folder's copy while an undo works with the new folder's
+/// (docs/notes/bugs.md). The one of that name beside `collection`, still there or put back (".restored"), is the
+/// record's backup here; anything else stays as recorded.
+pub(crate) fn backup_here(recorded: &str, collection: &Path) -> String {
+    let r = Path::new(recorded);
+    let (Some(dir), Some(name), Some(coll)) = (collection.parent(), r.file_name(), collection.file_name()) else { return recorded.into() };
+    let its_backup = name.to_string_lossy().strip_prefix(&*coll.to_string_lossy()).is_some_and(|rest| rest.starts_with('.'));
+    if !its_backup || r.parent() == Some(dir) {
+        return recorded.into();
+    }
+    let here = dir.join(name);
+    let mut put_back = here.clone().into_os_string();
+    put_back.push(".restored");
+    if here.exists() || Path::new(&put_back).exists() { here.display().to_string() } else { recorded.into() }
+}
+
+/// Whether a record's backup is this one: the same path, or the file of that name in another folder ([`backup_here`]:
+/// Traktor's folder, copied by an update). A backup's name has its second and count in it, so two writes don't share one.
+pub(crate) fn same_backup(recorded: &str, backup: &str) -> bool {
+    recorded == backup || Path::new(recorded).file_name().is_some_and(|n| Some(n) == Path::new(backup).file_name())
+}
+
 /// traktor.untested_note(path).
 pub fn untested_note(path: &Path) -> Option<String> {
     let v = tr::collection_version(path);
@@ -259,9 +283,9 @@ pub fn untested_note(path: &Path) -> Option<String> {
             };
             Some(format!("Note: {what}. Check the changes in Traktor; the backup and undo work as always."))
         }
-        Some("newer") => Some(format!("Note: Traktor {} isn't verified with the analyzer yet (tested up to 4.5.0). Its \
+        Some("newer") => Some(format!("Note: Traktor {} isn't verified with the analyzer yet (tested up to {}). Its \
             collection format is the same, so it should work; if anything looks wrong, undo and report it.",
-            v.traktor.as_deref().unwrap_or("None"))),
+            v.traktor.as_deref().unwrap_or("None"), tr::TESTED_TRAKTOR.map(|x| x.to_string()).join("."))),
         _ => None,
     }
 }
@@ -406,6 +430,36 @@ mod tests {
                        (Json::Float(126.71), "126.71"), (Json::Float(0.125), "0.125")] {
             assert_eq!(super::g(&v).unwrap(), s);
         }
+    }
+
+    /// A record's backup is the one of its name next to the collection in use, once Traktor copied its folder; other
+    /// files, another collection's backups and ones that didn't come along stay as recorded.
+    #[test]
+    fn a_recorded_backup_follows_traktors_new_folder() {
+        let root = std::env::temp_dir().join(format!("backup-here-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (old, new) = (root.join("Traktor 4.5.0"), root.join("Traktor 4.6.0"));
+        for d in [&old, &new] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("collection.nml"), "x").unwrap();
+        }
+        let (coll, text) = (new.join("collection.nml"), |p: std::path::PathBuf| p.display().to_string());
+        let rec = |name: &str| text(old.join(name));
+        let here = |name: &str| super::backup_here(&rec(name), &coll);
+        let name = format!("{}20261220-231440", super::BACKUP_PREFIX);
+        assert_eq!(here(&name), rec(&name)); // not copied: as recorded
+        std::fs::write(new.join(&name), "x").unwrap();
+        assert_eq!(here(&name), text(new.join(&name))); // copied by the update
+        assert_eq!(super::backup_here(&text(new.join(&name)), &coll), text(new.join(&name))); // already this folder's
+        std::fs::rename(new.join(&name), new.join(format!("{name}.restored"))).unwrap();
+        assert_eq!(here(&name), text(new.join(&name))); // put back here: still this folder's
+        std::fs::write(new.join("other.nml.before-x"), "x").unwrap();
+        assert_eq!(here("other.nml.before-x"), rec("other.nml.before-x")); // not this collection's backup
+        assert_eq!(super::backup_here(&text(root.join("rekordbox-backups").join("20261220-231440")), &coll),
+                   text(root.join("rekordbox-backups").join("20261220-231440")));
+        assert!(super::same_backup(&rec(&name), &text(new.join(&name))) && super::same_backup(&rec(&name), &rec(&name)));
+        assert!(!super::same_backup(&rec(&name), &text(new.join(format!("{name}-2"))))); // the same second's next write
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// test_collection_choice.py's untested_traktor_versions_are_flagged: a newer Traktor folder is "newer" (should

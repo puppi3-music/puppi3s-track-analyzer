@@ -652,11 +652,20 @@ fn backup_originals(sql: &mut dyn Sql, p: &str, f: &tags::TagFile) -> std::resul
     sql.commit()
 }
 
-/// The roots as tag_from_db and untag take them: `str(Path(os.path.expanduser(r)).resolve())`.
-fn roots_abs(roots: Option<&[String]>) -> Result<Option<Vec<String>>> {
+/// The roots as tag_from_db and untag take them: `str(Path(os.path.expanduser(r)).resolve())`. A folder on a mapped
+/// network drive in each of its spellings, the letters' and the share's (`collection::Twins`): a row has the one its
+/// file went by in the last scan. `table`: where the rows' paths are, for the letters in use.
+fn roots_abs(sql: &mut dyn Sql, roots: Option<&[String]>, table: &str) -> Result<Option<Vec<String>>> {
     match roots {
         Some(r) if !r.is_empty() => {
-            Ok(Some(r.iter().map(|r| pathpy::resolve(&pathpy::expanduser(r, WIN)?)).collect::<Result<_>>()?))
+            let named: Vec<String> = r.iter().map(|r| pathpy::resolve_named(&pathpy::expanduser(r, WIN)?)).collect::<Result<_>>()?;
+            let mut twins = crate::collection::Twins::default();
+            if WIN {
+                let paths: Vec<String> = q(sql, &format!("SELECT path FROM {table}"), &[])?.into_iter()
+                    .filter_map(|mut r| match r.pop() { Some(Value::Text(p)) => Some(p), _ => None }).collect();
+                twins.add(named.iter().chain(&paths));
+            }
+            Ok(Some(twins.wide(&named)))
         }
         _ => Ok(None),
     }
@@ -741,7 +750,7 @@ fn num_or0(v: &Value) -> Result<f64> {
 
 /// tag_from_db: the scanned results into the files (no re-analysis).
 pub fn tag_from_db(sql: &mut dyn Sql, cx: &mut Ctx<'_>, o: &TagOpts<'_>) -> Result<Json> {
-    let roots = roots_abs(o.roots)?;
+    let roots = roots_abs(sql, o.roots, "tracks")?;
     let mut rows = Vec::new();
     for r in select_all(sql, "tracks", "WHERE error IS NULL OR error LIKE 'tags:%' ORDER BY path", &[])? {
         if under_any(&r.get("path"), &roots)? {
@@ -859,8 +868,8 @@ pub fn tag_from_db(sql: &mut dyn Sql, cx: &mut Ctx<'_>, o: &TagOpts<'_>) -> Resu
 
 /// untag: the genre/BPM/key tags put back as they were before this tool first changed them.
 pub fn untag(sql: &mut dyn Sql, cx: &mut Ctx<'_>, roots: Option<&[String]>, dry_run: bool) -> Result<Json> {
-    let roots = roots_abs(roots)?;
     x(sql, ORIGINAL_TAGS, &[])?;
+    let roots = roots_abs(sql, roots, "original_tags")?;
     let mut rows = Vec::new();
     for r in select_all(sql, "original_tags", "ORDER BY path", &[])? {
         if under_any(&r.get("path"), &roots)? {

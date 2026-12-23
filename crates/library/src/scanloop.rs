@@ -130,6 +130,11 @@ pub trait ScanHooks: Sounds {
     fn traktor_info(&mut self) -> Result<(TkInfo, bool)>;
     /// store_traktor_info (Python's), for a dict that didn't cross whole.
     fn store_py(&mut self) -> Result<()>;
+    /// The same move of stored paths in each tempo view's collection.db (`collection::respell`; `to`: where a path
+    /// goes, None to stay): their rows are the native rows' paths.
+    fn respell_views(&mut self, _to: &dyn Fn(&str) -> Option<String>) -> Result<()> {
+        Ok(())
+    }
     fn prune(&mut self) -> Result<i64>;
     /// Drops the cached analysis of files whose sound changed: nothing may recover it for the new sound (store::recover_key).
     fn forget(&mut self, paths: &[String]) -> Result<()>;
@@ -203,10 +208,11 @@ pub struct ScanOpts<'a> {
     pub cpu_count: Option<i64>,
 }
 
-/// `str(Path(os.path.expanduser(p)).resolve())`; a result that isn't UTF-8 as Python's str of it (only compared:
-/// no file in collection.db is under it).
+/// `str(Path(os.path.expanduser(p)).resolve())`, a mapped drive's letter kept (`pathpy::resolve_named`, as `find_audio`
+/// spells its roots); a result that isn't UTF-8 as Python's str of it (only compared: no file in collection.db is
+/// under it).
 fn resolve_user(p: &str) -> Result<String> {
-    Ok(pathpy::py_show(&pathpy::resolve_os(&pathpy::expanduser(p, WIN)?)?))
+    Ok(pathpy::py_show(&pathpy::resolve_named_os(&pathpy::expanduser(p, WIN)?)?))
 }
 
 /// _score_hype.
@@ -434,7 +440,8 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     // find_audio first: it writes nothing, and a name Rust can't take sends the whole scan to Python before the
     // duplicate cleanup below (which Python runs first: the order doesn't change what either does)
     // (a file whose path isn't UTF-8 is carried as Python's str of it through the filters below, as Python does)
-    let (mut files, not_found, bad) = if o.roots.is_empty() { (vec![], vec![], vec![]) } else { c::find_audio_os(o.roots, o.exts, MAC, WIN)? };
+    let found = if o.roots.is_empty() { c::Found::default() } else { c::find_audio_report(o.roots, o.exts, MAC, WIN)? };
+    let (mut files, not_found, bad, unread) = (found.files, found.skipped, found.bad, found.unread);
     let skip_user: Vec<String> = o.exclude.iter().map(|d| resolve_user(d)).collect::<Result<_>>()?;
     let roots_abs: Vec<String> = o.roots.iter().map(|r| resolve_user(r)).collect::<Result<_>>()?;
     let n = c::drop_decomposed_duplicates(sql)?;
@@ -444,7 +451,15 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     for root in &not_found {
         h.log(&format!("Skipping {root}: not found"))?;
     }
+    for (d, why) in &unread {
+        h.log(&format!("Couldn't read {d} ({why}): the tracks in it stay as they are"))?;
+    }
     let mut listed: Option<(Vec<String>, Vec<String>)> = None; // the DJ apps' files and the apps that couldn't be read
+    // Windows: a mapped network drive's files have a spelling by the share's name and one by each letter (c::Twins).
+    // Each file goes by one of them in this scan, and what's stored for it follows
+    let mut twins = c::Twins::default();
+    let rows = if WIN { known_all(sql)? } else { vec![] };
+    twins.add(roots_abs.iter().chain(&skip_user).chain(&rows));
     if o.use_traktor {
         let (apps, tk_files, tk_missing, unread) = h.dj_tracks()?;
         let mut m = format!("DJ apps ({}): {} tracks found on disk", apps.join("; "), tk_files.len());
@@ -452,8 +467,28 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             m += &format!(", {tk_missing} listed but missing (moved or on a disconnected drive)");
         }
         h.log(&m)?;
+        twins.add(&tk_files);
+        c::spell_files(&mut files, &tk_files, &rows, &twins);
         files = c::path_union(files, tk_files.clone(), WIN)?;
         listed = Some((tk_files, unread));
+    } else if !twins.is_empty() {
+        c::spell_files(&mut files, &[], &rows, &twins);
+        files = c::path_union(files, vec![], WIN)?;
+    }
+    if !twins.is_empty() {
+        let by_key: HashMap<String, String> = files.iter().map(|f| (c::nt_key(f), f.clone())).collect();
+        let to = |p: &str| c::row_spelling(p, &by_key, &twins).cloned();
+        let moved = c::respell(sql, &to)?;
+        h.respell_views(&to)?;
+        if let Some((was, now)) = moved.first() {
+            // where a track was stored twice, the hand values of the row that went are the other's now: onto it
+            apply_manual(sql, h, o.native_db)?;
+            let one = moved.len() == 1;
+            h.log(&format!("{} under another name of the same network drive: moved to the one in use now, with what was set on {} \
+                            ({was} is {now} now)",
+                           if one { "1 track was stored".to_string() } else { format!("{} tracks were stored", moved.len()) },
+                           if one { "it" } else { "them" }))?;
+        }
     }
     let mut conflict = Vec::new();
     for f in &files {
@@ -479,14 +514,16 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
         skip_dirs.extend(h.recording_dirs()?);
     }
     if !skip_dirs.is_empty() {
+        twins.add(&skip_dirs);
+        let skip_all = twins.wide(&skip_dirs); // a folder on a mapped drive in each of its spellings
         let before = files.len();
-        files.retain(|f| !skip_dirs.iter().any(|d| under(f, d, WIN)));
+        files.retain(|f| !skip_all.iter().any(|d| under(f, d, WIN)));
         if before - files.len() > 0 {
             h.log(&format!("Skipping {} files in excluded folders (recordings, samples, --exclude): {}",
                            before - files.len(), skip_dirs.join(", ")))?;
         }
         let old: Vec<String> = known_all(sql)?.into_iter()
-            .filter(|p| skip_dirs.iter().any(|d| under(p, d, WIN) && p != d)).collect();
+            .filter(|p| skip_all.iter().any(|d| under(p, d, WIN) && p != d)).collect();
         if !old.is_empty() {
             delete_paths(sql, &old)?;
             h.log(&format!("Removed {} earlier results from excluded folders", old.len()))?;
@@ -495,6 +532,8 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     if !o.include_recordings {
         // saved outside the recordings folder (its drive wasn't there), still listed as one by the DJ app
         let rec = h.recording_files()?;
+        twins.add(&rec);
+        let rec = twins.wide(&rec);
         let listed = |p: &str| rec.iter().any(|r| under(p, r, WIN));
         let before = files.len();
         files.retain(|f| !listed(f));
@@ -533,11 +572,20 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     }
     let present: HashSet<&String> = files.iter().collect();
     let all = known_all(sql)?;
-    let mut gone: Vec<String> = all.iter().filter(|p| roots_abs.iter().any(|r| under(p, r, WIN)) && !present.contains(p))
+    // a folder that wasn't found says nothing about its files (its drive unplugged, a share that's off): the rule below
+    // decides for those, which keeps an unplugged drive's tracks
+    // (each folder in every spelling a mapped drive gives it: a row has its file's, which can be the DJ app's)
+    let wide = |dirs: Vec<String>| twins.wide(&dirs);
+    let walked = wide(roots_abs.iter().filter(|r| !not_found.contains(r)).cloned().collect());
+    let roots_all = wide(roots_abs);
+    // nor does one that couldn't be listed: its files may all be there
+    let unread = wide(unread.into_iter().map(|(d, _)| d).collect());
+    let unseen = |p: &String| unread.iter().any(|d| under(p, d, WIN));
+    let mut gone: Vec<String> = all.iter().filter(|p| walked.iter().any(|r| under(p, r, WIN)) && !present.contains(p) && !unseen(p))
         .cloned().collect();
     let first: HashSet<String> = gone.iter().cloned().collect();
     for p in &all {
-        if !present.contains(p) && !first.contains(p) && c::missing_for_good(p, o.platform)? {
+        if !present.contains(p) && !first.contains(p) && !unseen(p) && c::missing_for_good(p, o.platform)? {
             gone.push(p.clone());
         }
     }
@@ -551,7 +599,7 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             let listed: HashSet<String> = tk_files.iter().map(|f| crate::text::nfc(f)).collect();
             let before: HashSet<String> = gone.iter().cloned().collect();
             for p in &all {
-                if !present.contains(p) && !before.contains(p) && !roots_abs.iter().any(|r| under(p, r, WIN))
+                if !present.contains(p) && !before.contains(p) && !roots_all.iter().any(|r| under(p, r, WIN))
                     && !listed.contains(&crate::text::nfc(p)) && std::path::Path::new(p).exists() {
                     gone.push(p.clone());
                 }

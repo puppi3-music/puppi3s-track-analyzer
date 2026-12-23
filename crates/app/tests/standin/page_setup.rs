@@ -57,6 +57,64 @@ fn pasted_path_is_used_everywhere() {
     assert_eq!(chosen(&lib), None);
 }
 
+/// A text setting in settings.json, if set.
+fn setting(lib: &Lib, key: &str) -> Option<String> {
+    let t = std::fs::read_to_string(lib.data.join("settings.json")).unwrap_or_else(|_| "{}".into());
+    match get(&store::pyjson::loads(&t).unwrap(), key) {
+        Some(Json::Str(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// Traktor makes a new folder when it updates: the collection found automatically moves to it, and /api/setup says so
+/// (the page's notice under the header) until its × is clicked. A choice made on the Setup tab counts as seen.
+#[test]
+fn a_new_traktor_folder_is_said_until_closed() {
+    let lib = library();
+    let web = lib.web();
+    let tk = |k: &str| at(at(&web.get("/api/setup"), "traktor"), k).clone();
+    let seen = || setting(&lib, "traktor_collection_seen");
+    let folder = |version: &str| {
+        let d = lib.nml.parent().unwrap().with_file_name(format!("Traktor {version}"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::copy(&lib.nml, d.join("collection.nml")).unwrap();
+    };
+    assert_eq!((tk("folder_note"), tk("folders")), (Json::Null, Json::Int(1))); // the only folder: remembered, not said
+    let old = str_of(&tk("collection")).to_string();
+    assert_eq!(seen(), Some(old.clone()));
+
+    folder("4.10.0"); // Traktor updated; the page's server is still running
+    let (note, new) = (tk("folder_note"), str_of(&tk("collection")).to_string());
+    assert!(new.contains("Traktor 4.10.0"), "{new}");
+    assert_eq!((str_of(at(&note, "kind")), at(&note, "newer"), str_of(at(&note, "from")), str_of(at(&note, "to"))),
+               ("moved", &Json::Bool(true), old.as_str(), new.as_str()), "{}", store::pyjson::dumps(&note));
+    assert_eq!((str_of(at(&note, "from_folder")), str_of(at(&note, "to_folder")), tk("folders")), ("Traktor 4.4.2", "Traktor 4.10.0", Json::Int(2)));
+    assert_eq!(seen(), Some(old.clone())); // reading it doesn't close it
+    // whether the earlier changes' undo came along: no backups, one left in the old folder, then copied as Traktor does
+    assert_eq!(at(&note, "undo"), &Json::Null);
+    let backup = lib.nml.with_file_name("collection.nml.before-track-analyzer-20261201-120000");
+    std::fs::copy(&lib.nml, &backup).unwrap();
+    let note = tk("folder_note");
+    assert_eq!((str_of(at(&note, "undo")), at(&note, "left")), ("left", &Json::Int(1)), "{}", store::pyjson::dumps(&note));
+    std::fs::copy(&backup, std::path::Path::new(&new).with_file_name(backup.file_name().unwrap())).unwrap();
+    let note = tk("folder_note");
+    assert_eq!((str_of(at(&note, "undo")), at(&note, "left")), ("kept", &Json::Int(0)), "{}", store::pyjson::dumps(&note));
+
+    let (st, r) = choose(&web, vec![("seen", Json::Bool(true))]); // its ×
+    assert_eq!((st, at(&r, "seen")), (200, &Json::Bool(true)));
+    assert_eq!(tk("folder_note"), Json::Null);
+    assert_eq!((seen(), chosen(&lib)), (Some(new), None)); // seen, not chosen: Traktor's next folder is followed too
+
+    // chosen here, the Setup step offers a newer one instead; back on automatic that's known, so nothing is said
+    assert_eq!(choose(&web, path_body(&old)).0, 200);
+    folder("4.11.0");
+    assert_eq!(tk("folder_note"), Json::Null);
+    assert!(str_of(&tk("newer")).contains("Traktor 4.11.0"));
+    assert_eq!(choose(&web, vec![("auto", Json::Bool(true))]).0, 200);
+    assert_eq!(tk("folder_note"), Json::Null);
+    assert!(seen().is_some_and(|s| s.contains("Traktor 4.11.0")) && str_of(&tk("collection")).contains("Traktor 4.11.0"));
+}
+
 #[test]
 fn wrong_files_are_refused() {
     let lib = library();

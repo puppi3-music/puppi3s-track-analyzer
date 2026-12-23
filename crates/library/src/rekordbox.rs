@@ -553,11 +553,14 @@ fn classic(tonic: char, acc: Option<char>, minor: bool) -> Option<String> {
     Some(if minor { format!("{}A", CAMELOT_MINOR[pc]) } else { format!("{}B", CAMELOT_MAJOR[pc]) })
 }
 
-/// rekordbox.norm_path: NFC, and on Windows a drive path with backslashes.
+/// rekordbox.norm_path: NFC, and on Windows a drive path with backslashes. A share's path too (`//server/share/…`,
+/// which Python left as it was): our own name for that file is `\\server\share\…`, so no track on a share was found
+/// in Rekordbox's list (no BPM or key from Rekordbox, "not in Rekordbox" to a sync).
 pub fn norm_path(p: &str, windows: bool) -> String {
     let p = crate::text::nfc(p);
     let b = p.as_bytes();
-    if windows && b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/' { p.replace('/', "\\") } else { p }
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/';
+    if windows && (drive || crate::pathpy::is_share(&p)) { p.replace('/', "\\") } else { p }
 }
 
 /// Camelot's number and letter as tracklist's key: (PITCH_NAMES of the pitch class, "minor" / "major").
@@ -679,6 +682,19 @@ mod key_tests {
         assert_eq!(got.len(), 3);
         for ((p, (bpm, cam)), (wp, wb, wc)) in got.iter().zip(want) {
             assert_eq!((p.as_str(), *bpm, cam.as_deref()), (norm_path(wp, false).as_str(), wb, wc));
+        }
+    }
+
+    /// A track on a share (`//server/share/…` in master.db) gets the name the collection has for it on Windows,
+    /// as a drive's does; nothing changes elsewhere, or for a path that is no share.
+    #[test]
+    fn a_shares_path_as_windows_names_it() {
+        assert_eq!(norm_path("//nas/music/Sets/a.mp3", true), "\\\\nas\\music\\Sets\\a.mp3");
+        assert_eq!(norm_path("\\\\nas\\music/Sets/a.mp3", true), "\\\\nas\\music\\Sets\\a.mp3");
+        assert_eq!(norm_path("C:/Music/a.mp3", true), "C:\\Music\\a.mp3");
+        assert_eq!(norm_path("//nas/music/a.mp3", false), "//nas/music/a.mp3");
+        for p in ["/Users/x/a.mp3", "///a/b.mp3", "//", "a/b.mp3", ""] {
+            assert_eq!(norm_path(p, true), p);
         }
     }
 }

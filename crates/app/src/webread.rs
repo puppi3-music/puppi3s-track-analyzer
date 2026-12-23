@@ -2250,6 +2250,34 @@ fn new_labels_pair(nml: &Path) -> Result<(Json, Json), Error> {
     Ok((colours, new_labels(cm.as_ref(), &now)))
 }
 
+/// How many of the undo backups next to the collection used before (a write's and a set's, not yet put back) have no
+/// copy next to the one used now (`tk::backup_here`). None: there were none to bring along.
+fn backups_left(from: &Path, to: &Path) -> Option<usize> {
+    let old: Vec<String> = [tk::BACKUP_PREFIX, library::setplan::BACKUP_PREFIX].iter()
+        .flat_map(|p| library::write::backups(from, p)).map(|b| b.display().to_string()).collect();
+    (!old.is_empty()).then(|| old.iter().filter(|b| tk::backup_here(b, to) == **b).count())
+}
+
+/// /api/setup's `traktor.folder_note`: what the page's notice under the header says once about the collection found
+/// automatically (`library::find::folder_note`: Traktor made a new folder, or there are several the first time), with
+/// each folder's name. POST /api/traktor/collection {seen} closes it. `undo` says whether the earlier changes' undo
+/// came along: "kept" (every backup next to the collection used before is next to this one too, as after a Traktor
+/// update, which copies its folder), "left" with how many aren't, or null when there were none.
+fn folder_note(settings: &Path) -> Result<Json, Error> {
+    use library::find::{FolderNote as N, collection_folder as folder};
+    Ok(match library::find::folder_note(settings)? {
+        None => Json::Null,
+        Some(N::Moved { from, to, newer }) => {
+            let left = backups_left(Path::new(&from), Path::new(&to));
+            obj(vec![("kind", s("moved")), ("newer", Json::Bool(newer)),
+                ("undo", left.map_or(Json::Null, |n| s(if n == 0 { "kept" } else { "left" }))), ("left", Json::Int(left.unwrap_or(0) as i64)),
+                ("from_folder", s(folder(&from)?)), ("to_folder", s(folder(&to)?)), ("from", s(from)), ("to", s(to))])
+        }
+        Some(N::Several { count, to }) => obj(vec![("kind", s("several")), ("count", Json::Int(count as i64)),
+            ("to_folder", s(folder(&to)?)), ("to", s(to))]),
+    })
+}
+
 /// jobs.dj_app_status()'s Rekordbox part: (its row: chosen, database, tracks, missing, coloured, cued; or why not),
 /// and the database found.
 fn rb_status() -> Result<(Row, Option<String>), Error> {
@@ -2423,6 +2451,8 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
         let mut r: Row = vec![("collection".into(), s(nml.display().to_string()))];
         r.extend(side.1);
         r.push(("newer".into(), opt_s(library::find::newer_collection(&settings)?)));
+        r.push(("folders".into(), Json::Int(library::find::traktor_folders()? as i64)));
+        r.push(("folder_note".into(), folder_note(&settings)?));
         let v = library::traktor::collection_version(&nml);
         let tested = library::traktor::TESTED_TRAKTOR.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".");
         r.push(("version".into(), obj(vec![("traktor", opt_s(v.traktor)), ("format", opt_s(v.format)),

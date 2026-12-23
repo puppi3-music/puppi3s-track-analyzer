@@ -45,7 +45,7 @@ pub const FOLDER_NAME: &str = "Genres (Track Analyzer)";
 const UUID_NS: [u8; 16] = [0x6f, 0x1c, 0x0a, 0x52, 0x2d, 0x0e, 0x4b, 0x4e, 0x9a, 0x51, 0x7a, 0x3c, 0x6f, 0x0d, 0x9e, 0x11];
 pub const OWN_FOLDERS: [&str; 3] = [FOLDER_NAME, "Sets (Track Analyzer)", "Crates (Track Analyzer)"];
 pub const TRAKTOR_LISTS: [&str; 2] = ["_RECORDINGS", "_LOOPS"];
-pub const TESTED_TRAKTOR: [u128; 3] = [4, 5, 0];
+pub const TESTED_TRAKTOR: [u128; 3] = [4, 6, 0];
 pub const TESTED_FORMATS: [&str; 1] = ["20"];
 // analysis.CAMELOT_MINOR / CAMELOT_MAJOR: pitch class -> Camelot number
 const CAMELOT_MINOR: [u8; 12] = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
@@ -188,13 +188,55 @@ pub(crate) fn is_drive(v: &str) -> bool {
     b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
 }
 
-/// `location_paths(loc)`.
+/// The entry's one path among `location_paths`, told by its `VOLUME` where the two differ: the Mac's own disk (in
+/// /Volumes a link to `/`) is the first, another disk that is mounted the second (`/Volumes/<VOLUME>/…`); a volume not
+/// there now (unplugged, or another computer's) is the first when that is a file, else the second. No file on another
+/// disk is looked at, so a collection on a network disk costs nothing here, and a disk plugged in later changes no
+/// answer. The stems check took the first unseen: a track on another disk was "not on disk" to Make stems for Traktor,
+/// and its stem file in Traktor wasn't found by the track's path.
+pub fn location_file(loc: &Attrs) -> String {
+    location_file_by(loc, volume_is_boot, |p| Path::new(p).is_file())
+}
+
+/// Whether /Volumes/`vol` is this computer's own disk; None when there's no such volume now.
+fn volume_is_boot(vol: &str) -> Option<bool> {
+    let at = format!("/Volumes/{vol}");
+    match std::fs::symlink_metadata(&at) {
+        Ok(m) if m.file_type().is_symlink() => Some(std::fs::canonicalize(&at).is_ok_and(|r| r == Path::new("/"))),
+        Ok(_) => Some(false),
+        Err(_) => None,
+    }
+}
+
+fn location_file_by(loc: &Attrs, boot: impl Fn(&str) -> Option<bool>, is_file: impl Fn(&str) -> bool) -> String {
+    let mut c = location_paths(loc);
+    if c.len() < 2 {
+        return c.swap_remove(0);
+    }
+    let other = match boot(get(loc, "VOLUME").unwrap_or("")) {
+        Some(own) => !own,
+        None => !is_file(&c[0]),
+    };
+    c.swap_remove(usize::from(other))
+}
+
+/// A share's `VOLUME` as the start of a Windows path: backslashes, none at the end.
+fn share_root(vol: &str) -> String {
+    vol.replace('/', "\\").trim_end_matches('\\').to_string()
+}
+
+/// `location_paths(loc)`. A `VOLUME` that is a share (`\\server\share`, or `\\server` with the share first in `DIR`;
+/// either slash) is that share's path, as a drive's is: Python read it as a Mac's volume name (`/Volumes/\\server…`),
+/// which is no file anywhere, so every track on a share counted as missing on Windows.
 pub fn location_paths(loc: &Attrs) -> Vec<String> {
     let vol = get(loc, "VOLUME").unwrap_or("");
     let dir = get(loc, "DIR").unwrap_or("");
     let file = get(loc, "FILE").unwrap_or("");
     if is_drive(vol) {
         return vec![format!("{vol}{}{file}", dir.replace("/:", "\\"))];
+    }
+    if crate::pathpy::is_share(vol) {
+        return vec![format!("{}{}{file}", share_root(vol), dir.replace("/:", "\\"))];
     }
     let rel = format!("{}{file}", dir.replace("/:", "/"));
     let mut out = vec![rel.clone()];
@@ -1185,5 +1227,34 @@ mod tests_paths {
         assert_eq!(location_paths(&l), ["/Users/me/Music/x.mp3", "/Volumes/Macintosh HD/Users/me/Music/x.mp3"]);
         let l = loc(&[("DIR", "/:DJ/:"), ("FILE", "x.mp3"), ("VOLUME", "USB")]);
         assert_eq!(location_paths(&l), ["/DJ/x.mp3", "/Volumes/USB/DJ/x.mp3"]);
+    }
+
+    /// One path for an entry: by its volume (this computer's own disk: the first; another disk: the second), and for
+    /// a volume that isn't there by whether the first is a file.
+    #[test]
+    fn an_entrys_one_path() {
+        let usb = loc(&[("DIR", "/:DJ/:"), ("FILE", "x.mp3"), ("VOLUME", "USB")]);
+        let (own, other, gone) = (|_: &str| Some(true), |_: &str| Some(false), |_: &str| None);
+        assert_eq!(location_file_by(&usb, other, |_| panic!("no file is looked at")), "/Volumes/USB/DJ/x.mp3");
+        assert_eq!(location_file_by(&usb, own, |_| panic!("no file is looked at")), "/DJ/x.mp3");
+        assert_eq!(location_file_by(&usb, gone, |_| false), "/Volumes/USB/DJ/x.mp3");
+        assert_eq!(location_file_by(&usb, gone, |p| p == "/DJ/x.mp3"), "/DJ/x.mp3");
+        let win = loc(&[("DIR", "/:Music/:"), ("FILE", "x.mp3"), ("VOLUME", "D:")]);
+        assert_eq!(location_file_by(&win, |_| panic!("a drive has one path"), |_| panic!("no file is looked at")), "D:\\Music\\x.mp3");
+        let bare = loc(&[("DIR", "/:Music/:"), ("FILE", "x.mp3")]);
+        assert_eq!(location_file(&bare), "/Music/x.mp3");
+        assert_eq!(volume_is_boot("no such volume, surely"), None);
+    }
+
+    /// A share as the volume (the exact form Traktor writes hasn't been seen: each of these reads as the share's path).
+    #[test]
+    fn a_shares_location() {
+        let want = ["\\\\nas\\music\\Sets\\2026\\x.mp3"];
+        for (vol, dir) in [("\\\\nas\\music", "/:Sets/:2026/:"), ("//nas/music", "/:Sets/:2026/:"), ("\\\\nas\\music\\", "/:Sets/:2026/:"),
+                           ("\\\\nas", "/:music/:Sets/:2026/:")] {
+            assert_eq!(location_paths(&loc(&[("DIR", dir), ("FILE", "x.mp3"), ("VOLUME", vol)])), want, "{vol}");
+        }
+        let l = loc(&[("DIR", "/:"), ("FILE", "x.mp3"), ("VOLUME", "\\\\nas\\music")]);
+        assert_eq!(location_paths(&l), ["\\\\nas\\music\\x.mp3"]);
     }
 }

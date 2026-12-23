@@ -30,6 +30,12 @@ fn entries(t: &str) -> Vec<&str> {
     crate::traktor::entries(t)
 }
 
+/// The name a present entry's volume is learned under: its own for a drive, a share or a disk in /Volumes, "" for the
+/// boot volume (a share under "" would be the volume of every file that has no drive).
+fn vol_key<'a>(v: &'a str, found: &str) -> &'a str {
+    if is_drive(v) || crate::pathpy::is_share(v) || found.starts_with("/Volumes/") { v } else { "" }
+}
+
 pub fn scan(t: &str) -> Result<Scan> {
     let mut s = Scan { present: vec![], missing: vec![], vols: vec![] };
     let mut seen: HashMap<String, ()> = HashMap::new();
@@ -44,7 +50,7 @@ pub fn scan(t: &str) -> Result<Scan> {
         if let Some(found) = cands.iter().find(|c| std::path::Path::new(c.as_str()).is_file()) {
             s.present.push(nfc(found));
             let v = get(&loc, "VOLUME").unwrap_or("");
-            let key = if is_drive(v) || found.starts_with("/Volumes/") { v } else { "" };
+            let key = vol_key(v, found);
             if seen.insert(key.to_string(), ()).is_none() {
                 s.vols.push((key.to_string(), format!("{v}\0{}", get(&loc, "VOLUMEID").unwrap_or(""))));
             }
@@ -63,12 +69,24 @@ pub fn scan(t: &str) -> Result<Scan> {
     Ok(s)
 }
 
-/// `_location_for(path, vols)` as (DIR, FILE, VOLUME, VOLUMEID), or None for a volume Traktor doesn't know.
+/// What follows the share `vol` (`\\server\share`, either slash, any case) in `path`, from its `\`: None for a path
+/// that isn't on that share.
+fn after_share<'a>(path: &'a str, vol: &str) -> Option<&'a str> {
+    crate::pathpy::nt_tail_under(path, vol)
+}
+
+/// `_location_for(path, vols)` as (DIR, FILE, VOLUME, VOLUMEID), or None for a volume Traktor doesn't know. A file on
+/// a share (`\\server\share\…`, Windows) gets the volume an entry of the collection names that share by; Python
+/// gave it the boot volume, with the whole path as its FILE.
 fn location_for(path: &str, vols: &HashMap<String, String>) -> Result<Option<[String; 4]>> {
     let head: String = path.chars().take(2).collect();
     let (vol, rest) = if is_drive(&head) {
         let k = head.len();
         (head.clone(), path[k..].replace('\\', "/"))
+    } else if path.starts_with("\\\\") {
+        let known = vols.keys().filter(|k| crate::pathpy::is_share(k)).filter_map(|k| after_share(path, k).map(|t| (k, t)));
+        let Some((k, tail)) = known.max_by_key(|(k, _)| k.len()) else { return Ok(None) };
+        (k.clone(), tail.replace('\\', "/"))
     } else if let Some(r) = path.strip_prefix("/Volumes/") {
         let (v, r) = r.split_once('/').unwrap_or((r, ""));
         (v.to_string(), format!("/{r}"))
@@ -217,5 +235,25 @@ mod tests {
         let e = edit(&nml, &[(old.to_string(), "/New/a > b.mp3".to_string())], &[], &[(String::new(), "HD\0v1".to_string())]).unwrap();
         assert!(!e.text.contains("/:Music/:"), "{}", e.text);
         assert_eq!(e.text.matches("KEY=\"HD/:New/:a &gt; b.mp3\"").count(), 2, "{}", e.text);
+    }
+
+    /// A file on a share gets the volume the collection's own entries name that share by, in Traktor's spelling;
+    /// a share no entry is on is a volume Traktor doesn't know (never the boot volume with the whole path as FILE).
+    #[test]
+    fn a_file_on_a_share() {
+        let vols: HashMap<String, String> = [("C:", "C:\0c1"), ("\\\\NAS\\music", "\\\\NAS\\music\0n1"), ("//nas/other", "//nas/other\0n2"), ("", "HD\0v1")]
+            .iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let at = |p: &str| location_for(p, &vols).unwrap();
+        let s = |v: [&str; 4]| Some(v.map(str::to_string));
+        assert_eq!(at("\\\\nas\\Music\\Sets\\2026\\x.mp3"), s(["/:Sets/:2026/:", "x.mp3", "\\\\NAS\\music", "n1"]));
+        assert_eq!(at("\\\\nas\\music\\x.mp3"), s(["/:", "x.mp3", "\\\\NAS\\music", "n1"]));
+        assert_eq!(at("\\\\nas\\other\\a\\x.mp3"), s(["/:a/:", "x.mp3", "//nas/other", "n2"]));
+        assert_eq!(at("\\\\nas\\musical\\x.mp3"), None);
+        assert_eq!(at("\\\\elsewhere\\music\\x.mp3"), None);
+        assert_eq!(at("C:\\Music\\x.mp3"), s(["/:Music/:", "x.mp3", "C:", "c1"]));
+        assert_eq!(at("/Music/x.mp3"), s(["/:Music/:", "x.mp3", "HD", "v1"]));
+        // the scan learns a share under its own name
+        assert_eq!(vol_key("\\\\nas\\music", "\\\\nas\\music\\x\\a.mp3"), "\\\\nas\\music");
+        assert_eq!((vol_key("C:", "C:\\a.mp3"), vol_key("USB", "/Volumes/USB/a.mp3"), vol_key("Macintosh HD", "/Users/a.mp3")), ("C:", "USB", ""));
     }
 }

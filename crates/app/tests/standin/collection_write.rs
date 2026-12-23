@@ -667,6 +667,55 @@ fn unplugged_drive_keeps_its_tracks() {
     assert!(!left.contains(&deleted)); // its drive is there, the file isn't: gone
 }
 
+/// A scanned folder that isn't found (its drive unplugged, a share that's off) keeps its tracks too: they went, as "under
+/// a scanned folder and not found", although the same tracks without the folder named stayed.
+#[test]
+fn a_folder_on_an_unplugged_drive_keeps_its_tracks() {
+    let lib = library();
+    lib.scan();
+    let folder = if cfg!(windows) {
+        let free = "QRSTUVWXYZ".chars().find(|d| !std::path::Path::new(&format!("{d}:\\")).exists()).unwrap();
+        format!("{free}:\\DJ")
+    } else if cfg!(target_os = "macos") {
+        "/Volumes/No such drive of this test/DJ".to_string()
+    } else {
+        "/media/nobody/No such drive of this test/DJ".to_string()
+    };
+    let track = std::path::Path::new(&folder).join("Track on a USB stick.flac").to_str().unwrap().to_string();
+    open_db(lib.data.join("collection.db")).execute("INSERT INTO tracks (path, type) VALUES (?1, 'track')", [&track]).unwrap();
+    let out = lib.cli(&["scan", lib.music.to_str().unwrap(), &folder, "--workers", "1", "--nml", lib.nml.to_str().unwrap()]);
+    assert!(out.err.contains(&format!("Skipping {folder}: not found")), "{}", out.err);
+    assert!(scanned(&lib).contains(&track), "{}", out.err);
+}
+
+/// A folder the scan may not list (no permission, a share that stopped answering) is named with the system's reason, and
+/// its tracks stay: the walk skipped it without a word, and they went as files that no longer exist.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cant_be_read_keeps_its_tracks() {
+    use std::os::unix::fs::PermissionsExt;
+    let lib = library();
+    let sub = lib.music.join("Locked");
+    std::fs::create_dir(&sub).unwrap();
+    let track = sub.join(lib.files[0].file_name().unwrap());
+    std::fs::copy(&lib.files[0], &track).unwrap();
+    lib.scan();
+    let track = track.to_str().unwrap().to_string();
+    assert!(scanned(&lib).contains(&track));
+    let mode = |m| std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if std::fs::read_dir(&sub).is_ok() {
+        mode(0o755);
+        return; // root reads anything (a container's tests)
+    }
+    let out = lib.run(&["scan", lib.music.to_str().unwrap(), "--workers", "1", "--nml", lib.nml.to_str().unwrap()]);
+    mode(0o755);
+    assert_eq!(out.code, 0, "{}\n{}", out.out, out.err);
+    assert!(out.err.contains(&format!("Couldn't read {} (", sub.display())), "{}", out.err);
+    assert!(out.err.contains("the tracks in it stay as they are"), "{}", out.err);
+    assert!(scanned(&lib).contains(&track), "{}", out.err);
+}
+
 /// Style scores in the analysis cache for a file (two styles as strong as each other), so only the BPM decides between
 /// the two genres of `two_genres`.
 fn cache_scores(lib: &Lib, path: &std::path::Path) {

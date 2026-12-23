@@ -11,7 +11,7 @@ use crate::pathpy as pp;
 use crate::py;
 use crate::tempo::COLOR_NAMES;
 use crate::text::{hype_at, hype_sub};
-use crate::traktor::{attrs, entries, get, location_paths, match_tag, search_tag, Attrs};
+use crate::traktor::{attrs, entries, get, location_file, match_tag, search_tag, Attrs};
 use crate::xml;
 use std::collections::{HashMap, HashSet};
 use store::pyjson::Json;
@@ -188,7 +188,7 @@ fn collection_entries(t: &str) -> Vec<Entry<'_>> {
     entries(&t[a..b]).into_iter().map(|text| {
         let l = tag(text, "LOCATION");
         let v = |k: &str| get(&l, k).unwrap_or("");
-        let path = location_paths(&l).into_iter().next().unwrap_or_else(|| v("FILE").to_string());
+        let path = location_file(&l);
         Entry { text, key: format!("{}{}{}", v("VOLUME"), v("DIR"), v("FILE")), path }
     }).collect()
 }

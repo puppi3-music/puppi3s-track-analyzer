@@ -6,7 +6,7 @@
 use crate::cues::fixed;
 use crate::pathpy;
 use crate::traktor::{Error, Result};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use store::pyjson::{float_repr, Json};
 use store::{Sql, Value};
 use crate::text::nfc as nfc_str;
@@ -124,12 +124,14 @@ pub fn sys_platform() -> &'static str {
     if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" }
 }
 
-/// _missing_for_good. `platform`: sys.platform.
+/// _missing_for_good. `platform`: sys.platform. A file that can't be looked at for another reason than not being there
+/// (no permission for its folder, a share that stopped answering) isn't gone: Python's `os.path.exists` took every
+/// error for "not there", so a scan forgot such a track and its cached analysis.
 pub fn missing_for_good(path: &str, platform: &str) -> Result<bool> {
     if path.contains('\0') {
         return Err(Error::Unsupported("NUL in a path".into()));
     }
-    if pathpy::os_exists(path) {
+    if !matches!(pathpy::exists(path), Ok(false)) {
         return Ok(false);
     }
     if platform == "win32" {
@@ -186,12 +188,30 @@ pub type NotUtf8 = Vec<(String, std::ffi::OsString)>;
 /// os.walk(root) (top down, links to folders not followed, errors skipped), hidden folders pruned; the audio files.
 /// A name that isn't UTF-8 is tested as Python tests its surrogates (never a dot, never an audio extension) and
 /// carried on.
-fn walk(dir: &std::ffi::OsStr, exts: &[String], darwin: bool, windows: bool, out: &mut Vec<String>, bad: &mut NotUtf8)
-    -> Result<()> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Ok(()) };
+fn walk(dir: &std::ffi::OsStr, exts: &[String], darwin: bool, windows: bool, out: &mut Vec<String>, bad: &mut NotUtf8,
+        unread: &mut Vec<(String, String)>) -> Result<()> {
+    // one that's gone since it was listed isn't unread: there's nothing in it
+    let mut failed = |e: std::io::Error| {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            unread.push((pathpy::py_show(dir), e.to_string()));
+        }
+    };
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) => {
+            failed(e);
+            return Ok(());
+        }
+    };
     let mut dirs = Vec::new();
     for e in rd {
-        let Ok(e) = e else { break };
+        let e = match e {
+            Ok(e) => e,
+            Err(e) => {
+                failed(e);
+                break;
+            }
+        };
         let raw = e.file_name();
         let name = raw.to_string_lossy();
         let is_dir = pathpy::entry_is_dir(&e);
@@ -222,7 +242,7 @@ fn walk(dir: &std::ffi::OsStr, exts: &[String], darwin: bool, windows: bool, out
     for d in dirs {
         let sub = pathpy::os_join_os(dir, &d);
         if !pathpy::islink(&sub) {
-            walk(&sub, exts, darwin, windows, out, bad)?;
+            walk(&sub, exts, darwin, windows, out, bad, unread)?;
         }
     }
     Ok(())
@@ -241,9 +261,28 @@ pub fn find_audio(roots: &[String], exts: &[String], darwin: bool, windows: bool
 /// find_audio with the files whose path isn't UTF-8 carried: in the list as Python's str of them, and in the third
 /// part (in Python's order).
 pub fn find_audio_os(roots: &[String], exts: &[String], darwin: bool, windows: bool) -> Result<(Vec<String>, Vec<String>, NotUtf8)> {
-    let (mut files, mut skipped, mut bad) = (Vec::new(), Vec::new(), NotUtf8::new());
+    let f = find_audio_report(roots, exts, darwin, windows)?;
+    Ok((f.files, f.skipped, f.bad))
+}
+
+/// What [`find_audio_report`] found.
+#[derive(Default)]
+pub struct Found {
+    pub files: Vec<String>,
+    /// The roots skipped as "not found".
+    pub skipped: Vec<String>,
+    pub bad: NotUtf8,
+    /// The folders that couldn't be listed (no permission, a share that stopped answering), each with the system's
+    /// reason: nothing is known about the files in them. `os.walk` skipped them without a word, so a scan found "0
+    /// audio files" with no reason and forgot their tracks as gone.
+    pub unread: Vec<(String, String)>,
+}
+
+/// [`find_audio_os`] and the folders it couldn't read.
+pub fn find_audio_report(roots: &[String], exts: &[String], darwin: bool, windows: bool) -> Result<Found> {
+    let (mut files, mut skipped, mut bad, mut unread) = (Vec::new(), Vec::new(), NotUtf8::new(), Vec::new());
     for r in roots {
-        let root = pathpy::resolve_os(&pathpy::expanduser(r, windows)?)?;
+        let root = pathpy::resolve_named_os(&pathpy::expanduser(r, windows)?)?;
         if pathpy::os_is(&root, false)? {
             match root.to_str() {
                 Some(s) => files.push(nfc(s, darwin, windows)?),
@@ -255,13 +294,13 @@ pub fn find_audio_os(roots: &[String], exts: &[String], darwin: bool, windows: b
         } else if !pathpy::os_is(&root, true)? {
             skipped.push(pathpy::py_show(&root));
         } else {
-            walk(&root, exts, darwin, windows, &mut files, &mut bad)?;
+            walk(&root, exts, darwin, windows, &mut files, &mut bad, &mut unread)?;
         }
     }
     sort_paths(&mut files, windows)?;
     bad.sort_by_cached_key(|(_, p)| p.as_encoded_bytes().split(|&c| c == b'/' || (windows && c == b'\\')).filter(|x| !x.is_empty())
         .map(|x| pathpy::py_key(&pathpy::os(x.to_vec()))).collect::<Vec<_>>());
-    Ok((files, skipped, bad))
+    Ok(Found { files, skipped, bad, unread })
 }
 
 fn get<'a>(o: &'a Json, k: &str) -> Option<&'a Json> {
@@ -535,6 +574,159 @@ pub fn drop_decomposed_duplicates(sql: &mut dyn Sql) -> Result<usize> {
     Ok(dupes.len())
 }
 
+/// The mapped network drives in play (Windows): each letter with the share, or the folder of one, it stands for. A
+/// file on one has several spellings, `Z:\Sets\a.mp3` and `\\nas\music\Sets\a.mp3`, and nothing in the names says
+/// they're one file. A DJ app lists a file by the one it was added under, a scan walks a folder as the user names it
+/// (`pathpy::resolve_named`), and up to 2.0.1 a walked file was stored by the share's name (`Path.resolve`): scanning a
+/// folder and the DJ app's library gave every track of a mapped drive twice, one row with the app's BPM, colour and
+/// cues and one without.
+#[derive(Default, Debug)]
+pub struct Twins {
+    drives: Vec<(String, String)>,
+    asked: HashSet<u8>,
+}
+
+/// A path as Windows compares names (any case, either slash).
+pub fn nt_key(p: &str) -> String {
+    pathpy::normcase(p, true)
+}
+
+fn by_letter(p: &str) -> bool {
+    let b = p.as_bytes();
+    b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+impl Twins {
+    /// Made-up drives, for tests: (the letter with its colon, what it stands for).
+    pub fn made_up(drives: &[(&str, &str)]) -> Twins {
+        Twins { drives: drives.iter().map(|(d, s)| (d.to_string(), s.to_string())).collect(), asked: HashSet::new() }
+    }
+
+    /// Takes in the drive letters these paths start with, each looked up once (`pathpy::drive_share`: a letter that
+    /// is a disk, or whose server is off, has one spelling). Nothing off Windows.
+    pub fn add<'a>(&mut self, paths: impl IntoIterator<Item = &'a String>) {
+        if !cfg!(windows) {
+            return;
+        }
+        for p in paths {
+            if by_letter(p) && self.asked.insert(p.as_bytes()[0].to_ascii_uppercase()) {
+                if let Some(share) = pathpy::drive_share(&p[..2]) {
+                    self.drives.push((p[..2].to_string(), share));
+                }
+            }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.drives.is_empty()
+    }
+
+    /// Every spelling of `p`, its own first: the share's, and one by each letter that stands for the share or for a
+    /// folder of it the path is in.
+    pub fn all(&self, p: &str) -> Vec<String> {
+        let mut out = vec![p.to_string()];
+        if self.drives.is_empty() {
+            return out;
+        }
+        let swap = |p: &str, from: &str, to: &str| match pathpy::nt_tail_under(p, from) {
+            Some(tail) => Some(format!("{to}{tail}")),
+            None => (nt_key(p) == nt_key(from)).then(|| format!("{to}\\")),
+        };
+        let share = self.drives.iter().find_map(|(d, s)| swap(p, d, s)).unwrap_or_else(|| p.to_string());
+        let by_letters: Vec<String> = self.drives.iter().filter_map(|(d, s)| swap(&share, s, d)).collect();
+        for s in std::iter::once(share).chain(by_letters) {
+            if !out.iter().any(|o| nt_key(o) == nt_key(&s)) {
+                out.push(s);
+            }
+        }
+        out
+    }
+
+    /// Folders in every spelling: what's under one is under each.
+    pub fn wide(&self, dirs: &[String]) -> Vec<String> {
+        dirs.iter().flat_map(|d| self.all(d)).collect()
+    }
+}
+
+/// The spelling each walked file goes by, where it has several: the DJ apps' when they list it (their entries are
+/// looked up by their own names); else the one it's stored under already (nothing says another is better: a scan
+/// without the DJ apps, or with one that couldn't be read, moves nothing); else as walked, which is as the user named
+/// the folder. `dj`: the DJ apps' files; `rows`: the tracks stored.
+pub fn spell_files(files: &mut [String], dj: &[String], rows: &[String], twins: &Twins) {
+    if twins.is_empty() {
+        return;
+    }
+    let index = |v: &[String]| -> HashMap<String, String> { v.iter().map(|p| (nt_key(p), p.clone())).collect() };
+    let (dj, rows) = (index(dj), index(rows));
+    for f in files.iter_mut() {
+        let all = twins.all(f);
+        if all.len() == 1 || dj.contains_key(&nt_key(f)) {
+            continue;
+        }
+        if let Some(theirs) = all[1..].iter().find_map(|s| dj.get(&nt_key(s))) {
+            *f = theirs.clone();
+        } else if !rows.contains_key(&nt_key(f)) {
+            if let Some(row) = all[1..].iter().find_map(|s| rows.get(&nt_key(s))) {
+                *f = row.clone();
+            }
+        }
+    }
+}
+
+/// Where a stored path goes when its file goes by another spelling in this scan: None to stay (it is the file's
+/// spelling, or the scan hasn't the file). `files`: [`nt_key`] of each of the scan's files → the file.
+pub fn row_spelling<'a>(p: &str, files: &'a HashMap<String, String>, twins: &Twins) -> Option<&'a String> {
+    if twins.is_empty() || files.contains_key(&nt_key(p)) {
+        return None;
+    }
+    twins.all(p)[1..].iter().find_map(|s| files.get(&nt_key(s)))
+}
+
+/// Stored paths move to another spelling of the same file (`to`: where one goes, None to stay; see [`Twins`]): every
+/// `path` in every table of this database that has that column (the tracks with their `folder`, their fingerprints,
+/// holds, hand values, saved tags, the picks and approvals waiting, the feedback log), so what was set on a track
+/// comes along. Where a table has the new spelling's row already, that one stays and the old one goes; but of two
+/// `original_tags` rows the earlier stays (a file's tags from before this tool changed them: the later one was saved
+/// after the first write, so it holds this tool's own tags, and an untag would put those "back"). Returns the tracks
+/// moved or merged, (from, to); committed. The caller runs `apply_manual` after a merge: a hand value that came along
+/// isn't on the row that stayed yet.
+pub fn respell(sql: &mut dyn Sql, to: &dyn Fn(&str) -> Option<String>) -> Result<Vec<(String, String)>> {
+    let text = |rows: Vec<Vec<Value>>, i: usize| -> Vec<String> {
+        rows.into_iter().filter_map(|mut r| if r.len() > i { match r.swap_remove(i) { Value::Text(s) => Some(s), _ => None } } else { None })
+            .collect()
+    };
+    let tables = text(sql.query("SELECT name FROM sqlite_master WHERE type='table'", &[]).map_err(sql_err)?, 0);
+    let mut moved = vec![];
+    for table in tables {
+        let quoted = format!("\"{}\"", table.replace('"', "\"\""));
+        let cols = text(sql.query(&format!("PRAGMA table_info({quoted})"), &[]).map_err(sql_err)?, 1);
+        if !cols.iter().any(|c| c == "path") {
+            continue;
+        }
+        for p in text(sql.query(&format!("SELECT DISTINCT path FROM {quoted}"), &[]).map_err(sql_err)?, 0) {
+            let Some(to) = to(&p).filter(|to| *to != p) else { continue };
+            let (was, now) = (Value::Text(p.clone()), Value::Text(to.clone()));
+            if table == "original_tags" && cols.iter().any(|c| c == "saved_at") {
+                sql.execute("DELETE FROM original_tags WHERE path=? AND saved_at > (SELECT saved_at FROM original_tags WHERE path=?)",
+                            &[now.clone(), was.clone()]).map_err(sql_err)?;
+            }
+            // OR IGNORE: a row that would be a second one for its key stays as it was, and goes below
+            sql.execute(&format!("UPDATE OR IGNORE {quoted} SET path=? WHERE path=?"), &[now.clone(), was.clone()]).map_err(sql_err)?;
+            sql.execute(&format!("DELETE FROM {quoted} WHERE path=?"), &[was]).map_err(sql_err)?;
+            if table == "tracks" {
+                if cols.iter().any(|c| c == "folder") {
+                    sql.execute("UPDATE tracks SET folder=? WHERE path=?", &[Value::Text(pathpy::parent(&to, true)?), now]).map_err(sql_err)?;
+                }
+                moved.push((p, to));
+            }
+        }
+    }
+    if !moved.is_empty() {
+        sql.commit().map_err(sql_err)?;
+    }
+    Ok(moved)
+}
+
 fn overlaps(a: &str, b: &str) -> bool {
     let (a, b) = (a.to_lowercase(), b.to_lowercase());
     a.contains(&b) || b.contains(&a)
@@ -674,6 +866,131 @@ pub fn export_csv_text(sql: &mut dyn Sql) -> Result<String> {
 mod tests {
     use super::*;
 
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Z: is the share, Y: its folder Sets.
+    fn drives() -> Twins {
+        Twins::made_up(&[("Z:", r"\\nas\music"), ("Y:", r"\\nas\music\Sets")])
+    }
+
+    #[test]
+    fn a_mapped_drives_file_in_every_spelling() {
+        let t = drives();
+        assert_eq!(t.all(r"Z:\Sets\a.mp3"), [r"Z:\Sets\a.mp3", r"\\nas\music\Sets\a.mp3", r"Y:\a.mp3"]);
+        assert_eq!(t.all(r"y:/2026/b.mp3"), [r"y:/2026/b.mp3", r"\\nas\music\Sets/2026/b.mp3", r"Z:\Sets/2026/b.mp3"]);
+        assert_eq!(t.all(r"\\NAS\Music\x.mp3"), [r"\\NAS\Music\x.mp3", r"Z:\x.mp3"]);
+        assert_eq!(t.all(r"\\nas\music"), [r"\\nas\music", r"Z:\"]);
+        assert_eq!(t.all(r"Z:\"), [r"Z:\", r"\\nas\music\"]);
+        // another share, a disk, a longer name: one spelling
+        for p in [r"\\nas\music2\x.mp3", r"C:\Music\d.mp3", r"\\nas\other\Sets\a.mp3", "/Users/x/a.mp3"] {
+            assert_eq!(t.all(p), [p]);
+        }
+        assert_eq!(t.wide(&v(&[r"Z:\Sets", r"C:\Rec"])), [r"Z:\Sets", r"\\nas\music\Sets", r"Y:\", r"C:\Rec"]);
+        assert!(under(r"\\nas\music\Sets\a.mp3", r"Y:\", true) == false && under(r"y:\a.mp3", r"Y:\", true));
+        assert_eq!(Twins::default().all(r"Z:\Sets\a.mp3"), [r"Z:\Sets\a.mp3"]);
+    }
+
+    /// A walked file goes by the DJ apps' spelling when they list it, else by the one it's stored under, else as
+    /// walked.
+    #[test]
+    fn a_walked_file_takes_the_dj_apps_spelling() {
+        let t = drives();
+        let dj = v(&[r"\\NAS\music\Sets\listed.mp3", r"z:\sets\A.mp3", r"C:\Music\d.mp3", r"Z:\Live\x.mp3", r"Z:\Sets\2026\three.mp3",
+                     r"Z:\Sets\twice.mp3"]);
+        let rows = v(&[r"Y:\2026\q.mp3", r"\\nas\music\Sets\old.mp3", r"\\nas\music\Live\r.mp3", r"\\nas\music\Sets\twice.mp3",
+                       r"Z:\Sets\twice.mp3", r"\\nas\music\Sets\both.mp3", r"Z:\Sets\both.mp3"]);
+        let mut files = v(&[
+            r"Z:\Sets\a.mp3",               // the apps list it so (but for case): as walked
+            r"Z:\Sets\listed.mp3",          // they list it by the share's name: theirs
+            r"Z:\Sets\old.mp3",             // in no app, stored under the share's name: stays there
+            r"Z:\Sets\new.mp3",             // in no app, not stored: as walked
+            r"\\nas\music\Live\x.mp3",      // walked by the share's name, listed by the letter: theirs
+            r"\\nas\music\Sets\2026\q.mp3", // walked by the share's name, in no app, stored by a letter: stays there
+            r"\\nas\music\Live\r.mp3",      // by the share's name everywhere
+            r"Y:\2026\three.mp3",           // walked by one letter, listed by another
+            r"\\nas\music\Sets\twice.mp3",  // stored twice (2.0's scan of a mapped folder and of the app): the app's
+            r"Z:\Sets\both.mp3",            // stored twice, in no app: as walked
+            r"C:\Music\d.mp3"]);
+        spell_files(&mut files, &dj, &rows, &t);
+        assert_eq!(files, [r"Z:\Sets\a.mp3", r"\\NAS\music\Sets\listed.mp3", r"\\nas\music\Sets\old.mp3", r"Z:\Sets\new.mp3",
+                           r"Z:\Live\x.mp3", r"Y:\2026\q.mp3", r"\\nas\music\Live\r.mp3", r"Z:\Sets\2026\three.mp3",
+                           r"Z:\Sets\twice.mp3", r"Z:\Sets\both.mp3", r"C:\Music\d.mp3"]);
+        // a scan without the DJ apps moves nothing that's stored
+        let mut alone = v(&[r"Z:\Sets\listed.mp3", r"Z:\Sets\old.mp3", r"Z:\Sets\new.mp3"]);
+        spell_files(&mut alone, &[], &v(&[r"\\NAS\music\Sets\listed.mp3", r"\\nas\music\Sets\old.mp3"]), &t);
+        assert_eq!(alone, [r"\\NAS\music\Sets\listed.mp3", r"\\nas\music\Sets\old.mp3", r"Z:\Sets\new.mp3"]);
+        // no mapped drive: nothing is looked at
+        let mut same = v(&[r"\\nas\music\Live\x.mp3"]);
+        spell_files(&mut same, &dj, &rows, &Twins::default());
+        assert_eq!(same, [r"\\nas\music\Live\x.mp3"]);
+    }
+
+    /// The rows stored under another spelling than their file's in this scan move to it, in every table with a path;
+    /// what's there already under the file's spelling stays, a row the DJ apps list as it is stays, and so does one
+    /// whose file the scan hasn't.
+    #[test]
+    fn rows_move_to_their_files_spelling() {
+        let mut m = crate::testsql::Mem::new(r"
+            CREATE TABLE tracks (path TEXT PRIMARY KEY, folder TEXT, filename TEXT, genre TEXT);
+            CREATE TABLE manual (path TEXT, field TEXT, value TEXT, PRIMARY KEY (path, field));
+            CREATE TABLE color_keep (path TEXT PRIMARY KEY, colour TEXT);
+            CREATE TABLE feedback (at TEXT, kind TEXT, path TEXT, data TEXT);
+            CREATE TABLE other (name TEXT);
+            CREATE TABLE original_tags (path TEXT PRIMARY KEY, genre TEXT, bpm TEXT, initialkey TEXT, saved_at TEXT);
+            INSERT INTO original_tags VALUES ('\\NAS\Music\sets\2026\b.mp3', 'the real one', '', '', '2026-12-01T10:00:00');
+            INSERT INTO original_tags VALUES ('Z:\Sets\2026\b.mp3', 'ours', '', '', '2026-12-01T10:00:05');
+            INSERT INTO original_tags VALUES ('\\nas\music\Sets\a.mp3', 'only one', '', '', '2026-12-02T10:00:00');
+            INSERT INTO original_tags VALUES ('Z:\Live\x.mp3', 'ours', '', '', '2026-12-03T10:00:00');
+            INSERT INTO original_tags VALUES ('\\nas\music\Live\x.mp3', 'the real one', '', '', '2026-12-02T09:00:00');
+            INSERT INTO tracks VALUES ('\\nas\music\Sets\a.mp3', '\\nas\music\Sets', 'a.mp3', 'House');
+            INSERT INTO tracks VALUES ('\\NAS\Music\sets\2026\b.mp3', '\\NAS\Music\sets\2026', 'b.mp3', 'Techno');
+            INSERT INTO tracks VALUES ('Z:\Sets\2026\b.mp3', 'Z:\Sets\2026', 'b.mp3', 'Trance');
+            INSERT INTO tracks VALUES ('\\nas\music\Sets2\c.mp3', '\\nas\music\Sets2', 'c.mp3', NULL);
+            INSERT INTO tracks VALUES ('C:\Music\d.mp3', 'C:\Music', 'd.mp3', NULL);
+            INSERT INTO tracks VALUES ('\\nas\music\Sets\listed.mp3', '\\nas\music\Sets', 'listed.mp3', 'Dub');
+            INSERT INTO tracks VALUES ('Z:\Live\x.mp3', 'Z:\Live', 'x.mp3', 'Hard');
+            INSERT INTO manual VALUES ('\\nas\music\Sets\a.mp3', 'genre', 'Acid'), ('\\nas\music\Sets\a.mp3', 'bpm', '140');
+            INSERT INTO manual VALUES ('\\NAS\Music\sets\2026\b.mp3', 'genre', 'old'), ('Z:\Sets\2026\b.mp3', 'genre', 'kept');
+            INSERT INTO manual VALUES ('\\NAS\Music\sets\2026\b.mp3', 'bpm', '150');
+            INSERT INTO color_keep VALUES ('\\nas\music\Sets\a.mp3', 'Red');
+            INSERT INTO feedback VALUES ('t', 'colour', '\\nas\music\Sets\a.mp3', '{}'), ('t', 'colour', 'C:\Music\d.mp3', '{}');
+            INSERT INTO other VALUES ('\\nas\music\Sets\a.mp3');");
+        // the scan's files: a and b by the letter (the folder is named so), listed by the share's name as its DJ app
+        // has it, x by the share's name (its DJ app's), and nothing of Sets2
+        let files: HashMap<String, String> = [r"Z:\Sets\a.mp3", r"Z:\Sets\2026\b.mp3", r"\\NAS\music\Sets\listed.mp3",
+                                              r"\\nas\music\Live\x.mp3", r"C:\Music\d.mp3"]
+            .iter().map(|f| (nt_key(f), f.to_string())).collect();
+        let t = drives();
+        let to = |p: &str| row_spelling(p, &files, &t).cloned();
+        let mut moved = respell(&mut m, &to).unwrap();
+        moved.sort();
+        assert_eq!(moved, [(r"Z:\Live\x.mp3".to_string(), r"\\nas\music\Live\x.mp3".to_string()),
+                           (r"\\NAS\Music\sets\2026\b.mp3".into(), r"Z:\Sets\2026\b.mp3".into()),
+                           (r"\\nas\music\Sets\a.mp3".into(), r"Z:\Sets\a.mp3".into())]);
+        let all = |m: &mut crate::testsql::Mem, q: &str| -> Vec<String> {
+            m.query(q, &[]).unwrap().into_iter().map(|r| r.iter().map(|v| match v {
+                Value::Text(s) => s.clone(),
+                _ => "-".into(),
+            }).collect::<Vec<_>>().join("|")).collect()
+        };
+        assert_eq!(all(&mut m, "SELECT path, folder, genre FROM tracks ORDER BY path"),
+                   [r"C:\Music\d.mp3|C:\Music|-", r"Z:\Sets\2026\b.mp3|Z:\Sets\2026|Trance", r"Z:\Sets\a.mp3|Z:\Sets|House",
+                    r"\\nas\music\Live\x.mp3|\\nas\music\Live|Hard", r"\\nas\music\Sets2\c.mp3|\\nas\music\Sets2|-",
+                    r"\\nas\music\Sets\listed.mp3|\\nas\music\Sets|Dub"]);
+        // b's hand genre under the letter stays, its BPM (only under the share's name) comes along
+        assert_eq!(all(&mut m, "SELECT path, field, value FROM manual ORDER BY path, field"),
+                   [r"Z:\Sets\2026\b.mp3|bpm|150", r"Z:\Sets\2026\b.mp3|genre|kept", r"Z:\Sets\a.mp3|bpm|140", r"Z:\Sets\a.mp3|genre|Acid"]);
+        assert_eq!(all(&mut m, "SELECT path, colour FROM color_keep"), [r"Z:\Sets\a.mp3|Red"]);
+        assert_eq!(all(&mut m, "SELECT path FROM feedback ORDER BY path"), [r"C:\Music\d.mp3", r"Z:\Sets\a.mp3"]);
+        assert_eq!(all(&mut m, "SELECT name FROM other"), [r"\\nas\music\Sets\a.mp3"]); // no path column: not one of ours
+        // of two saved sets of original tags the earlier stays, whichever spelling it was under
+        assert_eq!(all(&mut m, "SELECT path, genre FROM original_tags ORDER BY path"),
+                   [r"Z:\Sets\2026\b.mp3|the real one", r"Z:\Sets\a.mp3|only one", r"\\nas\music\Live\x.mp3|the real one"]);
+        assert!(respell(&mut m, &to).unwrap().is_empty()); // again: nothing left to move
+    }
+
     #[test]
     fn path_union_as_windows_paths() {
         // sorted(set(files) | set(tk_files)): on Windows Paths equal but for case are one (the walk's kept)
@@ -759,6 +1076,28 @@ mod tests_paths {
                                      ("/Users/x/Music2/a.mp3", "/Users/x/Music", false), ("/Users/x/a.mp3", "/", true)] {
             assert_eq!(under(path, folder, false), want, "{path} {folder}");
         }
+    }
+
+    /// A file in a folder that may not be looked in isn't gone for good; one that isn't in a folder that's there is.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cant_be_looked_at_isnt_gone() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("gone-test-{}", std::process::id()));
+        let locked = d.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        let (inside, absent) = (locked.join("a.mp3"), d.join("b.mp3"));
+        std::fs::write(&inside, b"x").unwrap();
+        let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o000); // (root looks in all the same, in a container's tests: the file is there then, not gone either)
+        let got = missing_for_good(inside.to_str().unwrap(), sys_platform());
+        mode(0o755);
+        let gone = missing_for_good(absent.to_str().unwrap(), sys_platform());
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(!got.unwrap());
+        // a temporary folder on a disk that mounts under these is judged by its mount instead
+        let mounted = ["/Volumes", "/media", "/mnt", "/run/media"].iter().any(|m| d.starts_with(m));
+        assert!(gone.unwrap() || mounted);
     }
 
     /// Windows' rule with C: and one music folder there (Python simulated os.path on any computer).

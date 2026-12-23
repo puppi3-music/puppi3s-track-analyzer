@@ -258,6 +258,13 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   in mixes.js. `mixBar()` draws a timeline's segment for one mix (`renderMix`) and for two (`renderPair`, `MIX_PAIR`).
   What two mixes' numbers say: `js/mixpair.js`, pure. A difference is said only past its bar in `BARS` (none is fine); keys are
   the saved `transition` of each track (as heard); tracks in both match by file, else artist and title.
+- Traktor folder notice (2.0.2): `/api/setup`'s `traktor.folder_note` ({kind: moved, newer, from, to, from_folder,
+  to_folder, undo, left} or {kind: several, count, to, to_folder}, else null; docs/notes/core.md; `undo`: "kept"
+  when every undo backup next to the old collection is next to the new one too, as after a Traktor update, "left"
+  with `left` = how many aren't, null without any: the notice says which) and `traktor.folders` (how many
+  Traktor folders have a collection: Setup's step says "the newest of N"). `tkNote()` (setup.js) draws it in `#tknote`
+  on every tab, from `nextStep()`, not with Rekordbox as the DJ app; its × posts {seen} to /api/traktor/collection
+  (not refused while a job runs), so it is kept in settings.json, not in the browser.
 - Mixes page state: `MIX_ID` is the saved analysis on screen (Mixes or Files), null for a file opened from disk; set it
   before `renderMix`. `saLive()` (it, and no snapshot) decides whether sub-mixes can be heard and exported. `redrawMix` keeps
   `.head-btns` and `#sa` as the same elements. A dialog that closes when its job runs passes `closeOnRun(dlg)` as `startJob`'s

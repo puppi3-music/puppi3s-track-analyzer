@@ -270,8 +270,8 @@ pub fn undo_preview(_: &Ctx, q: &Query) -> J {
             let f = host::home().join(if a == "copy_undo" { super::COPY_LAST } else { super::SYNC_LAST });
             let Some(Ok(v)) = std::fs::read_to_string(f).ok().map(|t| pyjson::loads(&t)) else { return none() };
             let Some(Json::List(steps)) = jget(&v, "steps") else { return none() };
-            // the first step's: the collection before any of them
-            let first = steps.iter().map(|w| text(w, "backup")).find(|b| !std::path::Path::new(&format!("{b}.restored")).exists());
+            // the first step's: the collection before any of them (next to this collection: `tk::backup_here`)
+            let first = steps.iter().map(|w| tk::backup_here(text(w, "backup"), &nml)).find(|b| !std::path::Path::new(&format!("{b}.restored")).exists());
             first.map(std::path::PathBuf::from)
         }
         _ => library::write::latest_backup(&nml, tk::BACKUP_PREFIX),

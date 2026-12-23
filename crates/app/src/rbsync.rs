@@ -76,11 +76,7 @@ fn int(n: usize) -> Json {
 
 /// rekordbox.norm_path.
 pub(super) fn norm(p: &str) -> String {
-    let p = library::text::nfc(p);
-    if cfg!(windows) && p.len() > 2 && p.as_bytes()[0].is_ascii_alphabetic() && p.get(1..3) == Some(":/") {
-        return p.replace('/', "\\");
-    }
-    p
+    library::rekordbox::norm_path(p, cfg!(windows))
 }
 
 fn rb_to_our(c: i64) -> Option<i64> {

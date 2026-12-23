@@ -3,6 +3,39 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## 2.0.2 (2026-12-23)
+
+- After a Traktor update, the page says which collection it uses. Traktor makes a new folder for each version, and the
+  analyzer follows the newest one by itself, as before. A notice under the header now says so once ("Now using Traktor
+  4.6.0's collection"), until you close it. With several Traktor folders it says the first time that the newest is
+  used, and so does the Setup tab's Traktor step. **Change…** there picks another. The notice also says whether your
+  recent changes and their undo came along (they do after a Traktor update, which copies the backups).
+- Fixed: after a Traktor update, a sync made before it could no longer be undone (**Undo last sync** wasn't offered,
+  and `sync --undo` said the collection "was written again since the sync"), and undoing a single write put the
+  collection back but not the cues, grid fixes, genres and keys that write had used up. Undo now works in Traktor's
+  new folder as it did in the old one.
+- Checked with Traktor Pro 4.6.0: the "isn't verified with the analyzer yet" note no longer shows for it.
+- Fixed, on Windows: tracks on a network share (`\\server\share\…`) weren't matched with their entries in Rekordbox
+  or Lexicon (no BPM or key from Rekordbox, "not in Rekordbox" to a sync), and a Traktor entry on a share counted as
+  "listed but missing" and was never scanned. A share that was switched off stopped a scan with an error instead of
+  counting as not connected, and a whole drive (`Z:`) couldn't be scanned or picked as a folder. How Traktor itself
+  writes a track on a share hasn't been seen on a real install yet: if one still shows as missing, please report it.
+- Fixed, on Windows: a folder on a mapped network drive (`Z:\Music`) scanned together with the DJ app's library gave
+  every track twice: once as `Z:\…`, as Traktor and Rekordbox list it, and once under the share's own name
+  (`\\server\share\…`) without the app's BPM, colour and cues. A folder you name keeps its drive letter now, each file
+  goes by the name the DJ app has for it, and the next scan moves what was stored under the other name to it, with
+  the genres, keys and other values you set by hand (it says how many tracks it moved). Excluded folders, recordings
+  folders and the folders given to `tag` and `untag` match either name. Not tried on a real mapped drive yet: please
+  report anything odd.
+- Fixed: a scan forgot the tracks of a folder it couldn't look in, with their results. A scan folder that wasn't
+  found (its drive unplugged, a share that's off) lost all its tracks when it was named on the command line, and a
+  folder that couldn't be listed (no permission, a share that stopped answering) gave "0 audio files found" with no
+  reason, and its tracks went as deleted files. Those tracks stay now, and the scan names the folder it couldn't
+  read and says why. A track whose file can't be looked at, for another reason than not being there, is kept too,
+  with its cached analysis.
+- Fixed, on a Mac: the list of what a write or an undo changes named a track on another disk by a path without the
+  disk (`/Music/a.mp3` for `/Volumes/USB/Music/a.mp3`).
+
 ## 2.0.1 (2026-12-21)
 
 - Fixed: a mix Traktor recorded somewhere other than its Recordings folder (it does that when the folder's drive isn't

@@ -4245,12 +4245,14 @@ fn keep_written(file: &str, record: Json) -> Result<(), Error> {
     save_records(file, std::iter::once(record).chain(old).take(KEEP_WRITTEN).collect())
 }
 
+/// The record of the write that made `backup`, the one an undo just put back. By `tk::same_backup`: after a Traktor
+/// update the record still names the backup in Traktor's old folder.
 fn written_of(file: &str, backup: &str) -> Option<Json> {
-    written_records(file).into_iter().find(|r| record_backup(r) == Some(backup))
+    written_records(file).into_iter().find(|r| record_backup(r).is_some_and(|b| tk::same_backup(b, backup)))
 }
 
 fn forget_written(file: &str, backup: &str) -> Result<(), Error> {
-    save_records(file, written_records(file).into_iter().filter(|r| record_backup(r) != Some(backup)).collect())
+    save_records(file, written_records(file).into_iter().filter(|r| !record_backup(r).is_some_and(|b| tk::same_backup(b, backup))).collect())
 }
 
 /// sync's genres with genres_from_analysis: {path: the hand genre, else my_genre, else multi_genre} of the tracks
@@ -5201,6 +5203,12 @@ fn sync_steps(last: &Json) -> Option<Vec<(String, String)>> {
     }).collect()
 }
 
+/// A Traktor sync's steps with each backup as it is next to the collection in use (`tk::backup_here`: an update of
+/// Traktor copies its folder, the backups too). Rekordbox's backups are in the data folder, as recorded.
+pub(crate) fn steps_here(steps: Vec<(String, String)>, collection: &Path) -> Vec<(String, String)> {
+    steps.into_iter().map(|(s, b)| { let b = tk::backup_here(&b, collection); (s, b) }).collect()
+}
+
 /// The steps not put back yet, oldest first.
 fn not_restored(all: &[(String, String)]) -> Vec<(String, String)> {
     all.iter().filter(|(_, b)| !Path::new(&format!("{b}.restored")).exists()).cloned().collect()
@@ -5251,9 +5259,10 @@ fn sync_undoable(file: &Path, app: &str) -> bool {
             return Ok(false);
         }
         let Ok(last) = pyjson::loads(&std::fs::read_to_string(file)?) else { return Ok(false) };
-        let todo = not_restored(&sync_steps(&last).unwrap_or_default());
-        let Some((step, newest)) = todo.last() else { return Ok(false) };
         let rb = app == "rekordbox";
+        let steps = sync_steps(&last).unwrap_or_default();
+        let todo = not_restored(&if rb || steps.is_empty() { steps } else { steps_here(steps, &tk::find_collection(None)?) });
+        let Some((step, newest)) = todo.last() else { return Ok(false) };
         if only_the_syncs(None, rb, &todo)?.is_err() {
             return Ok(false);
         }
@@ -5295,6 +5304,7 @@ fn sync_undo(nml: Option<&str>, force: bool, copy: bool) -> R {
         _ => return bad_value(),
     }
     let Some(all) = sync_steps(&last) else { return bad_value() };
+    let all = if rb { all } else { steps_here(all, &tk::find_collection(nml)?) };
     let mut todo = not_restored(&all);
     if let Err(m) = only_the_syncs(nml, rb, &todo)? {
         return tk::exit(m);

@@ -900,6 +900,10 @@ fn pick(of: Pick, start: Option<PathBuf>, title: &str, what: &str) -> Result<Opt
     let mut path = text.trim().to_string();
     if folder && path.chars().count() > 1 {
         path = path.trim_end_matches(['/', '\\']).to_string(); // osascript ends a folder with /
+        let b = path.as_bytes();
+        if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            path.push('\\'); // a whole drive (Windows' dialog gives "Z:\"): "Z:" alone is no full path, and was refused
+        }
     }
     Ok(if out.status.success() && !path.is_empty() { Some(path) } else { None })
 }
@@ -909,8 +913,14 @@ fn library_changed() {
     wr::forget_fixes_key();
 }
 
-/// POST /api/traktor/collection: web.set_collection(b): {browse}, {path} or {auto}.
+/// POST /api/traktor/collection: web.set_collection(b): {browse}, {path} or {auto}. {seen}: the × of the notice that
+/// the collection found automatically is in another folder now (`library::find::folder_note`); a choice made here
+/// counts as seen too, so only Traktor's own next move is said.
 pub fn set_collection(_: &Ctx, b: &Body) -> J {
+    if get(b, "seen").is_some_and(|v| v.truthy()) {
+        library::find::folder_seen(&tk::settings())?;
+        return Ok(obj(vec![("seen", Json::Bool(true))]));
+    }
     super::webjobs::refuse_busy_exit("changing Traktor's collection")?;
     let path = if get(b, "auto").is_some_and(|v| v.truthy()) {
         None
@@ -928,6 +938,7 @@ pub fn set_collection(_: &Ctx, b: &Body) -> J {
         Some(p)
     };
     let now = library::find::choose_collection(&tk::settings(), path.as_deref())?;
+    library::find::folder_seen(&tk::settings())?;
     library_changed();
     Ok(obj(vec![("collection", now.map_or(Json::Null, s))]))
 }
