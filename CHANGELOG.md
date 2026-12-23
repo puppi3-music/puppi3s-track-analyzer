@@ -33,6 +33,8 @@ module's builds, which installs download by themselves.
   reason, and its tracks went as deleted files. Those tracks stay now, and the scan names the folder it couldn't
   read and says why. A track whose file can't be looked at, for another reason than not being there, is kept too,
   with its cached analysis.
+- Fixed, on a Mac: the list of what a write or an undo changes named a track on another disk by a path without the
+  disk (`/Music/a.mp3` for `/Volumes/USB/Music/a.mp3`).
 
 ## 2.0.1 (2026-12-21)
 
