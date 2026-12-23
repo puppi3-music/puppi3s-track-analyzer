@@ -45,7 +45,7 @@ pub const FOLDER_NAME: &str = "Genres (Track Analyzer)";
 const UUID_NS: [u8; 16] = [0x6f, 0x1c, 0x0a, 0x52, 0x2d, 0x0e, 0x4b, 0x4e, 0x9a, 0x51, 0x7a, 0x3c, 0x6f, 0x0d, 0x9e, 0x11];
 pub const OWN_FOLDERS: [&str; 3] = [FOLDER_NAME, "Sets (Track Analyzer)", "Crates (Track Analyzer)"];
 pub const TRAKTOR_LISTS: [&str; 2] = ["_RECORDINGS", "_LOOPS"];
-pub const TESTED_TRAKTOR: [u128; 3] = [4, 5, 0];
+pub const TESTED_TRAKTOR: [u128; 3] = [4, 6, 0];
 pub const TESTED_FORMATS: [&str; 1] = ["20"];
 // analysis.CAMELOT_MINOR / CAMELOT_MAJOR: pitch class -> Camelot number
 const CAMELOT_MINOR: [u8; 12] = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];

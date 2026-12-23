@@ -283,9 +283,9 @@ pub fn untested_note(path: &Path) -> Option<String> {
             };
             Some(format!("Note: {what}. Check the changes in Traktor; the backup and undo work as always."))
         }
-        Some("newer") => Some(format!("Note: Traktor {} isn't verified with the analyzer yet (tested up to 4.5.0). Its \
+        Some("newer") => Some(format!("Note: Traktor {} isn't verified with the analyzer yet (tested up to {}). Its \
             collection format is the same, so it should work; if anything looks wrong, undo and report it.",
-            v.traktor.as_deref().unwrap_or("None"))),
+            v.traktor.as_deref().unwrap_or("None"), tr::TESTED_TRAKTOR.map(|x| x.to_string()).join("."))),
         _ => None,
     }
 }

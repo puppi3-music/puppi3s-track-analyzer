@@ -14,6 +14,7 @@ module's builds, which installs download by themselves.
   and `sync --undo` said the collection "was written again since the sync"), and undoing a single write put the
   collection back but not the cues, grid fixes, genres and keys that write had used up. Undo now works in Traktor's
   new folder as it did in the old one.
+- Checked with Traktor Pro 4.6.0: the "isn't verified with the analyzer yet" note no longer shows for it.
 
 ## 2.0.1 (2026-12-21)
 
