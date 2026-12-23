@@ -196,7 +196,7 @@ fn folders(o: &[(String, Json)]) -> Result<Vec<String>> {
         if !is_abs(&p) || !pp::exists(&p)? {
             return value_err(format!("No such folder: {raw} (give the full path, e.g. ~/Music/Tracks)"));
         }
-        out.push(pp::resolve(&p)?);
+        out.push(pp::resolve_named(&p)?); // a mapped drive keeps its letter, as the DJ apps list its files
     }
     Ok(out)
 }

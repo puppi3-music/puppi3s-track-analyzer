@@ -145,6 +145,13 @@ impl ScanHooks for Hooks {
     }
 
     /// analysis.prune_cache(_missing_for_good, sync_conflict), committed
+    fn respell_views(&mut self, to: &dyn Fn(&str) -> Option<String>) -> Result<(), Error> {
+        for (_, bpm) in colors::views()? {
+            library::collection::respell(&mut view_db(bpm)?, to)?;
+        }
+        Ok(())
+    }
+
     fn prune(&mut self) -> Result<i64, Error> {
         let platform = library::collection::sys_platform().to_string();
         let mut gone = |p: &str| library::collection::missing_for_good(p, &platform).map_err(|e| format!("{e:?}").into());

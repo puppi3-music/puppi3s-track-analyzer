@@ -428,7 +428,14 @@ Traktor runs on Windows (not on Linux), so the Traktor half of the tool is what 
   `\\server\share\…`, with the share in the `VOLUME` or first in `DIR`, and an added entry on a share copies the
   `VOLUME` and `VOLUMEID` of an entry already on it. **Verify**: the form Traktor really writes hasn't been seen on a
   real install (one `LOCATION` line of a track on a share settles it). Rekordbox's `//server/share/…` is matched to
-  the scan's `\\server\share\…` since the same day.
+  the scan's `\\server\share\…` since the same day. A folder named on a mapped drive keeps its letter since then
+  too (`pathpy::resolve_named`; `resolve()` made `Z:\Music` into `\\server\share\Music`, beside the DJ app's `Z:\…`
+  names for the same files: every track twice). A file on a mapped drive goes by the DJ app's spelling when the app
+  lists it, whichever of the two the folder was named by, and what was stored under the other moves to it in the scan
+  (`collection::Twins`, `spell_files`, `respell`; bugs.md). **Verify** on a real mapped drive: scan a folder on it
+  together with the DJ app's library, once with the folder named by its letter and once by `\\server\share`, and check
+  each track is there once, in the DJ app's spelling, and that a hand-set genre from before came along (the scan
+  says how many tracks it moved). A `subst` drive still resolves to its folder.
 - **Case.** Windows paths ignore case. Folder checks (`collection.under()`: excluded folders, recordings, the
   scan's "gone" check, the page's skip list) ignore case and accept `/` or `\` on Windows (done 2026-11-02). Single
   tracks are still matched as exact strings: both sides come from the file system's own spelling (Traktor's import,

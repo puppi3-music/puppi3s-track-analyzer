@@ -110,6 +110,14 @@ pub fn resolve_os(p: &str) -> Result<std::ffi::OsString> {
     }
 }
 
+/// [`resolve_os`] of a folder the user names ([`resolve_named`]).
+pub fn resolve_named_os(p: &str) -> Result<std::ffi::OsString> {
+    if cfg!(windows) {
+        return Ok(resolve_named(p)?.into());
+    }
+    resolve_os(p)
+}
+
 fn sep(windows: bool) -> char {
     if windows { '\\' } else { '/' }
 }
@@ -801,9 +809,22 @@ fn normpath_bytes(path: &[u8]) -> Vec<u8> {
 
 /// `str(Path(p).resolve())`.
 pub fn resolve(p: &str) -> Result<String> {
+    resolve_how(p, false)
+}
+
+/// [`resolve`] of a folder the user names (a scan folder, one to leave out, one to tag): on Windows a mapped network
+/// drive keeps its letter ([`nt_realpath_named`]). `resolve` turns `Z:\Sets` into the share's own name,
+/// `\\nas\music\Sets`, while Traktor and Rekordbox list the same files by the letter: every track of such a folder
+/// was in the collection twice, and the folders to leave out and to tag matched only one of the two.
+/// The analysis cache's keys stay on `resolve` (media.rs `resolve_audio`): both spellings are one file there.
+pub fn resolve_named(p: &str) -> Result<String> {
+    resolve_how(p, true)
+}
+
+fn resolve_how(p: &str, named: bool) -> Result<String> {
     #[cfg(windows)]
     {
-        let s = nt_realpath(p, &win::Real)?;
+        let s = if named { nt_realpath_named(p, &win::Real)? } else { nt_realpath(p, &win::Real)? };
         let out = path_str(&s, true)?;
         // pathlib's stat afterwards: only a link loop raises (RuntimeError)
         if let Err(e) = std::fs::metadata(&out) {
@@ -814,7 +835,10 @@ pub fn resolve(p: &str) -> Result<String> {
         return Ok(out);
     }
     #[cfg(not(windows))]
-    path_str(&posix_realpath(p)?, false)
+    {
+        let _ = named;
+        path_str(&posix_realpath(p)?, false)
+    }
 }
 
 /// `Path(p).resolve()` for a path that exists, as a PathBuf. On Windows pathlib's own (`resolve` above): std's
@@ -975,6 +999,53 @@ pub fn nt_tail_under<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     }
     let tail = rest.as_str();
     tail.starts_with(slash).then_some(tail)
+}
+
+/// [`nt_realpath`] of a path named by a drive letter that is a mapped network share, the letter kept: `Z:\Sets\a.mp3`
+/// stays that (`nt_realpath`: `\\nas\music\Sets\a.mp3`), links in it followed all the same. Anything else as
+/// `nt_realpath` gives it: a path named by its share, a letter that is a disk, a link that leads off the drive.
+pub fn nt_realpath_named(path: &str, fs: &dyn NtFs) -> Result<String> {
+    let real = nt_realpath(path, fs)?;
+    let plain_share = |p: &str| is_share(p) && !p.starts_with("\\\\?\\") && !p.starts_with("\\\\.\\");
+    if !plain_share(&real) {
+        return Ok(real);
+    }
+    let mut named = nt_normpath(path);
+    if !nt_isabs(&named) {
+        named = nt_join(&fs.cwd()?, &[&named]);
+    }
+    let drive = nt_splitdrive(&named).0;
+    let Some(root) = nt_drive_share(&drive, fs) else { return Ok(real) };
+    Ok(match nt_tail_under(&real, &root) {
+        Some(tail) => format!("{drive}{tail}"),
+        None if normcase(&real, true) == normcase(&root, true) => format!("{drive}\\"),
+        None => real,
+    })
+}
+
+/// What a drive letter (`Z:`) stands for when it's a mapped network drive: the share (`\\nas\music`), or the folder
+/// of one the drive is mapped to. None for a disk, a `subst` drive, a letter that isn't there or whose server is off.
+pub fn nt_drive_share(drive: &str, fs: &dyn NtFs) -> Option<String> {
+    let b = drive.as_bytes();
+    if !(b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':') {
+        return None;
+    }
+    let root = nt_realpath(&format!("{drive}\\"), fs).ok()?;
+    let root = root.trim_end_matches(['\\', '/']);
+    (is_share(root) && !root.starts_with("\\\\?\\") && !root.starts_with("\\\\.\\")).then(|| root.to_string())
+}
+
+/// [`nt_drive_share`] on this computer (None off Windows).
+pub fn drive_share(drive: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        nt_drive_share(drive, &win::Real)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = drive;
+        None
+    }
 }
 
 /// The Windows calls behind `nt._getfinalpathname`, `nt.readlink`, `os.getcwd` and `_winapi.LCMapStringEx`.
@@ -1209,6 +1280,67 @@ mod tests {
         fn cwd(&self) -> Result<String> {
             Ok("C:\\work".into())
         }
+    }
+
+    /// A made-up Windows with two mapped drives: Z: is the share \\nas\music, Y: its folder Sets; D: is a disk.
+    struct NetFs;
+    impl NtFs for NetFs {
+        fn final_path(&self, p: &str) -> Result<std::result::Result<String, Option<i32>>> {
+            let low = p.to_lowercase();
+            let unc = |rest: &str| Ok(format!("\\\\?\\UNC\\nas\\music{rest}"));
+            let known = ["", "\\sets", "\\sets\\a.mp3", "\\b.mp3"];
+            let find = |rest: &str| known.iter().find(|k| **k == rest.trim_end_matches('\\')).copied();
+            Ok(if let Some(rest) = low.strip_prefix("z:") {
+                // the share's own root keeps its last slash, as Windows gives it
+                match find(rest) { Some("") => unc("\\"), Some(k) => unc(&k.replace("sets", "Sets")), None => Err(Some(2)) }
+            } else if let Some(rest) = low.strip_prefix("y:") {
+                match find(&format!("\\sets{}", rest.trim_end_matches('\\'))) {
+                    Some(k) => unc(&k.replace("sets", "Sets")),
+                    None => Err(Some(2)),
+                }
+            } else if let Some(rest) = low.strip_prefix("\\\\nas\\music") {
+                match find(rest) { Some("") => unc("\\"), Some(k) => unc(&k.replace("sets", "Sets")), None => Err(Some(2)) }
+            } else if low == "d:\\" || low == "d:\\music" {
+                Ok(format!("\\\\?\\D:\\{}", if low.len() > 3 { "Music" } else { "" }))
+            } else if low == "w:\\" || low == "w:\\x" {
+                Err(Some(53)) // a mapped drive whose server is off
+            } else {
+                Err(Some(2))
+            })
+        }
+        fn readlink(&self, _: &str) -> Result<std::result::Result<(String, bool), Option<i32>>> {
+            Ok(Err(Some(4390)))
+        }
+        fn cwd(&self) -> Result<String> {
+            Ok("Z:\\Sets".into())
+        }
+    }
+
+    /// A folder named on a mapped drive keeps the letter; `nt_realpath` gives the share's name.
+    #[test]
+    fn a_mapped_drives_letter_is_kept() {
+        let (real, named) = (|p: &str| nt_realpath(p, &NetFs).unwrap(), |p: &str| nt_realpath_named(p, &NetFs).unwrap());
+        assert_eq!(real("Z:\\Sets\\a.mp3"), "\\\\nas\\music\\Sets\\a.mp3");
+        assert_eq!(named("Z:\\Sets\\a.mp3"), "Z:\\Sets\\a.mp3");
+        assert_eq!(named("z:/sets/"), "z:\\Sets"); // the letter as typed, the rest as the disk spells it
+        assert_eq!(named("Z:\\"), "Z:\\");
+        assert_eq!(named("Z:"), "Z:\\Sets"); // the working folder on that drive
+        assert_eq!(named("a.mp3"), "Z:\\Sets\\a.mp3");
+        assert_eq!(named("Z:\\Sets\\new\\c.mp3"), "Z:\\Sets\\new\\c.mp3"); // not there yet
+        // a drive mapped to a folder of the share
+        assert_eq!(real("Y:\\a.mp3"), "\\\\nas\\music\\Sets\\a.mp3");
+        assert_eq!(named("Y:\\a.mp3"), "Y:\\a.mp3");
+        assert_eq!(named("Y:\\"), "Y:\\");
+        // named by the share, on a disk, or with the server off: as nt_realpath has it
+        assert_eq!(named("\\\\nas\\music\\Sets\\a.mp3"), "\\\\nas\\music\\Sets\\a.mp3");
+        assert_eq!(named("D:\\music"), "D:\\Music");
+        assert_eq!(named("W:\\x"), real("W:\\x"));
+        assert_eq!(named("W:\\x"), "W:\\x");
+        // what each letter stands for
+        let share = |d: &str| nt_drive_share(d, &NetFs);
+        assert_eq!(share("Z:").as_deref(), Some("\\\\nas\\music"));
+        assert_eq!(share("y:").as_deref(), Some("\\\\nas\\music\\Sets"));
+        assert_eq!((share("D:"), share("W:"), share("Q:"), share("\\\\nas\\music"), share("Z:\\")), (None, None, None, None, None));
     }
 
     #[test]

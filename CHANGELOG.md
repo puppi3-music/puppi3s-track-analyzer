@@ -20,6 +20,19 @@ module's builds, which installs download by themselves.
   "listed but missing" and was never scanned. A share that was switched off stopped a scan with an error instead of
   counting as not connected, and a whole drive (`Z:`) couldn't be scanned or picked as a folder. How Traktor itself
   writes a track on a share hasn't been seen on a real install yet: if one still shows as missing, please report it.
+- Fixed, on Windows: a folder on a mapped network drive (`Z:\Music`) scanned together with the DJ app's library gave
+  every track twice: once as `Z:\…`, as Traktor and Rekordbox list it, and once under the share's own name
+  (`\\server\share\…`) without the app's BPM, colour and cues. A folder you name keeps its drive letter now, each file
+  goes by the name the DJ app has for it, and the next scan moves what was stored under the other name to it, with
+  the genres, keys and other values you set by hand (it says how many tracks it moved). Excluded folders, recordings
+  folders and the folders given to `tag` and `untag` match either name. Not tried on a real mapped drive yet: please
+  report anything odd.
+- Fixed: a scan forgot the tracks of a folder it couldn't look in, with their results. A scan folder that wasn't
+  found (its drive unplugged, a share that's off) lost all its tracks when it was named on the command line, and a
+  folder that couldn't be listed (no permission, a share that stopped answering) gave "0 audio files found" with no
+  reason, and its tracks went as deleted files. Those tracks stay now, and the scan names the folder it couldn't
+  read and says why. A track whose file can't be looked at, for another reason than not being there, is kept too,
+  with its cached analysis.
 
 ## 2.0.1 (2026-12-21)
 

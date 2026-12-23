@@ -247,6 +247,7 @@ Good to know:
 - Traktor's collection is found in `Documents\Native Instruments\Traktor <version>`, as on a Mac, also when Documents is in OneDrive or moved to another drive. If it isn't found, choose it on the Setup tab (**Browse…**, or paste its path). Writes to Traktor refuse while Traktor (`Traktor Pro 4.exe`) is running, as on a Mac.
 - A drive letter that isn't plugged in keeps its tracks in the database, as an unplugged drive does on a Mac.
 - Music on a network share is found by the share's own name too (`\\server\share\…`) and matched with Rekordbox's and Lexicon's entries for it; a share that's switched off keeps its tracks, as an unplugged drive does. How Traktor itself lists a track on a share hasn't been seen on a real install yet.
+- A folder on a mapped network drive keeps its letter (`Z:\Music`), as Traktor and Rekordbox list its files, so each track is there once. Tracks that 2.0.1 and earlier stored a second time, under the share's name, move to the DJ app's spelling in the next scan, with what you set on them by hand.
 - Paths longer than 260 characters need Windows' long path support turned on.
 - Windows on Arm runs the x64 build emulated (untested).
 
