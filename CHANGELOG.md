@@ -3,7 +3,7 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
-## 2.0.2
+## 2.0.2 (2026-12-23)
 
 - After a Traktor update, the page says which collection it uses. Traktor makes a new folder for each version, and the
   analyzer follows the newest one by itself, as before. A notice under the header now says so once ("Now using Traktor
