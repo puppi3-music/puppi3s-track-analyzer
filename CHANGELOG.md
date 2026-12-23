@@ -3,6 +3,26 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## 2.0.3 (2026-12-23)
+
+**A puppy in your menu bar or by the clock** (the installed app; on Linux, where the desktop shows such icons: GNOME
+needs its AppIndicator extension, which Ubuntu comes with). The installed analyzer has no
+window, so it was hard to tell it was running, or how to stop it. The puppy opens the page, shows what's running
+(a green dot means a job is) and quits. **Logging** in its menu has **View log** and
+**Debugging** (the debug log's switch). A switch at the bottom of the Setup tab hides it. **Quit the analyzer** is now in
+the page's View menu too, and while a job runs it offers to stop the job and quit.
+
+**Report a problem.** In the puppy's menu, the page's View menu and at the bottom of the Setup tab: it puts the version,
+your system, the last job and the end of the log in one text, with the names of tracks, folders and your user hidden.
+You read it, change what you like, and copy it into a GitHub issue; nothing is sent by itself. **View log** on the Setup
+tab shows the log on the page.
+
+**Setup on a network share.** The Setup tab's checks look at each track's file once, many at a time. With a large
+collection on a share they could take minutes, or hours when it answered slowly. Other tabs no longer wait for them.
+
+**Debug log.** A switch at the bottom of the Setup tab writes every request, step and file check to the log with its
+time, to find what is slow or stuck. What takes over 5 seconds is logged with it off too.
+
 ## 2.0.2 (2026-12-23)
 
 - After a Traktor update, the page says which collection it uses. Traktor makes a new folder for each version, and the
