@@ -3,6 +3,13 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## 2.0.2
+
+- Fixed: after a Traktor update, a sync made before it could no longer be undone (**Undo last sync** wasn't offered,
+  and `sync --undo` said the collection "was written again since the sync"), and undoing a single write put the
+  collection back but not the cues, grid fixes, genres and keys that write had used up. Undo now works in Traktor's
+  new folder as it did in the old one.
+
 ## 2.0.1 (2026-12-21)
 
 - Fixed: a mix Traktor recorded somewhere other than its Recordings folder (it does that when the folder's drive isn't

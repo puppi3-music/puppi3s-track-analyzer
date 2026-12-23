@@ -51,7 +51,9 @@ fn needed() -> Vec<PathBuf> {
 
 fn spare(path: &Path, keep: Keep) -> Vec<Own> {
     match keep {
-        Keep::Newest(n) => library::write::spare_backups(path, &KINDS, n, &needed()),
+        // as they are next to this collection: after a Traktor update the records name the old folder's
+        Keep::Newest(n) => library::write::spare_backups(path, &KINDS, n,
+            &needed().iter().map(|b| PathBuf::from(tk::backup_here(&b.display().to_string(), path))).collect::<Vec<_>>()),
         _ => vec![],
     }
 }

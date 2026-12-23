@@ -48,7 +48,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   (`collection_version`) and `_save` logs `untested_note` on every write and preview; raise them after checking a new
   Traktor version for real. A "Traktor 4.5.0 copy" folder loses to "Traktor 4.5.0" (`_version_key`). The NML text helpers, reads and the writers sync, write_hype, set_track, set_colors and set_genres run in Rust (crates/library, docs/RUST.md stage 9; `python=True` / `python_only()` is the Python reference). Surgical text edits of collection.nml (never a full XML rewrite),
   timestamped backups (old ones: `tidy.rs`, below) + `--undo` (refuses if the NML changed since our write, via a `.written-sha1` file next to
-  the backup; `--force` overrides), refuses while Traktor runs (`check_closed(dry_run)`, used by every NML writer;
+  the backup; `--force` overrides; a backup path kept in a record is read through `tk::backup_here` / `same_backup`,
+  as Traktor copies its folder when it updates: docs/notes/bugs.md), refuses while Traktor runs (`check_closed(dry_run)`, used by every NML writer;
   `running_state()`: pgrep, on Windows tasklist's list read through the process snapshot API (`library::write::tasklist`;
   the tasklist command took 0.4 s a call on CI, and is only the fallback), None when it can't tell. Never assumed closed: in a container
   (`CONTAINER` = TRACK_ANALYZER_CONTAINER=1, pgrep can't see Traktor) or when the check fails, it needs a y in a terminal,

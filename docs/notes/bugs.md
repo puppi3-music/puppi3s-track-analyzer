@@ -290,6 +290,20 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `before-track-analyzer-` backup, so it put back the wrong file and stopped with "Undo stopped: restored …,
   expected the sync's …". A crates step restores setplan's backup now (traktor.undo takes the prefix). Test:
   `tests/test_sync.py::test_undo_puts_back_the_crates`.
+- **After a Traktor update, the undo of writes made before it was lost or half done (fixed 2026-12, 2.0.2).** Traktor
+  makes a new folder for a new version and copies the old one's files into it, the analyzer's backups and their
+  `.written-sha1` marks too. The collection found automatically is the new folder's from then on, but every record a
+  write leaves for its undo named its backup by full path, in the old folder: `sync-last.json` / `copy-last.json`
+  (the sync's steps) and `cues-`, `grids-`, `genres-`, `keys-…-written.json` (the approvals a write took). So the
+  page stopped offering "Undo last sync" and `sync --undo` said "collection.nml was written again since the sync";
+  a plain undo put the new folder's collection back but not the cues, grid fixes, genres and keys the write had
+  taken; and the backups' prune no longer spared the sync's. A record's backup is now read as the file of that name
+  next to the collection in use, when it is there or put back there (`tk::backup_here`: sync steps, the undo
+  preview, the prune's keep list), and a write's record matches the backup an undo restored by name
+  (`tk::same_backup`). Never compare a recorded backup path with a found one directly. Recent changes (History) was
+  not affected: it goes by the backups' time stamps next to the collection in use. Rekordbox's backups are in the
+  data folder and don't move. Tests: sync.rs `undo_follows_traktor_to_its_new_folder`, tk.rs
+  `a_recorded_backup_follows_traktors_new_folder`.
 - **The sync's text called a cues or grids step that ran "skipped" (fixed 2026-11, stage 14-2; both sides).**
   Those steps list the tracks they left alone under `skipped`, and sync.text took any `skipped` key as the step
   being skipped: "cues: skipped ([])", or "grids: skipped (['… beat grid changed …'])" after a grid write. Only a

@@ -302,6 +302,64 @@ fn undo_brings_back_approvals_traktor() {
     undo_brings_back_approvals(&lib, &lib.nml, f.to_str().unwrap());
 }
 
+/// Every file of a Traktor folder copied into a new version's, as Traktor does when it updates: the collection, the
+/// analyzer's backups and their marks. The new folder's collection.
+fn traktor_updates(nml: &Path, version: &str) -> std::path::PathBuf {
+    let (from, to) = (nml.parent().unwrap(), nml.parent().unwrap().with_file_name(format!("Traktor {version}")));
+    std::fs::create_dir_all(&to).unwrap();
+    for f in std::fs::read_dir(from).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        std::fs::copy(&f, to.join(f.file_name().unwrap())).unwrap();
+    }
+    to.join("collection.nml")
+}
+
+/// After a Traktor update the collection in use is the new folder's, with copies of the backups, while the records a
+/// write leaves for its undo named the old folder's. The sync's undo then said "collection.nml was written again
+/// since the sync" (and the page didn't offer it), and a plain undo put the collection back without the cues and the
+/// grid fix its write had taken.
+#[test]
+fn undo_follows_traktor_to_its_new_folder() {
+    let lib = scanned();
+    if skip_if_running() {
+        return;
+    }
+    traktor_cues(&lib, &(cue_v2("AutoGrid", 4, 500.0, -1) + &cue_v2("Drop", 0, 2500.0, 0)));
+    let t = std::fs::read_to_string(&lib.nml).unwrap();
+    let f = lib.files.iter().find(|f| t[..t.find("</ENTRY>").unwrap()].contains(&format!("FILE=\"{}\"", esc(f.file_name().unwrap().to_str().unwrap())))).unwrap();
+    let (web, track, before) = (lib.web(), f.to_str().unwrap(), std::fs::read(&lib.nml).unwrap());
+    let post = |url: &str, b: Vec<(&str, Json)>| {
+        let (code, j) = web.post(url, &body(b));
+        assert_eq!(code, 200, "{url}: {}", store::pyjson::dumps(&j));
+    };
+    let p = || ("path", Json::Str(track.into()));
+    let approved = || ["/api/cues", "/api/grid"].map(|u| get(&web.get(&format!("{u}?path={}", qs(track))), "approved").cloned().unwrap_or(Json::Null));
+    post("/api/cues/approve", vec![p(), ("plan", store::pyjson::loads(r#"{"add": [{"ms": 8500, "name": "Break", "type": "cue"}]}"#).unwrap())]);
+    post("/api/grid/approve", vec![p(), ("shift_ms", Json::Float(20.0))]);
+    let mine = approved();
+    assert!(mine.iter().all(Json::truthy), "{mine:?}");
+
+    // a sync, then the update: the page still offers its undo, which puts back the new folder's collection and the approvals
+    let out = sync(&lib, &["--only", "cues,grids"]);
+    assert_eq!(written(&out), ["cues", "grids"], "{}", store::pyjson::dumps(&out));
+    assert_eq!(approved(), [Json::Null, Json::Null]);
+    let synced = std::fs::read(&lib.nml).unwrap();
+    let new = traktor_updates(&lib.nml, "4.10.0");
+    assert!(at(&web.get("/api/setup"), "sync_undo").truthy());
+    assert_eq!(undone(&lib.cli(&["sync", "--undo"]).json()), ["grids", "cues"]);
+    assert!(std::fs::read(&new).unwrap() == before);
+    assert!(std::fs::read(&lib.nml).unwrap() == synced); // the old folder is left as it was
+    assert_eq!(approved(), mine);
+    assert!(!at(&web.get("/api/setup"), "sync_undo").truthy());
+
+    // one write, another update, the plain undo
+    lib.cli(&["cues", "apply"]);
+    assert_eq!(approved(), [Json::Null, mine[1].clone()]);
+    let newer = traktor_updates(&new, "4.11.0");
+    lib.cli(&["traktor", "--undo"]);
+    assert!(std::fs::read(&newer).unwrap() == before);
+    assert_eq!(approved(), mine);
+}
+
 #[test]
 fn undo_brings_back_approvals_rekordbox() {
     let lib = scanned();
