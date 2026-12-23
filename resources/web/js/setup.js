@@ -19,7 +19,7 @@ async function refreshSetupNote() {
 const STEP_JOB = { models: "setup", scan: "scan", sync: "sync" };
 let STRIP = "";
 function nextStep() {
-  newNote();
+  newNote(); tkNote();
   const n = $("#setupnote"), p = !SNAP && SETUP && S.page !== "setup" ? NEXT.plan(SETUP) : null;
   if (!p) { STRIP = n.innerHTML = ""; n.hidden = true; return; }
   const j = jobRunning() ? JOB.job : null, mine = j && j.action === STEP_JOB[p.id];
@@ -73,6 +73,34 @@ function newNote() {
   NEWNOTE = n.innerHTML = html;
   n.querySelector("[data-scan]").onclick = () => DO.scan();
   n.querySelector(".banner-x").onclick = () => { try { localStorage.setItem("ta-newnote-x", f.key); } catch (e) {} n.hidden = true; };
+}
+// The collection found by itself is in another folder than before (Traktor makes a new one when it updates), or is the
+// newest of several the first time: said on every tab until its ×, which the server keeps (settings.json's
+// traktor_collection_seen), so it comes back only when Traktor moves again. Not with Rekordbox as the DJ app.
+let TKNOTE = "";
+function tkNote() {
+  const n = $("#tknote");
+  if (!SNAP && !SETUP) return;  // being read again: what's there stays until then
+  const f = SNAP || SETUP.dj_app?.app === "rekordbox" ? null : SETUP.traktor?.folder_note;
+  if (!f) { TKNOTE = n.innerHTML = ""; n.hidden = true; return; }
+  const path = p => `<span class="mono">${esc(p)}</span>`;
+  const say = f.kind === "several" ? `<b>Found ${f.count} Traktor folders</b> (Traktor makes a new one when it updates). The newest is used: ${path(f.to)}.`
+    : f.newer ? `<b>Now using ${esc(f.to_folder)}'s collection.</b> Traktor makes a new folder when it updates, and the newest is used: ${path(f.to)} (before: ${esc(f.from_folder)}'s).`
+    : `<b>Now using another Traktor collection</b>: ${path(f.to)} (before: ${path(f.from)}).`;
+  // whether the earlier changes (Upkeep's Recent changes) can still be undone: Traktor copies their backups when it updates
+  const undo = f.undo === "kept" ? " Recent changes and their undo came along."
+    : f.undo === "left" ? ` <b>${plural(f.left, "backup")} of earlier changes stayed in ${esc(f.from_folder)}'s folder</b>, so those changes can't be undone from here.` : "";
+  const html = `<span>${say}${undo} ${S.page === "setup" ? "<b>Change…</b> under Traktor's collection picks another." : `If that's the wrong one, pick another with <b>Change…</b> on <a href="#setup">Setup</a>.`}</span>
+    <button class="banner-x" title="Got it: hide this" aria-label="Hide">×</button>`;
+  n.hidden = false;
+  if (html === TKNOTE) return;
+  TKNOTE = n.innerHTML = html;
+  n.querySelector(".banner-x").onclick = async () => {
+    try { await postJSON("/api/traktor/collection", { seen: true }); }
+    catch (e) { toast(esc(e.message)); return; }
+    if (SETUP?.traktor) SETUP.traktor.folder_note = null;
+    tkNote();
+  };
 }
 async function hideNextStep(hidden) {
   tip.style.display = "none";
@@ -285,7 +313,7 @@ async function pageSetup(main, at) {
   const appPick = `<span class="small">DJ app: ${Object.entries(dj.apps).map(([k, n]) =>
       `<label class="inline"><input type="radio" name="su-app" value="${k}" ${dj.app === k ? "checked" : ""} ${b}> ${esc(n)}</label>`).join(" ")}</span>`;
   const traktorStep = tk.collection
-    ? step("done", 2, "Traktor's collection", `${appPick}<br>${tk.chosen ? "Using" : "Found"} <span class="mono">${esc(tk.collection)}</span>${tk.chosen ? " (chosen here)" : ""}: ${plural(sc.traktor_tracks, "track")} on disk${tk.missing ? `, ${tk.missing} listed but missing (moved, or on a drive that isn't connected)` : ""}.
+    ? step("done", 2, "Traktor's collection", `${appPick}<br>${tk.chosen ? "Using" : "Found"} <span class="mono">${esc(tk.collection)}</span>${tk.chosen ? " (chosen here)" : tk.folders > 1 ? ` (the newest of ${tk.folders} Traktor folders)` : ""}: ${plural(sc.traktor_tracks, "track")} on disk${tk.missing ? `, ${tk.missing} listed but missing (moved, or on a drive that isn't connected)` : ""}.
         ${tk.coloured} coloured by you, ${tk.cued} with 3+ of your own cue points.${untested ? `<div class="note" style="margin:6px 0 0">${untested}</div>` : ""}${newer}<div id="su-nml-msg" class="small" hidden></div>`, nmlAct)
     : step("blocked", 2, "Traktor's collection", `${appPick}<br>${esc(tk.why)} It's the file <span class="mono">collection.nml</span> in Documents › Native Instruments › Traktor <i>version</i>.
         Without Traktor you can still scan folders below; the colour and cue steps learn from Traktor and need it.<div id="su-nml-msg" class="small" hidden></div>`, nmlAct);

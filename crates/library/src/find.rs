@@ -63,6 +63,8 @@ pub fn choose_app(file: &Path, name: &str) -> Result<String> {
 // ---- Traktor ---------------------------------------------------------------------------------------------------
 
 pub const COLLECTION_SETTING: &str = "traktor_collection";
+/// The collection found automatically that the page's notice was closed on, or that was the only one ([`folder_note`]).
+pub const COLLECTION_SEEN_SETTING: &str = "traktor_collection_seen";
 
 /// Windows' Documents folder (FOLDERID_Documents, KF_FLAG_DONT_VERIFY), or None if Windows can't say.
 #[cfg(windows)]
@@ -350,16 +352,29 @@ pub fn auto_collection() -> Result<Option<String>> {
 /// [`auto_collection`] in these Documents folders (`documents_dirs()`'s, which tests give their own).
 pub fn auto_collection_in(docs: &[String]) -> Result<Option<String>> {
     let mut best: Option<(String, (Version, bool, f64))> = None;
-    for c in texts(traktor_glob_os_in(docs, "collection.nml")?)? {
-        if !pp::os_exists(&c) || !std::fs::metadata(&c).map(|m| m.is_file()).unwrap_or(false) {
-            continue;
-        }
+    for c in collection_files_in(docs)? {
         let k = version_key(&c)?;
         if best.as_ref().is_none_or(|(_, b)| cmp_key(&k, b) == Ordering::Greater) {
             best = Some((c, k));
         }
     }
     best.map(|(c, _)| path_str(&c, WIN)).transpose()
+}
+
+/// Every Traktor folder's collection.nml in these Documents folders (files only, as [`auto_collection`] counts them).
+/// One reached through two Documents folders (Windows: a link to OneDrive's) is there once, the first.
+fn collection_files_in(docs: &[String]) -> Result<Vec<String>> {
+    let mut seen = std::collections::HashSet::new();
+    let all = texts(traktor_glob_os_in(docs, "collection.nml")?)?;
+    Ok(all.into_iter()
+        .filter(|c| pp::os_exists(c) && std::fs::metadata(c).map(|m| m.is_file()).unwrap_or(false))
+        .filter(|c| seen.insert(std::fs::canonicalize(c).unwrap_or_else(|_| c.into())))
+        .collect())
+}
+
+/// How many Traktor folders have a collection.nml: Setup says the newest of them is the one used.
+pub fn traktor_folders() -> Result<usize> {
+    Ok(collection_files_in(&documents_dirs()?)?.len())
 }
 
 /// `traktor.chosen_collection()`.
@@ -470,10 +485,67 @@ pub fn newer_collection_with(file: &Path, found: Option<String>) -> Result<Optio
     if !pp::exists(&chosen)? {
         return Ok(None);
     }
-    let v = |p: &str| -> Result<Version> {
-        Ok(folder_version(&pp::name(&pp::parent(p, WIN)?, WIN)?).unwrap_or_else(|| vec!["0".into()]))
-    };
-    Ok((cmp_version(&v(&found)?, &v(&chosen)?) == Ordering::Greater).then_some(found))
+    Ok(newer_folder(&found, &chosen)?.then_some(found))
+}
+
+/// The name of the folder a collection.nml is in ("Traktor 4.5.0").
+pub fn collection_folder(nml: &str) -> Result<String> {
+    pp::name(&pp::parent(nml, WIN)?, WIN)
+}
+
+/// Whether collection `a`'s folder is a higher Traktor version than `b`'s (a folder without a number counts as 0).
+fn newer_folder(a: &str, b: &str) -> Result<bool> {
+    let v = |p: &str| -> Result<Version> { Ok(folder_version(&collection_folder(p)?).unwrap_or_else(|| vec!["0".into()])) };
+    Ok(cmp_version(&v(a)?, &v(b)?) == Ordering::Greater)
+}
+
+/// What the page says once about the collection found automatically (docs/notes/core.md, `find_collection()`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FolderNote {
+    /// It isn't the one found before: Traktor makes a new folder when it updates. `newer`: a higher version's.
+    Moved { from: String, to: String, newer: bool },
+    /// The first time, with more than one Traktor folder: the newest of `count` is used.
+    Several { count: usize, to: String },
+}
+
+/// The notice about the collection found automatically, until [`folder_seen`]: None with one chosen in Setup (its step
+/// offers a newer one, [`newer_collection`]), with none found, and when the one found is the one already known. The
+/// first time, a single Traktor folder is remembered without a word.
+pub fn folder_note(file: &Path) -> Result<Option<FolderNote>> {
+    folder_note_in(file, &documents_dirs()?)
+}
+
+/// [`folder_note`] in these Documents folders.
+pub fn folder_note_in(file: &Path, docs: &[String]) -> Result<Option<FolderNote>> {
+    if chosen_collection(file)?.is_some() {
+        return Ok(None);
+    }
+    let Some(to) = auto_collection_in(docs)? else { return Ok(None) };
+    Ok(match setting_str(file, COLLECTION_SEEN_SETTING)? {
+        Some(seen) if seen == to => None,
+        Some(from) => Some(FolderNote::Moved { newer: newer_folder(&to, &from)?, from, to }),
+        None => match collection_files_in(docs)?.len() {
+            count if count > 1 => Some(FolderNote::Several { count, to }),
+            _ => {
+                save(file, COLLECTION_SEEN_SETTING, Some(to))?;
+                None
+            }
+        },
+    })
+}
+
+/// The notice's × and every choice made in Setup: the collection found automatically now is known, so only a later
+/// change of it is said. With none found, what was known stays.
+pub fn folder_seen(file: &Path) -> Result<()> {
+    folder_seen_in(file, &documents_dirs()?)
+}
+
+/// [`folder_seen`] in these Documents folders.
+pub fn folder_seen_in(file: &Path, docs: &[String]) -> Result<()> {
+    match auto_collection_in(docs)? {
+        Some(found) => save(file, COLLECTION_SEEN_SETTING, Some(found)),
+        None => Ok(()),
+    }
 }
 
 /// `traktor.mac_path(value)`: Traktor's settings-file paths ("Macintosh HD:Users:me:Music:") as normal ones.
@@ -931,6 +1003,61 @@ mod tests {
         assert_eq!(newer_collection_with(&f, Some(new_nml.clone())).unwrap(), Some(new_nml.clone()));
         choose_collection(&f, Some(new.to_str().unwrap())).unwrap();
         assert_eq!(newer_collection_with(&f, Some(new_nml)).unwrap(), None);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The collection found automatically moves to the new folder a Traktor update makes: said until it's seen, and
+    /// not at all for a single folder the first time or with a collection chosen in Setup.
+    #[test]
+    fn a_new_traktor_folder_is_said_once() {
+        let h = home("new-folder");
+        let (f, d) = (h.join("settings.json"), docs(&h));
+        let nml = |name: &str| {
+            let c = traktor(&h, name).join("collection.nml");
+            std::fs::write(&c, "<NML VERSION=\"20\"></NML>").unwrap();
+            c.to_str().unwrap().to_string()
+        };
+        assert_eq!(folder_note_in(&f, &d).unwrap(), None); // no Traktor: nothing to say or remember
+        assert!(!f.exists());
+        let old = nml("Traktor 4.5.0");
+        assert_eq!(folder_note_in(&f, &d).unwrap(), None); // the only one: remembered
+        assert_eq!(setting_str(&f, COLLECTION_SEEN_SETTING).unwrap().as_deref(), Some(old.as_str()));
+        let new = nml("Traktor 4.10.0");
+        let moved = Some(FolderNote::Moved { from: old.clone(), to: new.clone(), newer: true });
+        assert_eq!(folder_note_in(&f, &d).unwrap(), moved);
+        assert_eq!(folder_note_in(&f, &d).unwrap(), moved); // until it's seen
+        choose_collection(&f, Some(&old)).unwrap();
+        assert_eq!(folder_note_in(&f, &d).unwrap(), None); // one chosen in Setup: its step offers the newer one
+        choose_collection(&f, None).unwrap();
+        folder_seen_in(&f, &d).unwrap();
+        assert_eq!(folder_note_in(&f, &d).unwrap(), None);
+        // the newer folder goes again (a beta removed): the older one is used, which isn't a newer version
+        std::fs::remove_dir_all(h.join("Documents").join("Native Instruments").join("Traktor 4.10.0")).unwrap();
+        assert_eq!(folder_note_in(&f, &d).unwrap(), Some(FolderNote::Moved { from: new, to: old.clone(), newer: false }));
+        std::fs::remove_dir_all(h.join("Documents")).unwrap();
+        folder_seen_in(&f, &d).unwrap(); // none found: what was known stays
+        assert!(setting_str(&f, COLLECTION_SEEN_SETTING).unwrap().is_some());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The first time with several Traktor folders, the newest is used and that is said, until it's seen.
+    #[test]
+    fn several_traktor_folders_are_said_the_first_time() {
+        let h = home("several");
+        let (f, d) = (h.join("settings.json"), docs(&h));
+        for name in ["Traktor 3.11.1", "Traktor 4.5.0", "Traktor 4.6.0"] {
+            std::fs::write(traktor(&h, name).join("collection.nml"), "<NML VERSION=\"20\"></NML>").unwrap();
+        }
+        std::fs::create_dir(traktor(&h, "Traktor 9.0.0").join("collection.nml")).unwrap(); // a folder isn't a collection
+        let to = auto_collection_in(&d).unwrap().unwrap();
+        assert_eq!(collection_folder(&to).unwrap(), "Traktor 4.6.0");
+        assert_eq!(folder_note_in(&f, &d).unwrap(), Some(FolderNote::Several { count: 3, to: to.clone() }));
+        assert!(!f.exists()); // nothing remembered until the notice is closed
+        let twice = [d.clone(), vec![h.join("Documents").join(".").to_str().unwrap().to_string()]].concat();
+        assert_eq!(folder_note_in(&f, &twice).unwrap(), Some(FolderNote::Several { count: 3, to: to.clone() })); // each folder once
+        folder_seen_in(&f, &d).unwrap();
+        assert_eq!(folder_note_in(&f, &d).unwrap(), None);
+        assert_eq!(setting_str(&f, COLLECTION_SEEN_SETTING).unwrap(), Some(to));
         std::fs::remove_dir_all(&h).unwrap();
     }
 

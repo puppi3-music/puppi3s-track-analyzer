@@ -44,7 +44,11 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on
   Windows also the real Documents folder via SHGetKnownFolderPath and OneDrive's); `newer_collection()` offers a newer
-  Traktor version's. `TESTED_TRAKTOR` / `TESTED_FORMATS` (NML VERSION): above them Setup says "not verified yet"
+  Traktor version's. Found automatically, the newest folder is followed by itself after a Traktor update, and the page
+  says so once: `folder_note()` (find.rs) compares it with settings.json's `traktor_collection_seen` (`Moved`; the
+  first time `Several` with more than one folder, a single one is remembered without a word; none with a chosen
+  collection), `folder_seen()` saves it (the notice's ×, POST /api/traktor/collection {seen}, and every choice made
+  there). A folder reached through two Documents folders counts once (`collection_files_in`). `TESTED_TRAKTOR` / `TESTED_FORMATS` (NML VERSION): above them Setup says "not verified yet"
   (`collection_version`) and `_save` logs `untested_note` on every write and preview; raise them after checking a new
   Traktor version for real. A "Traktor 4.5.0 copy" folder loses to "Traktor 4.5.0" (`_version_key`). The NML text helpers, reads and the writers sync, write_hype, set_track, set_colors and set_genres run in Rust (crates/library, docs/RUST.md stage 9; `python=True` / `python_only()` is the Python reference). Surgical text edits of collection.nml (never a full XML rewrite),
   timestamped backups (old ones: `tidy.rs`, below) + `--undo` (refuses if the NML changed since our write, via a `.written-sha1` file next to

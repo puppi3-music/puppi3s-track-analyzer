@@ -5,6 +5,11 @@ module's builds, which installs download by themselves.
 
 ## 2.0.2
 
+- After a Traktor update, the page says which collection it uses. Traktor makes a new folder for each version, and the
+  analyzer follows the newest one by itself, as before. A notice under the header now says so once ("Now using Traktor
+  4.6.0's collection"), until you close it. With several Traktor folders it says the first time that the newest is
+  used, and so does the Setup tab's Traktor step. **Change…** there picks another. The notice also says whether your
+  recent changes and their undo came along (they do after a Traktor update, which copies the backups).
 - Fixed: after a Traktor update, a sync made before it could no longer be undone (**Undo last sync** wasn't offered,
   and `sync --undo` said the collection "was written again since the sync"), and undoing a single write put the
   collection back but not the cues, grid fixes, genres and keys that write had used up. Undo now works in Traktor's
