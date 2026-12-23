@@ -80,7 +80,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   (`webjobs::start_again`: exec on Mac/Linux, a child it waits for on Windows). The .bat must stay under 1800 bytes: cmd.exe
   re-reads a running batch file by byte offset, and 1.0.1's launcher reads on at byte 1817 after an update replaced
   it (past the end it just stops; `tests/test_update.py`); its own loop is one parenthesized block, parsed whole.
-- Starter and Quit (stage 15b): `crates/starter` builds `puppi3s-track-analyzer` (std only, ~0.5 MB, beside the
+- Starter and Quit (stage 15b): `crates/starter` builds `puppi3s-track-analyzer` (~1.3 MB, on Linux ~6, beside the
   binary in `bin/<system>/` and app-build.sh's `target/app-dist/`; Windows subsystem "windows", so no console). It is
   what the installers start: page answers on 8766 → open it, exit; else it asks the binary for the data folder
   (`DJTA_PRINT_HOME=1`, after `host::settle_home`'s move, whose note starts the log), runs `web` with
@@ -90,6 +90,54 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   osascript, zenity/kdialog/notify-send) with the log's last 12 lines. POST /api/quit (`webjobs::quit`, refused while
   a job runs) stops the server with 0; the Setup tab's footer has its button (`quitApp`, jobs-update.js), and the page
   then shows a "stopped" card with the tabs hidden.
+- **The log's own lines** (`app/debuglog.rs`, 2026-12-23): only the `web` command's process writes them (stderr, so
+  the launcher's web.log; a job's or a worker's output is the page's job panel, a terminal command prints what it
+  always did). `<date time>  slow: …` whatever the switch says, for anything of 5 s or more
+  (`TRACK_ANALYZER_SLOW_MS` moves the bar; the tests use 0): a request (`web::handle`), a named step (`web::Doing`:
+  each `say` ends the step before it; a step still running is said after 1 min, 10 min, then every 30, by a thread
+  that looks every 5 s), a wait for the library lock with the request that held it (`webread::lib_lock`, names from
+  `web::work`'s thread-local), and a run of file checks (`debuglog::Files` around `cues::one_path_each`,
+  `grids::tracks` and `grids::warm_offsets`: count, total, the slowest one's disk or share by `root_of`, never its
+  folders or name). `<date time>  debug: …` with the debug log on: the same things from 0.1 s (requests: all but
+  /api/doing and /api/jobs when they answer at once), the slowest file's full path, each job's lines and its time
+  (`webjobs::Job::add`), and `webread::debug_facts` (version, system, data folder, the DJ app's library and its tracks
+  per disk or share; read without the lock and without looking at a track's file). On: `TRACK_ANALYZER_DEBUG` (not
+  empty, 0, false, no, off) or `"debug_log": true` in settings.json, read once; POST /api/debug-log {on} saves the
+  key (left out when off) and takes effect at once (`debuglog::set`; the variable keeps it on), {reveal: true} shows
+  the log's file; /api/setup's `debug_log` {on, env, file} (`file` null in a terminal run). The Setup tab's row:
+  `debugLogRow`, `debugLogBind` (setup.js). Tests: debuglog.rs, tests/standin/page_debug_log.rs.
+  **Why:** a Windows report (2.0.2, a 7,179-track collection) of the Setup checks sitting about two hours on
+  "counting your new colours and cues", then on "checking the beat grids", with no CPU or disk use and a one-line
+  web.log. Its cause is the next entry.
+- **The Setup checks on a network share** (fixed 2026-12-23): that collection is on a mapped share, where one file
+  check took 13 ms with the share answering well. One /api/setup asked about every track's file four or five times
+  (`collection_tracks`, `scan_counts`, `one_path_each`, `grids::tracks`, `warm_offsets`), one after another, under
+  the library lock: minutes at best, hours on a slow share, with /api/tracks and /api/stats waiting behind it. Now
+  `webread::look_at_tracks` asks once per file, 32 at a time, before the lock (`library::ondisk::look`), and those
+  steps read its answers through `ondisk::metadata` / `exists` / `is_file`. The answers belong to that thread and
+  that call, so the next call sees the disk again, and writes, scans and jobs never use them. The header's file-times
+  notice (`restamp_status`) does the same. Keep a new per-track file check in these calls on `ondisk`. Also:
+  `grids::results_of` opened every MP3 and M4A to make its cache key, checked or not (one commit each the first
+  time); it now does that only for tracks with a `gridcheck` row. Not measured on a real share yet.
+- Tray icon (2.0.3; `crates/starter/src/tray.rs`, crate tray-icon): the icon loop has the starter's main thread, the supervising loop (`supervise`) its own. It asks
+  GET /api/tray-icon every 2 s (`trayicon.rs`: show, busy, line, ask; one path per route, so the switch posts to
+  `/api/tray-icon/set`), with a small JSON reader (`page.rs`). Quit asks while a job runs, then stops it (≤ 40 s) and
+  quits; a server that doesn't answer in 10 s is killed. macOS: with an icon, LaunchServices knows the detached starter
+  as the running app, so a second double-click arrives as `applicationShouldHandleReopen` (it opens the page); the menu
+  is set on the NSStatusItem itself (`attach`), as tray-icon's own way opens it for a mouse only, not VoiceOver.
+  Linux: its `ksni` feature (StatusNotifierItem over D-Bus, no GTK; ~6 MB starter). GNOME shows none without an
+  extension: the poll then says `?seen=0` (no `IsStatusNotifierHostRegistered`) and the page doesn't mention an icon; one
+  shows when a panel comes later. A left click only sends an event there, so it opens the page. The question is zenity's or
+  kdialog's, else the page's (`#quit`, which only asks). Hidden = the icon is dropped (KDE lists a passive one).
+  Its menu also has Logging ▸ View log (the file itself, so it works with a hung page) and Debugging, the debug log's switch (`debug` in the poll;
+  the starter keeps the state itself: a tick read at the click may be old or new) and Report a problem (`#report`; no
+  answer: the log and GitHub's new issue page).
+  Settings `tray_icon` (false: hidden), `tray_icon_met` (the page's one hello was shown). Art:
+  `packaging/icon/make_tray.py` writes `crates/starter/icons/*.rgba`. The page's `#tray` is the changes tray, not this.
+- Report a problem (2.0.3; `report.rs`: /api/log, /api/report; `reportSheet`, `logSheet` in jobs-update.js): Markdown for
+  a public GitHub issue, copied by the user, never sent. `hide` takes out names: data and home folder, paths, a command's
+  words, a counted line's track, titles (" - "), quoted words in a job's output. New kinds of log lines with names need a
+  case in its test. A run before that didn't end with "Stopped." adds its log's end.
 - Updates per install kind (stage 15b-4): a release lists `zip`, `setup`, `dmg` and `deb` (`webjobs::ASSETS`);
   `check` gives a package its `download` and why not; packages stay on Stable. win-installer: the `update` job
   downloads and checks setup.exe and writes `updates/install.json`; /api/restart then stops the server, which runs it

@@ -66,6 +66,7 @@
   <li>The bottom of the web page's Setup tab shows it, next to <b>Quit the analyzer</b>.</li>
   <li>The installers and the zip share it. A zip folder's own <code>data/</code> (from 1.x) moves there on 2.0's first start.</li>
   <li>A git clone keeps its own <code>data/</code> and <code>logs/</code>. The variable <code>TRACK_ANALYZER_HOME</code> picks any other folder.</li>
+  <li>Started from the app or the zip, the analyzer's log is <code>logs/web.log</code> in it (the run before: <code>web-previous.log</code>). Anything that takes over 5 seconds is written there; the Setup tab's <a href="tabs.html#tab-setup">Debug log</a> switch, or the variable <code>TRACK_ANALYZER_DEBUG=1</code>, adds every request, step and file check with its time.</li>
 </ul>
 <p>The guide's <a href="../GUIDE.html#storage">Where things are stored</a> lists what's in it.</p>
 
