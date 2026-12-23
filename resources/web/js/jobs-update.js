@@ -417,15 +417,125 @@ async function restartApp(show, r = {}) {
     : PACKAGED ? `It's taking a while. If this page doesn't come back, ${START_HOW}.`
     : `It's taking a while. Look at the analyzer's window for what it's doing; if it stopped, ${START_HOW} again.`);
 }
-// The Setup tab's Quit (stage 15b): an installed copy has no window to close. The server refuses while a job runs.
+// Quit (View menu, Setup tab; stage 15b): an installed copy has no window to close. The server refuses while a job runs:
+// then it asks, as the tray icon's Quit does
 async function quitApp() {
   const btn = $("#su-quit"); if (btn) btn.disabled = true;
   try { await postJSON("/api/quit", {}); }
-  catch (e) { if (btn) btn.disabled = false; $("#jobpanel").innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; return; }
+  catch (e) {
+    if (btn) btn.disabled = false;
+    const job = (await api("jobs").catch(() => null))?.job;
+    return job?.running ? askStop(job) : toast(esc(e.message));
+  }
+  quitDone();
+}
+const askStop = job => toast(`<b>${esc(job.label)}</b> is still running. Stop it and quit?`, [["Keep running", () => {}], ["Stop and quit", quitStopping]], true);
+// #quit: the tray icon's Quit on a Linux desktop without a program for its question. It only asks: a link can't quit
+if (!SNAP && location.hash === "#quit") {
+  history.replaceState(null, "", "#overview");
+  api("jobs").then(d => { if (d.job?.running) askStop(d.job); }).catch(() => {});
+}
+async function quitStopping() {
+  toast("Stopping…", [], true);
+  try {
+    await postJSON("/api/jobs/stop", {});
+    // Ctrl-C first, harder after 20 s (webjobs::stop_job)
+    for (let i = 0; i < 80 && (await api("jobs")).job?.running; i++) await new Promise(r => setTimeout(r, 500));
+    await postJSON("/api/quit", {});
+  } catch (e) { return toast(esc(e.message)); }
+  document.querySelector(".toast")?.remove();
+  quitDone();
+}
+function quitDone() {
   document.querySelector("main").innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><h3>The analyzer has stopped</h3>
     <div class="muted">Your data is saved. To start it again, ${esc(START_HOW)}: the page opens by itself.</div></div>`;
   for (const n of [$("#nav"), $("#tabbar")]) if (n) n.style.display = "none";  // the tabs lead nowhere now (CSS display beats [hidden])
   stack();
+}
+// The installed app's tray icon (crates/starter's tray.rs; server: trayicon.rs). The zip and a Linux desktop that shows no icons have none: no row
+const TRAY_AT = /Mac/.test(navigator.platform) ? "in your menu bar" : "by your clock";
+async function trayIconRow() {
+  const box = $("#su-trayicon"); if (!box || SNAP) return;
+  const d = await api("tray-icon?page=1").catch(() => null);
+  if (!d?.there || !box.isConnected) return;
+  box.innerHTML = `<label class="inline" title="Opens the page, shows what's running and quits. Hidden, the analyzer still runs: quit it here."><input type="checkbox" id="su-trayicon-on" ${d.show ? "checked" : ""}> Show the puppy ${TRAY_AT}</label> <span class="small" id="su-trayicon-msg"></span>`;
+  box.hidden = false;
+  const on = $("#su-trayicon-on");
+  on.onchange = async () => {
+    try { await postJSON("/api/tray-icon/set", { show: on.checked }); $("#su-trayicon-msg").textContent = ""; }
+    catch (e) { on.checked = !on.checked; $("#su-trayicon-msg").textContent = e.message; }
+  };
+}
+// Said once: a new tray icon is easy to miss, and Windows 11 puts it behind the ^
+async function trayIconHello() {
+  const d = await api("tray-icon?page=1").catch(() => null);
+  if (!d?.there || !d.show || d.met || document.querySelector(".toast")) return;
+  toast(`The analyzer keeps running after you close this page. The puppy ${TRAY_AT} opens it again and quits it.${INSTALL_KIND === "win-installer" ? " Can't see it? Click the ^ there and drag the puppy out." : ""}`, [], true);
+  postJSON("/api/tray-icon/set", { met: true }).catch(() => {});
+}
+if (!SNAP && PACKAGED) setTimeout(trayIconHello, 4000);
+// The log on the page, and Report a problem (report.rs): the text is put together here on this computer, shown to read
+// and change, and copied; the user sends it themselves, as a GitHub issue
+const ISSUE_URL = "https://github.com/puppi3-music/puppi3s-track-analyzer/issues/new";
+function textSheet(cls, title, body) {
+  const d = document.createElement("dialog"); d.className = `write textsheet ${cls}`; d.setAttribute("aria-labelledby", "textsheet-h");
+  d.innerHTML = `<h3 id="textsheet-h">${title}</h3>${body}`;
+  d.addEventListener("click", e => { if (e.target.closest("[data-close]")) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d); hideTip(); d.showModal();
+  return d;
+}
+function logSheet() {
+  const d = textSheet("logsheet", "Log", `<div class="small muted" id="log-file"></div>
+    <textarea id="log-text" class="mono" readonly spellcheck="false" aria-label="The log">Loading…</textarea>
+    <div class="ea"><label class="inline" id="log-old" hidden><input type="checkbox"> The run before</label><span class="spacer"></span>
+      <button data-refresh>Refresh</button><button data-report>Report a problem…</button><button class="primary" data-close>Close</button></div>`);
+  const box = d.querySelector("#log-text"), old = d.querySelector("#log-old input");
+  const load = async () => {
+    try {
+      const l = await api(`log?previous=${old.checked ? 1 : 0}`);
+      d.querySelector("#log-file").textContent = l.file ? l.file + (l.cut ? " (its end)" : "") : "The analyzer was started in a terminal: its log lines are in that window.";
+      d.querySelector("#log-old").hidden = !l.previous;
+      box.value = l.text; box.scrollTop = box.scrollHeight;
+    } catch (e) { box.value = e.message; }
+  };
+  old.onchange = load; d.querySelector("[data-refresh]").onclick = load;
+  d.querySelector("[data-report]").onclick = () => { d.close(); reportSheet(); };
+  load();
+}
+function reportSheet() {
+  const d = textSheet("reportsheet", "Report a problem", `<label for="rp-what">What happened, and what did you expect?</label>
+    <textarea id="rp-what" rows="3" placeholder="For example: I pressed Sync everything, and it stopped at…"></textarea>
+    <div class="rp-head"><label for="rp-text">What goes with it</label><label class="inline"><input type="checkbox" id="rp-names" checked> Hide track, folder and user names</label></div>
+    <textarea id="rp-text" class="mono" spellcheck="false">Loading…</textarea>
+    <div class="small muted">Reports on GitHub are public: read this through, and change or delete anything you like. Nothing is sent from here.</div>
+    <div class="small" id="rp-msg" role="status"></div>
+    <div class="ea"><button data-save>Save as a file</button><button data-copy>Copy</button><span class="spacer"></span><button data-close>Close</button><button class="primary" data-issue disabled>Copy and open GitHub</button></div>`);
+  const $d = q => d.querySelector(q), text = $d("#rp-text"), what = $d("#rp-what"), say = m => { $d("#rp-msg").textContent = m; };
+  let loaded = "";
+  const load = async () => {
+    if (loaded && text.value !== loaded && !confirm("Your changes to the text are replaced. Go on?")) { $d("#rp-names").checked = !$d("#rp-names").checked; return; }
+    try { text.value = loaded = (await api(`report?names=${$d("#rp-names").checked ? 0 : 1}`)).text; $d("[data-issue]").disabled = false; }
+    catch (e) { text.value = ""; say(e.message); }
+  };
+  const all = () => `${what.value.trim() || "(what happened)"}\n\n${text.value}`;
+  $d("#rp-names").onchange = load;
+  $d("[data-copy]").onclick = () => copyText(all()).then(() => say("Copied.")).catch(e => say(`Couldn't copy: ${e.message}`));
+  $d("[data-save]").onclick = () => {
+    const a = document.createElement("a"), url = URL.createObjectURL(new Blob([all()], { type: "text/plain;charset=utf-8" }));
+    a.href = url; a.download = "track-analyzer-report.txt"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  $d("[data-issue]").onclick = () => {
+    // the copy starts before the new tab takes the focus: a page without it may not copy
+    copyText(all()).then(() => say(`Copied. On GitHub, paste it in the description (${/Mac/.test(navigator.platform) ? "⌘V" : "Ctrl+V"}), then submit. You need a GitHub account.`))
+      .catch(e => say(`Couldn't copy (${e.message}): press Copy, or copy the text by hand.`));
+    open(ISSUE_URL, "_blank", "noopener");
+  };
+  load(); what.focus();
+}
+if (!SNAP && location.hash === "#report") {  // the tray icon's Report a problem
+  history.replaceState(null, "", "#overview");
+  reportSheet();
 }
 // What each step after an update runs (update.STEPS' keys)
 const AFTER_JOBS = { models: ["setup", {}], regenre: ["regenre", {}], rescan: ["scan", { traktor: true, rescan: true }], views: ["tempo_scan", { all: true }], train: ["colors_train", { views: true }] };

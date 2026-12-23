@@ -63,7 +63,7 @@ The installers aren't signed with a paid Apple or Microsoft certificate, so macO
 
 1. Open the `.dmg` and drag **Puppi3's Track Analyzer** onto **Applications**.
 2. Open it from Applications. The first time, macOS says it can't verify the app: press **Done**, go to **System Settings → Privacy & Security**, scroll down to the line about Puppi3's Track Analyzer and press **Open Anyway** (then **Open Anyway** again, with your password). On macOS 14 you can instead right-click the app and choose **Open**. Only the first time.
-3. The analyzer runs in the background, with no window or Dock icon, and opens the web page in your browser. Opening it again while it runs just opens the page. To stop it, press **Quit the analyzer** at the bottom of the page's Setup tab.
+3. The analyzer runs in the background, with no window or Dock icon, and opens the web page in your browser. While it runs, a puppy sits in the menu bar: click it to open the page, see what's running (a green dot means a job is) or quit. Opening the app again also just opens the page. **Quit the analyzer** is in the page's View menu and at the bottom of its Setup tab too, where a switch hides the puppy.
 
 To uninstall, drag the app from Applications to the Bin. Your [data folder](#where-your-data-is) stays.
 
@@ -71,7 +71,7 @@ To uninstall, drag the app from Applications to the Bin. Your [data folder](#whe
 
 1. Run the `setup.exe` you downloaded. If your browser warns that it isn't commonly downloaded, choose **Keep**. When Windows says **Windows protected your PC**, choose **More info → Run anyway**.
 2. It installs for your user only, with no admin prompt, into `%LOCALAPPDATA%\Programs\Puppi3's Track Analyzer`, adds **Puppi3's Track Analyzer** to the Start menu (and to the desktop if you tick it), and starts it. Microsoft's Visual C++ runtime comes with it.
-3. The analyzer runs in the background, with no window, and opens the web page in your browser. Opening it again from the Start menu while it runs just opens the page. To stop it, press **Quit the analyzer** at the bottom of the page's Setup tab.
+3. The analyzer runs in the background, with no window, and opens the web page in your browser. While it runs, a puppy sits by the clock: click it to open the page, see what's running (a green dot means a job is) or quit. Windows may put it behind the **^** there: drag it out to keep it in view. Opening the analyzer again from the Start menu also just opens the page. **Quit the analyzer** is in the page's View menu and at the bottom of its Setup tab too, where a switch hides the puppy.
 
 To uninstall: **Settings → Apps → Installed apps** (Windows 10: **Apps & features**), **Puppi3's Track Analyzer → Uninstall**. Your [data folder](#where-your-data-is) stays.
 
@@ -82,7 +82,7 @@ To uninstall: **Settings → Apps → Installed apps** (Windows 10: **Apps & fea
    sudo apt install ./puppi3s-track-analyzer_<version>_amd64.deb
    ```
    apt also installs `curl` and `xdg-utils` if they're missing. A note that the download "is performed unsandboxed as root" is harmless: apt is reading a file from your home folder.
-2. Open **Puppi3's Track Analyzer** from your apps menu, or run `puppi3s-track-analyzer` in a terminal. It runs in the background and opens the web page in your browser. To stop it, press **Quit the analyzer** at the bottom of the page's Setup tab.
+2. Open **Puppi3's Track Analyzer** from your apps menu, or run `puppi3s-track-analyzer` in a terminal. It runs in the background and opens the web page in your browser. While it runs, a puppy sits in the panel: click it to open the page, right-click it to see what's running (a green dot means a job is) or quit. GNOME shows such icons only with its AppIndicator extension (Ubuntu comes with it). **Quit the analyzer** is in the page's View menu and at the bottom of its Setup tab too, where a switch hides the puppy.
 
 To uninstall: `sudo apt remove puppi3s-track-analyzer`. Your [data folder](#where-your-data-is) stays. What runs on Linux and what doesn't (no Traktor): [Linux](#linux).
 
@@ -122,6 +122,15 @@ Your scans, models, training, settings and saved logs are kept in one folder for
 - The installers and the zip use the same data folder, so you can change from one to the other and keep everything.
 - A zip folder with a `data/` folder of its own (from 1.x) moves it, and its `logs/`, into the data folder on 2.0's first start, once, and says so in the window. If the data folder already has files, nothing is written over: the zip's `data/` is left unused, and the window says that too.
 - A git clone keeps its own `data/` and `logs/`. `TRACK_ANALYZER_HOME` picks any other folder ([Settings](#settings)).
+
+### The log
+
+Started from the app or the zip, the analyzer saves what it would print in a terminal as `logs/web.log` in the data folder (the run before: `web-previous.log`). Started in a terminal, the same lines are in that window.
+
+- **Always:** errors, each job's start and end, and anything slow. A step or a request of the page that takes more than 5 seconds gets a line with its name and its time, a step that hasn't ended is said after a minute, after ten, then every half hour, and a slow run of file checks says how many files it looked at and which disk or share the slowest one is on.
+- **With the debug log on:** every request with its time and what it waited for, every step, every run of file checks with its slowest file, each job's lines with their time, and at the start the version, the data folder, your DJ app's library and how many tracks are on each disk or share. Track paths appear in it.
+- **To turn it on:** tick **Debug log** at the bottom of the Setup tab (no restart; **Show in folder** opens the log's folder). When the page won't load, quit the analyzer, add `"debug_log": true` to `settings.json` in the data folder and start it again. In a terminal: `TRACK_ANALYZER_DEBUG=1`.
+- **Reporting something slow or stuck:** turn it on, do the slow thing again, and send `web.log`.
 
 To remove everything, uninstall the app as above, then delete the data folder.
 
@@ -1223,6 +1232,7 @@ Environment variables, set in your shell:
 | Variable | Default | Meaning |
 |---|---|---|
 | `TRACK_ANALYZER_HOME` | the [data folder](#where-your-data-is) (a clone: its `data/`) | Where models, caches, the database, your trained models and logs live |
+| `TRACK_ANALYZER_DEBUG` | off | `1` turns [the debug log](#the-log) on, as the Setup tab's **Debug log** does; the switch can't turn it off while this is set |
 | `TRACK_ANALYZER_TENSORFLOW` | the download in the data folder's `models/` | A TensorFlow 2.15 library of your own to run the models with (`libtensorflow.so.2`, `tensorflow.dll`, or the Mac package's `libtensorflow_cc.2.dylib`) |
 | `TRACK_ANALYZER_BPM_MIN` / `_MAX` | `85` / `220` | Window detected BPMs are folded into. Raise `_MAX` for speedcore |
 | `TRACK_ANALYZER_MIX_THRESHOLD` | `720` | Seconds above which a file counts as a DJ mix |

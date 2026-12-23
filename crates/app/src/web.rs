@@ -161,7 +161,10 @@ pub fn py_int(x: f64) -> Result<i64, Error> {
 
 // ---- what the server is working on (web.doing) -------------------------------------------------------------------
 
-static DOING: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+/// A step: its id, its name now, when that name began, and how often the log said it is still running.
+struct Step(u64, String, std::time::Instant, u32);
+
+static DOING: Mutex<Vec<Step>> = Mutex::new(Vec::new());
 static DOING_ID: AtomicU64 = AtomicU64::new(1);
 
 /// web.doing(text): the step named for the page's "Loading…" line while the guard lives.
@@ -170,7 +173,7 @@ pub struct Doing(u64);
 impl Doing {
     pub fn new(text: &str) -> Doing {
         let i = DOING_ID.fetch_add(1, Ordering::Relaxed);
-        DOING.lock().unwrap().push((i, text.to_string()));
+        DOING.lock().unwrap().push(Step(i, text.to_string(), std::time::Instant::now(), 0));
         Doing(i)
     }
 
@@ -186,21 +189,47 @@ impl Doing {
 
 /// `say` from another thread (a timer's): a new name for step `id`, if it still runs.
 pub fn say_id(id: u64, text: &str) {
+    let mut ended = None;
     if let Some(e) = DOING.lock().unwrap().iter_mut().find(|e| e.0 == id) {
-        e.1 = text.to_string();
+        ended = Some((std::mem::replace(&mut e.1, text.to_string()), e.2.elapsed()));
+        (e.2, e.3) = (std::time::Instant::now(), 0);
+    }
+    if let Some((was, d)) = ended {
+        crate::debuglog::step(&was, d); // the step that just ended, with its time (written outside the lock)
+    }
+}
+
+/// The log's "still running" lines: a step that hasn't ended is said after a minute, after ten, then every half hour
+/// (the server's own thread asks every few seconds). A step's line with its time comes only when it ends, which for a
+/// stuck one is never.
+fn note_long_steps() {
+    let mut said = vec![];
+    for e in DOING.lock().unwrap().iter_mut() {
+        if e.2.elapsed() >= crate::debuglog::still_after(e.3) {
+            e.3 += 1;
+            said.push((e.1.clone(), e.2.elapsed()));
+        }
+    }
+    for (text, d) in said {
+        crate::debuglog::still_running(&text, d);
     }
 }
 
 impl Drop for Doing {
     fn drop(&mut self) {
-        DOING.lock().unwrap().retain(|e| e.0 != self.0);
+        let mut d = DOING.lock().unwrap();
+        let ended = d.iter().position(|e| e.0 == self.0).map(|i| d.remove(i));
+        drop(d);
+        if let Some(e) = ended {
+            crate::debuglog::step(&e.1, e.2.elapsed());
+        }
     }
 }
 
 /// web.doing_now(): the steps running now, each once, oldest first.
 pub fn doing_now() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for (_, t) in DOING.lock().unwrap().iter() {
+    for Step(_, t, ..) in DOING.lock().unwrap().iter() {
         if !out.contains(t) {
             out.push(t.clone());
         }
@@ -431,10 +460,15 @@ pub fn routes() -> Vec<Route> {
         r("/api/update", false, G(wj::update_route)),
         r("/api/update/settings", true, S(wj::update_settings)),
         r("/api/mode", true, S(wj::set_mode)),
+        r("/api/debug-log", true, S(wj::set_debug_log)),
         r("/api/views", true, S(wj::set_views)),
         r("/api/next-step", true, S(wj::set_next_step)),
         r("/api/restart", true, S(wj::restart)),
         r("/api/quit", true, S(wj::quit)),
+        r("/api/log", false, G(crate::native::report::log)),
+        r("/api/report", false, G(crate::native::report::report)),
+        r("/api/tray-icon", false, G(crate::native::trayicon::status)),
+        r("/api/tray-icon/set", true, S(crate::native::trayicon::set)),
         r("/api/jobs", false, G(wj::jobs_state)),
         r("/api/history", false, G(wh::history)),
         r("/api/undo/preview", false, G(wh::undo_preview)),
@@ -563,10 +597,18 @@ async fn guide_answer(path: String) -> Response<Body> {
 /// Every answer says it may not be shown in another page's frame: that page could lay its own over this one's buttons
 /// (a click on Write or Undo has this page's Origin, so `from_this_page` can't tell).
 async fn handle(shared: Arc<Shared>, req: axum::extract::Request) -> Response<Body> {
+    let (t, method, path) = (std::time::Instant::now(), req.method().as_str().to_string(), percent_decode_path(req.uri().path()));
     let mut a = respond(shared, req).await;
+    crate::debuglog::request(&format!("{method} {path}"), &path, a.status().as_u16(), t.elapsed());
     a.headers_mut().insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     a.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
     a
+}
+
+/// A request's work on the blocking pool, under its name ("GET /api/setup") for the log's lines about the library lock.
+fn work<T: Send + 'static>(label: &str, f: impl FnOnce() -> T + Send + 'static) -> tokio::task::JoinHandle<T> {
+    let label = label.to_string();
+    tokio::task::spawn_blocking(move || crate::debuglog::named(&label, f))
 }
 
 async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<Body> {
@@ -576,6 +618,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
     }
     let path = percent_decode_path(req.uri().path());
     let method = req.method().as_str().to_string();
+    let label = format!("{method} {path}");
     if path.starts_with("/guide") && (method == "GET" || method == "HEAD") {
         return guide_answer(path).await;
     }
@@ -625,7 +668,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
         Kind::Get(f) => {
             let ctx = Ctx { dirs: shared.dirs.clone(), cancel: cancel.clone() };
             let what = asked(&path);
-            let r = tokio::task::spawn_blocking(move || {
+            let r = work(&label, move || {
                 let _d = what.map(|w| Doing::new(&format!("Getting {w}")));
                 f(&ctx, &query)
             }).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
@@ -636,7 +679,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
         }
         Kind::Gone(f) => {
             let ctx = Ctx { dirs: shared.dirs.clone(), cancel: cancel.clone() };
-            let r = tokio::task::spawn_blocking(move || f(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
+            let r = work(&label, move || f(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
             match r {
                 Ok(v) => json_answer(200, &v),
                 Err(e) => failed_or_gone(e),
@@ -644,7 +687,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
         }
         Kind::File(f) => {
             let ctx = Ctx { dirs: shared.dirs.clone(), cancel: cancel.clone() };
-            let r = tokio::task::spawn_blocking(move || f(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
+            let r = work(&label, move || f(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
             match r {
                 Ok(p) => file_answer(&p, &headers, head).await,
                 Err(e) => failed_or_gone(e),
@@ -652,7 +695,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
         }
         Kind::Wav(f) => {
             let ctx = Ctx { dirs: shared.dirs.clone(), cancel: cancel.clone() };
-            let r = tokio::task::spawn_blocking(move || f(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
+            let r = work(&label, move || f(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
             match r {
                 Ok(b) => {
                     let mut a = answer(200, "audio/wav", b);
@@ -665,7 +708,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
         Kind::Art => {
             use crate::native::webart::{Art, art};
             let ctx = Ctx { dirs: shared.dirs.clone(), cancel: cancel.clone() };
-            let r = tokio::task::spawn_blocking(move || art(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
+            let r = work(&label, move || art(&ctx, &query)).await.unwrap_or_else(|e| Err(Error::Py(format!("RuntimeError: {e}"))));
             let (mut a, keep) = match r {
                 Ok(Art::Jpeg(b)) => (answer(200, "image/jpeg", b), "private, max-age=3600"),
                 Ok(Art::None) => (answer(204, "image/jpeg", vec![]), "no-store"),
@@ -686,7 +729,7 @@ async fn respond(shared: Arc<Shared>, req: axum::extract::Request) -> Response<B
                 Err(e) => return failed(Error::Py(format!("OSError: {e}"))),
             };
             let ctx = Ctx { dirs: shared.dirs.clone(), cancel: cancel.clone() };
-            let r = tokio::task::spawn_blocking(move || {
+            let r = work(&label, move || {
                 let text = std::str::from_utf8(&body).map_err(|_| Error::Py("UnicodeDecodeError: the body isn't UTF-8".into()))?;
                 match pyjson::loads(text) {
                     // web.answered: the page's answer to "Is Traktor closed?" (only asked where it can't be seen)
@@ -809,6 +852,7 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
         return code; // a Windows update's setup was waiting: it installs and starts the app again
     }
     let url = format!("http://{host}:{port}/");
+    crate::debuglog::start_server();
     crate::host::log(&format!("Puppi3's Track Analyzer web page on {url}  (Ctrl-C to stop)"));
     crate::native::webjobs::settle_mode();
     crate::native::webjobs::note_running_version();
@@ -820,6 +864,13 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
             return ExitCode::from(1);
         }
     };
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        note_long_steps();
+    });
+    if crate::debuglog::on() {
+        std::thread::spawn(crate::native::webread::debug_facts); // the debug log's first lines: what this run works with
+    }
     std::thread::spawn(crate::native::webread::correction_counts_start); // counting proposed cue corrections now
     let addr = format!("{host}:{port}");
     let code = rt.block_on(async move {

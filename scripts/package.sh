@@ -91,6 +91,7 @@ Architecture: amd64
 Maintainer: Puppi3 <puppi3-music@users.noreply.github.com>
 Installed-Size: $(du -sk "$pkg/usr" | cut -f1)
 Depends: libc6 (>= 2.38), curl, xdg-utils
+Recommends: zenity | kdialog
 Section: sound
 Priority: optional
 Homepage: https://github.com/puppi3-music/puppi3s-track-analyzer
@@ -98,7 +99,7 @@ Description: BPM, key, genre, mood and colours for a DJ library
  Puppi3's Track Analyzer analyses a DJ's tracks (BPM, key and Camelot, subgenre,
  mood, a learned colour scale and a hype score) and syncs them into Traktor or
  Rekordbox, on a page in the browser. Start it from the app menu; the page's
- Quit button stops it. Its data folder (~/.local/share/puppi3s-track-analyzer)
+ Quit button or the puppy in the panel stops it. Its data folder (~/.local/share/puppi3s-track-analyzer)
  stays when the package is removed.
 EOF
   deb="$out/puppi3s-track-analyzer_${v}_amd64.deb"

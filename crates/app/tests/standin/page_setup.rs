@@ -291,3 +291,30 @@ fn next_step() {
     job(&web, "sync_undo", Json::Object(vec![]), false);
     assert_eq!(step(&web, "synced"), Json::Bool(true));
 }
+
+/// The Setup checks look at each track's file once and share the answer (library::ondisk); it's the disk's at each
+/// call: a file that goes, or changes, between two calls is counted by the second. The debug log says one look, and
+/// the page's other requests don't wait for it. (A collection on a network share: each look a round trip, 2026-12-23.)
+#[test]
+fn the_setup_checks_see_a_file_that_goes_or_changes_between_two_calls() {
+    let lib = library();
+    lib.scan();
+    let web = lib.web_with(&[], &[("TRACK_ANALYZER_DEBUG", "1".as_ref()), ("TRACK_ANALYZER_SLOW_MS", "0".as_ref())]);
+    let scan = || {
+        let st = web.get("/api/setup");
+        let n = |k: &str| match at(at(&st, "scan"), k) { Json::Int(n) => *n, x => panic!("{k}: {x:?}") };
+        (n("traktor_tracks"), n("changed_since_scan"))
+    };
+    let (tracks, changed) = scan();
+    assert!(tracks >= 2, "{tracks}");
+    let on: Vec<&std::path::PathBuf> = lib.files.iter()
+        .filter(|f| std::fs::read_to_string(&lib.nml).unwrap().contains(f.file_name().unwrap().to_str().unwrap())).collect();
+    let mut b = std::fs::read(on[0]).unwrap();
+    b.extend([0; 7]);
+    std::fs::write(on[0], b).unwrap();
+    assert_eq!(scan(), (tracks, changed + 1));
+    std::fs::remove_file(on[1]).unwrap();
+    assert_eq!(scan(), (tracks - 1, changed + 1));
+    let log = web.wrote();
+    assert!(log.contains(" tracks' files (the slowest "), "{log}");
+}

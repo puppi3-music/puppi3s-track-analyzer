@@ -1,12 +1,28 @@
 [package]
 name = "starter"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
 
 # The installed app's starter (docs/RUST.md stage 15b): what the Start menu, the Dock and the desktop's app menu run.
-# Standard library only, so it stays small and starts without FFmpeg or TensorFlow beside it.
+# Small, and starts without FFmpeg or TensorFlow beside it: the standard library and the tray icon's crates (src/tray.rs).
 [[bin]]
 name = "puppi3s-track-analyzer"
 path = "src/main.rs"
+
+[dependencies]
+tray-icon = { version = "0.27", default-features = false }
+
+# Linux: the icon over D-Bus (StatusNotifierItem), without GTK or a library to install; zbus is what it is built on
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { version = "0.27", default-features = false, features = ["ksni"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSMenu", "NSResponder", "NSRunningApplication", "NSStatusBarButton", "NSStatusItem", "NSView"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSObject", "NSRunLoop", "NSString"] }

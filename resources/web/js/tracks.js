@@ -105,14 +105,15 @@ async function setColours(list, colour) {
     toast(esc(says), !colour || d.set ? [["Undo", async () => { try { for (const [was, ps] of before) await mark(ps, was); await after(); } catch (e) { toast(esc(e.message)); } }]] : []);
   } catch (e) { toast(esc(e.message)); }
 }
+async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  // the page opened from another computer: no clipboard there, only the old way (inside an open dialog: only it takes the focus)
+  const box = document.createElement("textarea"); box.value = text; box.style.cssText = "position:fixed;opacity:0"; (document.querySelector("dialog[open]") || document.body).append(box); box.select();
+  const ok = document.execCommand("copy"); box.remove(); if (!ok) throw new Error("The browser didn't allow it");
+}
 async function copyTracks(list) {
-  const text = PICKED.text(list);
   try {
-    if (navigator.clipboard) await navigator.clipboard.writeText(text);
-    else {  // the page opened from another computer: no clipboard there, only the old way
-      const box = document.createElement("textarea"); box.value = text; box.style.cssText = "position:fixed;opacity:0"; document.body.append(box); box.select();
-      const ok = document.execCommand("copy"); box.remove(); if (!ok) throw new Error("The browser didn't allow it");
-    }
+    await copyText(PICKED.text(list));
     toast(`Copied ${plural(list.length, "track")}.`);
   } catch (e) { toast(`Couldn't copy: ${esc(e.message)}`); }
 }

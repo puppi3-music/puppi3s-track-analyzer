@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The macOS app (docs/RUST.md stage 15b-3); scripts/package.sh fills in @VERSION@. The starter is the executable;
-     LSUIElement: no Dock icon or menu bar (the page is the window, its Quit button stops it). Minimum macOS 14: FFmpeg's
+     LSUIElement: no Dock icon or app menu (the page is the window; the puppy in the menu bar opens and quits it). Minimum macOS 14: FFmpeg's
      libraries are built for it. -->
 <plist version="1.0">
 <dict>

@@ -638,7 +638,7 @@ fn st_mtime(meta: &std::fs::Metadata) -> f64 {
 
 /// `file_stamp(path)`: the mtime as Traktor writes MODIFIED_DATE / MODIFIED_TIME (time.gmtime floors it).
 pub fn file_stamp(path: &str) -> Option<String> {
-    let t = st_mtime(&std::fs::metadata(path).ok()?).floor() as i64;
+    let t = st_mtime(&crate::ondisk::metadata(path)?).floor() as i64;
     let (days, secs) = (t.div_euclid(86400), t.rem_euclid(86400));
     // civil_from_days (Howard Hinnant)
     let z = days + 719468;
@@ -675,7 +675,7 @@ pub fn collection_tracks(path: &Path, exts: &[String]) -> Result<(Vec<String>, u
         if cands.iter().any(|c| in_traktor_content(c)) {
             continue;
         }
-        let Some(found) = cands.into_iter().find(|c| Path::new(c).is_file()) else {
+        let Some(found) = cands.into_iter().find(|c| crate::ondisk::is_file(c)) else {
             missing += 1;
             continue;
         };

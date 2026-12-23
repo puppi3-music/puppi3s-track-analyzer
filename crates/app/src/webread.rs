@@ -16,7 +16,60 @@ type J = Result<Json, Error>;
 static LIB: Mutex<()> = Mutex::new(());
 
 pub(super) fn lib_lock() -> std::sync::MutexGuard<'static, ()> {
-    LIB.lock().unwrap_or_else(|e| e.into_inner())
+    let g = match LIB.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            // taken: who has it and how long this one waited go in the log (a slow answer holds every other one up)
+            let (t, behind) = (std::time::Instant::now(), crate::debuglog::holder());
+            let g = LIB.lock().unwrap_or_else(|e| e.into_inner());
+            crate::debuglog::waited(t.elapsed(), &behind);
+            g
+        }
+    };
+    crate::debuglog::holds();
+    g
+}
+
+/// The debug log's first lines (at the start with it on, and when the Setup tab's switch turns it on): the version,
+/// the system, the data folder, and the DJ app's library with how many of its tracks are on each disk or share. No
+/// track's file is looked at and the library lock isn't taken: a stuck request may hold it, and slow files are what
+/// the log is asked about.
+pub fn debug_facts() {
+    use crate::debuglog::{count, debug, root_of};
+    debug(|| format!("version {}, {} {}, data folder {}", super::webjobs::installed_version().unwrap_or_else(|_| "?".into()),
+                     std::env::consts::OS, std::env::consts::ARCH, host::home().display()));
+    debug(|| match crate::debuglog::file() {
+        Some(f) => format!("this log: {}", f.display()),
+        None => "started in a terminal: these lines aren't saved to a file".into(),
+    });
+    let read = || -> Result<(&'static str, String, Vec<String>), Error> {
+        if tk::app()? == "rekordbox" {
+            let db = rbsync::find(None)?.display().to_string();
+            let files = rb_files(&db)?.into_iter().collect();
+            return Ok(("Rekordbox", db, files));
+        }
+        let nml = tk::find_collection(None)?;
+        let text = library::traktor::read_text(&nml)?;
+        let files = collection_paths(&text).into_iter().filter_map(|mut c| c.pop()).collect();
+        Ok(("Traktor", nml.display().to_string(), files))
+    };
+    match read() {
+        Ok((app, lib, files)) => {
+            let mut roots: Vec<(String, usize)> = vec![];
+            for f in &files {
+                let r = root_of(f);
+                match roots.iter_mut().find(|x| x.0 == r) {
+                    Some(x) => x.1 += 1,
+                    None => roots.push((r, 1)),
+                }
+            }
+            roots.sort_by(|a, b| b.1.cmp(&a.1));
+            let on = roots.iter().map(|(r, n)| format!("{} on {r}", count(*n))).collect::<Vec<_>>().join(", ");
+            debug(|| format!("{app}'s library {lib}: {} tracks ({on})", count(files.len())));
+        }
+        Err(e) => debug(|| format!("the DJ app's library wasn't read: {}", err_text(&e))),
+    }
 }
 
 pub(super) fn obj(v: Vec<(&str, Json)>) -> Json {
@@ -178,6 +231,7 @@ pub fn restamp_status(_: &Ctx, _: &Query) -> J {
     }
     let Ok(path) = tk::find_collection(None) else { return none() };
     let text = library::traktor::read_text(&path)?;
+    let _seen = look_at(collection_paths(&text));
     let p = super::restamp_text(&path, &text)?;
     let view = tk::tempo_view_in(&path)?.and_then(|st| jget(&st, "bpm").cloned()).unwrap_or(Json::Null);
     let count = |why: &str| Json::Int(p.stamped_tracks.iter().filter(|t| t.1 == why).count() as i64);
@@ -2364,7 +2418,7 @@ fn rb_live(rows: &library::rekordbox::Rows) -> HashMap<String, String> {
     for t in &rows.tracks {
         let p = rbsync::norm(&rb_text(t, "path"));
         let ext = library::py::splitext_ext(&p).to_lowercase();
-        if !p.is_empty() && Path::new(&p).is_file() && crate::media::AUDIO_EXTS.contains(&ext.as_str()) {
+        if !p.is_empty() && library::ondisk::is_file(&p) && crate::media::AUDIO_EXTS.contains(&ext.as_str()) {
             out.insert(rb_text(t, "id"), p);
         }
     }
@@ -2398,10 +2452,50 @@ fn installer(t: &str, brew: bool, winget: bool) -> Json {
     }
 }
 
+/// One look at every track's file (`library::ondisk`) for the answer being made on this thread: the DJ app's tracks
+/// (both apps' with Rekordbox chosen, as `setup` reads both) and the scanned ones. What can't be read here is left out,
+/// and the step that needs it says why.
+fn look_at_tracks() -> library::ondisk::Look {
+    let mut groups: Vec<Vec<String>> = vec![];
+    if let Ok(text) = tk::find_collection(None).and_then(|c| library::traktor::read_text(&c)) {
+        groups.extend(collection_paths(&text).into_iter().filter(|c| !c.iter().any(|p| library::traktor::in_traktor_content(p))));
+    }
+    if tk::app().is_ok_and(|a| a == "rekordbox")
+        && let Ok(rows) = rbsync::find(None).and_then(|p| rb_rows(&p))
+    {
+        groups.extend(rows.tracks.iter().map(|t| vec![rbsync::norm(&rb_text(t, "path"))]).filter(|g| !g[0].is_empty()));
+    }
+    let native = host::home().join("collection.db");
+    if native.exists()
+        && let Ok(rows) = Con::open(&native).and_then(|mut c| c.query("SELECT path FROM tracks", &[]))
+    {
+        groups.extend(rows.into_iter().filter_map(|r| if let Some(Value::Text(p)) = r.first() { Some(vec![p.clone()]) } else { None }));
+    }
+    look_at(groups)
+}
+
+/// Each entry's possible paths (`location_paths`) in a collection's text.
+fn collection_paths(text: &str) -> Vec<Vec<String>> {
+    let (c0, c1) = (text.find("<COLLECTION").unwrap_or(0), text.find("</COLLECTION>").unwrap_or(text.len()));
+    library::traktor::findall_tags(if c1 >= c0 { &text[c0..c1] } else { "" }, "LOCATION").into_iter()
+        .map(|loc| library::traktor::location_paths(&library::traktor::attrs(loc))).collect()
+}
+
+fn look_at(mut groups: Vec<Vec<String>>) -> library::ondisk::Look {
+    let mut had = std::collections::HashSet::new();
+    groups.retain(|g| had.insert(g[0].clone()));
+    let l = library::ondisk::look(&groups);
+    crate::debuglog::looked(l.files, l.took, l.slowest.0, &l.slowest.1);
+    l
+}
+
 /// web.setup_status(): jobs.setup_status with the page's Browse… check.
 pub fn setup(_: &Ctx, _: &Query) -> J {
-    let _l = lib_lock();
     let d = Doing::new("Getting the Setup checks");
+    d.say("Setup checks: looking for your tracks' files");
+    let _seen = look_at_tracks(); // before the lock: the rest of the page doesn't wait for a slow disk
+    let _l = lib_lock();
+    d.say("Getting the Setup checks");
     let steps = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let say = |part: &str| {
         steps.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2624,6 +2718,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
         ("loaded", if truthy_opt(&tempo_st) { jfield(&tempo_st, "bpm").cloned().unwrap_or(Json::Null) } else { Json::Null }),
         ("loaded_app", if truthy_opt(&tempo_st) { s(app_label(jfield(&tempo_st, "app"))) } else { Json::Null }),
         ("lexicon_loaded", Json::Bool(truthy_opt(&lx)))])));
+    st.push(("debug_log".into(), super::webjobs::debug_log_status()));
     Ok(Json::Object(st))
 }
 

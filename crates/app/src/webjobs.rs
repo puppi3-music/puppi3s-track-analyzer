@@ -89,6 +89,8 @@ struct Job {
 
 impl Job {
     fn add(&mut self, line: String) {
+        // the debug log has each line with its time: a job's output is otherwise only on the page, in memory
+        crate::debuglog::debug(|| format!("job {}: {}", self.action, line.trim_end()));
         self.lines.push_back(line);
         if self.lines.len() > KEEP_LINES {
             self.lines.pop_front();
@@ -204,6 +206,36 @@ fn state(since: i64) -> Json {
     o.extend(j.count_fields(now()));
     o.push(("last".into(), j.lines.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()).map_or(Json::Null, s)));
     obj(vec![("job", Json::Object(o))])
+}
+
+/// The running job's label and its counter (done, total), for the tray icon; one waiting its turn counts as running.
+pub(crate) fn now_running() -> Option<(String, Option<(i64, i64)>)> {
+    let r = run();
+    if !is_busy(&r) {
+        return None;
+    }
+    let job = r.job.as_ref().map(|j| lock(j)).filter(|j| j.running);
+    job.map(|j| (j.label.clone(), j.counted.map(|c| (c.0, c.1)))).or_else(|| r.queue.front().map(|q| (q.1.clone(), None)))
+}
+
+/// The running or last job, for a problem report.
+pub(crate) struct LastJob {
+    pub label: String,
+    pub command: String,
+    pub end: String,
+    pub lines: Vec<String>,
+}
+
+pub(crate) fn last_job() -> Option<LastJob> {
+    let r = run();
+    let j = lock(r.job.as_ref()?);
+    let end = match j.returncode {
+        _ if j.running => "running".to_string(),
+        Some(0) => "ended ok".into(),
+        Some(c) => format!("failed, exit {c}"),
+        None => "stopped".into(),
+    };
+    Some(LastJob { label: j.label.clone(), command: j.command.clone(), end, lines: j.lines.iter().cloned().collect() })
 }
 
 /// int(x) of a float, with Python's errors.
@@ -578,6 +610,7 @@ fn wait(job: Arc<Mutex<Job>>, mut child: std::process::Child, out: Arc<Mutex<Str
         j.traktor_running = Some(app_running().ok().flatten() == Some(true));
         let err = if rc == 0 { "ok".to_string() } else { wr::py_str(&j.error) };
         host::log(&format!("Job ended ({err}): {}", j.command));
+        crate::debuglog::debug(|| format!("job {} ended after {}", j.action, crate::debuglog::secs(std::time::Duration::from_secs_f64((j.ended.unwrap() - j.started).max(0.0)))));
         let mut row: Vec<(String, Json)> = j.fields(Json::Null).into_iter()
             .filter(|(k, _)| ["id", "action", "label", "command", "dry_run", "writes", "undo", "returncode", "error", "traktor_running"].contains(&k.as_str()))
             .collect();
@@ -846,6 +879,32 @@ pub fn set_mode(_: &Ctx, b: &Body) -> J {
     }
     save_setting("mode", Some(s(m.clone())))?;
     Ok(obj(vec![("mode", s(m))]))
+}
+
+/// /api/setup's `debug_log`: whether the debug log is on (`debuglog`), whether the environment variable keeps it on
+/// (the switch can't turn that off), and the file the launcher saves this run's lines in (null: started in a terminal).
+pub(crate) fn debug_log_status() -> Json {
+    obj(vec![("on", Json::Bool(crate::debuglog::on())), ("env", Json::Bool(crate::debuglog::env_on())),
+             ("file", crate::debuglog::file().map_or(Json::Null, |f| s(f.display().to_string())))])
+}
+
+/// POST /api/debug-log {on}: the Setup tab's switch, `"debug_log"` in settings.json (left out when off), from this
+/// answer on without a restart. {reveal: true} instead: the log's file in the system's file manager.
+pub fn set_debug_log(_: &Ctx, b: &Body) -> J {
+    if get(b, "reveal").is_some_and(|v| v.truthy()) {
+        let Some(f) = crate::debuglog::file() else {
+            return value_err("The analyzer was started in a terminal: its log lines are in that window, not in a file.".to_string());
+        };
+        super::webwrite::show(&f, f.is_file());
+        return Ok(obj(vec![("path", s(f.display().to_string()))]));
+    }
+    let Some(Json::Bool(on)) = get(b, "on") else { return value_err("on: true or false.".to_string()) };
+    save_setting(crate::debuglog::SETTING, on.then_some(Json::Bool(true)))?;
+    crate::debuglog::set(*on);
+    if crate::debuglog::on() {
+        std::thread::spawn(super::webread::debug_facts);
+    }
+    Ok(debug_log_status())
 }
 
 /// docs/UX.md B1, the next-step strip. settings.json: `"next_step_hidden"` (its ×), `"synced_once"` (a sync ended well,

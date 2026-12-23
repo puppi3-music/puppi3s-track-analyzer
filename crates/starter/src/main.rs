@@ -1,14 +1,20 @@
 //! The installed app's starter (docs/RUST.md stage 15b): what the Start menu, the Dock and the desktop's app menu run.
 //! It has no window. If the page already answers, it opens it in the browser. Otherwise it runs `dj-track-analyzer web`
 //! (beside it) with no window, its output in the data folder's `logs/web.log`, and starts it again when it stops for a
-//! restart (exit 75, after an update), as the launchers' loop does. The page's Quit button stops it. If the page
-//! stops with an error, a message box says so with the log's last lines.
+//! restart (exit 75, after an update), as the launchers' loop does. Meanwhile the puppy in the tray (Windows, Linux)
+//! or the menu bar (Mac) shows it runs, opens the page and quits it (tray.rs). If the page stops
+//! with an error, a message box says so with the log's last lines.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod page;
+mod tray;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const PORT: u16 = 8766;
@@ -40,16 +46,60 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    let run = Arc::new(Run { log: log.clone(), ..Run::default() });
+    ExitCode::from(tray::beside(&run.clone(), move || supervise(&exe, &log, no_open, &run)))
+}
+
+/// The analyzer's process, as the supervising loop and the tray share it.
+#[derive(Default)]
+struct Run {
+    log: PathBuf,
+    child: Mutex<Option<Child>>,
+    /// Quit ended the process itself: its exit code is no error
+    killed: AtomicBool,
+    /// how often it was started: 2 after its first restart
+    starts: AtomicU32,
+}
+
+impl Run {
+    fn child(&self) -> std::sync::MutexGuard<'_, Option<Child>> {
+        self.child.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Starts `cmd` and waits for its end. The lock is free in between, so `kill` can get at it.
+    fn wait(&self, cmd: &mut Command) -> std::io::Result<ExitStatus> {
+        *self.child() = Some(cmd.spawn()?);
+        self.starts.fetch_add(1, Ordering::SeqCst);
+        loop {
+            if let Some(c) = self.child().as_mut()
+                && let Some(s) = c.try_wait()?
+            {
+                return Ok(s);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn kill(&self) {
+        self.killed.store(true, Ordering::SeqCst);
+        if let Some(c) = self.child().as_mut() {
+            let _ = c.kill();
+        }
+    }
+}
+
+/// Runs the analyzer, again after each restart it asks for, until it ends: this program's exit code.
+fn supervise(exe: &Path, log: &Path, no_open: bool, run: &Run) -> u8 {
     let mut first = !no_open;
     loop {
-        let out = match std::fs::OpenOptions::new().append(true).create(true).open(&log) {
+        let out = match std::fs::OpenOptions::new().append(true).create(true).open(log) {
             Ok(f) => f,
             Err(e) => {
                 alert(&format!("Couldn't write {}: {e}", log.display()));
-                return ExitCode::from(1);
+                return 1;
             }
         };
-        let mut cmd = Command::new(&exe);
+        let mut cmd = Command::new(exe);
         cmd.arg("web");
         if !first {
             cmd.arg("--no-open"); // the page is open already: it reloads itself
@@ -60,26 +110,28 @@ fn main() -> ExitCode {
             Err(_) => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
         };
         no_window(&mut cmd);
-        let status = match cmd.status() {
+        let status = match run.wait(&mut cmd) {
             Ok(s) => s,
             Err(e) => {
                 alert(&format!("Couldn't start {}: {e}", exe.display()));
-                return ExitCode::from(1);
+                return 1;
             }
         };
         match status.code() {
+            _ if run.killed.load(Ordering::SeqCst) => return 0,
             Some(RESTART_CODE) => first = false,
-            Some(0) | None => return ExitCode::SUCCESS, // Quit, Ctrl-C, or stopped by a signal (logging out)
-            Some(c) if quiet_end(c) => return ExitCode::SUCCESS,
+            Some(0) | None => return 0, // Quit, Ctrl-C, or stopped by a signal (logging out)
+            Some(c) if quiet_end(c) => return 0,
             Some(c) => {
                 // two starts at once: the other one's page took the port
                 if page_answers() {
                     open_page();
-                    return ExitCode::SUCCESS;
+                    return 0;
                 }
-                alert(&format!("The analyzer stopped with an error (exit {c}). The last lines of {}:\n\n{}",
-                               log.display(), tail(&log, 12)));
-                return ExitCode::from(1);
+                alert(&format!("The analyzer stopped with an error (exit {c}). To report it, start it again and choose \
+                                Report a problem in the page's View menu: the report has this run's end.\n\nThe last \
+                                lines of {}:\n\n{}", log.display(), tail(log, 12)));
+                return 1;
             }
         }
     }
@@ -165,10 +217,27 @@ fn page_answers() -> bool {
 }
 
 fn open_page() {
-    let url = format!("http://127.0.0.1:{PORT}/");
-    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
-    let mut cmd = Command::new(opener);
-    cmd.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    open_at("");
+}
+
+/// The page at `hash`.
+fn open_at(hash: &str) {
+    open_any(&format!("http://127.0.0.1:{PORT}/{hash}"));
+}
+
+/// A page or a file, in the program that shows it.
+fn open_any(what: &str) {
+    let mut cmd = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(windows) {
+        // explorer may show a folder instead of a page whose address has a # or a ?
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        Command::new("xdg-open")
+    };
+    cmd.arg(what).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     no_window(&mut cmd);
     let _ = cmd.status();
 }
