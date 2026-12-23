@@ -2,7 +2,7 @@
 
 Run from the repo's root after changing dependencies: `python3 scripts/gen_third_party.py`. Needs cargo (reads the
 crates' sources from cargo's registry). The crates are crates/app's normal and build dependencies with the release
-features (`tf`), for every system (`cargo tree --target all`), so Windows' OpenSSL build counts too; dev-dependencies
+features (`tf`) and crates/starter's (the tray icon), for every system (`cargo tree --target all`), so Windows' OpenSSL build counts too; dev-dependencies
 (tests only) don't. For crates offered under "MIT OR Apache-2.0" we use them under MIT.
 """
 import glob
@@ -14,10 +14,10 @@ import subprocess
 BUNDLED = {"libsqlite3-sys": ["sqlcipher/LICENSE"], "openssl-src": ["openssl/LICENSE.txt"]}
 
 tree = subprocess.check_output(
-    ["cargo", "tree", "-p", "app", "--features", "tf", "-e", "normal,build", "--target", "all", "--locked",
+    ["cargo", "tree", "-p", "app", "-p", "starter", "--features", "app/tf", "-e", "normal,build", "--target", "all", "--locked",
      "--prefix", "none", "--format", "{p}"], text=True)
 used = set()
-for line in tree.splitlines():
+for line in filter(None, tree.splitlines()):  # a blank line between the two crates' trees
     name, version = line.split()[:2]
     used.add((name, version.lstrip("v")))
 meta = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--locked"]))

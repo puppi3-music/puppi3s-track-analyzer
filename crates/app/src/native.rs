@@ -2348,6 +2348,10 @@ pub(crate) mod webmedia;
 pub(crate) mod webjobs;
 #[path = "webart.rs"]
 pub(crate) mod webart;
+#[path = "report.rs"]
+pub(crate) mod report;
+#[path = "trayicon.rs"]
+pub(crate) mod trayicon;
 #[path = "webguide.rs"]
 pub(crate) mod webguide;
 #[path = "webhistory.rs"]

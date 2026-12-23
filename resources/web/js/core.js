@@ -448,7 +448,9 @@ function viewHtml() {
     + `<div class="sep" role="separator"></div>`
     + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/export" download>Export snapshot<span class="small muted">every tab in one HTML file</span></a>`)
     + (SNAP ? "" : `<a class="vitem" role="menuitem" href="/guide/" target="_blank" rel="noopener">Guide<span class="small muted">how to do each thing</span></a>`)
-    + `<button class="vitem" role="menuitem" data-keys>Keyboard keys <kbd>?</kbd></button>`;
+    + `<button class="vitem" role="menuitem" data-keys>Keyboard keys <kbd>?</kbd></button>`
+    + (SNAP ? "" : `<button class="vitem" role="menuitem" data-report>Report a problem…<span class="small muted">with the log, names hidden</span></button>`)
+    + (SNAP ? "" : `<button class="vitem" role="menuitem" data-quit>Quit the analyzer<span class="small muted">stops it until you start it again</span></button>`);
 }
 function viewFill() {  // keeps the keyboard's place across the redraw
   if (!viewMenu?.isConnected) return;
@@ -487,6 +489,8 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button, a"); if (!b) return;
   const d = b.dataset;
   if ("lib" in d) setLib(d.lib); else if ("mode" in d) setMode(d.mode); else if ("rows" in d) setRows(d.rows); else if ("art" in d) setCovers(d.art === "on"); else if ("keynote" in d) setKeynote(d.keynote); else if ("theme" in d) setTheme(d.theme); else if ("look" in d) setLook(d.look);
+  else if ("report" in d) { viewClose(true); reportSheet(); }
+  else if ("quit" in d) { viewClose(true); quitApp(); }
   else viewClose();  // Export downloads; Keyboard keys opens its list (the click goes on to its handler)
 });
 document.addEventListener("keydown", e => {  // before the page-wide keys: none of them acts in the menu

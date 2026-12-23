@@ -25,6 +25,7 @@ mod page_setup;
 mod page_stats;
 mod page_sync;
 mod page_tracks;
+mod page_tray_icon;
 mod rekordbox;
 mod rekordbox_cues;
 mod rekordbox_grids;

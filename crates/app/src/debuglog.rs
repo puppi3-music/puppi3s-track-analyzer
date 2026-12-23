@@ -176,7 +176,7 @@ pub fn timed(what: impl FnOnce() -> String, d: Duration) {
 pub fn request(what: &str, path: &str, status: u16, d: Duration) {
     if d >= slow_after() {
         slow(&format!("{what} took {} ({status})", secs(d)));
-    } else if d >= WORTH || !matches!(path, "/api/doing" | "/api/jobs") {
+    } else if d >= WORTH || !matches!(path, "/api/doing" | "/api/jobs" | "/api/tray-icon") {
         debug(|| format!("{what} took {} ({status})", secs(d)));
     }
 }

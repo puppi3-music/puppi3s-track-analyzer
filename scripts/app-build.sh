@@ -68,7 +68,7 @@ if [ "${1:-}" = avlibs ]; then echo "$avlibs"; exit; fi
 # dist: target/app-dist/ = the binary, FFmpeg's libraries (and Windows' runtime) beside it (app.yml's artifact,
 # release.yml's bin/<system>/)
 dist() {
-  # the installed app's starter (crates/starter, stage 15b): standard library only, beside the binary
+  # the installed app's starter (crates/starter, stage 15b), with the tray icon, beside the binary
   (cd "$root" && cargo build --profile "$profile" -p starter)
   d="$root/target/app-dist"
   rm -rf "$d" && mkdir -p "$d"

@@ -208,6 +208,36 @@ fn state(since: i64) -> Json {
     obj(vec![("job", Json::Object(o))])
 }
 
+/// The running job's label and its counter (done, total), for the tray icon; one waiting its turn counts as running.
+pub(crate) fn now_running() -> Option<(String, Option<(i64, i64)>)> {
+    let r = run();
+    if !is_busy(&r) {
+        return None;
+    }
+    let job = r.job.as_ref().map(|j| lock(j)).filter(|j| j.running);
+    job.map(|j| (j.label.clone(), j.counted.map(|c| (c.0, c.1)))).or_else(|| r.queue.front().map(|q| (q.1.clone(), None)))
+}
+
+/// The running or last job, for a problem report.
+pub(crate) struct LastJob {
+    pub label: String,
+    pub command: String,
+    pub end: String,
+    pub lines: Vec<String>,
+}
+
+pub(crate) fn last_job() -> Option<LastJob> {
+    let r = run();
+    let j = lock(r.job.as_ref()?);
+    let end = match j.returncode {
+        _ if j.running => "running".to_string(),
+        Some(0) => "ended ok".into(),
+        Some(c) => format!("failed, exit {c}"),
+        None => "stopped".into(),
+    };
+    Some(LastJob { label: j.label.clone(), command: j.command.clone(), end, lines: j.lines.iter().cloned().collect() })
+}
+
 /// int(x) of a float, with Python's errors.
 fn py_int_of_float(x: f64) -> Result<i64, Error> {
     if x.is_nan() {
