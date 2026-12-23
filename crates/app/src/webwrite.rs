@@ -900,6 +900,10 @@ fn pick(of: Pick, start: Option<PathBuf>, title: &str, what: &str) -> Result<Opt
     let mut path = text.trim().to_string();
     if folder && path.chars().count() > 1 {
         path = path.trim_end_matches(['/', '\\']).to_string(); // osascript ends a folder with /
+        let b = path.as_bytes();
+        if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            path.push('\\'); // a whole drive (Windows' dialog gives "Z:\"): "Z:" alone is no full path, and was refused
+        }
     }
     Ok(if out.status.success() && !path.is_empty() { Some(path) } else { None })
 }

@@ -246,6 +246,7 @@ Good to know:
 - Scans run at below-normal priority, so the PC stays usable while one uses every core; whatever you're doing comes first.
 - Traktor's collection is found in `Documents\Native Instruments\Traktor <version>`, as on a Mac, also when Documents is in OneDrive or moved to another drive. If it isn't found, choose it on the Setup tab (**Browse…**, or paste its path). Writes to Traktor refuse while Traktor (`Traktor Pro 4.exe`) is running, as on a Mac.
 - A drive letter that isn't plugged in keeps its tracks in the database, as an unplugged drive does on a Mac.
+- Music on a network share is found by the share's own name too (`\\server\share\…`) and matched with Rekordbox's and Lexicon's entries for it; a share that's switched off keeps its tracks, as an unplugged drive does. How Traktor itself lists a track on a share hasn't been seen on a real install yet.
 - Paths longer than 260 characters need Windows' long path support turned on.
 - Windows on Arm runs the x64 build emulated (untested).
 

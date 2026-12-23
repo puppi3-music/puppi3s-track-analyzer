@@ -66,7 +66,8 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `recording_dirs()` (skips recordings + samples; with it `own_list_files()`: the files in Traktor's `_RECORDINGS`
   and `_LOOPS` lists, wherever they are, via `tk::recording_files`; Rekordbox's own folders too, rekordbox.md; `mac_path()` converts the .tsi's colon-style paths like
   `"Macintosh HD:Users:Shared:Traktor:Samples:"`; Windows Traktor's plain `C:\…` paths pass through).
-  `location_paths()`: a drive-letter VOLUME (`"C:"`, Windows Traktor) gives `C:\…`; folder checks go through
+  `location_paths()`: a drive-letter VOLUME (`"C:"`, Windows Traktor) gives `C:\…`, a VOLUME that starts with two
+  slashes (a network share; its real form not seen yet, WINDOWS.md) gives `\\server\share\…`; folder checks go through
   `collection.under()` (any case and `/` or `\` on Windows).
 
 ## Traktor NML facts (verified on real Traktor 4 files)

@@ -423,7 +423,12 @@ Traktor runs on Windows (not on Linux), so the Traktor half of the tool is what 
   path (decided by the VOLUME, not the platform, so a Mac reads a Windows collection the same way); playlists follow,
   as their keys are looked up through the collection's own entries. All 417 tracks and every playlist entry of the
   Windows collection map to their `C:\` paths, and the Mac's results are unchanged (old and new code on the Mac
-  collection: identical). Still open: network drives (`\\server\share`); their `VOLUME` form is unknown.
+  collection: identical). Network drives: a mapped drive is a drive letter like any other. A share by its own name
+  (`\\server\share`) is read since 2026-12-23: a `VOLUME` that starts with two slashes (either kind) gives
+  `\\server\share\…`, with the share in the `VOLUME` or first in `DIR`, and an added entry on a share copies the
+  `VOLUME` and `VOLUMEID` of an entry already on it. **Verify**: the form Traktor really writes hasn't been seen on a
+  real install (one `LOCATION` line of a track on a share settles it). Rekordbox's `//server/share/…` is matched to
+  the scan's `\\server\share\…` since the same day.
 - **Case.** Windows paths ignore case. Folder checks (`collection.under()`: excluded folders, recordings, the
   scan's "gone" check, the page's skip list) ignore case and accept `/` or `\` on Windows (done 2026-11-02). Single
   tracks are still matched as exact strings: both sides come from the file system's own spelling (Traktor's import,

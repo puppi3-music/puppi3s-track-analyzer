@@ -83,9 +83,15 @@ fn iterate(v: &Json) -> Result<Vec<Json>> {
 fn expand(s: &str) -> Result<String> {
     let p = pp::path_str(s, WIN)?;
     if !p.starts_with('~') {
-        return Ok(p);
+        return Ok(drive_root(p, WIN));
     }
     pp::path_str(&pp::expanduser(&p, WIN)?, WIN)
+}
+
+/// A whole drive typed by its letter ("Z:") as its root ("Z:\"): the letter alone is no full path, so a scan of
+/// a drive (a mapped network drive, a USB disk) was "No such folder".
+fn drive_root(p: String, win: bool) -> String {
+    if win && crate::traktor::is_drive(&p) { format!("{p}\\") } else { p }
 }
 
 /// `Path(p).is_absolute()`: a root, and on Windows a drive too.
@@ -763,6 +769,18 @@ pub fn sync_record_of(file: &str, app: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drive's letter alone is its root on Windows (a full path, so a scan of "Z:" finds the drive); nothing else
+    /// changes, and nothing does elsewhere.
+    #[test]
+    fn a_drives_letter_is_its_root() {
+        assert_eq!(drive_root("Z:".into(), true), "Z:\\");
+        for p in ["Z:\\", "Z:\\Music", "Z:Music", "\\\\nas\\music", "Z", ""] {
+            assert_eq!(drive_root(p.into(), true), p);
+        }
+        assert_eq!(drive_root("Z:".into(), false), "Z:");
+        assert!(!WIN || (is_abs(&expand("Z:").unwrap()) && is_abs("\\\\nas\\music\\Sets") && is_abs("\\\\nas\\music")));
+    }
 
     /// test_tools.py's install_buttons, the job half: the Setup tab's Install runs Homebrew, winget or Rubber Band's
     /// own build; with none of them it's the ValueError the page shows (with the command to type).

@@ -15,6 +15,11 @@ module's builds, which installs download by themselves.
   collection back but not the cues, grid fixes, genres and keys that write had used up. Undo now works in Traktor's
   new folder as it did in the old one.
 - Checked with Traktor Pro 4.6.0: the "isn't verified with the analyzer yet" note no longer shows for it.
+- Fixed, on Windows: tracks on a network share (`\\server\share\…`) weren't matched with their entries in Rekordbox
+  or Lexicon (no BPM or key from Rekordbox, "not in Rekordbox" to a sync), and a Traktor entry on a share counted as
+  "listed but missing" and was never scanned. A share that was switched off stopped a scan with an error instead of
+  counting as not connected, and a whole drive (`Z:`) couldn't be scanned or picked as a folder. How Traktor itself
+  writes a track on a share hasn't been seen on a real install yet: if one still shows as missing, please report it.
 
 ## 2.0.1 (2026-12-21)
 

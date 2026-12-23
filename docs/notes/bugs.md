@@ -836,3 +836,23 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   and `style_step` stopped with "ValueError: MAEST classes and scores differ in length", so the track got no result at all. Cached scores
   whose classes can't be read now leave the genre to EffNet, as with MAEST off (a log line says so; `genre_basis.maest` says why), and the
   cache keeps them. No unit test (it needs the models): checked on the binary with a copy of the cache and MAEST's graph left out.
+- **Tracks on a network share weren't matched or found on Windows (fixed 2026-12-23, since the Windows port)**: none of
+  this was seen on a real install (WINDOWS.md), and five things were wrong for a path that starts with `\\server`.
+  (1) Rekordbox writes paths with `/` (`C:/…`; a share's as `//server/share/…`); `rekordbox::norm_path` (and `rbsync::norm`, now the same function) only
+  turned `X:/…` into backslashes, while the scan names the file `\\server\share\…`: no track on a share was found in
+  Rekordbox's list (no BPM or key from Rekordbox, "not in Rekordbox" to a sync). (2) `traktor::location_paths` read a
+  `VOLUME` that is a share as a Mac's volume name (`/Volumes/\\server\share/…`): every such track counted as "listed
+  but missing" and was never scanned. A `VOLUME` that starts with two slashes is now the share's path (with the share
+  in the `VOLUME` or first in `DIR`); **the form Traktor really writes still hasn't been seen**. `tracks.rs` learns a
+  share as a volume under its own name, and `location_for` gives a file on a share that volume (it got the boot volume,
+  with the whole path as `FILE`); a share no entry is on is "a volume Traktor doesn't know". (3) `pathpy::ignored`
+  knew only winerrors 2, 3, 21, 123 and 1921, where Python's `_ignore_error` also takes every code CPython maps to
+  ENOENT, EBADF or ENOTDIR (15, 18, 53, 67, 161, 206, 6, 114, 130, 267): a scan folder or a track on a share that was
+  off (53: no such server, 67: no such share) raised an OS error instead of counting as not there. (4) A whole drive:
+  "Z:" typed as a scan folder was "No such folder" (no full path to pathlib; `jobs::drive_root` makes it `Z:\`), and
+  the folder dialog's `Z:\` lost its slash (`webwrite::pick`), so a drive picked for exported stems was refused as "not
+  a full path". (5) Lexicon's `//server/share/…` gets the backslash form as a second name to look up
+  (`lexicon::paths`), as (1). Tests: traktor.rs `a_shares_location`, tracks.rs `a_file_on_a_share`, rekordbox.rs
+  `a_shares_path_as_windows_names_it`, pathpy.rs `share_thats_off_is_not_there`, jobs.rs `a_drives_letter_is_its_root`,
+  lexicon.rs `paths_like_python`.
+  A scan folder on a mapped drive, stored by its share's name: its own entry below ("A folder named on a mapped drive").

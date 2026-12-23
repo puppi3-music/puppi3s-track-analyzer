@@ -188,13 +188,23 @@ pub(crate) fn is_drive(v: &str) -> bool {
     b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
 }
 
-/// `location_paths(loc)`.
+/// A share's `VOLUME` as the start of a Windows path: backslashes, none at the end.
+fn share_root(vol: &str) -> String {
+    vol.replace('/', "\\").trim_end_matches('\\').to_string()
+}
+
+/// `location_paths(loc)`. A `VOLUME` that is a share (`\\server\share`, or `\\server` with the share first in `DIR`;
+/// either slash) is that share's path, as a drive's is: Python read it as a Mac's volume name (`/Volumes/\\server…`),
+/// which is no file anywhere, so every track on a share counted as missing on Windows.
 pub fn location_paths(loc: &Attrs) -> Vec<String> {
     let vol = get(loc, "VOLUME").unwrap_or("");
     let dir = get(loc, "DIR").unwrap_or("");
     let file = get(loc, "FILE").unwrap_or("");
     if is_drive(vol) {
         return vec![format!("{vol}{}{file}", dir.replace("/:", "\\"))];
+    }
+    if crate::pathpy::is_share(vol) {
+        return vec![format!("{}{}{file}", share_root(vol), dir.replace("/:", "\\"))];
     }
     let rel = format!("{}{file}", dir.replace("/:", "/"));
     let mut out = vec![rel.clone()];
@@ -1185,5 +1195,17 @@ mod tests_paths {
         assert_eq!(location_paths(&l), ["/Users/me/Music/x.mp3", "/Volumes/Macintosh HD/Users/me/Music/x.mp3"]);
         let l = loc(&[("DIR", "/:DJ/:"), ("FILE", "x.mp3"), ("VOLUME", "USB")]);
         assert_eq!(location_paths(&l), ["/DJ/x.mp3", "/Volumes/USB/DJ/x.mp3"]);
+    }
+
+    /// A share as the volume (the exact form Traktor writes hasn't been seen: each of these reads as the share's path).
+    #[test]
+    fn a_shares_location() {
+        let want = ["\\\\nas\\music\\Sets\\2026\\x.mp3"];
+        for (vol, dir) in [("\\\\nas\\music", "/:Sets/:2026/:"), ("//nas/music", "/:Sets/:2026/:"), ("\\\\nas\\music\\", "/:Sets/:2026/:"),
+                           ("\\\\nas", "/:music/:Sets/:2026/:")] {
+            assert_eq!(location_paths(&loc(&[("DIR", dir), ("FILE", "x.mp3"), ("VOLUME", vol)])), want, "{vol}");
+        }
+        let l = loc(&[("DIR", "/:"), ("FILE", "x.mp3"), ("VOLUME", "\\\\nas\\music")]);
+        assert_eq!(location_paths(&l), ["\\\\nas\\music\\x.mp3"]);
     }
 }

@@ -80,6 +80,11 @@ pub fn paths(location: Option<&str>) -> Vec<String> {
         return vec![loc.replace('/', "\\")];
     }
     let mut out = vec![loc.clone()];
+    // a share, as the drive above: `//server/share/…` is `\\server\share\…` in our databases (Python left it, so no
+    // track on a share was matched on Windows); the form as given stays the first
+    if crate::pathpy::is_share(&loc) && loc.contains('/') {
+        out.push(loc.replace('/', "\\"));
+    }
     if let Some(rest) = loc.strip_prefix("/Volumes/") {
         if let Some(i) = rest.find('/').filter(|i| *i > 0) {
             let tail = &rest[i..]; // `(/.*)$`: no newline, but one at the very end
@@ -290,6 +295,8 @@ mod tests {
     fn paths_like_python() {
         assert_eq!(paths(Some("/Volumes/Macintosh HD/Users/a.mp3")), ["/Volumes/Macintosh HD/Users/a.mp3", "/Users/a.mp3"]);
         assert_eq!(paths(Some("C:/Users/a.mp3")), ["C:\\Users\\a.mp3"]);
+        assert_eq!(paths(Some("//nas/music/a.mp3")), ["//nas/music/a.mp3", "\\\\nas\\music\\a.mp3"]);
+        assert_eq!(paths(Some("\\\\nas\\music\\a.mp3")), ["\\\\nas\\music\\a.mp3"]);
         assert_eq!(paths(Some("/Volumes//x")), ["/Volumes//x"]);
         assert_eq!(paths(Some("/Volumes/D/a\n")), ["/Volumes/D/a\n", "/a"]);
         assert_eq!(paths(Some("/Volumes/D/a\nb")), ["/Volumes/D/a\nb"]);

@@ -577,6 +577,21 @@ pub fn path_home(windows: bool) -> Result<String> {
     path_str(&h, windows)
 }
 
+/// A network path as Windows names one, with either slash: `//server/…` or `\\server\…` (`///…` is no share).
+pub fn is_share(p: &str) -> bool {
+    let b = p.as_bytes();
+    let slash = |c: u8| c == b'/' || c == b'\\';
+    b.len() > 2 && slash(b[0]) && slash(b[1]) && !slash(b[2])
+}
+
+/// The Windows errors `_ignore_error` takes for "no": its own three (21 not ready, 123 a bad name, 1921 a link that
+/// can't be followed) and every one CPython's `winerror_to_errno` turns into ENOENT (2, 3, 15, 18, 53, 67, 161, 206),
+/// EBADF (6, 114, 130) or ENOTDIR (267). 53 and 67 are a server or share that doesn't answer: with only 2 and 3 here,
+/// a scan folder or a track on a share that was off raised instead of counting as not there.
+fn win_ignored(code: i32) -> bool {
+    matches!(code, 2 | 3 | 15 | 18 | 53 | 67 | 161 | 206 | 6 | 114 | 130 | 267 | 21 | 123 | 1921)
+}
+
 /// The errors pathlib's `exists` / `is_file` / `is_dir` take for "no" (3.11 `_ignore_error`); other errors are
 /// raised, as Python does (a folder it may not look in).
 fn ignored(e: &io::Error) -> bool {
@@ -586,7 +601,7 @@ fn ignored(e: &io::Error) -> bool {
     match e.raw_os_error() {
         Some(c) => {
             if cfg!(windows) {
-                matches!(c, 2 | 3 | 21 | 123 | 1921) // ERROR_FILE/PATH_NOT_FOUND, NOT_READY, INVALID_NAME, CANT_RESOLVE_FILENAME
+                win_ignored(c)
             } else {
                 c == libc::ENOENT || c == libc::ENOTDIR || c == libc::EBADF || c == libc::ELOOP
             }
@@ -947,6 +962,21 @@ pub fn nt_realpath(path: &str, fs: &dyn NtFs) -> Result<String> {
     Ok(path)
 }
 
+/// What follows the folder `folder` in `path`, from its separator, as Windows compares names (either slash, any case):
+/// None for a path that isn't in it (the folder itself isn't).
+pub fn nt_tail_under<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let slash = |c: char| c == '/' || c == '\\';
+    let mut rest = path.chars();
+    for c in folder.trim_end_matches(slash).chars() {
+        let p = rest.next()?;
+        if !(c == p || (slash(c) && slash(p)) || c.to_lowercase().eq(p.to_lowercase())) {
+            return None;
+        }
+    }
+    let tail = rest.as_str();
+    tail.starts_with(slash).then_some(tail)
+}
+
 /// The Windows calls behind `nt._getfinalpathname`, `nt.readlink`, `os.getcwd` and `_winapi.LCMapStringEx`.
 #[cfg(windows)]
 mod win {
@@ -1105,6 +1135,24 @@ mod win {
 mod tests {
     use super::*;
 
+    /// A share that is off (53: no such server, 67: no such share) is "not there", as every Windows error Python turns
+    /// into ENOENT, EBADF or ENOTDIR is; no permission (5) and a network error that says more (64) are still raised.
+    #[test]
+    fn share_thats_off_is_not_there() {
+        for c in [2, 3, 15, 18, 53, 67, 161, 206, 6, 114, 130, 267, 21, 123, 1921] {
+            assert!(win_ignored(c), "{c}");
+        }
+        for c in [1, 5, 32, 59, 64, 87, 1326] {
+            assert!(!win_ignored(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn a_share_by_its_two_slashes() {
+        assert!(is_share("//nas/music") && is_share("\\\\nas\\music") && is_share("\\\\nas"));
+        assert!(!is_share("/nas/music") && !is_share("C:/x") && !is_share("///x") && !is_share("//") && !is_share(""));
+    }
+
     /// A made-up Windows for ntpath.realpath, the same rule as scripts/probes' Python copy: answers picked by the sum
     /// of the name's code units.
     struct Fake;
@@ -1161,6 +1209,14 @@ mod tests {
         fn cwd(&self) -> Result<String> {
             Ok("C:\\work".into())
         }
+    }
+
+    #[test]
+    fn what_follows_a_folder() {
+        assert_eq!(nt_tail_under("\\\\NAS\\Music\\Sets\\a.mp3", "//nas/music/"), Some("\\Sets\\a.mp3"));
+        assert_eq!(nt_tail_under("\\\\nas\\music2\\a.mp3", "\\\\nas\\music"), None); // a longer name is another share
+        assert_eq!(nt_tail_under("\\\\nas\\music", "\\\\nas\\music"), None); // the folder itself
+        assert_eq!(nt_tail_under("Z:\\Été\\a.mp3", "z:\\été"), Some("\\a.mp3"));
     }
 
     /// basename, is_relative_to and Path.name of both flavours, as Python 3.11's ntpath / posixpath /
