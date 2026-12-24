@@ -3,7 +3,7 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
-## Unreleased
+## 2.0.4 (2026-12-24)
 
 **Music on a network share: tabs that open.** With a collection on a network drive, 2.0.3 could take minutes to open the
 Setup tab, and every switch of tabs waited behind it. The analyzer now looks at your files once, many at a time, and
