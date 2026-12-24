@@ -20,6 +20,9 @@ the menu bar or by the clock, beside its window: it opens the page, shows what's
 or **Quit** in its menu stops both. With `--no-open` there's none. What the window shows is saved in the data folder's
 `logs/web.log` too, so **View log** and **Report a problem** have it.
 
+**Quit quits.** A request still waiting on a network share that stopped answering could keep the analyzer running
+minutes after Quit (or after an update's restart); it now stops within a few seconds.
+
 ## 2.0.3 (2026-12-23)
 
 **A puppy in your menu bar or by the clock** (the installed app; on Linux, where the desktop shows such icons: GNOME

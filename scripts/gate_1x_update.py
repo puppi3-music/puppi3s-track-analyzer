@@ -212,9 +212,9 @@ def app_files(app: Path) -> set[str]:
 
 def clean_env(home: Path, extra: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA", "XDG_DATA_HOME"))}
+           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA", "XDG_DATA_HOME", "ONEDRIVE"))}
     uv = shutil.which("uv")
-    env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"), PATH=f"{home / '.local' / 'bin'}{os.pathsep}{env['PATH']}",
+    env.update(HOME=str(home), USERPROFILE=str(home), DJTA_DOCUMENTS=str(home / "Documents"), LOCALAPPDATA=str(home / "AppData" / "Local"), PATH=f"{home / '.local' / 'bin'}{os.pathsep}{env['PATH']}",
                UV_CACHE_DIR=subprocess.run([uv, "cache", "dir"], capture_output=True, text=True).stdout.strip(),
                UV_PYTHON_INSTALL_DIR=subprocess.run([uv, "python", "dir"], capture_output=True, text=True).stdout.strip(),
                BROWSER="true")  # 1.x's page opens the browser through Python's webbrowser: a no-op here

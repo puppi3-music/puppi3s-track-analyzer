@@ -102,12 +102,13 @@ fn differs(case: &Json, f: &Folders, root: &Path) -> Option<String> {
     let mut c = Command::new(env!("CARGO_BIN_EXE_dj-track-analyzer"));
     c.args(&argv).current_dir(root).stdin(Stdio::null());
     for (k, _) in std::env::vars() {
-        if k.starts_with("TRACK_ANALYZER_") || k.starts_with("DJTA_") || k == "PYTHONUTF8" {
+        if k.starts_with("TRACK_ANALYZER_") || k.starts_with("DJTA_") || k.to_uppercase().starts_with("ONEDRIVE") || k == "PYTHONUTF8" {
             c.env_remove(k);
         }
     }
     let columns = match field(case, "columns") { Json::Int(n) => *n, j => panic!("columns {j:?}") };
-    c.env("COLUMNS", columns.to_string()).env("TRACK_ANALYZER_HOME", home).env("HOME", &f.user).env("USERPROFILE", &f.user);
+    c.env("COLUMNS", columns.to_string()).env("TRACK_ANALYZER_HOME", home).env("HOME", &f.user).env("USERPROFILE", &f.user)
+        .env("DJTA_DOCUMENTS", f.user.join("Documents")).env("APPDATA", f.user.join("AppData").join("Roaming")); // as common's `command`
     if text(field(case, "mode")) == "parse" {
         c.env("DJTA_PARSE_ONLY", "1");
     }

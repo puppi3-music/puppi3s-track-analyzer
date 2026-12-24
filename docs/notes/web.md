@@ -88,7 +88,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   `<data>/logs/web.log` (the last run's as web-previous.log), loops on 75 with --no-open, exits on 0/signal/Windows'
   0xC000013A; another code → if the page answers now (two starts at once) open it, else a message box (MessageBoxW,
   osascript, zenity/kdialog/notify-send) with the log's last 12 lines. POST /api/quit (`webjobs::quit`, refused while
-  a job runs) stops the server with 0; the Setup tab's footer has its button (`quitApp`, jobs-update.js), and the page
+  a job runs) stops the server with 0 (`web::serve` then gives the blocking pool 2 s, `rt.shutdown_timeout`: dropping the runtime waited for every request still on it, and one asking a share that stopped answering kept the process alive minutes after Quit or a restart, 2026-12-24); the Setup tab's footer has its button (`quitApp`, jobs-update.js), and the page
   then shows a "stopped" card with the tabs hidden.
 - **The log's own lines** (`app/debuglog.rs`, 2026-12-23): only the `web` command's process writes them (stderr, so
   the launcher's web.log; a job's or a worker's output is the page's job panel, a terminal command prints what it

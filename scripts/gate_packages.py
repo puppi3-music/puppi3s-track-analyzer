@@ -120,8 +120,8 @@ def stubs_for(work: Path) -> tuple[Path, Path]:
 
 
 def env_for(home: Path, stubs: Path, rel_dir: Path) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "XDG_DATA_HOME"))}
-    env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "XDG_DATA_HOME", "ONEDRIVE"))}
+    env.update(HOME=str(home), USERPROFILE=str(home), DJTA_DOCUMENTS=str(home / "Documents"), LOCALAPPDATA=str(home / "AppData" / "Local"),
                PATH=f"{stubs}{os.pathsep}{env['PATH']}", TRACK_ANALYZER_RELEASES=str(rel_dir))
     return env
 

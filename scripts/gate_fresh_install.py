@@ -106,8 +106,8 @@ def home_for(work: Path, nml: Path | None) -> tuple[Path, Path, Path]:
 def env_for(home: Path, stubs: Path, rel_dir: Path) -> dict[str, str]:
     """No setting of the developer's: no TRACK_ANALYZER_* (TensorFlow, home), no uv or Python variables."""
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA", "XDG_DATA_HOME"))}
-    env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
+           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA", "XDG_DATA_HOME", "ONEDRIVE"))}
+    env.update(HOME=str(home), USERPROFILE=str(home), DJTA_DOCUMENTS=str(home / "Documents"), LOCALAPPDATA=str(home / "AppData" / "Local"),
                PATH=f"{stubs}{os.pathsep}{env['PATH']}", TRACK_ANALYZER_RELEASES=str(rel_dir))
     return env
 

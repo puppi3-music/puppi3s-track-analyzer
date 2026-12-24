@@ -917,6 +917,10 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
         }
         ExitCode::SUCCESS
     });
+    // Dropping the runtime would wait for every request still on the blocking pool, however long: one asking a
+    // network share that stopped answering kept the process alive minutes after Quit (2026-12-24). Those requests'
+    // pages are gone; their threads end with the process.
+    rt.shutdown_timeout(std::time::Duration::from_secs(2));
     if code != ExitCode::SUCCESS {
         return code; // couldn't listen: uvicorn's SystemExit, before anything ran
     }
