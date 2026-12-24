@@ -8,17 +8,10 @@
 name: app
 
 on:
-  push:
-    branches: [main, rust-rewrite, "release-*"]
-    paths: ["crates/**", "dsp/**", "Cargo.*",
-            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
-            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
-  pull_request:
-    paths: ["crates/**", "dsp/**", "Cargo.*",
-            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
-            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
   workflow_dispatch:
-  workflow_call:  # release.yml and dev.yml, with profile: release for the zips' binaries
+  # pr.yml and macos.yml, when a pull request can break this build (scripts/ci-changes.sh); release.yml and dev.yml,
+  # with profile: release for the zips' binaries
+  workflow_call:
     inputs:
       profile:
         description: The Cargo profile (scripts/app-build.sh's APP_PROFILE)
@@ -39,7 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.systems || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]') }}
+        # run by hand: Linux and Windows, macOS being macos.yml's (its own run, with a watchdog); called without
+        # systems (release.yml, dev.yml): all three
+        include: ${{ fromJSON(inputs.systems || (github.workflow == 'app' && '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # Cargo.toml's release-test profile (release with incremental builds), except when release.yml asks for release
@@ -52,12 +47,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # a cache per profile, so one profile's folders aren't carried along in the other's. release-test's is shared with
-      # tests.yml's job (shared-key), which builds this and the tests too: only that job saves it
+      # tests.yml's job (shared-key), which builds this and the tests too: only that job saves it.
+      # Not on a tag: no other run can read a tag's cache
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
           shared-key: ${{ inputs.profile || 'release-test' }}
-          save-if: ${{ (inputs.profile || 'release-test') != 'release-test' }}
+          save-if: ${{ (inputs.profile || 'release-test') != 'release-test' && !startsWith(github.ref, 'refs/tags/') }}
       - uses: ilammy/msvc-dev-cmd@v1  # dumpbin and lib for the import libraries
         if: runner.os == 'Windows'
       - name: Build and unit tests

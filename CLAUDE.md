@@ -27,8 +27,9 @@ details go there, never in this file.
   `tests/standin/`, a module per area: a new file goes there as a module, not as a `[[test]]` of its own)
   and Traktor collection in a temp home, with a stand-in analysis behind the `stand-in` feature: scan, tag, Traktor
   and Rekordbox writes/undo, the page's API, update and Windows path rules are real). `sh scripts/app-build.sh suite`
-  runs them all as CI does (with cargo-nextest installed, the test files side by side) (`.github/workflows/tests.yml`: Ubuntu, macOS, Windows, and each launcher started until
-  the page answers). `node --test web-tests/*.test.mjs`: the page's pure scripts (Linux in CI). docs/RUST-tests.md maps 1.x's `tests/*.py` to the Rust tests that replaced them.
+  runs them all as CI does (with cargo-nextest installed, the test files side by side) (`.github/workflows/tests.yml`: Ubuntu,
+  Windows in two halves, and each launcher started until the page answers; macOS in `macos.yml`, cancelled after 8
+  minutes without a runner and rerun once by `retry.yml`; a pull request runs `pr.yml`, whose "ready to merge" job sums it up, and main runs `dev.yml`). `node --test web-tests/*.test.mjs`: the page's pure scripts (Linux in CI). docs/RUST-tests.md maps 1.x's `tests/*.py` to the Rust tests that replaced them.
 
 ## Files
 Code is the Cargo workspace (`Cargo.toml`): `crates/*` and `dsp/`. `sh scripts/app-build.sh` builds

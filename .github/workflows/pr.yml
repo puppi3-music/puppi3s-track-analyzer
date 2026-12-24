@@ -1,0 +1,66 @@
+# Every pull request's checks but macOS's (macos.yml): the tests on Windows and Linux, the Docker smoke test, and the
+# shipped build with its installers when the change can break those (scripts/ci-changes.sh). "ready to merge" is the
+# one check main's branch protection asks for: it passes when all of these did.
+# Release branches aren't tested when pushed: their pull request is. After the merge, dev.yml tests main.
+name: pull request
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:  # a new push to the pull request replaces the run still going for the previous one
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+      docker: ${{ steps.files.outputs.docker }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # the merge commit and its parents: HEAD^1 is the base branch
+      - id: files
+        run: |  # not through a pipe, which would hide a failure
+          sh scripts/ci-changes.sh HEAD^1 HEAD >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  docker:
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
+    uses: ./.github/workflows/docker.yml
+
+  app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    uses: ./.github/workflows/app.yml
+    with:
+      systems: '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]'
+
+  ready:
+    name: ready to merge
+    needs: [changes, tests, docker, app]
+    if: always()  # also after a failure or a cancel: GitHub counts a skipped required check as passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check passed, or wasn't needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          TESTS: ${{ needs.tests.result }}
+          DOCKER: ${{ needs.docker.result }}
+          APP: ${{ needs.app.result }}
+        run: |
+          echo "changes: $CHANGES; tests: $TESTS; docker: $DOCKER; app: $APP"
+          [ "$CHANGES" = success ] && [ "$TESTS" = success ] || exit 1
+          for r in "$DOCKER" "$APP"; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

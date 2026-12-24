@@ -439,7 +439,7 @@ Settled when the stage started (user, 2026-12-05):
 - **`logs/` goes into the data folder** (zip and installers; moved with `data/`). A git checkout keeps its own `data/`
   and `logs/`.
 - **15b-3 (user, 2026-12-05):** a package names itself in a one-line `INSTALL_KIND` file in its app folder; the
-  packages are built by app.yml on every push (artifact `package-<system>`), release.yml attaches them; the icon is the
+  packages are built by each app.yml run (artifact `package-<system>`), release.yml attaches them; the icon is the
   puppi3 puppy with an equalizer badge in the colour scale (`packaging/icon/`); Linux gets the `.deb` (a Flatpak is in
   IDEAS.md with its costs), with the starter and `dj-track-analyzer` both linked from `/usr/bin`.
 - **15b-5 (user, 2026-12-05):** split in a (the gate, first) and b (the docs, written with what the gate found).

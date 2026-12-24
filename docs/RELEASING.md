@@ -60,7 +60,9 @@ gh pr create --base main --title "Version 1.2.0" --body "Version 1.2.0"
 
 (Add `crates/app/src/webjobs.rs` to the `git add` line if you changed `AFTER`.)
 
-Wait for the checks (Windows, Linux, Docker) to pass (macOS runs too, but isn't required), then merge the pull request on GitHub.
+The checks start when the pull request opens; pushing the branch alone doesn't run them. Wait for **ready to merge** to
+pass: it covers the Windows and Linux tests, Docker and, when the packaging, build scripts or dependencies changed, the
+full program with its installers. macOS runs too, but isn't required. Then merge the pull request on GitHub.
 
 ## 3. Publish: push the tag
 
@@ -86,7 +88,8 @@ when it looks done. Written just so: the release workflow refuses `2.0.0-rc1` an
 1. On the branch to release, set `version = "2.0.0b1"` in `pyproject.toml` and head the changelog's section
    `## 2.0.0b1 (YYYY-MM-DD)`. Start that section with what a tester needs: how to try it without losing the release
    they have, and how to go back.
-2. Push the branch and run the checks on it: `gh workflow run tests.yml --ref <branch>`.
+2. Push the branch and run the checks on it: `gh workflow run tests.yml --ref <branch>` (Windows and Linux) and
+   `gh workflow run macos.yml --ref <branch>`.
 3. Tag it: `git tag v2.0.0b1 && git push origin v2.0.0b1`. The release workflow publishes it like any other, but as a
    **prerelease**, so it's never **Latest**.
 

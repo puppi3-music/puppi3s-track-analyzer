@@ -4,34 +4,29 @@
 name: tests
 
 on:
-  # pushes to main and the release branches save the build cache every pull request into them starts from: a pull
-  # request reads only its own caches, its base branch's and main's (cache.yml deletes its own when it closes)
-  push:
-    branches: [main, windows-port, "release-*"]
-    paths: ["**", "!docs/**", "!.github/**", ".github/workflows/tests.yml"]
-  pull_request:  # every pull request: main requires these checks before a merge
   workflow_dispatch:  # by hand, e.g. on one system: gh workflow run tests.yml --ref <branch> -f os='["windows-latest"]'
     inputs:
       os:
-        description: The systems to test on, as a JSON list (every one when left out)
+        description: The systems to test on, as a JSON list (Windows and Linux when left out; macOS is macos.yml's)
         type: string
         required: false
-  workflow_call:  # release.yml runs the same tests before a release
+  workflow_call:  # pr.yml and macos.yml on a pull request, dev.yml and macos.yml on main, release.yml before a release
     inputs:
       os:
-        description: The systems to test on, as a JSON list (every one when left out)
+        description: The systems to test on, as a JSON list (Windows and Linux when left out; macOS is macos.yml's)
         type: string
         required: false
 
 jobs:
   test:
     # Windows' tests run in two halves on two runners (cargo-nextest --partition): the slowest system, CPU-bound on its
-    # 4 cores. Part 1 keeps the name main's required check asks for and does the Windows-only steps.
+    # 4 cores. Part 1 does the Windows-only steps.
     name: test (${{ matrix.os }}${{ matrix.part == 2 && ', part 2' || '' }})
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
+        # macOS: macos.yml (its own run, with a watchdog); callers name their systems
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest"]') }}
         part: [1, 2]
         exclude:
           - { os: ubuntu-latest, part: 2 }
@@ -74,6 +69,7 @@ jobs:
         with:
           workspaces: .
           shared-key: release-test
+          save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}  # no other run can read a tag's cache
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - name: Build the app

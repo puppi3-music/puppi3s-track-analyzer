@@ -3,15 +3,12 @@
 # downloads, a scan of synthetic tracks; then that data folder in a second new install, which scans nothing again.
 # On Linux it runs a second time in a plain Debian container (python:3.11-slim-trixie: no curl), where Setup must say
 # to install curl. A Mac also runs it locally with a copy of real data: python3 scripts/gate_fresh_install.py --data data
-# Runs on a push to rust-rewrite that changes the gate itself (Linux and Windows), or by hand:
+# Runs by hand (Linux and Windows):
 # gh workflow run gate-fresh.yml --ref <branch> [-f macos=true] (GitHub dispatches only a workflow it knows: one on the
 # default branch or one that has run once from a push). macOS is off unless asked: its arm64 runners can queue for long.
 name: gate-fresh
 
 on:
-  push:
-    branches: [rust-rewrite]
-    paths: [".github/workflows/gate-fresh.yml", "scripts/gate_fresh_install.py"]
   workflow_dispatch:
     inputs:
       macos:
@@ -22,7 +19,7 @@ on:
 jobs:
   app:
     uses: ./.github/workflows/app.yml
-    with:  # macOS only when asked (a push has no inputs: Linux and Windows)
+    with:  # macOS only when asked
       systems: ${{ inputs.macos && '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' }}
 
   gate:

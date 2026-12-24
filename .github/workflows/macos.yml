@@ -1,0 +1,67 @@
+# The macOS checks on their own, beside a watchdog: GitHub's macOS arm64 runners are often all busy (a job then waits
+# 15 minutes and fails, "not acquired by Runner"), and only a whole run can be cancelled, so the macOS jobs have this
+# run to themselves. No runner after 8 minutes: the watchdog cancels the run and retry.yml starts it again once.
+# The tests run on every pull request and on main (which saves the build cache the pull requests start from); the
+# shipped build and its .dmg only on a pull request that can break them (scripts/ci-changes.sh), as dev.yml builds
+# them on main. Not part of pr.yml's "ready to merge": a runner shortage doesn't hold a merge up.
+name: macos
+
+on:
+  push:
+    branches: [main]
+    paths: ["**", "!docs/**", "!.github/**", ".github/workflows/tests.yml", ".github/workflows/macos.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:  # a newer push replaces the run still going for the previous one
+  group: macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # the merge commit and its parents: HEAD^1 is the base branch
+      - id: files
+        run: |  # not through a pipe, which would hide a failure
+          sh scripts/ci-changes.sh HEAD^1 HEAD >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      os: '["macos-latest"]'
+
+  app:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.app == 'true' || github.event_name == 'workflow_dispatch') }}
+    uses: ./.github/workflows/app.yml
+    with:
+      systems: '[{"os":"macos-latest","name":"macos-arm64"}]'
+
+  watchdog:
+    needs: changes  # so app's job, when there is one, is already in the queue it watches
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write  # gh run cancel
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci-runner-watchdog.sh
+          sparse-checkout-cone-mode: false
+      - name: Cancel the run if no macOS runner takes its jobs within 8 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-runner-watchdog.sh 8
