@@ -245,6 +245,13 @@ fn write_text(p: &Path, s: &str) -> Result<()> {
     Ok(())
 }
 
+/// The file a write is made in before it takes `path`'s place.
+fn tmp_beside(path: &Path) -> PathBuf {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".track-analyzer-tmp");
+    PathBuf::from(tmp)
+}
+
 pub fn sha1_file(p: &Path) -> Result<String> {
     Ok(sha1_smol::Sha1::from(std::fs::read(p)?).digest().to_string())
 }
@@ -266,9 +273,7 @@ pub fn save(path: &Path, new_text: &str, prefix: &str) -> Result<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new(""));
     let backup = backup_name(dir, prefix)?;
     copy2(path, &backup)?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".track-analyzer-tmp");
-    let tmp = PathBuf::from(tmp);
+    let tmp = tmp_beside(path);
     write_text(&tmp, new_text)?;
     std::fs::rename(&tmp, path)?;
     write_text(&written(&backup), &sha1_file(path)?)?;
@@ -394,7 +399,12 @@ pub fn undo(path: &Path, force: bool, prefix: &str) -> Result<PathBuf> {
                  Restoring {ln} would lose those. Run again with --force to restore anyway.")));
         }
     }
-    copy2(&latest, path)?;
+    // whole or not at all, as `save`: copied straight over it, a stop halfway left half a collection
+    let tmp = tmp_beside(path);
+    if let Err(e) = copy2(&latest, &tmp).and_then(|()| Ok(std::fs::rename(&tmp, path)?)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     let mut r = latest.as_os_str().to_owned();
     r.push(".restored");
     std::fs::rename(&latest, PathBuf::from(r))?;
@@ -1102,6 +1112,23 @@ mod tests_spare_backups {
     use super::*;
 
     const KIND: &str = "collection.nml.before-track-analyzer-";
+
+    /// An undo puts the backup in the collection's place, never writes over it: a stop halfway leaves the old one whole.
+    #[test]
+    fn undo_replaces_the_collection() {
+        let d = std::env::temp_dir().join(format!("undo-replaces-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (nml, same) = (d.join("collection.nml"), d.join("same file"));
+        std::fs::write(&nml, "<NML>before</NML>").unwrap();
+        let backup = save(&nml, "<NML>after</NML>", KIND).unwrap();
+        std::fs::hard_link(&nml, &same).unwrap(); // sees whatever is written into the file itself
+        assert_eq!(undo(&nml, false, KIND).unwrap(), backup);
+        assert_eq!(std::fs::read_to_string(&nml).unwrap(), "<NML>before</NML>");
+        assert_eq!(std::fs::read_to_string(&same).unwrap(), "<NML>after</NML>");
+        assert!(!tmp_beside(&nml).exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn the_newest_of_each_kind_and_the_needed_ones_stay() {

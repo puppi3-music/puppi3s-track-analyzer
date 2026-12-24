@@ -76,7 +76,7 @@ fn check(lib: &Lib, path: &Path) -> Json {
     out
 }
 
-fn skip_if_running() -> bool {
+pub(crate) fn skip_if_running() -> bool {
     if traktor_running() || rekordbox_running() {
         eprintln!("skipped: Traktor or Rekordbox is running on this computer");
         return true;
@@ -609,13 +609,13 @@ fn scan_reads_every_dj_app() {
 }
 
 /// Cue markers on the first ENTRY of collection.nml.
-fn traktor_cues(lib: &Lib, cues: &str) {
+pub(crate) fn traktor_cues(lib: &Lib, cues: &str) {
     let t = std::fs::read_to_string(&lib.nml).unwrap();
     let k = t.find("</ENTRY>").unwrap();
     std::fs::write(&lib.nml, format!("{}{cues}{}", &t[..k], &t[k..])).unwrap();
 }
 
-fn cue_v2(name: &str, kind: i64, ms: f64, hot: i64) -> String {
+pub(crate) fn cue_v2(name: &str, kind: i64, ms: f64, hot: i64) -> String {
     format!("<CUE_V2 NAME=\"{name}\" TYPE=\"{kind}\" START=\"{ms:.1}\" LEN=\"0\" REPEATS=\"-1\" HOTCUE=\"{hot}\"></CUE_V2>")
 }
 

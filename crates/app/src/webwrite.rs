@@ -303,9 +303,10 @@ pub fn edit_track(_: &Ctx, b: &Body) -> J {
         .filter(|(_, v)| !matches!(v, Json::Null) && *v != s(""))
         .map(|(f, v)| (f, pystr(&v))).collect();
     let from = wh::stamp();
-    let out = {
+    let (out, _w) = {
         let _l = wr::lib_lock();
-        edit_json(&path, &changes, &clear, false, true, traktor_genre)?.map_err(exit_as_value)?
+        let w = crate::web::writing()?; // until its row below is noted
+        (edit_json(&path, &changes, &clear, false, true, traktor_genre)?.map_err(exit_as_value)?, w)
     };
     // Recent changes: an edit that wrote into the DJ app, and one taken back (the page says which)
     if get(b, "undo").is_some_and(Json::truthy) {
@@ -589,6 +590,7 @@ pub fn write_cues(_: &Ctx, b: &Body) -> J {
         return Ok(obj(vec![("changed", Json::Bool(false)), ("nothing_approved", Json::Bool(true)), ("traktor_running", Json::Bool(running_now()?))]));
     }
     let n = bp.len();
+    let _w = if dry { None } else { Some(crate::web::writing()?) }; // until its row below is noted
     let from = wh::stamp();
     let out = cues::apply(None, dry).map_err(exit_as_value)?;
     drop(_l);
@@ -656,6 +658,7 @@ fn app_undo(b: &Body) -> J {
     let rb = tk::app()? == "rekordbox";
     let _l = wr::lib_lock();
     check_next_undo(expect.as_deref(), rb).map_err(exit_as_value)?;
+    let _w = crate::web::writing()?;
     let u = undo_last(None, rb, false, tk::BACKUP_PREFIX).map_err(exit_as_value)?;
     let coll = if rb { rbsync::find(None)? } else { tk::find_collection(None)? };
     let mut o = vec![("restored_from", s(&u.backup)), ("collection", s(coll.display().to_string()))];
@@ -754,6 +757,7 @@ pub fn write_grids(_: &Ctx, b: &Body) -> J {
     if n == 0 {
         return Ok(obj(vec![("changed", Json::Bool(false)), ("nothing_approved", Json::Bool(true)), ("traktor_running", Json::Bool(running_now()?))]));
     }
+    let _w = if dry { None } else { Some(crate::web::writing()?) }; // until its row below is noted
     let from = wh::stamp();
     let out = grids::apply(None, dry).map_err(exit_as_value)?;
     let Json::Object(mut o) = out else { return bad_value() };
