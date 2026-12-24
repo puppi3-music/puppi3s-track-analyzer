@@ -1,4 +1,4 @@
-//! The tray icon's routes (crates/app/src/trayicon.rs): what the installed app's starter asks for every 2 s, the
+//! The tray icon's routes (crates/app/src/trayicon.rs): what the icon asks for every 2 s, the
 //! Setup tab's switch and the page's one hello.
 
 use crate::common;
@@ -12,11 +12,12 @@ fn yes(j: &Json, k: &str) -> bool {
 fn the_icon_is_shown_until_the_switch_hides_it() {
     let lib = library();
     let web = lib.web();
-    // no icon has asked (the zip): the page has nothing to say about one
+    // no icon has asked: the page has nothing to say about one
     assert!(!yes(&web.get("/api/tray-icon?page=1"), "there"));
     let icon = web.get("/api/tray-icon");
     assert!(yes(&icon, "show") && !yes(&icon, "busy"), "{icon:?}");
     assert_eq!(at(&icon, "line"), &Json::Str(String::new()));
+    assert!(matches!(at(&icon, "pid"), Json::Int(p) if *p > 1), "{icon:?}"); // the icon beside a launcher goes with it
     // a desktop that shows no icons (GNOME without its extension): nothing to speak of either
     web.get("/api/tray-icon?seen=0");
     assert!(!yes(&web.get("/api/tray-icon?page=1"), "there"));

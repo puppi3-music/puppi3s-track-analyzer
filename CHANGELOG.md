@@ -15,6 +15,11 @@ said nothing for minutes there), and "took … last time" for a job that can't b
 minute, and at its start the version, your library and how many tracks are on each disk. `web --debug` turns the debug
 log on for one run.
 
+**The puppy comes with the zip too.** Started with **Start Puppi3's Track Analyzer**, the analyzer now shows the puppy in
+the menu bar or by the clock, beside its window: it opens the page, shows what's running and quits. Closing the window
+or **Quit** in its menu stops both. With `--no-open` there's none. What the window shows is saved in the data folder's
+`logs/web.log` too, so **View log** and **Report a problem** have it.
+
 ## 2.0.3 (2026-12-23)
 
 **A puppy in your menu bar or by the clock** (the installed app; on Linux, where the desktop shows such icons: GNOME

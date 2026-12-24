@@ -452,7 +452,7 @@ function quitDone() {
   for (const n of [$("#nav"), $("#tabbar")]) if (n) n.style.display = "none";  // the tabs lead nowhere now (CSS display beats [hidden])
   stack();
 }
-// The installed app's tray icon (crates/starter's tray.rs; server: trayicon.rs). The zip and a Linux desktop that shows no icons have none: no row
+// The tray icon (crates/starter's tray.rs, follow.rs for the zip; server: trayicon.rs). A launcher's --no-open and a Linux desktop that shows no icons have none: no row
 const TRAY_AT = /Mac/.test(navigator.platform) ? "in your menu bar" : "by your clock";
 async function trayIconRow() {
   const box = $("#su-trayicon"); if (!box || SNAP) return;

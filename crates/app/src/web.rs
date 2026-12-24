@@ -891,6 +891,8 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
                 return ExitCode::from(1);
             }
         };
+        crate::debuglog::keep();
+        tokio::spawn(crate::debuglog::window_closed());
         if open_browser {
             let u = url.clone();
             tokio::spawn(async move {
@@ -921,9 +923,10 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
     // a scan the page started stops as Ctrl-C would stop it (it continues next time)
     crate::native::webjobs::stop_on_exit();
     if crate::native::webjobs::restart_asked() {
+        crate::debuglog::restarts();
         return crate::native::webjobs::start_again();
     }
-    crate::host::log("Stopped.");
+    crate::host::log(crate::debuglog::STOPPED);
     code
 }
 

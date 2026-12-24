@@ -178,6 +178,16 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   Its menu also has Logging ▸ View log (the file itself, so it works with a hung page) and Debugging, the debug log's switch (`debug` in the poll;
   the starter keeps the state itself: a tick read at the click may be old or new) and Report a problem (`#report`; no
   answer: the log and GitHub's new issue page).
+  The zip's launchers run `web` in their window and start `puppi3s-track-analyzer --icon-only <their switches>` beside it
+  before each run (`follow.rs`): it waits for the page (≤ 5 min, no icon until then), takes the server's `pid` from the
+  poll and goes when that process ends, so a restart gets a new icon from the new version. A lock file per port in the
+  temp folder keeps it to one. A hung page: Quit ends that process. The .bat has ~45 bytes left under its 1800 limit.
+  They set `TRACK_ANALYZER_LAUNCHER=window` (the starter: 1): any value means "restart with 75"; 1: the starter saves
+  `logs/web.log`; `window`: the server does (`debuglog::keep`; before, View log and a report showed an installed copy's
+  old log, or none). Every line of the server goes through `debuglog::out` (`host::log`, `line`, `say`), so a plain
+  `eprintln!` there is missing from that file. It is opened once the port is ours, goes on in the same file after a
+  restart, has panics, and ends with "Stopped." also when the window is closed (SIGHUP, Windows' close event), which is
+  how a report tells a crash. The starter's icon learns the path from the poll (`log`).
   Settings `tray_icon` (false: hidden), `tray_icon_met` (the page's one hello was shown). Art:
   `packaging/icon/make_tray.py` writes `crates/starter/icons/*.rgba`. The page's `#tray` is the changes tray, not this.
 - Report a problem (2.0.3; `report.rs`: /api/log, /api/report; `reportSheet`, `logSheet` in jobs-update.js): Markdown for

@@ -71,7 +71,7 @@ jobs:
         run: |
           mkdir -p "stage/$TOP/bin"
           for d in bin-in/app-*; do mv "$d" "stage/$TOP/bin/${d#bin-in/app-}"; done
-          chmod +x stage/*/bin/*/dj-track-analyzer 2>/dev/null || true
+          chmod +x stage/*/bin/*/dj-track-analyzer stage/*/bin/*/puppi3s-track-analyzer 2>/dev/null || true
           (cd stage && zip -qr "../$ZIP" .)
       - name: Publish the dev prerelease
         run: |

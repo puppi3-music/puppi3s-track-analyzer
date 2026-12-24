@@ -93,9 +93,9 @@ fn launchers_run_the_binary_with_its_own_ffmpeg() {
 #[test]
 fn launchers_restart_after_an_update() {
     let mac = String::from_utf8(launcher("command")).unwrap();
-    assert!(mac.contains("TRACK_ANALYZER_LAUNCHER=1") && mac.contains("= 75 ]") && !mac.contains("exec uv run"));
+    assert!(mac.contains("export TRACK_ANALYZER_LAUNCHER=window") && mac.contains("= 75 ]") && !mac.contains("exec uv run"));
     let win = String::from_utf8(launcher("bat")).unwrap();
-    assert!(win.contains("TRACK_ANALYZER_LAUNCHER=1") && win.contains("errorlevel 75"));
+    assert!(win.contains("TRACK_ANALYZER_LAUNCHER=window") && win.contains("errorlevel 75"));
     // the page exits with 75 to be started again: webjobs.rs's restart_code_is_the_launchers
 }
 
@@ -168,6 +168,42 @@ fn the_launcher_passes_its_switches_on() {
     let out = run_launcher(&lib, &["--port", &free, "--logs", "restart"]);
     let again = out.split_once("Restarting").unwrap().1;
     assert!(again.contains(&format!("[web]\n[--no-open]\n[--port]\n[{free}]\n[--logs]\n[restart]\n")), "{out}");
+}
+
+/// The puppy beside the launcher's window (crates/starter's follow.rs): one for each run of the page, with the
+/// launcher's own switches (its port), and none with --no-open.
+#[cfg(unix)]
+#[test]
+fn the_launcher_starts_the_icon_beside_its_window() {
+    use std::os::unix::fs::PermissionsExt;
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port().to_string(); // closed again
+    let lib = library();
+    let app = lib.tmp.0.join("launched");
+    for system in ["macos-arm64", "linux-x86_64"] {
+        let bin = app.join("bin").join(system);
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("puppi3s-track-analyzer");
+        std::fs::write(&exe, "#!/bin/sh\necho \"$*\" >> icons\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let icons = || std::fs::read_to_string(app.join("icons")).unwrap_or_default();
+    run_launcher(&lib, &["--no-open", "--port", &free]);
+    run_launcher(&lib, &["--port", &free, "restart"]); // the page asks for one restart
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while icons().lines().count() < 2 && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let line = format!("--icon-only --port {free} restart\n");
+    assert_eq!(icons(), line.repeat(2));
+}
+
+/// The .bat starts it from below `:run`, so also after an update; the icon itself reads the switches.
+#[test]
+fn the_windows_launcher_starts_the_icon_beside_its_window() {
+    let win = String::from_utf8(launcher("bat")).unwrap();
+    let (_, after) = win.split_once("\r\n:run\r\n").unwrap();
+    assert!(after.contains("if exist %ICON% start \"\" %ICON% --icon-only %*\r\n"));
+    assert!(after.find("--icon-only").unwrap() < after.find("%APP% web").unwrap());
 }
 
 /// A page already on --port's port: --no-open leaves the browser closed and starts nothing.

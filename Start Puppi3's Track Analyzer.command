@@ -1,7 +1,8 @@
 #!/bin/bash
 # Double-click this in Finder to start Puppi3's Track Analyzer: it opens the web page, where the Setup tab takes it from
 # there (the first time it downloads the models).
-# Keep this window open while you use the page; close it (or press Ctrl-C) to stop.
+# Keep this window open while you use the page; close it (or press Ctrl-C) to stop. While it runs, a puppy in the menu
+# bar opens the page, shows what's running and quits it (not with --no-open).
 # On Linux, run it from a terminal: ./"Start Puppi3's Track Analyzer.command"
 # From a terminal it takes `web`'s switches, e.g. --no-open (don't open the page) or --port 8800.
 
@@ -53,7 +54,7 @@ fi
 
 # After an update the page stops with code 75 to be started again: start the new version.
 # (An update replaces this file with a new one; bash keeps reading this copy, and the loop is read whole anyway.)
-export TRACK_ANALYZER_LAUNCHER=1
+export TRACK_ANALYZER_LAUNCHER=window # the page saves this window's lines in logs/web.log too
 # The analyzer is the dj-track-analyzer binary: the release zip's bin/<system>/, or a checkout's own build, each with
 # FFmpeg's libraries beside it; it finds TensorFlow itself (the data folder's download), so nothing goes on the
 # library path.
@@ -66,10 +67,17 @@ case "$APP" in */target/release/*) "$APP" -h >/dev/null 2>&1 ||
   fail "target/release/dj-track-analyzer doesn't start (FFmpeg's libraries aren't beside it): build it with sh scripts/app-build.sh." ;; esac
 [ "$(uname)" = Darwin ] && xattr -dr com.apple.quarantine bin 2>/dev/null
 [ -n "$ONCE" ] && exec "$APP" web "$@"
+# The puppy (crates/starter's follow.rs): it goes when the page stops, so each run gets its own. With --no-open, none.
+ICON="$(dirname "$APP")/puppi3s-track-analyzer"
+[ -z "$OPEN" ] && [ -x "$ICON" ] || ICON=""
 while :; do
   if [ -n "$OPEN" ]; then echo "Starting Puppi3's Track Analyzer."
   else echo "Starting Puppi3's Track Analyzer. The page opens in your browser."; fi
   echo "Keep this window open while you use it; close it (or press Ctrl-C) to stop."
+  if [ -n "$ICON" ]; then
+    [ "$(uname)" = Darwin ] && echo "The puppy in the menu bar opens the page and quits it too."
+    "$ICON" --icon-only "$@" </dev/null >/dev/null 2>&1 &
+  fi
   echo
   "$APP" web $OPEN "$@"
   rc=$?

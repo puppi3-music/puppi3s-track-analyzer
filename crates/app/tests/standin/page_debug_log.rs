@@ -137,3 +137,43 @@ fn what_is_slow_is_written_with_the_debug_log_off() {
         assert!(!l.contains(&music), "a track's folder in the line: {l}");
     }
 }
+
+/// A launcher with a window (the zip's): the page saves the window's lines itself, from its first one, keeps the run
+/// before's, and the icon beside it is told where. A start that finds the port taken leaves the log alone.
+#[test]
+fn a_launchers_window_is_saved_too() {
+    let lib = library();
+    let logs = lib.data.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("web.log"), "an older run\n").unwrap();
+    let env: [(&str, &std::ffi::OsStr); 1] = [("TRACK_ANALYZER_LAUNCHER", "window".as_ref())];
+    let web = lib.web_with(&[], &env);
+    let log = || std::fs::read_to_string(logs.join("web.log")).unwrap();
+    assert_eq!(std::path::Path::new(str_of(&status(&web).2)), logs.join("web.log"));
+    assert_eq!(std::path::Path::new(str_of(at(&web.get("/api/tray-icon"), "log"))), logs.join("web.log"));
+    assert_eq!(std::fs::read_to_string(logs.join("web-previous.log")).unwrap(), "an older run\n");
+    wrote_with(&web, "'s library ");
+    let end = Instant::now() + Duration::from_secs(10);
+    while !log().contains("'s library ") && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let t = log();
+    assert!(t.starts_with("Puppi3's Track Analyzer web page on ") && t.contains("  Version ") && t.contains("'s library "), "{t}");
+    assert!(str_of(at(&web.get("/api/log"), "text")).contains("  Version "));
+    let port = web.port.to_string();
+    let second = lib.command(&["web", "--no-open", "--port", &port]).envs(env).output().unwrap();
+    assert!(!second.status.success());
+    assert!(log().starts_with(&t), "{}", log());
+    assert_eq!(web.post("/api/quit", "{}").0, 200);
+    let end = Instant::now() + Duration::from_secs(10);
+    while !log().ends_with("Stopped.\n") && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(log().ends_with("\nStopped.\n"), "{}", log());
+    drop(web);
+    // stopped for an update: the new version goes on in the same log
+    std::fs::write(logs.join("web.log"), "before\nRestarting with the new version…\n").unwrap();
+    let web = lib.web_with(&[], &env);
+    assert!(log().starts_with("before\nRestarting with the new version…\nPuppi3's Track Analyzer web page on "), "{}", log());
+    drop(web);
+}

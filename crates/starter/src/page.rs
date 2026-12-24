@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use crate::{PORT, Run};
+use crate::{Run, port};
 
 /// GET /api/tray-icon's answer.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,6 +18,10 @@ pub struct Status {
     pub ask: String,
     /// the debug log is on
     pub debug: bool,
+    /// the server's process
+    pub pid: Option<u32>,
+    /// where its lines are saved
+    pub log: String,
 }
 
 /// The status now. None: no answer. A version before the tray icon (gone back to) has no such route: shown, not busy.
@@ -33,7 +37,8 @@ pub fn poll(seen: bool) -> Option<Status> {
 fn ask(path: &str) -> Option<Status> {
     match http("GET", path, "", Duration::from_secs(5))? {
         (200, body) => Some(Status { show: flag(&body, "show"), busy: flag(&body, "busy"), line: text(&body, "line"),
-                                     ask: text(&body, "ask"), debug: flag(&body, "debug") }),
+                                     ask: text(&body, "ask"), debug: flag(&body, "debug"), pid: number(&body, "pid"),
+                                     log: text(&body, "log") }),
         (404, _) => Some(Status { show: true, ..Status::default() }),
         _ => None,
     }
@@ -79,10 +84,11 @@ pub fn debug_log(on: bool) {
 
 /// One request to the page's server: the status code and the body.
 fn http(method: &str, path: &str, body: &str, wait: Duration) -> Option<(u16, String)> {
-    let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], PORT)), Duration::from_secs(1)).ok()?;
+    let port = port();
+    let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(1)).ok()?;
     s.set_read_timeout(Some(wait)).ok()?;
     s.set_write_timeout(Some(wait)).ok()?;
-    s.write_all(format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{PORT}\r\nConnection: close\r\n\
+    s.write_all(format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\
                          Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).ok()?;
     let mut all = Vec::new();
     s.take(1 << 20).read_to_end(&mut all).ok()?;
@@ -102,6 +108,11 @@ fn after<'a>(json: &'a str, key: &str) -> Option<&'a str> {
 
 fn flag(json: &str, key: &str) -> bool {
     after(json, key).is_some_and(|r| r.starts_with("true"))
+}
+
+fn number(json: &str, key: &str) -> Option<u32> {
+    let r = after(json, key)?;
+    r[..r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len())].parse().ok()
 }
 
 fn text(json: &str, key: &str) -> String {
@@ -142,9 +153,11 @@ mod tests {
 
     #[test]
     fn the_status_fields_are_read() {
-        let j = r#"{"show": true, "busy":false, "line": "Say \"busy\": 1\u00e9 \ud83d\udc36 of é", "ask": ""}"#;
+        let j = r#"{"show": true, "busy":false, "line": "Say \"busy\": 1\u00e9 \ud83d\udc36 of é", "ask": "", "pid": 4711, "log": "C:\\Data\\web.log"}"#;
         assert!(flag(j, "show") && !flag(j, "busy") && !flag(j, "gone"));
         assert_eq!(text(j, "line"), "Say \"busy\": 1é 🐶 of é");
+        assert_eq!((number(j, "pid"), number(j, "line"), number(j, "gone")), (Some(4711), None, None));
+        assert_eq!(text(j, "log"), "C:\\Data\\web.log");
         assert_eq!((text(j, "ask"), text(j, "gone")), (String::new(), String::new()));
     }
 }

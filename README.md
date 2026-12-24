@@ -94,7 +94,7 @@ The zip runs from any folder with nothing installed, and updates itself in that 
 - **Windows:** double-click **`Start Puppi3's Track Analyzer.bat`**. If Windows warns that it's from the internet, choose **More info → Run anyway**.
 - **Linux:** run `./"Start Puppi3's Track Analyzer.command"` from a terminal in the folder (it opens the page with `xdg-open`).
 
-A Terminal (on Windows, Command Prompt) window starts the analyzer and the web page opens in your browser. There's nothing to install: the zip holds the program and the audio decoder it uses (on Windows with Microsoft's Visual C++ runtime) in `bin/`. Keep the window open while you use the page; close it to stop. Double-click again any time: if the page is already running, it just opens it.
+A Terminal (on Windows, Command Prompt) window starts the analyzer and the web page opens in your browser. There's nothing to install: the zip holds the program and the audio decoder it uses (on Windows with Microsoft's Visual C++ runtime) in `bin/`. Keep the window open while you use the page; close it to stop. While it runs, the puppy sits in the menu bar or by the clock as with the installed app: it opens the page, shows what's running and quits, which stops the window's analyzer too (not with `--no-open`). Double-click again any time: if the page is already running, it just opens it.
 
 ### The Setup tab
 

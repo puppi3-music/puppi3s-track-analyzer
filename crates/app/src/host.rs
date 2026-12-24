@@ -307,9 +307,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// analysis.log: a line on stderr.
+/// analysis.log: a line on stderr (the page's server: in its log too).
 pub fn log(m: &str) {
-    eprintln!("{m}");
+    crate::debuglog::out(m);
 }
 
 /// The environment variable the web server's jobs run the binary with (jobs.py's `python -m dj_track_analyzer.jobs`).
