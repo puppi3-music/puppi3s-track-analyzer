@@ -350,6 +350,7 @@ def serve(state: Path) -> str:
     base = f"http://127.0.0.1:{port}"
     home = state / "home"
     env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "TRACK_ANALYZER_HOME": str(state / "data")}
+    env["DJTA_DOCUMENTS"] = str(home / "Documents")  # Windows says where Documents is whatever USERPROFILE says
     env.pop("DJTA_STAND_IN", None)
     # the checkout's TensorFlow (app-build.sh's target/tf-*), so a state with models counts as set up; fresh has none
     tf = next((d / n for d in sorted((ROOT / "target").glob("tf-*"))

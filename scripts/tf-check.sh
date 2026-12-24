@@ -16,8 +16,8 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) win=1 ;; *) win= ;; esac
 rm -rf "$work" && mkdir -p "$work/audio" "$work/home"
 work=$(cd "$work" && pwd)
 # nothing from the user's own setup: no TensorFlow given, no user's Traktor
-export HOME="$work/home" USERPROFILE="$work/home"
-unset TRACK_ANALYZER_TENSORFLOW
+export HOME="$work/home" USERPROFILE="$work/home" DJTA_DOCUMENTS="$work/home/Documents"
+unset TRACK_ANALYZER_TENSORFLOW OneDrive OneDriveConsumer OneDriveCommercial
 
 echo "making 3 synthetic 60 s tracks (about 10 s each)"
 "$py" -I - "$work/audio" <<'EOF'

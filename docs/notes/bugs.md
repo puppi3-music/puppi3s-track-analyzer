@@ -911,3 +911,12 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `a_walked_file_takes_the_dj_apps_spelling`, `rows_move_to_their_files_spelling` (made-up drives: the rules run
   on any system). **Not run on a real mapped drive**: the library crate was compiled for Windows (`cargo check
   --target x86_64-pc-windows-gnu`), the scan's own wiring (`Twins::add`, Windows only) is read, not run.
+- **The tests wrote into a real Traktor collection (Windows, reported 2026-12-24, fixed the same day; test only)**: the
+  harness gave the app a made-up home with HOME, USERPROFILE and APPDATA, but `find::documents_dirs` also asks Windows
+  for the Documents folder and reads `%OneDrive*%`, which know nothing of those. With Traktor's folder there (Documents
+  in OneDrive, but any Documents folder other than the made-up one does it), 79 tests ran on the user's own
+  collection.nml: an empty "From Rekordbox (Track Analyzer)" folder and backups were left in it. CI has no Traktor, so it
+  never showed. `DJTA_DOCUMENTS` is now the only Documents folder when it's set; **whatever runs the app in a made-up
+  home sets it** (tests/common, goldens_cli.rs, ux.py, tf-check.sh, the gates). A version from before it doesn't know
+  it: the gates also drop OneDrive's variables, but Windows' own answer still reaches 1.x and 2.0.0-2.0.4 there, so
+  don't run them on a Windows computer with Traktor. Test: collection_write.rs `a_test_never_finds_your_own_traktor`.
