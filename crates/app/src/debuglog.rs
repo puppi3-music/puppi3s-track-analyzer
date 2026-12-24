@@ -7,7 +7,7 @@
 //! the page was waiting for.
 //!
 //! On: `TRACK_ANALYZER_DEBUG=1`, or `"debug_log": true` in settings.json (the Setup tab's switch; by hand when the
-//! page won't load). Only the `web` command's own process writes these lines: a job's or a worker's output is the
+//! page won't load), or `web --debug`. Only the `web` command's own process writes these lines: a job's or a worker's output is the
 //! page's job panel, and a command in a terminal prints what it always printed.
 
 use std::cell::RefCell;
@@ -30,6 +30,8 @@ fn slow_after() -> Duration {
     *AFTER.get_or_init(|| std::env::var("TRACK_ANALYZER_SLOW_MS").ok().and_then(|v| v.trim().parse().ok()).map_or(SLOW, Duration::from_millis))
 }
 
+/// `web --debug` was given (`flag`).
+static FLAG: AtomicBool = AtomicBool::new(false);
 static SERVER: AtomicBool = AtomicBool::new(false);
 /// 0: not read yet, 1: off, 2: on.
 static STATE: AtomicU8 = AtomicU8::new(0);
@@ -46,13 +48,24 @@ pub fn start_server() {
     SERVER.store(true, Ordering::Relaxed);
 }
 
+/// This process is the web server (not one of its jobs, nor a command in a terminal).
+pub fn serving() -> bool {
+    server()
+}
+
 fn server() -> bool {
     SERVER.load(Ordering::Relaxed)
 }
 
-/// `TRACK_ANALYZER_DEBUG` says yes: anything but nothing, 0, false, no or off.
+/// `web --debug`: on for this run, whatever settings.json says.
+pub fn flag() {
+    FLAG.store(true, Ordering::Relaxed);
+}
+
+/// Kept on by how this run was started: `--debug`, or `TRACK_ANALYZER_DEBUG` with anything but nothing, 0, false, no
+/// or off.
 pub fn env_on() -> bool {
-    env_says(std::env::var(ENV).ok().as_deref())
+    FLAG.load(Ordering::Relaxed) || env_says(std::env::var(ENV).ok().as_deref())
 }
 
 fn env_says(v: Option<&str>) -> bool {
@@ -80,7 +93,7 @@ pub fn on() -> bool {
     }
 }
 
-/// The Setup tab's switch, just saved. The environment variable keeps it on.
+/// The Setup tab's switch, just saved. The environment variable and `--debug` keep it on.
 pub fn set(v: bool) {
     STATE.store(if v || env_on() { 2 } else { 1 }, Ordering::Relaxed);
 }
@@ -98,6 +111,13 @@ fn stamp() -> String {
 
 fn line(kind: &str, m: &str) {
     eprintln!("{}  {kind}: {m}", stamp());
+}
+
+/// A line with its date and time whatever the switch says: what this run works with, and what it's doing now.
+pub fn say(m: &str) {
+    if server() {
+        eprintln!("{}  {m}", stamp());
+    }
 }
 
 /// A line whatever the switch says: something took `SLOW` or longer.

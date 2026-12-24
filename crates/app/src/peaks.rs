@@ -144,8 +144,9 @@ pub(super) fn run(ns: &Namespace, dirs: &[String]) -> R {
     }
     let dry = truthy(ns, "dry_run");
     let (mut done, mut missing, mut bad, mut folder) = (0, vec![], vec![], None);
+    let start = std::time::Instant::now();
     for (i, (m, copies)) in todo.iter().enumerate() {
-        eprintln!("[{}/{}] {}", i + 1, todo.len(), webread::path_name(&m.recording));
+        host::item(i, todo.len(), start, webread::path_name(&m.recording));
         let mut any = false;
         for f in copies {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

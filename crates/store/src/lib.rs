@@ -111,10 +111,22 @@ fn st_mtime(meta: &std::fs::Metadata) -> f64 {
     }
 }
 
+type Known = fn(&str) -> Option<Option<std::fs::Metadata>>;
+static KNOWN_FILES: std::sync::OnceLock<Known> = std::sync::OnceLock::new();
+
+/// Files somebody has just asked the disk about (`library::ondisk`'s look, this thread's): None = not asked, Some(None)
+/// = not there. A cache key takes its size and date from it instead of asking again.
+pub fn known_files(f: Known) {
+    let _ = KNOWN_FILES.set(f);
+}
+
 /// The cache key of a file: sha1 of `"{version}|{path}|{size}|{int(st_mtime)}"` (`analysis._cache_key`). `path` is
 /// the text Python's `str(Path)` gives.
 pub fn cache_key(path: &str, version: &str) -> io::Result<String> {
-    let meta = std::fs::metadata(path)?;
+    let meta = match KNOWN_FILES.get().and_then(|known| known(path)) {
+        Some(m) => m.ok_or(io::ErrorKind::NotFound)?,
+        None => std::fs::metadata(path)?,
+    };
     Ok(cache_key_at(path, version, meta.len() as i64, st_mtime(&meta).trunc() as i64))
 }
 

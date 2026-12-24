@@ -147,6 +147,11 @@ pub(super) fn scan_all(ns: &Namespace) -> Result<Json, Error> {
     Ok(Json::Object(vec![("views".into(), Json::List(out))]))
 }
 
+/// One counted look at these tracks' files, for the loop after it: their sizes and dates, many at a time.
+fn look<T>(src: &[(String, T)]) -> library::ondisk::Look {
+    library::ondisk::look_counted(&src.iter().map(|(p, _)| vec![p.clone()]).collect::<Vec<_>>(), "checking which files are new or changed")
+}
+
 /// `tempo scan`: tempo.scan(bpm, workers, rescan, nml) and its answer.
 pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
     say();
@@ -211,8 +216,9 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
         HashMap::new()
     } else {
         let (mut same, mut changed) = (vec![], vec![]);
+        let _seen = look(&src);
         for (p, _) in &src {
-            if let (Some(k), Ok((size, mtime))) = (known.get(p), library::collection::stat(p)) {
+            if let (Some(k), Some((size, mtime))) = (known.get(p), library::collection::stat_looked(p)) {
                 let l = if (k.size, k.mtime) == (Some(size as f64), Some(mtime as f64)) { &mut same } else { &mut changed };
                 l.push(p.clone());
             }
@@ -221,8 +227,9 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
         library::scanloop::same_sounds(&mut con, &mut Files, &same, &changed, &normal)?
     };
     let (mut todo, mut retempo, mut replaced, mut recovered, mut stale) = (vec![], vec![], vec![], 0, 0);
+    let seen = look(&src);
     for (p, b) in &src {
-        let Ok((size_i, mtime_i)) = library::collection::stat(p) else { continue };
+        let Some((size_i, mtime_i)) = library::collection::stat_looked(p) else { continue };
         let what = plan(known.get(p), (size_i as f64, mtime_i as f64), *b as f64, rescan, sounds.get(p).copied(), || cache.whole(p))?;
         match what {
             Plan::Keep => continue,
@@ -239,6 +246,7 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
         }
         todo.push(p.clone());
     }
+    drop(seen);
     con.commit().map_err(sql)?;
     if recovered > 0 {
         host::log(&format!("{recovered} files changed on disk (tags or sync) but have the same audio; kept their analysis"));

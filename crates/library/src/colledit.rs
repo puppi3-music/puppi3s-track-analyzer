@@ -786,7 +786,9 @@ pub fn tag_from_db(sql: &mut dyn Sql, cx: &mut Ctx<'_>, o: &TagOpts<'_>) -> Resu
         let n = rows.iter().filter(|r| matches!(r.get("path"), Value::Text(p) if o.genre_held.contains(&p))).count();
         st.0.push(("genre_held".into(), n as i64));
     }
-    for mut r in rows {
+    let mut count = crate::counter::Counter::new(rows.len(), if o.dry_run { "reading your files' tags" } else { "writing your files' tags" });
+    for (i, mut r) in rows.into_iter().enumerate() {
+        count.at(i);
         let Value::Text(p) = r.get("path") else { unreachable!() };
         if !pathpy::exists(&p)? {
             st.add("missing");
@@ -880,7 +882,9 @@ pub fn untag(sql: &mut dyn Sql, cx: &mut Ctx<'_>, roots: Option<&[String]>, dry_
         }
     }
     let (mut done, mut missing, mut errors, mut examples, mut tracks) = (0, 0, 0, Vec::new(), Vec::new());
-    for r in rows {
+    let mut count = crate::counter::Counter::new(rows.len(), if dry_run { "reading your files' tags" } else { "putting the original tags back" });
+    for (i, r) in rows.into_iter().enumerate() {
+        count.at(i);
         let Value::Text(p) = r.get("path") else { unreachable!() };
         if !pathpy::exists(&p)? {
             missing += 1;

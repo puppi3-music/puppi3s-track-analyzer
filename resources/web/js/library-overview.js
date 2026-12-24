@@ -106,12 +106,12 @@ async function getTracks(lib = S.lib, fresh = false) {
     S.fixesPending = !!d.corrections_pending;
     navCounts();
     clearTimeout((S.fixTimer ||= {})[lib]);  // one at a time: a fresh read starts it over
-    if (d.corrections_pending) S.fixTimer[lib] = setTimeout(async () => {  // corrections are still being counted: fetch again
-      delete S.tracks[lib];
-      try { await getTracks(lib); } catch (e) { return; }
+    S.fixWait = d.corrections_pending ? Math.min((S.fixWait || 2700) * 1.5, 30000) : 0;
+    if (d.corrections_pending) S.fixTimer[lib] = setTimeout(async () => {  // corrections are still being counted: fetch again, less often the longer it takes
+      try { await getTracks(lib, true); } catch (e) { return; }  // the list there is stays meanwhile: a tab opens with it
       if (S.lib !== lib) return;
       if (S.page === "tracks") S.refreshTracks?.(); else if (S.page === "hype") S.redrawHype?.();  // the new counts into the list as it is now
-    }, 4000);
+    }, S.fixWait);
   }
   return S.tracks[lib];
 }

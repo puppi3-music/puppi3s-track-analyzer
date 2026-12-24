@@ -81,6 +81,12 @@ struct Job {
     steps: Vec<String>,
     /// the counter's last word: done, total, the seconds left then, and when that was
     counted: Option<(i64, i64, f64, f64)>,
+    /// done and total by the counter's last word, its time known or not (the log's lines)
+    at: Option<(i64, i64)>,
+    /// the seconds this job took last time (`JOB_SECONDS`): the estimate of one without a counter
+    before: Option<f64>,
+    /// when the log last said how far it is
+    logged: f64,
     /// when it started, as the backups' names say it (webhistory)
     from: String,
     /// set when it ends (a key added then, so last in the job's fields)
@@ -103,7 +109,7 @@ impl Job {
         let c = self.counted;
         let eta = c.filter(|_| self.running).map(|(.., left, then)| Json::Int((left - (at - then)).max(0.0).round() as i64));
         vec![("done".into(), c.map_or(Json::Null, |c| Json::Int(c.0))), ("total".into(), c.map_or(Json::Null, |c| Json::Int(c.1))),
-             ("eta_s".into(), eta.unwrap_or(Json::Null))]
+             ("eta_s".into(), eta.unwrap_or(Json::Null)), ("before_s".into(), self.before.map_or(Json::Null, |b| Json::Int(b.round() as i64)))]
     }
 
     /// The job's fields in jobs.py's order, without its lines; `ended` as given (state() puts the ended jobs there).
@@ -433,7 +439,7 @@ fn launch(r: &mut Runner, action: &str, label: String, args: Vec<String>, dry_ru
         steps: if action == "analyze_mix" {
             MIX_STEPS.iter().filter(|x| args.iter().any(|a| a == "--tracklist") || !x.contains("tracklist")).map(|x| x.to_string()).collect()
         } else { vec![] },
-        counted: None, from: super::webhistory::stamp(), traktor_running: None,
+        counted: None, at: None, before: seconds_before(action, dry_run), logged: 0.0, from: super::webhistory::stamp(), traktor_running: None,
     }));
     let exited = Arc::new(AtomicBool::new(false));
     r.job = Some(job.clone());
@@ -454,7 +460,7 @@ fn launch(r: &mut Runner, action: &str, label: String, args: Vec<String>, dry_ru
     });
     let cmd_line = lock(&job).command.clone();
     std::thread::spawn(move || wait(job, child, out, done_rx, exited));
-    host::log(&format!("Job started: {cmd_line}"));
+    crate::debuglog::say(&format!("Job started: {cmd_line}"));
     Ok(())
 }
 
@@ -511,9 +517,11 @@ fn take_line(j: &mut Job, line: String, cr: bool, after_cr: bool) {
         let w: Vec<&str> = line[i + host::PROGRESS_MARK.len()..].split_whitespace().collect();
         if let [done, total, left] = w[..]
             && let (Ok(done), Ok(total), Ok(left)) = (done.parse(), total.parse(), left.parse::<f64>())
-            && left.is_finite()
+            && !left.is_nan()
         {
-            j.counted = Some((done, total, left, now()));
+            // no time yet: a new loop, so the numbers of the one before don't count any more
+            j.counted = left.is_finite().then(|| (done, total, left, now()));
+            j.at = Some((done, total));
         }
         if i > 0 {
             j.add(line[..i].to_string()); // a meter that ended without a newline
@@ -605,17 +613,23 @@ fn wait(job: Arc<Mutex<Job>>, mut child: std::process::Child, out: Arc<Mutex<Str
         }
         j.returncode = Some(rc);
         j.ended = Some(now());
+        if !j.dry_run {
+            library::ondisk::forget(); // it may have written into the files
+        }
         j.running = false;
         j.live = None;
         j.traktor_running = Some(app_running().ok().flatten() == Some(true));
         let err = if rc == 0 { "ok".to_string() } else { wr::py_str(&j.error) };
-        host::log(&format!("Job ended ({err}): {}", j.command));
-        crate::debuglog::debug(|| format!("job {} ended after {}", j.action, crate::debuglog::secs(std::time::Duration::from_secs_f64((j.ended.unwrap() - j.started).max(0.0)))));
+        crate::debuglog::say(&format!("Job ended ({err}) after {}: {}",
+            crate::debuglog::secs(std::time::Duration::from_secs_f64((j.ended.unwrap() - j.started).max(0.0))), j.command));
         let mut row: Vec<(String, Json)> = j.fields(Json::Null).into_iter()
             .filter(|(k, _)| ["id", "action", "label", "command", "dry_run", "writes", "undo", "returncode", "error", "traktor_running"].contains(&k.as_str()))
             .collect();
         row.push(("running".into(), Json::Bool(false)));
         row.push(("elapsed".into(), Json::Float(j.ended.unwrap() - j.started)));
+        if rc == 0 && !j.stopping && j.at.is_none() { // one with a counter has its own time left
+            note_seconds(&j.action, j.dry_run, j.ended.unwrap() - j.started);
+        }
         if !j.dry_run {
             let n = j.lines.iter().rev().find_map(|l| SCANNED.captures(l)?[1].parse().ok());
             note_step(&j.action, rc == 0, n, j.ended.unwrap() - j.started);
@@ -881,7 +895,7 @@ pub fn set_mode(_: &Ctx, b: &Body) -> J {
     Ok(obj(vec![("mode", s(m))]))
 }
 
-/// /api/setup's `debug_log`: whether the debug log is on (`debuglog`), whether the environment variable keeps it on
+/// /api/setup's `debug_log`: whether the debug log is on (`debuglog`), whether the environment variable or `web --debug` keeps it on
 /// (the switch can't turn that off), and the file the launcher saves this run's lines in (null: started in a terminal).
 pub(crate) fn debug_log_status() -> Json {
     obj(vec![("on", Json::Bool(crate::debuglog::on())), ("env", Json::Bool(crate::debuglog::env_on())),
@@ -901,9 +915,6 @@ pub fn set_debug_log(_: &Ctx, b: &Body) -> J {
     let Some(Json::Bool(on)) = get(b, "on") else { return value_err("on: true or false.".to_string()) };
     save_setting(crate::debuglog::SETTING, on.then_some(Json::Bool(true)))?;
     crate::debuglog::set(*on);
-    if crate::debuglog::on() {
-        std::thread::spawn(super::webread::debug_facts);
-    }
     Ok(debug_log_status())
 }
 
@@ -926,6 +937,58 @@ pub fn set_next_step(_: &Ctx, b: &Body) -> J {
     let Some(Json::Bool(h)) = get(b, "hidden") else { return value_err("hidden: true or false.") };
     save_setting("next_step_hidden", h.then_some(Json::Bool(true)))?;
     Ok(obj(vec![("hidden", Json::Bool(*h))]))
+}
+
+/// settings.json's key: {action: seconds} of each job's last run that ended well ("sync preview": a preview's).
+const JOB_SECONDS: &str = "job_seconds";
+
+fn seconds_key(action: &str, dry: bool) -> String {
+    if dry { format!("{action} preview") } else { action.to_string() }
+}
+
+/// How long this job took the last time.
+fn seconds_before(action: &str, dry: bool) -> Option<f64> {
+    let Ok(Some(all)) = setting(JOB_SECONDS) else { return None };
+    match super::jkey(&all, &seconds_key(action, dry)) {
+        Some(Json::Float(x)) if x.is_finite() && *x >= 1.0 => Some(*x),
+        Some(Json::Int(x)) if *x >= 1 => Some(*x as f64),
+        _ => None,
+    }
+}
+
+/// Kept from one second up: a shorter job needs no estimate.
+fn note_seconds(action: &str, dry: bool, seconds: f64) {
+    if seconds < 1.0 {
+        return;
+    }
+    let mut all = match setting(JOB_SECONDS) { Ok(Some(Json::Object(v))) => v, _ => vec![] };
+    let k = seconds_key(action, dry);
+    all.retain(|e| e.0 != k);
+    all.push((k, Json::Float((seconds * 10.0).round() / 10.0)));
+    if let Err(e) = save_setting(JOB_SECONDS, Some(Json::Object(all))) {
+        host::log(&format!("Couldn't save how long the job took in settings.json: {}", message(&e)));
+    }
+}
+
+/// The log's line of how far the running job is, after 10 seconds, then every minute (the server's own thread asks
+/// every few seconds): its count and the time left; without a counter, how long it has run and took the last time. No
+/// track's name.
+pub(crate) fn note_job() {
+    let Some(job) = run().job.clone() else { return };
+    let mut j = lock(&job);
+    let t = now();
+    let since = if j.logged > 0.0 { t - j.logged } else { t - j.started + 50.0 };
+    if !j.running || since < 60.0 {
+        return;
+    }
+    j.logged = t;
+    let d = |s: f64| crate::debuglog::secs(std::time::Duration::from_secs_f64(s.max(0.0).round()));
+    let far = match (j.counted, j.at) {
+        (Some((done, total, left, then)), _) => format!("{done} of {total}, about {} left", analysis::fmt_time((left - (t - then)).max(0.0))),
+        (None, Some((done, total))) => format!("{done} of {total}, {} so far", d(t - j.started)),
+        _ => format!("{} so far{}", d(t - j.started), j.before.map_or(String::new(), |b| format!(" (last time it took {})", d(b)))),
+    };
+    crate::debuglog::say(&format!("Job {}: {far}", j.action));
 }
 
 /// What the strip remembers of a job that ended. `n`: the tracks a scan went through. Under 10 of them says little, and
@@ -1743,7 +1806,7 @@ mod tests {
         Job { id: 1, action: "scan".into(), label: "x".into(), command: "c".into(), dry_run: false, writes: false, undo: None,
               started: 0.0, ended: None, running: true, returncode: None, lines: VecDeque::new(), dropped: 0, progress: Json::Null,
               live: None, result: Json::Null, error: Json::Null, stopping: false, stage: None,
-              steps: MIX_STEPS.iter().map(|x| x.to_string()).collect(), counted: None, from: String::new(), traktor_running: None }
+              steps: MIX_STEPS.iter().map(|x| x.to_string()).collect(), counted: None, at: None, before: None, logged: 0.0, from: String::new(), traktor_running: None }
     }
 
     fn read(chunks: &[&[u8]]) -> Job {
@@ -1774,7 +1837,7 @@ mod tests {
     #[test]
     fn the_counters_marks_are_numbers() {
         let mut j = read(&[b"\x1eTRACK-ANALYZER-PROGRESS 3 17 120.0\n[3/17  ~2m left] a\n\x1eTRACK-ANALYZER-PROGRESS 4 x inf\n",
-                           b"half\x1eTRACK-ANALYZER-PROGRESS 5 17 inf\n"]);
+                           b"half\x1eTRACK-ANALYZER-PROGRESS 5 17 nan\n"]);
         assert_eq!(j.lines, ["[3/17  ~2m left] a", "half"]);
         let (done, total, left, then) = j.counted.unwrap();
         assert_eq!((done, total, left), (3, 17, 120.0));
@@ -1782,6 +1845,10 @@ mod tests {
         assert_eq!([eta(&j, then + 30.0), eta(&j, then + 500.0)], [Json::Int(90), Json::Int(0)]);
         j.running = false;
         assert_eq!(eta(&j, then), Json::Null);
+        // another loop starts, its time not known yet: the numbers of the one before are gone
+        j.running = true;
+        take_line(&mut j, format!("{}0 9 inf", host::PROGRESS_MARK), false, false);
+        assert_eq!((j.counted, j.at), (None, Some((0, 9))));
     }
 
     fn read_as(chunks: &[&[u8]], windows: bool) -> Job {

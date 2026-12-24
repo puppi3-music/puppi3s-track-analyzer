@@ -383,6 +383,7 @@ window.REF_INDEX = [
 {"k": "cmd", "t": "help", "a": "The app itself", "d": "Lists the commands.", "u": "app.html#help"},
 {"k": "opt", "t": "--all", "a": "The app itself", "d": "With help · default off", "u": "app.html?opt=--all#all-options"},
 {"k": "opt", "t": "--check", "a": "The app itself", "d": "With update · default off", "u": "app.html?opt=--check#all-options"},
+{"k": "opt", "t": "--debug", "a": "The app itself", "d": "With web · default off", "u": "app.html?opt=--debug#all-options"},
 {"k": "opt", "t": "--dry-run", "a": "The app itself", "d": "With update · default off", "u": "app.html?opt=--dry-run#all-options"},
 {"k": "opt", "t": "--export FILE.html", "a": "The app itself", "d": "With web · default off", "u": "app.html?opt=--export#all-options"},
 {"k": "opt", "t": "--host HOST", "a": "The app itself", "d": "With web · default 127.0.0.1", "u": "app.html?opt=--host#all-options"},

@@ -1409,7 +1409,10 @@ pub(super) fn sync_lib(dry: bool, o: &SyncOpts) -> Result<Stats, Error> {
                 }
             }
         };
-        for (p, row) in &rows {
+        let mut count = library::counter::Counter::new(rows.len(), if o.update_genres && !from_analysis { "reading the genres in your files" }
+                                                       else { "going through the collection" });
+        for (i, (p, row)) in rows.iter().enumerate() {
+            count.at(i);
             if !scanned.contains(p) {
                 continue;
             }
@@ -1446,7 +1449,7 @@ pub(super) fn sync_lib(dry: bool, o: &SyncOpts) -> Result<Stats, Error> {
                     }
                 }
             } else if o.make_smartlists {
-                let g = if from_analysis || Path::new(p).exists() { genre_of(p) } else { None };
+                let g = if from_analysis || library::ondisk::exists(p) { genre_of(p) } else { None };
                 if let Some(g) = g.or_else(|| cur_g.filter(|_| library::write::keeps_genre(from_analysis, p))) {
                     see(&mut seen, &g);
                 }
@@ -1567,7 +1570,7 @@ fn read_tracks(db: Option<&str>) -> Result<Read, Error> {
             _ => return bad_value(),
         };
         let ext = library::py::splitext_ext(&p).to_lowercase();
-        if !p.is_empty() && Path::new(&p).is_file() && AUDIO_EXTS.contains(&ext.as_str()) {
+        if !p.is_empty() && library::ondisk::is_file(&p) && AUDIO_EXTS.contains(&ext.as_str()) {
             match live.iter_mut().find(|x| x.0 == id) {
                 Some(x) => x.1 = p,
                 None => live.push((id.clone(), p)),

@@ -230,12 +230,17 @@ fn measure(jobs: &[(String, f64, f64)], workers: Option<i64>) -> Result<Vec<(Str
 /// `measure`, None when Ctrl-C stopped it (the scan's beat-grid check ends quietly then).
 pub(super) fn measure_until(jobs: &[(String, f64, f64)], workers: Option<i64>) -> Result<Option<Vec<(String, Json)>>, Error> {
     let mut todo: Vec<Json> = vec![];
+    grids::warm_offsets(&jobs.iter().map(|j| j.0.as_str()).collect::<Vec<_>>());
+    // sizes and dates too (`bars_get`): for this loop only, before anything is measured
+    let seen = library::ondisk::look_counted(&jobs.iter().map(|j| vec![crate::py_path(&j.0)]).collect::<Vec<_>>(),
+                                             "checking which tracks are measured already");
     for (p, bpm, g) in jobs {
         let pp = crate::py_path(p);
-        if Path::new(&pp).exists() && (bars_get(&pp, *bpm, *g).map_err(py)?.is_none() || wave_get(&pp).map_err(py)?.is_none()) {
+        if library::ondisk::exists(&pp) && (bars_get(&pp, *bpm, *g).map_err(py)?.is_none() || wave_get(&pp).map_err(py)?.is_none()) {
             todo.push(Json::List(vec![Json::Str(p.clone()), Json::Float(*bpm), Json::Float(*g)]));
         }
     }
+    drop(seen);
     if todo.is_empty() {
         return Ok(Some(vec![("measured".into(), Json::Int(0))]));
     }
@@ -377,6 +382,12 @@ pub(super) struct Active {
     mix: Option<Ready>,
     w: f64,
     mode: String,
+}
+
+/// The tracks whose bars are in the cache (`bars_get` finds nothing for any other), as `py_path` writes them.
+pub(super) fn heard() -> Result<std::collections::HashSet<String>, PyErr> {
+    let rows = grids::with_bars_db(|c| c.query("SELECT DISTINCT path FROM bars", &[]))?;
+    Ok(rows.into_iter().filter_map(|r| if let Some(Value::Text(p)) = r.first() { Some(crate::py_path(p)) } else { None }).collect())
 }
 
 /// cues.active(); None: no model yet.

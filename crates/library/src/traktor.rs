@@ -885,20 +885,24 @@ pub fn track_meta(path: &Path) -> Result<Vec<(String, Meta)>> {
     Ok(out)
 }
 
-/// `_collection_files(root)`: {VOLUME+DIR+FILE: (the file on disk, its INFO attributes)}, in dict order.
-fn collection_files(d: &Doc, exts: &[String]) -> Result<Vec<(String, (String, Attrs))>> {
+/// `_collection_files(root)`: {VOLUME+DIR+FILE: (the file on disk, its INFO attributes)}, in dict order. `only` these keys
+/// when given: no other track's file is asked about.
+fn collection_files(d: &Doc, exts: &[String], only: Option<&std::collections::HashSet<&str>>) -> Result<Vec<(String, (String, Attrs))>> {
     let mut out: Vec<(String, (String, Attrs))> = Vec::new();
     let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for e in d.iter(collection_el(d)?, "ENTRY") {
         let Some(loc) = d.find(e, "LOCATION") else { continue };
         let la = &d.els[loc].attrs;
-        let Some(found) = location_paths(la).into_iter().find(|c| Path::new(c).is_file()) else { continue };
+        let key = format!("{}{}{}", get(la, "VOLUME").unwrap_or(""), get(la, "DIR").unwrap_or(""), get(la, "FILE").unwrap_or(""));
+        if only.is_some_and(|o| !o.contains(key.as_str())) {
+            continue;
+        }
+        let Some(found) = location_paths(la).into_iter().find(|c| crate::ondisk::is_file(c)) else { continue };
         let ext = py::splitext_ext(&found).to_lowercase();
         if !exts.contains(&ext) || in_traktor_content(&found) {
             continue;
         }
         let info = d.find(e, "INFO").map(|x| d.els[x].attrs.clone()).unwrap_or_default();
-        let key = format!("{}{}{}", get(la, "VOLUME").unwrap_or(""), get(la, "DIR").unwrap_or(""), get(la, "FILE").unwrap_or(""));
         match index.get(&key) {
             Some(&k) => out[k].1 = (found, info),
             None => {
@@ -920,7 +924,7 @@ pub struct Playlist {
 pub fn playlists(path: &Path, exts: &[String]) -> Result<Vec<Playlist>> {
     let d = parse_file(path)?;
     let files: std::collections::HashMap<String, String> =
-        collection_files(&d, exts)?.into_iter().map(|(k, (f, _))| (k, f)).collect();
+        collection_files(&d, exts, None)?.into_iter().map(|(k, (f, _))| (k, f)).collect();
     let mut out = Vec::new();
     fn walk(d: &Doc, node: usize, path: &mut Vec<String>, files: &std::collections::HashMap<String, String>, out: &mut Vec<Playlist>) {
         let Some(subs) = d.find(node, "SUBNODES") else { return };
@@ -966,20 +970,22 @@ pub fn own_list_files(path: &Path, exts: &[String]) -> Result<Vec<String>> {
 /// `own_list_files` of these lists only (the copy between the apps: `_RECORDINGS` left out, `_LOOPS` samples).
 pub fn own_list_files_of(path: &Path, exts: &[String], lists: &[&str]) -> Result<Vec<String>> {
     let d = parse_file(path)?;
-    let files: std::collections::HashMap<String, String> =
-        collection_files(&d, exts)?.into_iter().map(|(k, (f, _))| (k, f)).collect();
-    let mut out: Vec<String> = Vec::new();
+    let mut keys: Vec<&str> = Vec::new();
     for top in d.findall(d.root, "PLAYLISTS") {
         for node in d.iter(top, "NODE") {
             let c = &d.els[node];
-            if c.get("TYPE") != Some("PLAYLIST") || !lists.contains(&c.get("NAME").unwrap_or("")) {
-                continue;
+            if c.get("TYPE") == Some("PLAYLIST") && lists.contains(&c.get("NAME").unwrap_or("")) {
+                keys.extend(d.iter(node, "PRIMARYKEY").into_iter().map(|pk| d.els[pk].get("KEY").unwrap_or("")));
             }
-            for pk in d.iter(node, "PRIMARYKEY") {
-                if let Some(f) = files.get(d.els[pk].get("KEY").unwrap_or("")).filter(|f| !out.contains(f)) {
-                    out.push(f.clone());
-                }
-            }
+        }
+    }
+    // only the listed files are looked at: on a network share every other track's cost a round trip for nothing
+    let files: std::collections::HashMap<String, String> =
+        collection_files(&d, exts, Some(&keys.iter().copied().collect()))?.into_iter().map(|(k, (f, _))| (k, f)).collect();
+    let mut out: Vec<String> = Vec::new();
+    for f in keys.iter().filter_map(|k| files.get(*k)) {
+        if !out.contains(f) {
+            out.push(f.clone());
         }
     }
     Ok(out)
@@ -990,7 +996,7 @@ pub fn genre_field(path: &Path, exts: &[String]) -> Result<(Vec<(String, Vec<Str
     let d = parse_file(path)?;
     let mut genres: Vec<(String, Vec<String>)> = Vec::new();
     let mut multi = 0;
-    for (_, (file, info)) in collection_files(&d, exts)? {
+    for (_, (file, info)) in collection_files(&d, exts, None)? {
         let g = py::strip(get(&info, "GENRE").unwrap_or("")).to_string();
         if g.is_empty() {
             continue;
@@ -1170,7 +1176,22 @@ mod tests {
         let exts: Vec<String> = [".wav", ".mp3"].iter().map(|s| s.to_string()).collect();
         let got = own_list_files(&nml, &exts).unwrap();
         let loops = own_list_files_of(&nml, &exts, &["_LOOPS"]).unwrap();
+        // under a look its answers are used, not the disk's: the Setup checks asked a network share about every track again
+        // here, one at a time (a report, 2026-12-24)
+        let seen = crate::ondisk::look(&[vec![format!("{ds}/loop.wav")], vec![format!("{ds}/gone.wav")]]);
+        std::fs::remove_file(d.join("loop.wav")).unwrap();
+        std::fs::write(d.join("gone.wav"), b"x").unwrap();
+        let looked = own_list_files(&nml, &exts).unwrap();
+        drop(seen);
+        let after = own_list_files(&nml, &exts).unwrap();
+        // and only the listed tracks' files are asked about
+        let doc = parse_file(&nml).unwrap();
+        let k = key("track.mp3");
+        let one = collection_files(&doc, &exts, Some(&[k.as_str()].into_iter().collect())).unwrap();
         let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(looked, got);
+        assert_eq!(after, vec![format!("{ds}/Recording_2026-12-13.wav"), format!("{ds}/gone.wav")]);
+        assert_eq!(one.iter().map(|x| &x.0).collect::<Vec<_>>(), vec![&k]);
         assert_eq!(got, vec![format!("{ds}/Recording_2026-12-13.wav"), format!("{ds}/loop.wav")]);
         assert_eq!(loops, vec![format!("{ds}/loop.wav")]);
     }

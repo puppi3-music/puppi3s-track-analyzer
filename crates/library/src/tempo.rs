@@ -697,7 +697,10 @@ fn put_back(field: &str, now: Option<&str>, yours: Option<&str>, view: Option<&s
 /// changed in Traktor to anything else stays (docs/notes/tempo-lexicon-mixes.md).
 pub fn restamp_pass(t: &str, view: &HashMap<String, Vec<Change>>) -> TkResult<RestampPass> {
     let (mut stamped, mut stamped_tracks, mut view_back, mut tags_changed) = (0, vec![], vec![], vec![]);
+    let (mut i, mut count) = (0, crate::counter::Counter::new(t.matches("<LOCATION ").count(), "comparing your files' dates with Traktor's"));
     let text = w::each_entry(t, |entry| {
+        count.at(i);
+        i += 1;
         let Some((key, paths)) = loc_key(entry) else { return Ok(entry.to_string()) };
         let old = tk::entry_stamp(entry);
         let (mut entry, how) = w::stamp_if_unchanged(entry, &paths)?;

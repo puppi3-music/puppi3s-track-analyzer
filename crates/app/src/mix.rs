@@ -95,6 +95,14 @@ fn today() -> (u32, u32, u32) {
     (y as u32, m as u32, d as u32)
 }
 
+/// "  ~1:20 left" after `done` of `total` since `t0`; blanks over it at the end (the meter's line is written over).
+fn time_left(done: usize, total: usize, t0: std::time::Instant) -> String {
+    match library::counter::left(done, total, t0.elapsed()) {
+        Some(l) if done < total => format!("  ~{} left   ", analysis::fmt_time(l)),
+        _ => " ".repeat(16),
+    }
+}
+
 fn say_progress(line: &str, end: &str) {
     let mut e = std::io::stderr();
     let _ = write!(e, "\r{line}{end}");
@@ -369,11 +377,12 @@ fn groove_measure(x: &[f32]) -> Result<Json, Error> {
     let starts = g::window_starts(x.len(), 30.0, 1);
     let batch = rayon::current_num_threads().max(1);
     let mut wins: Vec<features::groove::Window> = Vec::with_capacity(starts.len());
+    let t0 = std::time::Instant::now();
     for chunk in starts.chunks(batch) {
         let got: Vec<_> = chunk.par_iter().map(|&w0| features::groove::analyze_window(&x[w0..(w0 + n).min(x.len())], None)).collect();
         wins.extend(got);
         let (k, total) = (wins.len(), starts.len());
-        say_progress(&format!("  groove windows measured: {k}/{total}"), if k == total { "\n" } else { "" });
+        say_progress(&format!("  groove windows measured: {k}/{total}{}", time_left(k, total, t0)), if k == total { "\n" } else { "" });
     }
     let ws: Vec<Win> = wins.iter().zip(&starts).map(|(w, &w0)| Win {
         bpm: w.bpm, kick_contrast: w.kick_contrast, kick_level: w.kick_level, kick_ms: w.kick_ms, rumble: w.rumble,
@@ -486,6 +495,7 @@ fn measure(x: &[f32], jobs: &[(f64, f64, bool, bool)], workers: usize, meter: &d
     let parsed = jobs.iter().map(|&(a, b, bpm, cnn)| Ok((py_slice(x.len(), a, b)?, bpm, cnn))).collect::<Result<Vec<_>, Error>>()?;
     let net = if jobs.iter().any(|j| j.3) { Some(crate::media::keynet().map_err(|e| Error::Py(format!("ValueError: {e}")))?) } else { None };
     say_progress(&meter(0), "");
+    let t0 = std::time::Instant::now();
     let (tx, rx) = mpsc::channel::<()>();
     let total = parsed.len();
     let outs = std::thread::scope(|scope| {
@@ -506,7 +516,7 @@ fn measure(x: &[f32], jobs: &[(f64, f64, bool, bool)], workers: usize, meter: &d
         while done < total && rx.recv().is_ok() {
             done += 1;
             if done < total {
-                say_progress(&meter(done), "");
+                say_progress(&format!("{}{}", meter(done), time_left(done, total, t0)), "");
             }
         }
         work.join().expect("measure threads")

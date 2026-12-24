@@ -3,6 +3,18 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
+## Unreleased
+
+**Music on a network share: tabs that open.** With a collection on a network drive, 2.0.3 could take minutes to open the
+Setup tab, and every switch of tabs waited behind it. The analyzer now looks at your files once, many at a time, and
+keeps what it saw: on a slow disk of 7,179 tracks (a test) the Tracks tab opens in a few seconds the first time, and
+every tab at once after that. What it kept is checked again in the background, and after each job.
+
+**Every long job says how far it is.** A count and about how long is left, also while it looks for your files (a scan
+said nothing for minutes there), and "took … last time" for a job that can't be counted. The log has it too, once a
+minute, and at its start the version, your library and how many tracks are on each disk. `web --debug` turns the debug
+log on for one run.
+
 ## 2.0.3 (2026-12-23)
 
 **A puppy in your menu bar or by the clock** (the installed app; on Linux, where the desktop shows such icons: GNOME

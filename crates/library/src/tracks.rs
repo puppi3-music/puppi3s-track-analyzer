@@ -47,7 +47,7 @@ pub fn scan(t: &str) -> Result<Scan> {
         if cands.iter().any(|c| crate::traktor::in_traktor_content(c)) {
             continue;
         }
-        if let Some(found) = cands.iter().find(|c| std::path::Path::new(c.as_str()).is_file()) {
+        if let Some(found) = cands.iter().find(|c| crate::ondisk::is_file(c.as_str())) {
             s.present.push(nfc(found));
             let v = get(&loc, "VOLUME").unwrap_or("");
             let key = vol_key(v, found);

@@ -328,6 +328,25 @@ pub fn progress(done: usize, total: usize, left: f64) {
     }
 }
 
+/// A counter's line and its numbers (`library::counter`): "[1200/7179  ~2:10 left] what", without the time while it
+/// isn't known. Nothing from the web server's own process: a page's answer has its "Loading…" line.
+pub fn counted(done: usize, total: usize, left: Option<f64>, what: &str) {
+    if crate::debuglog::serving() {
+        return;
+    }
+    progress(done, total, left.unwrap_or(f64::INFINITY)); // inf: the numbers of the loop before don't count any more
+    let left = left.map_or(String::new(), |l| format!("  ~{} left", analysis::fmt_time(l)));
+    log(&format!("[{done}/{total}{left}] {what}"));
+}
+
+/// Item `i` (from 0) of `total` starts: "[3/12  ~4:10 left] name", the time from the ones before it since `start`.
+pub fn item(i: usize, total: usize, start: std::time::Instant, name: &str) {
+    let left = library::counter::left(i, total, start.elapsed());
+    progress(i, total, left.unwrap_or(f64::INFINITY));
+    let left = left.map_or(String::new(), |l| format!("  ~{} left", analysis::fmt_time(l)));
+    log(&format!("[{}/{total}{left}] {name}", i + 1));
+}
+
 /// This run is a job of the web page.
 pub fn job_mode() -> bool {
     std::env::var(JOB_ENV).as_deref() == Ok("1")

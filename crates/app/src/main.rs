@@ -299,6 +299,7 @@ fn main() -> ExitCode {
         return workers::serve(&kind);
     }
     host::job_signals();
+    library::counter::install(host::counted);
     // a zip's data/ (1.x's place) moves to the per-user folder once, before anything reads it (stage 15b); not for
     // -h, which the Windows launcher runs with its output hidden to see that the binary starts: the move's line
     // belongs in the window of the `web` start after it

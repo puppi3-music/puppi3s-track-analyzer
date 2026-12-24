@@ -52,6 +52,8 @@ pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> ExitCode {
     let say_note = || if let Some(n) = note {
         host::log(n);
     };
+    let _ = webread::JOB_NML.set(match get(ns, "nml") { Json::Str(n) if !n.is_empty() => Some(n.clone()), _ => None });
+    library::ondisk::present_when_slow(webread::job_tracks);
     let r = match cmd {
         "styles" => styles(),
         "stats" => stats(&say_note),
@@ -676,7 +678,9 @@ fn names_write(con: &mut Con, mut rec: Vec<(String, Vec<(String, Json)>)>, dry: 
     let nml = names_before_writing(false)?;
     let r = written_out(|| {
         let (mut done, mut errors) = (vec![], 0);
-        for (path, fields) in &todo {
+        let mut count = library::counter::Counter::new(todo.len(), "writing names into your files");
+        for (i, (path, fields)) in todo.iter().enumerate() {
+            count.at(i);
             let f: Vec<(&str, Option<&str>)> = fields.iter().map(|(k, v)| (k.as_str(), if let Json::Str(s) = v { Some(s.as_str()) } else { None })).collect();
             if !f.is_empty()
                 && let Err(e) = set_name_tags(con, path, &f)
@@ -1570,7 +1574,7 @@ fn keys(ns: &Namespace, note: &dyn Fn()) -> R {
 /// keys.backfill: the CNN key for scanned tracks without one (all of them with rescan).
 fn keys_backfill(con: &mut Con, rescan: bool, workers: Option<i64>) -> Result<Json, Error> {
     let rows = keyless(con, rescan)?;
-    let todo: Vec<String> = rows.iter().filter(|p| Path::new(p).exists()).cloned().collect();
+    let todo: Vec<String> = rows.iter().filter(|p| library::ondisk::exists(p)).cloned().collect();
     fill_keys(con, &todo, rows.len() - todo.len(), workers)
 }
 
@@ -1644,12 +1648,14 @@ fn cached_genres(rows: &[Vec<Value>]) -> Result<CachedGenres, Error> {
     let (mut effnet, mut maest): (Option<Vec<String>>, Option<Vec<String>>) = (None, None);
     let mut genres = std::collections::HashMap::new();
     let (mut paths, mut x): (Vec<String>, Vec<f64>) = (vec![], vec![]);
-    for r in rows {
+    let mut count = library::counter::Counter::new(rows.len(), "genres from the saved scores");
+    for (i, r) in rows.iter().enumerate() {
+        count.at(i);
         let Value::Text(p) = &r[0] else { return bad_value() };
         if genres.contains_key(p) {
             continue; // the same row twice: Python reads the cache again and gets the same
         }
-        if !Path::new(p).exists() {
+        if !library::ondisk::exists(p) {
             genres.insert(p.clone(), None);
             continue;
         }
@@ -4388,8 +4394,10 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
     };
     if !update_genres && make_smartlists {
         let there = library::write::genres_in(&text, &scanned)?;
-        for p in &scanned {
-            let g = if from_analysis { analysed.get(p).cloned() } else if Path::new(p).exists() { library::write::file_genre(p) } else { None };
+        let mut count = library::counter::Counter::new(scanned.len(), "reading the genres in your files");
+        for (i, p) in scanned.iter().enumerate() {
+            count.at(i);
+            let g = if from_analysis { analysed.get(p).cloned() } else if library::ondisk::exists(p) { library::write::file_genre(p) } else { None };
             let g = g.filter(|g| !g.is_empty())
                 .or_else(|| there.get(p).filter(|_| library::write::keeps_genre(from_analysis, p)).cloned());
             if let Some(g) = g {
@@ -4668,7 +4676,7 @@ fn known_tracks(con: &mut Con) -> Result<Vec<Known>, Error> {
         let Value::Text(p) = &r[0] else { return bad_value() };
         let size = match &r[1] { Value::Int(i) => Some(*i), Value::Null => None, _ => return bad_value() };
         let (artist, title) = (t(&r[2])?, t(&r[3])?);
-        if Path::new(p).is_file() {
+        if library::ondisk::is_file(p) {
             out.push(Known { path: library::text::nfc(p), title, artist, size });
         }
     }
@@ -5515,7 +5523,7 @@ fn rb_from(path: PathBuf, rows: library::rekordbox::Rows) -> Result<RbSource, Er
         // as Traktor and the scan name the file: Rekordbox writes "C:/Music/a.mp3" on Windows, they "C:\Music\a.mp3"
         let p = rbsync::norm(&rb_text(rb_val(t, "path"))?);
         let ext = library::py::splitext_ext(&p).to_lowercase();
-        if !p.is_empty() && Path::new(&p).is_file() && AUDIO_EXTS.contains(&ext.as_str()) {
+        if !p.is_empty() && library::ondisk::is_file(&p) && AUDIO_EXTS.contains(&ext.as_str()) {
             match live.iter_mut().find(|x| x.0 == id) {
                 Some(x) => (x.1, x.2) = (p, i),
                 None => live.push((id, p, i)),
@@ -5569,7 +5577,7 @@ fn tk_values(nml: Option<&str>) -> Result<Values, Error> {
     let (mut out, mut at) = (vec![], HashMap::new());
     for e in doc.iter(c, "ENTRY") {
         let Some(loc) = doc.find(e, "LOCATION") else { continue };
-        let Some(raw) = library::traktor::location_paths(&doc.els[loc].attrs).into_iter().find(|p| Path::new(p).is_file()) else { continue };
+        let Some(raw) = library::traktor::location_paths(&doc.els[loc].attrs).into_iter().find(|p| library::ondisk::is_file(p)) else { continue };
         let info = doc.find(e, "INFO").map(|i| &doc.els[i]);
         let genre = info.and_then(|i| i.get("GENRE")).map(|g| library::py::strip(g).to_string()).filter(|g| !g.is_empty());
         let c = info.and_then(|i| i.get("COLOR")).unwrap_or("");

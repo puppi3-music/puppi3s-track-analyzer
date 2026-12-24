@@ -6,6 +6,7 @@
 //! KeyboardInterrupt stops the loop as Python's `except KeyboardInterrupt` does). `Error::Unsupported` is returned
 //! only before anything is written: Python's code runs then.
 
+use crate::counter::Counter;
 use crate::colledit::{self, py_eq, truthy, Ctx, Row};
 use crate::collection::{self as c, under};
 use crate::cues::fixed;
@@ -262,14 +263,11 @@ pub fn save_prints<H: Sounds + ?Sized>(sql: &mut dyn Sql, h: &mut H, files: &[St
 /// Runs `each` over the files some at a time, saying how far it is every few seconds.
 fn in_parts<H: Sounds + ?Sized>(h: &mut H, files: &[String], what: &str,
                                 each: &mut dyn FnMut(&mut H, &[String]) -> Result<()>) -> Result<()> {
-    let (mut done, mut said) = (0, now());
-    for part in files.chunks(32) {
+    let (mut done, mut count) = (0, Counter::new(files.len(), what));
+    for part in files.chunks(8) {
         each(h, part)?;
         done += part.len();
-        if now() - said > 3.0 && done < files.len() {
-            said = now();
-            h.log(&format!("  {what}: {done} of {}", files.len()))?;
-        }
+        count.at(done);
     }
     Ok(())
 }
@@ -312,14 +310,14 @@ pub fn same_sounds<H: Sounds + ?Sized>(sql: &mut dyn Sql, h: &mut H, unchanged: 
     let without: Vec<String> = unchanged.iter().filter(|f| !saved.contains_key(*f)).cloned().collect();
     if !without.is_empty() {
         h.log(&format!("Saving audio fingerprints for {}, so a replaced file is told from one with new tags", files_n(without.len())))?;
-        in_parts(h, &without, "fingerprints", &mut |h, part| save_prints(sql, h, part))?;
+        in_parts(h, &without, "saving audio fingerprints", &mut |h, part| save_prints(sql, h, part))?;
     }
     let mut out = HashMap::new();
     if changed.is_empty() {
         return Ok(out);
     }
     h.log(&format!("Checking {} with a new date or size for a change in sound", files_n(changed.len())))?;
-    in_parts(h, changed, "checked", &mut |h, part| {
+    in_parts(h, changed, "checking for a change in sound", &mut |h, part| {
         for (f, got) in part.iter().zip(prints_now(h, part)?) {
             let (Some((print, size, _)), Some((was, at))) = (got, rows.get(f)) else { continue };
             let same = match saved.get(f) {
@@ -354,17 +352,17 @@ fn keep_same_sound(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o
         .cloned().collect();
     if !without.is_empty() {
         h.log(&format!("Saving audio fingerprints for {}, so a new date or new tags won't mean analysing again", files_n(without.len())))?;
-        in_parts(h, &without, "fingerprints", &mut |h, part| save_prints(sql, h, part))?;
+        in_parts(h, &without, "saving audio fingerprints", &mut |h, part| save_prints(sql, h, part))?;
     }
     let sized = |f: &String, size: i64| known.get(f).is_some_and(|k| same_by_size(f, &k.0, size));
-    let check: Vec<String> = todo.iter().filter(|f| print_of(f).is_some() || c::stat(f).is_ok_and(|s| sized(f, s.0)))
+    let check: Vec<String> = todo.iter().filter(|f| known.contains_key(*f) && (print_of(f).is_some() || c::stat(f).is_ok_and(|s| sized(f, s.0))))
         .cloned().collect();
     if check.is_empty() {
         return Ok(());
     }
     h.log(&format!("Checking {} with a new date or size for a change in sound", files_n(check.len())))?;
     let (mut same, mut other): (HashSet<String>, Vec<String>) = (HashSet::new(), vec![]);
-    in_parts(h, &check, "checked", &mut |h, part| {
+    in_parts(h, &check, "checking for a change in sound", &mut |h, part| {
         for (f, got) in part.iter().zip(prints_now(h, part)?) {
             let Some((print, size, mtime)) = got else { continue };
             let Some((Value::Int(old_size), Value::Int(old_mtime), at)) = known.get(f) else { continue };
@@ -556,6 +554,9 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
         }
     }
     let mut todo: Vec<String> = Vec::new();
+    // each file's size and date, many at a time: one by one took minutes on a network share. Dropped before anything
+    // below reads or writes a file
+    let seen = crate::ondisk::look_counted(&files.iter().map(|f| vec![f.clone()]).collect::<Vec<_>>(), "checking which files are new or changed");
     for f in &files {
         if let Some((_, p)) = bad.iter().find(|(s, _)| s == f) {
             // never in collection.db: to analyse when it can be stat'ed (Python's f.stat())
@@ -564,12 +565,13 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             }
             continue;
         }
-        let Ok((size, mtime)) = c::stat(f) else { continue };
+        let Some((size, mtime)) = c::stat_looked(f) else { continue };
         let same = known.get(f).is_some_and(|(s, m, _)| py_eq(s, &Value::Int(size)) && py_eq(m, &Value::Int(mtime)));
         if o.rescan || !same {
             todo.push(f.clone());
         }
     }
+    drop(seen);
     let present: HashSet<&String> = files.iter().collect();
     let all = known_all(sql)?;
     // a folder that wasn't found says nothing about its files (its drive unplugged, a share that's off): the rule below
@@ -600,7 +602,7 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             let before: HashSet<String> = gone.iter().cloned().collect();
             for p in &all {
                 if !present.contains(p) && !before.contains(p) && !roots_all.iter().any(|r| under(p, r, WIN))
-                    && !listed.contains(&crate::text::nfc(p)) && std::path::Path::new(p).exists() {
+                    && !listed.contains(&crate::text::nfc(p)) && crate::ondisk::exists(p) {
                     gone.push(p.clone());
                 }
             }
@@ -876,7 +878,9 @@ pub fn regenre(sql: &mut dyn Sql, h: &mut dyn GenreHooks, bpm_sql: &str) -> Resu
     let rows = q(sql, &format!("SELECT path, genre, {bpm_sql} AS b FROM tracks WHERE type='track' \
                                 AND (error IS NULL OR error LIKE 'tags:%')"), &[])?;
     let (mut changed, mut missing): (Vec<(String, i64)>, i64) = (vec![], 0);
-    for r in &rows {
+    let mut count = Counter::new(rows.len(), "genres from the saved scores");
+    for (i, r) in rows.iter().enumerate() {
+        count.at(i);
         let Value::Text(p) = &r[0] else { return unsup("a path that isn't text") };
         let Some(g) = h.genres(p, &r[2])? else {
             missing += 1;
@@ -915,7 +919,7 @@ pub fn refresh_my_genres(sql: &mut dyn Sql, predict: bool, fits: Option<&[Fit]>,
         let had = q(sql, "SELECT path FROM tracks WHERE COALESCE(trained_genre, trained_genre_confidence, nearest_genre, \
                           nearest_genre_confidence) IS NOT NULL", &[])?;
         for r in &had {
-            if matches!(&r[0], Value::Text(p) if std::path::Path::new(p).exists()) {
+            if matches!(&r[0], Value::Text(p) if crate::ondisk::exists(p)) {
                 x(sql, "UPDATE tracks SET trained_genre=NULL, trained_genre_confidence=NULL, nearest_genre=NULL, \
                         nearest_genre_confidence=NULL WHERE path=?", &[r[0].clone()])?;
             }

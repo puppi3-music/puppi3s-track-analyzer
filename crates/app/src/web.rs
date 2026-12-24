@@ -199,6 +199,13 @@ pub fn say_id(id: u64, text: &str) {
     }
 }
 
+/// Step `id` says how far it is: the same step, so its time goes on and nothing is logged.
+pub fn rename(id: u64, text: &str) {
+    if let Some(e) = DOING.lock().unwrap().iter_mut().find(|e| e.0 == id) {
+        e.1 = text.to_string();
+    }
+}
+
 /// The log's "still running" lines: a step that hasn't ended is said after a minute, after ten, then every half hour
 /// (the server's own thread asks every few seconds). A step's line with its time comes only when it ends, which for a
 /// stuck one is never.
@@ -818,6 +825,9 @@ pub fn run(ns: &Namespace) -> Option<ExitCode> {
     if let Json::Str(out) = get(ns, "export") {
         return Some(export_file(out, &dirs));
     }
+    if truthy(ns, "debug") {
+        crate::debuglog::flag();
+    }
     let host = text(ns, "host").to_string();
     let port = match get(ns, "port") { Json::Int(p) => *p, _ => 8766 };
     Some(serve(&host, port, dirs, !truthy(ns, "no_open")))
@@ -853,6 +863,7 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
     }
     let url = format!("http://{host}:{port}/");
     crate::debuglog::start_server();
+    library::ondisk::keep_slow();
     crate::host::log(&format!("Puppi3's Track Analyzer web page on {url}  (Ctrl-C to stop)"));
     crate::native::webjobs::settle_mode();
     crate::native::webjobs::note_running_version();
@@ -867,10 +878,9 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
         note_long_steps();
+        crate::native::webjobs::note_job();
     });
-    if crate::debuglog::on() {
-        std::thread::spawn(crate::native::webread::debug_facts); // the debug log's first lines: what this run works with
-    }
+    std::thread::spawn(crate::native::webread::start_facts); // the log's first lines: what this run works with
     std::thread::spawn(crate::native::webread::correction_counts_start); // counting proposed cue corrections now
     let addr = format!("{host}:{port}");
     let code = rt.block_on(async move {

@@ -15,7 +15,7 @@ pub(super) fn extract_deep(paths: &[String], workers: Option<i64>, cache: &mut C
     let heads = Heads::now()?;
     let mut todo = vec![];
     for p in paths {
-        if Path::new(p).exists() && heads.missing(cache.deep(p)?.as_ref()) {
+        if library::ondisk::exists(p) && heads.missing(cache.deep(p)?.as_ref()) {
             todo.push(p.clone());
         }
     }
