@@ -21,6 +21,7 @@ mod page_history;
 mod page_hype;
 mod page_jobs;
 mod page_mix;
+mod page_quit;
 mod page_setup;
 mod page_stats;
 mod page_sync;

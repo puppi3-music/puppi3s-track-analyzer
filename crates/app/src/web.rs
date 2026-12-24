@@ -917,10 +917,7 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
         }
         ExitCode::SUCCESS
     });
-    // Dropping the runtime would wait for every request still on the blocking pool, however long: one asking a
-    // network share that stopped answering kept the process alive minutes after Quit (2026-12-24). Those requests'
-    // pages are gone; their threads end with the process.
-    rt.shutdown_timeout(std::time::Duration::from_secs(2));
+    wind_down(rt, &WRITES, std::time::Duration::from_secs(2));
     if code != ExitCode::SUCCESS {
         return code; // couldn't listen: uvicorn's SystemExit, before anything ran
     }
@@ -932,6 +929,81 @@ fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitC
     }
     crate::host::log(crate::debuglog::STOPPED);
     code
+}
+
+/// The runtime's end: the writes into the DJ app finish, whatever they take, and every other request still on the
+/// blocking pool gets `limit`. Dropping the runtime would wait for all of them: one asking a network share that stopped
+/// answering kept the process alive minutes after Quit (2026-12-24). Those requests' pages are gone; their threads end
+/// with the process.
+fn wind_down(rt: tokio::runtime::Runtime, writes: &Writes, limit: std::time::Duration) {
+    writes.stop(|| crate::host::log("Finishing a write into your DJ app before stopping…"));
+    rt.shutdown_timeout(limit);
+}
+
+/// The writes into the DJ app that run in this process, on the blocking pool (jobs are processes of their own): cues,
+/// grids, their undo and a track edited by hand. `wind_down` waits for them, as one cut off halfway leaves Rekordbox's
+/// master.db written and its analysis files not.
+pub struct Writes {
+    /// (how many are running, whether the server is stopping)
+    state: Mutex<(usize, bool)>,
+    ended: std::sync::Condvar,
+}
+
+/// A write that is running, until it's dropped.
+pub struct Writing<'a>(&'a Writes);
+
+impl Writes {
+    const fn new() -> Writes {
+        Writes { state: Mutex::new((0, false)), ended: std::sync::Condvar::new() }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, (usize, bool)> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A write that begins now; None once the server is stopping.
+    fn start(&self) -> Option<Writing<'_>> {
+        let mut s = self.state();
+        if s.1 {
+            return None;
+        }
+        s.0 += 1;
+        Some(Writing(self))
+    }
+
+    /// No write begins from here on; returns once the running ones have ended (`waits` is called first if there are any).
+    fn stop(&self, waits: impl FnOnce()) {
+        let mut s = self.state();
+        s.1 = true;
+        if s.0 > 0 {
+            drop(s);
+            waits();
+            s = self.state();
+        }
+        while s.0 > 0 {
+            s = self.ended.wait(s).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        self.0.state().0 -= 1;
+        self.0.ended.notify_all();
+    }
+}
+
+static WRITES: Writes = Writes::new();
+
+/// Held by a request while it writes into the DJ app, until its Recent changes row is there too; an error when the
+/// server is stopping. A request that takes the library's lock takes that first: one waiting there behind a stuck
+/// request would hold Quit up.
+pub fn writing() -> Result<Writing<'static>, Error> {
+    let Some(w) = WRITES.start() else {
+        return Err(Error::Py("ValueError: The analyzer is stopping, so nothing was written.".into()));
+    };
+    crate::native::stand_in_slow_write();
+    Ok(w)
 }
 
 /// Set by /api/restart: the server stops (web.restart's `should_exit`).
@@ -1346,6 +1418,55 @@ async fn upload(req: axum::extract::Request, q: &Query) -> Response<Body> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Quit during a write: it ends first, however short the limit for the rest, and none begins after it.
+    #[test]
+    fn stopping_waits_for_a_write_and_refuses_the_next() {
+        let rt = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+        let writes: &'static Writes = Box::leak(Box::new(Writes::new()));
+        let done = Arc::new(AtomicBool::new(false));
+        let (told, started) = std::sync::mpsc::channel();
+        let d = done.clone();
+        rt.spawn_blocking(move || {
+            let _w = writes.start().unwrap();
+            told.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(600));
+            d.store(true, Ordering::SeqCst);
+        });
+        started.recv().unwrap();
+        wind_down(rt, writes, Duration::from_millis(1));
+        assert!(done.load(Ordering::SeqCst), "the write was cut off");
+        assert!(writes.start().is_none(), "a write began while stopping");
+    }
+
+    /// A write that fails or panics doesn't keep Quit waiting.
+    #[test]
+    fn a_write_that_panics_has_ended() {
+        let writes = Writes::new();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _w = writes.start().unwrap();
+            panic!("a write that failed");
+        }));
+        assert!(r.is_err());
+        writes.stop(|| panic!("waited for a write that is over"));
+    }
+
+    /// A request stuck on a share that stopped answering isn't waited for.
+    #[test]
+    fn stopping_leaves_a_stuck_request() {
+        let rt = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+        let (told, started) = std::sync::mpsc::channel();
+        let (_end, stuck) = std::sync::mpsc::channel::<()>();
+        rt.spawn_blocking(move || {
+            told.send(()).unwrap();
+            let _ = stuck.recv(); // until the test is over
+        });
+        started.recv().unwrap();
+        let (t, writes) = (Instant::now(), Writes::new());
+        wind_down(rt, &writes, Duration::from_millis(100));
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+    }
 
     #[test]
     fn multipart_boundaries_are_random_hex() {

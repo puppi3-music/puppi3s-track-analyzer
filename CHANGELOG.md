@@ -21,7 +21,8 @@ or **Quit** in its menu stops both. With `--no-open` there's none. What the wind
 `logs/web.log` too, so **View log** and **Report a problem** have it.
 
 **Quit quits.** A request still waiting on a network share that stopped answering could keep the analyzer running
-minutes after Quit (or after an update's restart); it now stops within a few seconds.
+minutes after Quit (or after an update's restart); it now stops within a few seconds. A write into Traktor or Rekordbox
+that is still running (cues, grids, an undo, a track you edited) is finished first.
 
 ## 2.0.3 (2026-12-23)
 

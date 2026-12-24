@@ -1415,6 +1415,17 @@ fn stand_in_on() -> bool {
     cfg!(feature = "stand-in") && std::env::var_os("DJTA_STAND_IN").is_some()
 }
 
+/// A write into the DJ app that takes DJTA_SLOW_WRITE seconds longer, for the tests that quit in the middle of one
+/// (tests/standin/page_quit.rs). Nothing without the stand-in.
+pub(crate) fn stand_in_slow_write() {
+    if stand_in_on()
+        && let Some(t) = std::env::var("DJTA_SLOW_WRITE").ok().and_then(|t| t.parse().ok())
+    {
+        host::log("stand-in: a slow write");
+        std::thread::sleep(std::time::Duration::from_secs(t));
+    }
+}
+
 /// The stand-in's analyze_file result for `path`, as fake_analysis gave it; None without the stand-in.
 pub(crate) fn stand_in(path: &str) -> Option<Json> {
     if !stand_in_on() {
