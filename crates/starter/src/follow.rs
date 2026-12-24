@@ -57,7 +57,8 @@ fn port(args: &[String]) -> Option<u16> {
 /// another one has it all the time. Without a file to lock (another user's), as if there were no other.
 fn only_one(port: u16, end: Instant) -> Option<Option<File>> {
     let path = std::env::temp_dir().join(format!("puppi3s-track-analyzer-icon-{port}.lock"));
-    let Ok(f) = File::options().create(true).append(true).open(path) else { return Some(None) };
+    // read too: Windows doesn't lock a file that is open only for appending
+    let Ok(f) = File::options().create(true).read(true).append(true).open(path) else { return Some(None) };
     loop {
         match f.try_lock() {
             Ok(()) => return Some(Some(f)),
