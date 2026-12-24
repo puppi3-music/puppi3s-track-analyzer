@@ -199,3 +199,14 @@ test("a tempo view deleted while it's on screen: back to Own BPM", async () => {
   await assert.rejects(r.run("api('stats', { lib: 'at-145' })"));
   assert.deepEqual([U.lib, r.calls], ["at-145", []]);
 });
+test("the job bar shows the time left beside an item's own number, and last time's when nothing is counted", () => {
+  const box = vm.createContext({ esc: x => String(x ?? ""), HISTORY: { left: s => `${s} s left` }, mmss: s => `${s}s`, performance: { now: () => 0 } });
+  vm.runInContext(part("jobs-update", "const progressText =", "// Queued mixes that failed"), box);
+  const text = j => vm.runInContext(`progressText(${JSON.stringify(j)})`, box);
+  // a scan: the line names track 3 while the counter has 2 done
+  assert.equal(text({ progress: { done: 3, total: 17, eta: "2m", what: "a.mp3" }, done: 2, total: 17, eta_s: 100, elapsed: 9 }), "3 of 17 · 100 s left · a.mp3");
+  // the time isn't known before the first track is done, nor is a loop's before this one
+  assert.equal(text({ progress: { done: 0, total: 17, eta: null, what: "analysing" }, done: null, total: null, eta_s: null, elapsed: 9 }), "0 of 17 · analysing");
+  // no counter: what it took the last time
+  assert.equal(text({ progress: null, done: null, total: null, before_s: 40, elapsed: 5 }), "5s so far (took 40s last time)");
+});

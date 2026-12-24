@@ -6,6 +6,7 @@ pub mod changes;
 pub mod colledit;
 pub mod collection;
 pub mod clipcore;
+pub mod counter;
 pub mod cues;
 pub mod find;
 pub mod html;

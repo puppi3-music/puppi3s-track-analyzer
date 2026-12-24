@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p "stage/puppi3s-track-analyzer-$V/bin"
           for d in bin-in/app-*; do mv "$d" "stage/puppi3s-track-analyzer-$V/bin/${d#bin-in/app-}"; done
-          chmod +x stage/*/bin/*/dj-track-analyzer 2>/dev/null || true
+          chmod +x stage/*/bin/*/dj-track-analyzer stage/*/bin/*/puppi3s-track-analyzer 2>/dev/null || true
           (cd stage && zip -qr "../puppi3s-track-analyzer-$V.zip" .)
       # the installers app.yml made from the same binaries (stage 15b-3): setup.exe, the .dmg and the .deb
       - uses: actions/download-artifact@v4

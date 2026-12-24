@@ -62,7 +62,7 @@ pub(super) fn catch_up(con: &mut Con, workers: Option<i64>) -> Result<(), Error>
     let todo: Vec<Json> = con.query(&format!("SELECT path, bpm FROM tracks WHERE {TRACKS} AND bpm_essentia IS NULL ORDER BY path"), &[])
         .map_err(sql)?.into_iter()
         .filter_map(|r| match (&r[0], vnum(&r[1])) {
-            (Value::Text(p), Ok(Some(b))) if Path::new(p).exists() => Some(Json::List(vec![Json::Str(p.clone()), Json::Float(b)])),
+            (Value::Text(p), Ok(Some(b))) if library::ondisk::exists(p) => Some(Json::List(vec![Json::Str(p.clone()), Json::Float(b)])),
             _ => None,
         }).collect();
     if todo.is_empty() {

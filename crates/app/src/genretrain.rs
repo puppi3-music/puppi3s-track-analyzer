@@ -287,7 +287,7 @@ fn refresh_one(con: &mut Con, cache: &mut Cache, predict: bool) -> Result<Json, 
         let (mut paths, mut xs, mut width) = (vec![], vec![], None);
         for r in con.query(OK_ROWS, &[]).map_err(sql)? {
             let Value::Text(p) = &r[0] else { return bad_value() };
-            if !Path::new(p).exists() {
+            if !library::ondisk::exists(p) {
                 continue;
             }
             if let Some((e, _)) = cache.emb(p)? {
@@ -376,7 +376,7 @@ fn background(examples: &[String], x: &[f32], w: usize, cache: &mut Cache) -> Re
     let mut b: Vec<f32> = vec![];
     for r in rows {
         let Value::Text(p) = &r[0] else { return bad_value() };
-        if skip.contains(&library::text::nfc(p)) || !Path::new(p).exists() {
+        if skip.contains(&library::text::nfc(p)) || !library::ondisk::exists(p) {
             continue;
         }
         if let Some((e, _)) = cache.emb(p)?
@@ -483,11 +483,11 @@ fn train_sets(sets: Sets, source: Json, place: &str) -> Result<Vec<(String, Json
     let (mut x, mut y, mut used, mut failed): (Vec<f32>, Vec<usize>, Vec<String>, Vec<String>) = (vec![], vec![], vec![], vec![]);
     let mut width: Option<usize> = None;
     let total: usize = sets.iter().map(|s| s.1.len()).sum();
-    let mut done = 0;
+    let (mut done, start) = (0, std::time::Instant::now());
     for (gi, (_, files)) in sets.iter().enumerate() {
         for f in files {
+            host::item(done, total, start, &format!("listening to the examples: {}", name_of(f)));
             done += 1;
-            host::log(&format!("[{done}/{total}] listening to the examples: {}", name_of(f)));
             // cache_get(p) raises first: str(p) can't go into UTF-8
             let bad = not_utf8_of(f).map(|p| library::pathpy::encode_error(&p).unwrap_or_default());
             let got: Result<Vec<f32>, String> = if let Some(m) = bad { Err(m) } else { match cache.emb(f)? {

@@ -260,6 +260,7 @@ pub fn parser(prog: &str) -> Parser {
         p.add(Arg::opt(&["--port"], "port").ty(Ty::Int).default(Json::Int(8766)));
         p.add(Arg::opt(&["--logs"], "logs").append().metavar("FOLDER").help("folder with saved JSON output, e.g. analyze results of mixes (default logs/; repeat for several)"));
         p.add(Arg::flag(&["--no-open"], "no_open").help("don't open the browser"));
+        p.add(Arg::flag(&["--debug"], "debug").help("the debug log on for this run: every request, step and file check in this window with its time, to find what is slow or stuck (track paths appear in it)"));
         p.add(Arg::opt(&["--export"], "export").metavar("FILE.html").help("save a read-only snapshot of the page as one HTML file instead of serving it"));
     }
     {

@@ -54,7 +54,7 @@ pub fn beside(run: &Arc<Run>, work: impl FnOnce() -> u8 + Send + 'static) -> u8 
 
 fn icon_loop(run: &Arc<Run>, tx: &Sender<Msg>, rx: &Receiver<Msg>) -> Option<u8> {
     system::start();
-    let mut puppy = Puppy::new()?;
+    let mut puppy = Puppy::new(run.log.is_some())?;
     {
         let (run, tx) = (run.clone(), tx.clone());
         std::thread::spawn(move || poll(&run, &tx));
@@ -113,7 +113,7 @@ fn icon_loop(run: &Arc<Run>, tx: &Sender<Msg>, rx: &Receiver<Msg>) -> Option<u8>
 
 /// The file itself, so it can be read when the page doesn't answer.
 fn show_log(run: &Arc<Run>) {
-    let log = run.log.display().to_string();
+    let Some(log) = run.log.as_ref().map(|l| l.display().to_string()) else { return };
     std::thread::spawn(move || crate::open_any(&log));
 }
 
@@ -180,13 +180,17 @@ struct Look {
 }
 
 impl Puppy {
-    fn new() -> Option<Puppy> {
+    /// `logged`: there's a log file to view (else the lines are only in the launcher's window).
+    fn new(logged: bool) -> Option<Puppy> {
         let (open, line) = (MenuItem::new("Open the page", true, None), MenuItem::new("Starting…", false, None));
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
         let debug = CheckMenuItem::new("Debugging", false, false, None);
         let (log, report) = (MenuItem::new("View log", true, None), MenuItem::new("Report a problem…", true, None));
-        let logging = Submenu::with_items("Logging", true, &[&log, &debug]).ok()?;
+        let logging = Submenu::with_items("Logging", true, &[&debug]).ok()?;
+        if logged {
+            logging.insert(&log, 0).ok()?;
+        }
         menu.append_items(&[&open, &line, &PredefinedMenuItem::separator(), &logging, &report, &PredefinedMenuItem::separator(), &quit]).ok()?;
         let (idle, busy) = (icon(IDLE)?, icon(BUSY)?);
         let now = Look { show: true, busy: false, line: "Starting…".into(), quitting: false };

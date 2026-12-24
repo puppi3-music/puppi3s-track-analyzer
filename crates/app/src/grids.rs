@@ -607,7 +607,9 @@ pub(super) fn audio_offset(p: &str) -> Result<i64, PyErr> {
 }
 
 /// traktor.warm_offsets: the files not yet known probed in parallel.
-fn warm_offsets(paths: &[&str]) {
+pub(super) fn warm_offsets(paths: &[&str]) {
+    let _seen = (!library::ondisk::looking()).then(|| library::ondisk::look_counted(
+        &paths.iter().map(|p| vec![crate::py_path(p)]).collect::<Vec<_>>(), "checking which files changed"));
     let todo: Vec<String> = {
         let mut o = OFFSETS.lock().unwrap();
         let _ = disk_table(&mut o);
@@ -622,6 +624,18 @@ fn warm_offsets(paths: &[&str]) {
     }
     let (t, n) = (std::time::Instant::now(), todo.len());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    let count = std::sync::Mutex::new((0, library::counter::Counter::new(n, "reading where the sound starts in your files")));
+    let count = &count;
+    let probe = |p: &str| {
+        let r = probe(p);
+        if let Ok(mut c) = count.lock() {
+            c.0 += 1;
+            let k = c.0;
+            c.1.at(k);
+        }
+        r
+    };
+    let probe = &probe;
     let got: Vec<(String, Option<i64>)> = std::thread::scope(|s| {
         let chunks: Vec<_> = todo.chunks(todo.len().div_ceil(threads)).map(|c| s.spawn(move || {
             c.iter().map(|p| (p.clone(), probe(p).ok())).collect::<Vec<_>>()
@@ -802,7 +816,11 @@ fn measure_all(each: &[(String, f64, f64)], workers: Option<i64>, rescan: bool) 
             .filter_map(|r| match &r[0] { Value::Text(k) => Some((k.clone(), r[1].clone())), _ => None }).collect()
     };
     let mut todo: Vec<Json> = vec![];
-    for (p, bpm, g) in each {
+    // each key needs where the file's sound starts: read many at a time first, one by one took minutes on a network share
+    warm_offsets(&each.iter().map(|e| e.0.as_str()).collect::<Vec<_>>());
+    let mut count = library::counter::Counter::new(each.len(), "checking which grids are measured already");
+    for (i, (p, bpm, g)) in each.iter().enumerate() {
+        count.at(i);
         let fresh = !rescan && match have.get(&key(p, *bpm, *g).map_err(Error::Unsupported)?) {
             None | Some(Value::Null) => false,
             Some(d) => {

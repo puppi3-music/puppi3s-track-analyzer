@@ -99,9 +99,12 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   `web::work`'s thread-local), and a run of file checks (`debuglog::Files` around `cues::one_path_each`,
   `grids::tracks` and `grids::warm_offsets`: count, total, the slowest one's disk or share by `root_of`, never its
   folders or name). `<date time>  debug: …` with the debug log on: the same things from 0.1 s (requests: all but
-  /api/doing and /api/jobs when they answer at once), the slowest file's full path, each job's lines and its time
-  (`webjobs::Job::add`), and `webread::debug_facts` (version, system, data folder, the DJ app's library and its tracks
-  per disk or share; read without the lock and without looking at a track's file). On: `TRACK_ANALYZER_DEBUG` (not
+  /api/doing and /api/jobs when they answer at once), the slowest file's full path, and each job's lines
+  (`webjobs::Job::add`). Always, without a word before the text (`debuglog::say`): `webread::start_facts` (version,
+  system, data folder, the DJ app's library and its tracks per disk or share, a mapped drive with its share; read
+  without the lock and without looking at a track's file), the run's first /api/setup step by step as each begins (a
+  stuck one is the last line), and each job's start and end with its time. On: `web --debug` (`debuglog::flag`, that
+  run only; kept over the page's restart, which passes the arguments on), `TRACK_ANALYZER_DEBUG` (not
   empty, 0, false, no, off) or `"debug_log": true` in settings.json, read once; POST /api/debug-log {on} saves the
   key (left out when off) and takes effect at once (`debuglog::set`; the variable keeps it on), {reveal: true} shows
   the log's file; /api/setup's `debug_log` {on, env, file} (`file` null in a terminal run). The Setup tab's row:
@@ -109,6 +112,43 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   **Why:** a Windows report (2.0.2, a 7,179-track collection) of the Setup checks sitting about two hours on
   "counting your new colours and cues", then on "checking the beat grids", with no CPU or disk use and a one-line
   web.log. Its cause is the next entry.
+- **Tabs on a network share** (2026-12-24, the same report: 2.0.3's Setup took 5 minutes to open, every switch of tabs
+  hung). Four causes, all of them asking a slow share about 7,179 files, two while holding `lib_lock`, which every tab
+  needs: (1) Setup, Upkeep, Tracks and to-learn asked about every file on every visit; (2) the Colours tab's
+  `colour_explain` took each coloured track's size and date (`store::cache_key`) one by one under the lock, so one visit
+  froze the tabs after it; (3) the cue corrections' count read the cue model and opened a file per track, under the
+  lock; (4) `/api/restamp` started over with every load of the page. Now: the server keeps a slow look's answers
+  (`ondisk::keep_slow`; a disk that answers in under 0.7 s is asked every time, as before). Found files stay found and are
+  asked for again behind the answer after 2 minutes, missing ones after 1; `ondisk::forget` when a job that isn't a
+  preview ends. `store::known_files` gives a cache key the look's size and date. The count reads the model once, skips
+  tracks with no bars in the cache (`cues::heard`), takes the lock only for the approvals, and saves every 30 s.
+  - The page has one `/api/setup` on its way and at most one waiting (`getSetup`, setup.js): each visit of Setup or
+    Upkeep, each return to the window and each start sent its own, and an abandoned one runs on in the server. The
+    reporter's 2.0.3 asked about 41 million files overnight that way.
+  - Never ask about a track's file while holding `lib_lock`: `look_at_tracks()` first, then the lock.
+  - Measured with 7,179 made-up tracks at 13 ms a question, in a real browser: 2.0.3's Tracks tab wasn't open after 50 s;
+    now 2.5 s the first time, then 0.1 to 0.3 s for every tab and no file asked about (also while the count runs).
+- **Every long loop says how far it is** (2026-12-24, the same report: a scan silent for 9 minutes after "7179 tracks
+  found on disk"). `library::counter::Counter` (`new(total, what)`, `at(done)`): nothing in the first second, then a
+  line every 2 s, `[1200/7179  ~2:10 left] what`, and the page's numbers (`host::counted`, installed in `main`; the
+  web server's own process says nothing). `host::item` for one item after another with a name. A new loop over tracks
+  gets one of them. `counter::show` / `PROGRESS inf` = no time yet, which also drops the loop before's numbers
+  (`Job::counted`; `Job::at` keeps the count). `[0/N] analysing` is said before a scan's first track, with the time at
+  `scan_pace` when there is one. A job without a counter shows how long it took last time (`job_seconds` in
+  settings.json, `before_s`). The log says a running job's count and time left after 10 s, then every minute
+  (`webjobs::note_job`), never a track's name.
+  - **Is the file there?** In a job, `ondisk::exists` / `is_file` make one counted look at every track's file once
+    asking has cost 0.7 s (`present_when_slow`, armed in `native::run`), and keep only that a file is there, for 10
+    minutes; sizes and dates are always the disk's, or a `look_counted` kept to one loop. Use them for a track's file,
+    not `Path::exists`.
+  - `/api/tracks`, `/api/to-learn` and the cue corrections' count look at the gridded tracks' files first
+    (`look_at_grids`). The page's time left was dropped beside an item's own number ("3 of 12 · name", every stems
+    job): `progressText`.
+  - To check: a dylib that sleeps 13 ms in `stat`, `open`, … for the test's music folder (`DYLD_INSERT_LIBRARIES`; not
+    through `timeout` or another system program, which drops it), 1,500 made-up tracks, the stand-in analysis. Before:
+    names, traktor, sync, regenre, grids check, cues scan and tempo scan silent for 20 to 40 s and more, /api/tracks
+    over 25 s. After: no silence over about 4 s, /api/tracks 1.8 s. Still one by one: `/api/restamp` opens each file
+    whose date differs from Traktor's (in the background; it holds nothing up, and runs once, not per page load).
 - **The Setup checks on a network share** (fixed 2026-12-23): that collection is on a mapped share, where one file
   check took 13 ms with the share answering well. One /api/setup asked about every track's file four or five times
   (`collection_tracks`, `scan_counts`, `one_path_each`, `grids::tracks`, `warm_offsets`), one after another, under
@@ -118,7 +158,13 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   that call, so the next call sees the disk again, and writes, scans and jobs never use them. The header's file-times
   notice (`restamp_status`) does the same. Keep a new per-track file check in these calls on `ondisk`. Also:
   `grids::results_of` opened every MP3 and M4A to make its cache key, checked or not (one commit each the first
-  time); it now does that only for tracks with a `gridcheck` row. Not measured on a real share yet.
+  time); it now does that only for tracks with a `gridcheck` row. **2.0.3 had this but for one check** (the same
+  report, 2026-12-24: still stuck on "reading Traktor's collection"): `tk::left_out` → `own_list_files_of` →
+  `collection_files` asked the disk itself about every track, to find the few in `_RECORDINGS` and `_LOOPS`. It now
+  takes the lists' keys first and asks about those only, through `ondisk`; that also spares the scan, `colors apply`
+  and stems, which call it without a look. `genres_traktor` and `lexicon_missing` make a look too. To count what is
+  asked, interpose `stat`/`open` with a small dylib (`DYLD_INSERT_LIBRARIES`) and call the page: 300 tracks were 600
+  questions in 2.0.3 and are 300 now. A test of the answers alone can't see it. Not measured on a real share yet.
 - Tray icon (2.0.3; `crates/starter/src/tray.rs`, crate tray-icon): the icon loop has the starter's main thread, the supervising loop (`supervise`) its own. It asks
   GET /api/tray-icon every 2 s (`trayicon.rs`: show, busy, line, ask; one path per route, so the switch posts to
   `/api/tray-icon/set`), with a small JSON reader (`page.rs`). Quit asks while a job runs, then stops it (≤ 40 s) and
@@ -132,6 +178,16 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   Its menu also has Logging ▸ View log (the file itself, so it works with a hung page) and Debugging, the debug log's switch (`debug` in the poll;
   the starter keeps the state itself: a tick read at the click may be old or new) and Report a problem (`#report`; no
   answer: the log and GitHub's new issue page).
+  The zip's launchers run `web` in their window and start `puppi3s-track-analyzer --icon-only <their switches>` beside it
+  before each run (`follow.rs`): it waits for the page (≤ 5 min, no icon until then), takes the server's `pid` from the
+  poll and goes when that process ends, so a restart gets a new icon from the new version. A lock file per port in the
+  temp folder keeps it to one. A hung page: Quit ends that process. The .bat has ~45 bytes left under its 1800 limit.
+  They set `TRACK_ANALYZER_LAUNCHER=window` (the starter: 1): any value means "restart with 75"; 1: the starter saves
+  `logs/web.log`; `window`: the server does (`debuglog::keep`; before, View log and a report showed an installed copy's
+  old log, or none). Every line of the server goes through `debuglog::out` (`host::log`, `line`, `say`), so a plain
+  `eprintln!` there is missing from that file. It is opened once the port is ours, goes on in the same file after a
+  restart, has panics, and ends with "Stopped." also when the window is closed (SIGHUP, Windows' close event), which is
+  how a report tells a crash. The starter's icon learns the path from the poll (`log`).
   Settings `tray_icon` (false: hidden), `tray_icon_met` (the page's one hello was shown). Art:
   `packaging/icon/make_tray.py` writes `crates/starter/icons/*.rgba`. The page's `#tray` is the changes tray, not this.
 - Report a problem (2.0.3; `report.rs`: /api/log, /api/report; `reportSheet`, `logSheet` in jobs-update.js): Markdown for

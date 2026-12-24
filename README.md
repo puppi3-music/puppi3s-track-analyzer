@@ -94,7 +94,7 @@ The zip runs from any folder with nothing installed, and updates itself in that 
 - **Windows:** double-click **`Start Puppi3's Track Analyzer.bat`**. If Windows warns that it's from the internet, choose **More info → Run anyway**.
 - **Linux:** run `./"Start Puppi3's Track Analyzer.command"` from a terminal in the folder (it opens the page with `xdg-open`).
 
-A Terminal (on Windows, Command Prompt) window starts the analyzer and the web page opens in your browser. There's nothing to install: the zip holds the program and the audio decoder it uses (on Windows with Microsoft's Visual C++ runtime) in `bin/`. Keep the window open while you use the page; close it to stop. Double-click again any time: if the page is already running, it just opens it.
+A Terminal (on Windows, Command Prompt) window starts the analyzer and the web page opens in your browser. There's nothing to install: the zip holds the program and the audio decoder it uses (on Windows with Microsoft's Visual C++ runtime) in `bin/`. Keep the window open while you use the page; close it to stop. While it runs, the puppy sits in the menu bar or by the clock as with the installed app: it opens the page, shows what's running and quits, which stops the window's analyzer too (not with `--no-open`). Double-click again any time: if the page is already running, it just opens it.
 
 ### The Setup tab
 
@@ -127,9 +127,9 @@ Your scans, models, training, settings and saved logs are kept in one folder for
 
 Started from the app or the zip, the analyzer saves what it would print in a terminal as `logs/web.log` in the data folder (the run before: `web-previous.log`). Started in a terminal, the same lines are in that window.
 
-- **Always:** errors, each job's start and end, and anything slow. A step or a request of the page that takes more than 5 seconds gets a line with its name and its time, a step that hasn't ended is said after a minute, after ten, then every half hour, and a slow run of file checks says how many files it looked at and which disk or share the slowest one is on.
-- **With the debug log on:** every request with its time and what it waited for, every step, every run of file checks with its slowest file, each job's lines with their time, and at the start the version, the data folder, your DJ app's library and how many tracks are on each disk or share. Track paths appear in it.
-- **To turn it on:** tick **Debug log** at the bottom of the Setup tab (no restart; **Show in folder** opens the log's folder). When the page won't load, quit the analyzer, add `"debug_log": true` to `settings.json` in the data folder and start it again. In a terminal: `TRACK_ANALYZER_DEBUG=1`.
+- **Always:** at the start the version, the data folder, your DJ app's library and how many tracks are on each disk or network share; the Setup checks step by step the first time; errors; each job's start and end, with how long it took, and once a minute how far it is and about how long is left; and anything slow. A step or a request of the page that takes more than 5 seconds gets a line with its name and its time, a step that hasn't ended is said after a minute, after ten, then every half hour, and a slow run of file checks says how many files it looked at and which disk or share the slowest one is on.
+- **With the debug log on:** every request with its time and what it waited for, every step, every run of file checks with its slowest file, and each job's lines with their time. Track paths appear in it.
+- **To turn it on:** tick **Debug log** at the bottom of the Setup tab (no restart; **Show in folder** opens the log's folder). When the page won't load, quit the analyzer, add `"debug_log": true` to `settings.json` in the data folder and start it again. In a terminal: `dj-track-analyzer web --debug` turns it on for that run, with the lines in that window (`TRACK_ANALYZER_DEBUG=1` does the same).
 - **Reporting something slow or stuck:** turn it on, do the slow thing again, and send `web.log`.
 
 To remove everything, uninstall the app as above, then delete the data folder.
@@ -609,7 +609,7 @@ The Mixes and Files tabs read `logs/`. To get a mix there:
 - Save one there yourself with `analyze <mix> --tracklist --out logs/<name>.json`.
 - Drop a JSON file saved elsewhere onto the page.
 
-Use `--logs <folder>` (repeatable) to read other folders, `--port` for another port and `--no-open` to keep the browser closed. The launchers take the same options from a terminal: `./"Start Puppi3's Track Analyzer.command" --no-open` (give files and folders by their full path).
+Use `--logs <folder>` (repeatable) to read other folders, `--port` for another port, `--no-open` to keep the browser closed and `--debug` for [the debug log](#the-log). The launchers take the same options from a terminal: `./"Start Puppi3's Track Analyzer.command" --no-open` (give files and folders by their full path).
 
 ---
 
@@ -1216,7 +1216,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `set [--arc …] [--tracks 20] [--tempo 145] …` | Plan a set along an arc of colour and hype, with keys that mix (section 5) | nothing; `--traktor`: **Traktor** (undo: `set --remove NAME`) |
 | `tempo scan\|report\|export\|nml\|refresh\|status\|load\|native` | The tempo view, 145 by default (section 6) | `load`, `native`: **Traktor** (and Lexicon) |
 | `train <folder>` | Your own genres (section 8); or `--traktor-playlist PLAYLIST` / `--traktor-genre GENRE` (repeat) from Traktor; `--use starter\|both\|mine` = **Genres used** (`--use starter`: built-in genres only; `--use both`: yours where one fits, built-in elsewhere; `--use mine`: the nearest of yours on every track) | app files |
-| `web [--host 127.0.0.1] [--port 8766] [--logs DIR] [--no-open] [--export FILE.html]` | Everything in a local web page, or a snapshot file to share (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | the hold list only |
+| `web [--host 127.0.0.1] [--port 8766] [--logs DIR] [--no-open] [--debug] [--export FILE.html]` | Everything in a local web page, or a snapshot file to share (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | the hold list only |
 | `cues train\|scan\|show\|switch [track] [--workers N] [--rescan] [--use MODE]` | Cue points and a mix loop per track, learned from the cues you set yourself (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | app database and model file |
 | `cues apply [--dry-run]` | Write the cues and corrections you approved in the web page | **Traktor** (undo: `traktor --undo`) |
 | `grids check\|show\|apply [track] [--workers N] [--rescan] [--dry-run]` | Check that Traktor's beat grids sit on the kicks; `apply` moves the grids you approved in the web page, with their cues (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | `check`: app cache; `apply`: **Traktor** (undo: `traktor --undo`) |
@@ -1232,7 +1232,7 @@ Environment variables, set in your shell:
 | Variable | Default | Meaning |
 |---|---|---|
 | `TRACK_ANALYZER_HOME` | the [data folder](#where-your-data-is) (a clone: its `data/`) | Where models, caches, the database, your trained models and logs live |
-| `TRACK_ANALYZER_DEBUG` | off | `1` turns [the debug log](#the-log) on, as the Setup tab's **Debug log** does; the switch can't turn it off while this is set |
+| `TRACK_ANALYZER_DEBUG` | off | `1` turns [the debug log](#the-log) on, as `web --debug` and the Setup tab's **Debug log** do; the switch can't turn it off while this is set |
 | `TRACK_ANALYZER_TENSORFLOW` | the download in the data folder's `models/` | A TensorFlow 2.15 library of your own to run the models with (`libtensorflow.so.2`, `tensorflow.dll`, or the Mac package's `libtensorflow_cc.2.dylib`) |
 | `TRACK_ANALYZER_BPM_MIN` / `_MAX` | `85` / `220` | Window detected BPMs are folded into. Raise `_MAX` for speedcore |
 | `TRACK_ANALYZER_MIX_THRESHOLD` | `720` | Seconds above which a file counts as a DJ mix |

@@ -1,6 +1,19 @@
 // ---------- setup ----------
-let SETUP = null;
-async function getSetup(force) { if (!SETUP || force) SETUP = await api("setup"); return SETUP; }
+// The last answer; null = something changed since; undefined = not read yet, or being read since that change
+let SETUP;
+// One read at a time, whoever asks (each start of the page, visit of Setup or Upkeep and return to the window does): on a
+// slow share they piled up faster than they ended, and every tab waits for them. `force`: one that starts after now.
+const SETUP_READ = { now: null, next: null };
+function readSetup() {
+  if (SETUP === null) SETUP = undefined;
+  return SETUP_READ.now = api("setup").then(d => { if (SETUP !== null) SETUP = d; return d; }).finally(() => { SETUP_READ.now = null; });
+}
+async function getSetup(force) {
+  if (SETUP && !force) return SETUP;
+  if (!SETUP_READ.now) return readSetup();
+  if (!force && SETUP !== null) return SETUP_READ.now;
+  return SETUP_READ.next ||= SETUP_READ.now.catch(() => {}).then(() => { SETUP_READ.next = null; return readSetup(); });
+}
 const setupReady = st => st.models.ready && st.scan.tracks > 0;
 // The debug log's row under the data folder (debuglog.rs): the switch, and where this run's log is. `d`: /api/setup's
 // `debug_log` {on, env, file}. What takes over 5 seconds is logged with the switch off too.
@@ -9,7 +22,7 @@ function debugLogRow(d) {
   const where = d.file
     ? `Log: <span class="mono" style="overflow-wrap:anywhere">${esc(d.file)}</span> <button class="mini" id="su-debug-show" title="Shows the log's file in its folder, to attach it to a report">Show in folder</button> <button class="mini" id="su-log">View log</button> <button class="mini" id="su-report" title="Puts what a bug report needs in one text, for you to read, change and copy">Report a problem…</button>`
     : `The analyzer was started in a terminal: its log lines are in that window. <button class="mini" id="su-report">Report a problem…</button>`;
-  const kept = d.env ? ` <span class="small muted">(kept on by TRACK_ANALYZER_DEBUG)</span>` : "";
+  const kept = d.env ? ` <span class="small muted">(kept on by how the analyzer was started: --debug or TRACK_ANALYZER_DEBUG)</span>` : "";
   return `<div class="note" id="su-debug" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px"><label class="inline" title="For finding what is slow or stuck: every request, step and file check goes in the log with its time. Track paths appear in it. Anything that takes over 5 seconds is logged with this off too."><input type="checkbox" id="su-debug-on" ${d.on ? "checked" : ""} ${d.env ? "disabled" : ""}> Debug log</label>${kept}<span style="min-width:0">${where}</span><span id="su-debug-msg" hidden></span></div>`;
 }
 

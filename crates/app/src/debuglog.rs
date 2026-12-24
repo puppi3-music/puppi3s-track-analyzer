@@ -1,17 +1,21 @@
 //! The web page's log lines beyond errors: what was slow (always), and with the debug log on every request, named
-//! step and run of file checks with its time. They go to stderr, which the launcher saves as
-//! `<data folder>/logs/web.log` (web-previous.log: the run before); a terminal run shows them there.
+//! step and run of file checks with its time. They go to stderr, saved as `<data folder>/logs/web.log`
+//! (web-previous.log: the run before): by the installed app's starter, which has no window, or in a launcher's window by
+//! this process itself (`keep`). A terminal run only shows them there.
 //!
 //! Why: a Windows report (2026-12-23) of the Setup checks sitting two hours on one step, with a 7,179-track
 //! collection, came with a one-line log: nothing said which step it was, which files, or which request the rest of
 //! the page was waiting for.
 //!
 //! On: `TRACK_ANALYZER_DEBUG=1`, or `"debug_log": true` in settings.json (the Setup tab's switch; by hand when the
-//! page won't load). Only the `web` command's own process writes these lines: a job's or a worker's output is the
+//! page won't load), or `web --debug`. Only the `web` command's own process writes these lines: a job's or a worker's output is the
 //! page's job panel, and a command in a terminal prints what it always printed.
 
 use std::cell::RefCell;
-use std::sync::Mutex;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
@@ -30,6 +34,8 @@ fn slow_after() -> Duration {
     *AFTER.get_or_init(|| std::env::var("TRACK_ANALYZER_SLOW_MS").ok().and_then(|v| v.trim().parse().ok()).map_or(SLOW, Duration::from_millis))
 }
 
+/// `web --debug` was given (`flag`).
+static FLAG: AtomicBool = AtomicBool::new(false);
 static SERVER: AtomicBool = AtomicBool::new(false);
 /// 0: not read yet, 1: off, 2: on.
 static STATE: AtomicU8 = AtomicU8::new(0);
@@ -46,13 +52,24 @@ pub fn start_server() {
     SERVER.store(true, Ordering::Relaxed);
 }
 
+/// This process is the web server (not one of its jobs, nor a command in a terminal).
+pub fn serving() -> bool {
+    server()
+}
+
 fn server() -> bool {
     SERVER.load(Ordering::Relaxed)
 }
 
-/// `TRACK_ANALYZER_DEBUG` says yes: anything but nothing, 0, false, no or off.
+/// `web --debug`: on for this run, whatever settings.json says.
+pub fn flag() {
+    FLAG.store(true, Ordering::Relaxed);
+}
+
+/// Kept on by how this run was started: `--debug`, or `TRACK_ANALYZER_DEBUG` with anything but nothing, 0, false, no
+/// or off.
 pub fn env_on() -> bool {
-    env_says(std::env::var(ENV).ok().as_deref())
+    FLAG.load(Ordering::Relaxed) || env_says(std::env::var(ENV).ok().as_deref())
 }
 
 fn env_says(v: Option<&str>) -> bool {
@@ -80,14 +97,119 @@ pub fn on() -> bool {
     }
 }
 
-/// The Setup tab's switch, just saved. The environment variable keeps it on.
+/// The Setup tab's switch, just saved. The environment variable and `--debug` keep it on.
 pub fn set(v: bool) {
     STATE.store(if v || env_on() { 2 } else { 1 }, Ordering::Relaxed);
 }
 
-/// Where the launcher saves this run's lines; None for a run started in a terminal (they are in that window).
-pub fn file() -> Option<std::path::PathBuf> {
-    (std::env::var("TRACK_ANALYZER_LAUNCHER").as_deref() == Ok("1")).then(|| crate::host::home().join("logs").join("web.log"))
+/// Where this run's lines are saved: by the installed app's starter (the variable is 1), or by `keep`. None: they are
+/// only in the terminal the page was started in.
+pub fn file() -> Option<PathBuf> {
+    match std::env::var("TRACK_ANALYZER_LAUNCHER").as_deref() {
+        Ok("1") => Some(path()),
+        _ => KEPT.get().map(|_| path()),
+    }
+}
+
+fn path() -> PathBuf {
+    crate::host::home().join("logs").join("web.log")
+}
+
+/// The log this process writes itself (`keep`), and the lines from before it was opened (None from then on).
+static KEPT: OnceLock<Mutex<File>> = OnceLock::new();
+static EARLY: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
+/// The log's last line when the page stops to be started again: the next run goes on in the same file.
+const RESTARTS: &str = "Restarting with the new version…";
+/// How a report tells a run that ended as it should (report.rs).
+pub const STOPPED: &str = "Stopped.";
+
+/// Started by a launcher in a window (`Start Puppi3's Track Analyzer.command`, `.bat`): the window shows the lines, and
+/// this process saves them too.
+fn in_window() -> bool {
+    std::env::var("TRACK_ANALYZER_LAUNCHER").as_deref() == Ok("window")
+}
+
+/// A line of this process: on stderr, and in the log it keeps.
+pub fn out(m: &str) {
+    eprintln!("{m}");
+    save(m);
+}
+
+fn save(m: &str) {
+    if KEPT.get().is_none() && server() && in_window()
+        && let Some(early) = EARLY.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+    {
+        early.push(m.to_string());
+        return;
+    }
+    if let Some(f) = KEPT.get() {
+        // one write for the line, so nothing waits in a buffer when the window is closed
+        let _ = f.lock().unwrap_or_else(|e| e.into_inner()).write_all(format!("{m}\n").as_bytes());
+    }
+}
+
+/// From here on the lines are saved too, those since the server's start first. Called once the page has its port: a
+/// second start that finds it taken leaves the running one's log alone.
+pub fn keep() {
+    if !in_window() {
+        return;
+    }
+    let mut early = EARLY.lock().unwrap_or_else(|e| e.into_inner()); // a line meanwhile waits, and comes after these
+    let before = early.take().unwrap_or_default();
+    match open(&path()) {
+        Ok(f) => {
+            let _ = KEPT.set(Mutex::new(f));
+            before.iter().for_each(|m| save(m));
+        }
+        Err(e) => eprintln!("The log isn't saved, it's only in this window: {}: {e}", path().display()),
+    }
+    drop(early);
+    let shown = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        shown(p);
+        save(&p.to_string());
+    }));
+}
+
+/// The log, begun again with the last run's kept beside it; after a restart, the same one.
+fn open(log: &Path) -> std::io::Result<File> {
+    if let Some(dir) = log.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let goes_on = crate::native::report::end_of(log).is_ok_and(|(t, _)| t.trim_end().ends_with(RESTARTS));
+    if log.exists() && !goes_on {
+        std::fs::rename(log, log.with_file_name("web-previous.log"))?;
+    }
+    File::options().create(true).append(true).open(log)
+}
+
+/// The page stops to be started again (the launcher says so in its window).
+pub fn restarts() {
+    save(RESTARTS);
+}
+
+/// Closing its window is how a launcher's run is stopped, and the system ends the process at that: the log says so
+/// first, or a report would call it a run that didn't stop normally. Only with a window to close: `nohup` has none,
+/// and goes on.
+pub async fn window_closed() {
+    use std::io::IsTerminal;
+    if KEPT.get().is_none() || !std::io::stderr().is_terminal() {
+        return;
+    }
+    #[cfg(unix)]
+    let closed = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+        Ok(mut s) => s.recv().await.is_some(),
+        Err(_) => false,
+    };
+    #[cfg(windows)]
+    let closed = match tokio::signal::windows::ctrl_close() {
+        Ok(mut s) => s.recv().await.is_some(),
+        Err(_) => false,
+    };
+    if closed {
+        save(&format!("The window was closed. {STOPPED}"));
+        std::process::exit(129); // as the hangup itself would end it
+    }
 }
 
 fn stamp() -> String {
@@ -97,7 +219,14 @@ fn stamp() -> String {
 }
 
 fn line(kind: &str, m: &str) {
-    eprintln!("{}  {kind}: {m}", stamp());
+    out(&format!("{}  {kind}: {m}", stamp()));
+}
+
+/// A line with its date and time whatever the switch says: what this run works with, and what it's doing now.
+pub fn say(m: &str) {
+    if server() {
+        out(&format!("{}  {m}", stamp()));
+    }
 }
 
 /// A line whatever the switch says: something took `SLOW` or longer.

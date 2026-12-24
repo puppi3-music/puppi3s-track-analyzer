@@ -31,27 +31,25 @@ pub(super) fn lib_lock() -> std::sync::MutexGuard<'static, ()> {
     g
 }
 
-/// The debug log's first lines (at the start with it on, and when the Setup tab's switch turns it on): the version,
-/// the system, the data folder, and the DJ app's library with how many of its tracks are on each disk or share. No
-/// track's file is looked at and the library lock isn't taken: a stuck request may hold it, and slow files are what
-/// the log is asked about.
-pub fn debug_facts() {
-    use crate::debuglog::{count, debug, root_of};
-    debug(|| format!("version {}, {} {}, data folder {}", super::webjobs::installed_version().unwrap_or_else(|_| "?".into()),
-                     std::env::consts::OS, std::env::consts::ARCH, host::home().display()));
-    debug(|| match crate::debuglog::file() {
-        Some(f) => format!("this log: {}", f.display()),
-        None => "started in a terminal: these lines aren't saved to a file".into(),
-    });
+/// The log's first lines, whatever the debug log's switch says: the version, the system, the data folder, and the DJ
+/// app's library with how many of its tracks are on each disk or share (a mapped drive with its share: a track there
+/// costs a network round trip each time it's asked about). No track's file is looked at and the library lock isn't
+/// taken: a stuck request may hold it, and slow files are what the log is asked about.
+pub fn start_facts() {
+    use crate::debuglog::{count, root_of, say};
+    say(&format!("Version {}, {} {}, data folder {}", super::webjobs::installed_version().unwrap_or_else(|_| "?".into()),
+                 std::env::consts::OS, std::env::consts::ARCH, host::home().display()));
     let read = || -> Result<(&'static str, String, Vec<String>), Error> {
         if tk::app()? == "rekordbox" {
-            let db = rbsync::find(None)?.display().to_string();
-            let files = rb_files(&db)?.into_iter().collect();
-            return Ok(("Rekordbox", db, files));
+            let db = rbsync::find(None)?;
+            let files = rb_rows(&db)?.tracks.iter().map(|t| rbsync::norm(&rb_text(t, "path"))).filter(|p| !p.is_empty()).collect();
+            return Ok(("Rekordbox", db.display().to_string(), files));
         }
         let nml = tk::find_collection(None)?;
         let text = library::traktor::read_text(&nml)?;
-        let files = collection_paths(&text).into_iter().filter_map(|mut c| c.pop()).collect();
+        let (c0, c1) = (text.find("<COLLECTION").unwrap_or(0), text.find("</COLLECTION>").unwrap_or(text.len()));
+        let files = library::traktor::findall_tags(text.get(c0..c1).unwrap_or(""), "LOCATION").into_iter()
+            .map(|loc| library::traktor::location_file(&library::traktor::attrs(loc))).collect();
         Ok(("Traktor", nml.display().to_string(), files))
     };
     match read() {
@@ -65,10 +63,14 @@ pub fn debug_facts() {
                 }
             }
             roots.sort_by(|a, b| b.1.cmp(&a.1));
-            let on = roots.iter().map(|(r, n)| format!("{} on {r}", count(*n))).collect::<Vec<_>>().join(", ");
-            debug(|| format!("{app}'s library {lib}: {} tracks ({on})", count(files.len())));
+            let on = roots.iter().map(|(r, n)| match library::pathpy::drive_share(r) {
+                Some(share) => format!("{} on {r}, the network share {share}", count(*n)),
+                None => format!("{} on {r}", count(*n)),
+            }).collect::<Vec<_>>().join("; ");
+            let on = if on.is_empty() { on } else { format!(" ({on})") };
+            say(&format!("{app}'s library {lib}: {} tracks{on}", count(files.len())));
         }
-        Err(e) => debug(|| format!("the DJ app's library wasn't read: {}", err_text(&e))),
+        Err(e) => say(&format!("The DJ app's library wasn't read: {}", err_text(&e))),
     }
 }
 
@@ -230,17 +232,29 @@ pub fn restamp_status(_: &Ctx, _: &Query) -> J {
         return none();
     }
     let Ok(path) = tk::find_collection(None) else { return none() };
+    // each file whose date isn't Traktor's is opened for its tags. On a slow disk that takes minutes, and every load of
+    // the page asked again while the last one still ran: one at a time, and its answer kept while nothing changed
+    type Last = Option<((Option<u64>, String), Json)>;
+    static LAST: Mutex<Last> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let text = library::traktor::read_text(&path)?;
-    let _seen = look_at(collection_paths(&text));
+    let _seen = look_at(collection_paths(&text), &mut |_, _, _| {});
+    let state = std::fs::read(host::home().join(tk::TEMPO_STATE)).unwrap_or_default();
+    let now = (library::ondisk::kept_version(), super::grids::sha1(&format!("{}|{}|{text}", path.display(), String::from_utf8_lossy(&state))));
+    if let Some((_, v)) = last.as_ref().filter(|(k, _)| now.0.is_some() && *k == now) {
+        return Ok(v.clone());
+    }
     let p = super::restamp_text(&path, &text)?;
     let view = tk::tempo_view_in(&path)?.and_then(|st| jget(&st, "bpm").cloned()).unwrap_or(Json::Null);
     let count = |why: &str| Json::Int(p.stamped_tracks.iter().filter(|t| t.1 == why).count() as i64);
     let tracks = p.stamped_tracks.iter().take(30)
         .map(|(name, why)| obj(vec![("name", Json::Str(name.clone())), ("why", Json::Str((*why).into()))])).collect();
-    Ok(obj(vec![("moved", Json::Int(p.stamped)), ("view_back", Json::Int(p.view_back.len() as i64)),
+    let out = obj(vec![("moved", Json::Int(p.stamped)), ("view_back", Json::Int(p.view_back.len() as i64)),
                 ("why", obj(vec![("file", count("file")), ("traktor", count("traktor")), ("none", count("none"))])),
                 ("tracks", Json::List(tracks)),
-                ("examples", Json::List(p.view_back.iter().take(3).cloned().map(Json::Str).collect())), ("view", view)]))
+                ("examples", Json::List(p.view_back.iter().take(3).cloned().map(Json::Str).collect())), ("view", view)]);
+    *last = Some((now, out.clone()));
+    Ok(out)
 }
 
 /// web.lexicon_missing().
@@ -248,6 +262,7 @@ pub fn lexicon_missing(_: &Ctx, _: &Query) -> J {
     if tk::app()? != "traktor" || !lexicon_library().exists() {
         return Ok(obj(vec![("missing", Json::List(vec![])), ("count", Json::Int(0))]));
     }
+    let _seen = look_at_tracks();
     let r = (|| -> Result<(Vec<String>, usize), Error> {
         let mut rec: Vec<String> = library::find::recording_dirs(&tk::settings(), None,
             &["Browser.Dir.Recordings".into(), "Browser.Dir.Loops".into()])?.into_iter().map(|d| sep_end(&d)).collect();
@@ -439,6 +454,7 @@ fn colour_checks() -> Result<(), Error> {
 /// web.colour_review(limit).
 pub fn colour_review(_: &Ctx, q: &Query) -> J {
     let limit = py_int(q.num("limit", Some(200.0))?.unwrap_or(200.0))?;
+    let _seen = look_at_tracks(); // before the lock, as `colour_explain`
     let _l = lib_lock();
     colour_checks()?;
     let b = colors::review_bundle()?;
@@ -500,6 +516,7 @@ pub(super) fn add_names(out: &mut Json, key: &str) -> Result<(), Error> {
 
 /// web.colour_explain(): colors.explain(extract=False).
 pub fn colour_explain(_: &Ctx, _: &Query) -> J {
+    let _seen = look_at_tracks(); // before the lock: each coloured track's cache key needs its size and date
     let _l = lib_lock();
     colour_checks()?;
     colors::explain_json(None)
@@ -1494,14 +1511,23 @@ pub(super) fn count_one(p: &str, d: &rbsync::TkTrack) -> Result<i64, Error> {
     if d.cues.is_empty() {
         return Ok(0);
     }
-    let _l = lib_lock();
     let Some(a) = cues::active()? else { return Ok(0) };
-    let out = match cues::suggest(&a, p, d.bpm, d.grid_ms, false, &d.cues) {
+    count_with(&a, p, d)
+}
+
+/// `count_one` with the cue model read. The library's lock isn't held while the track's file is read: it's on a share
+/// maybe, and every tab waits for that lock.
+fn count_with(a: &cues::Active, p: &str, d: &rbsync::TkTrack) -> Result<i64, Error> {
+    let out = match cues::suggest(a, p, d.bpm, d.grid_ms, false, &d.cues) {
         Ok(o) => o,
         Err(e) if system_exit(&e).is_some() => return Ok(0),
         Err(e) => return Err(e),
     };
     let fixes = match jkey(&out, "corrections") { Some(Json::List(l)) => l.clone(), _ => vec![] };
+    if fixes.is_empty() {
+        return Ok(0);
+    }
+    let _l = lib_lock();
     Ok(pending(p, &fixes, &cue_plans()?)? as i64)
 }
 
@@ -1566,7 +1592,10 @@ fn correction_counts() -> Result<Option<HashMap<String, i64>>, Error> {
             f.sigs.clear();
         }
     }
-    let each: Vec<(String, std::rc::Rc<rbsync::TkTrack>)> = cues::one_path_each(&g);
+    let each: Vec<(String, std::rc::Rc<rbsync::TkTrack>)> = {
+        let _seen = look_at_grids();
+        cues::one_path_each(&g)
+    };
     let sigs: HashMap<String, String> = each.iter().map(|(p, d)| (p.clone(), fix_sig(d.bpm, d.grid_ms, &d.cues))).collect();
     let (old_counts, old_sigs) = {
         let f = fixes();
@@ -1576,6 +1605,14 @@ fn correction_counts() -> Result<Option<HashMap<String, i64>>, Error> {
     };
     let todo: Vec<String> = each.iter().map(|x| x.0.clone()).filter(|p| old_sigs.get(p) != sigs.get(p) || !old_counts.contains_key(p)).collect();
     let order: Vec<String> = each.iter().map(|x| x.0.clone()).collect();
+    // what's counted so far goes in the file now and then, so an app closed meanwhile goes on from there
+    let (so_far_sigs, so_far_key, so_far_old) = (sigs.clone(), key_list.clone(), old_counts.clone());
+    let so_far = move |fresh: &[(String, i64)]| {
+        let mut counts: HashMap<String, i64> = so_far_old.iter().filter(|(p, _)| old_sigs.get(*p) == so_far_sigs.get(*p)).map(|(p, n)| (p.clone(), *n)).collect();
+        counts.extend(fresh.iter().cloned());
+        let sigs = counts.keys().filter_map(|p| so_far_sigs.get(p).map(|x| (p.clone(), x.clone()))).collect();
+        save_fixes(&Fixes { key: None, key0: None, counts: Some(counts.into_iter().collect()), sigs, busy: true }, &so_far_key);
+    };
     let finish = move |fresh: Vec<(String, i64)>| {
         let mut f = fixes();
         let fresh_map: HashMap<String, i64> = fresh.iter().cloned().collect();
@@ -1594,11 +1631,30 @@ fn correction_counts() -> Result<Option<HashMap<String, i64>>, Error> {
     let n = tracks.len();
     let work = move |say: &dyn Fn(usize)| {
         let mut fresh = vec![];
+        // the model once, and only tracks whose bars were ever heard: the rest have nothing to correct, and asking costs
+        // a model read and an opened file each (7,179 tracks on a share: every tab waited behind it)
+        let heard = cues::heard().unwrap_or_default();
+        let model = match cues::active() {
+            Ok(a) => a,
+            Err(e) => {
+                host::log(&format!("Counting cue corrections skipped: {}", err_text(&e)));
+                return fresh;
+            }
+        };
+        let mut saved = std::time::Instant::now();
         for (i, p) in todo.iter().enumerate() {
-            say(i);
             let (bpm, grid_ms, cues) = &tracks[p];
+            let Some(a) = model.as_ref().filter(|_| !cues.is_empty() && heard.contains(&crate::py_path(p))) else {
+                fresh.push((p.clone(), 0));
+                continue;
+            };
+            say(i);
+            if saved.elapsed().as_secs() >= 30 {
+                saved = std::time::Instant::now();
+                so_far(&fresh);
+            }
             let d = rbsync::TkTrack { bpm: *bpm, grid_ms: *grid_ms, cues: cues.clone(), held: vec![], every: vec![], marks: vec![] };
-            match count_one(p, &d) {
+            match count_with(a, p, &d) {
                 Ok(n) => fresh.push((p.clone(), n)),
                 Err(e) => host::log(&format!("Counting cue corrections skipped {}: {}", path_name(p), err_text(&e))),
             }
@@ -1614,7 +1670,9 @@ fn correction_counts() -> Result<Option<HashMap<String, i64>>, Error> {
     }
     std::thread::spawn(move || {
         let d = Doing::new("Counting proposed corrections of your cues");
-        let fresh = work(&|i| d.say(&format!("Counting proposed corrections of your cues: {i} of {n} tracks")));
+        // stopped by a panic, it's still over: `busy` left on had the page ask for the whole track list every few seconds
+        let fresh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+            work(&|i| d.say(&format!("Counting proposed corrections of your cues: {i} of {n} tracks"))))).unwrap_or_default();
         drop(d);
         finish(fresh);
     });
@@ -1679,6 +1737,7 @@ fn not_in_view(in_view: &std::collections::HashSet<String>) -> Result<i64, Error
 pub fn tracks(_: &Ctx, q: &Query) -> J {
     let lib = q_lib(q);
     colour_sync()?;
+    let _seen = look_at_grids(); // the grids' results ask about each file
     let mut view_missing = 0i64;
     let mut rows: Vec<Row> = {
         let _l = lib_lock();
@@ -1758,7 +1817,7 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
                 let fill: Vec<(&str, String)> = library::names::usable(&p, &pairs)?.into_iter()
                     .filter(|(k, _)| !rget(r, k).is_some_and(|v| v.truthy())).collect();
                 if !fill.is_empty() {
-                    if !Path::new(&p).is_file() {
+                    if !library::ondisk::is_file(&p) {
                         r.push(("names_wait".into(), Json::Bool(true))); // an unplugged drive's: nothing to write into
                     }
                     let names: Vec<Json> = fill.iter().map(|(k, _)| s(*k)).collect();
@@ -2252,6 +2311,7 @@ fn new_labels(b: Option<&Json>, now: &[(String, Json)]) -> Json {
 
 /// web.to_learn(): jobs.to_learn().
 pub fn to_learn(_: &Ctx, _: &Query) -> J {
+    let _seen = look_at_grids();
     let r = (|| -> Result<(Json, Json), Error> {
         // library.find_collection(None): the chosen DJ app's library
         let lib = if tk::app()? == "rekordbox" { super::rbsync::find(None)? } else { tk::find_collection(None)? };
@@ -2456,8 +2516,19 @@ fn installer(t: &str, brew: bool, winget: bool) -> Json {
 /// (both apps' with Rekordbox chosen, as `setup` reads both) and the scanned ones. What can't be read here is left out,
 /// and the step that needs it says why.
 fn look_at_tracks() -> library::ondisk::Look {
+    look_at(track_groups(None), &mut |_, _, _| {})
+}
+
+/// Every track's possible paths, for a job's look (`ondisk::present_when_slow`), by the collection it was given.
+pub(super) fn job_tracks() -> Vec<Vec<String>> {
+    track_groups(JOB_NML.get().and_then(|n| n.as_deref()))
+}
+
+pub(super) static JOB_NML: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+fn track_groups(nml: Option<&str>) -> Vec<Vec<String>> {
     let mut groups: Vec<Vec<String>> = vec![];
-    if let Ok(text) = tk::find_collection(None).and_then(|c| library::traktor::read_text(&c)) {
+    if let Ok(text) = tk::find_collection(nml).and_then(|c| library::traktor::read_text(&c)) {
         groups.extend(collection_paths(&text).into_iter().filter(|c| !c.iter().any(|p| library::traktor::in_traktor_content(p))));
     }
     if tk::app().is_ok_and(|a| a == "rekordbox")
@@ -2471,7 +2542,34 @@ fn look_at_tracks() -> library::ondisk::Look {
     {
         groups.extend(rows.into_iter().filter_map(|r| if let Some(Value::Text(p)) = r.first() { Some(vec![p.clone()]) } else { None }));
     }
-    look_at(groups)
+    groups
+}
+
+/// One look at the files of the tracks with a beat grid, for an answer that asks about each (`cues::one_path_each`,
+/// `grids::results`), counted in the page's "Loading…" line. None when this thread has a look already.
+fn look_at_grids() -> Option<library::ondisk::Look> {
+    if library::ondisk::looking() {
+        return None;
+    }
+    let mut groups: Vec<Vec<String>> = vec![];
+    let mut at: HashMap<*const rbsync::TkTrack, usize> = HashMap::new(); // a track's paths together: the first there is enough
+    for (p, d) in cues::cue_grids(None).ok()? {
+        let i = *at.entry(std::rc::Rc::as_ptr(&d)).or_insert_with(|| {
+            groups.push(vec![]);
+            groups.len() - 1
+        });
+        groups[i].push(p);
+    }
+    let d = Doing::new(LOOKING);
+    Some(look_at(groups, &mut |done, n, left| say_far(&d, LOOKING, done, n, left)))
+}
+
+const LOOKING: &str = "Looking for your tracks' files";
+
+/// The step `d` says how far it is: "Looking for your tracks' files, 1,200 of 7,179 (~0:10 left)".
+fn say_far(d: &Doing, what: &str, done: usize, n: usize, left: f64) {
+    crate::web::rename(d.id(), &format!("{what}, {} of {} (~{} left)", crate::debuglog::count(done), crate::debuglog::count(n),
+                                      analysis::fmt_time(left)));
 }
 
 /// Each entry's possible paths (`location_paths`) in a collection's text.
@@ -2481,25 +2579,50 @@ fn collection_paths(text: &str) -> Vec<Vec<String>> {
         .map(|loc| library::traktor::location_paths(&library::traktor::attrs(loc))).collect()
 }
 
-fn look_at(mut groups: Vec<Vec<String>>) -> library::ondisk::Look {
+fn once(mut groups: Vec<Vec<String>>) -> Vec<Vec<String>> {
     let mut had = std::collections::HashSet::new();
     groups.retain(|g| had.insert(g[0].clone()));
-    let l = library::ondisk::look(&groups);
+    groups
+}
+
+/// `tell`: done, of how many, and the seconds left, twice a second or so once it takes a second.
+fn look_at(groups: Vec<Vec<String>>, tell: &mut dyn FnMut(usize, usize, f64)) -> library::ondisk::Look {
+    let groups = once(groups);
+    let (n, start) = (groups.len(), std::time::Instant::now());
+    let mut said = start;
+    let l = library::ondisk::look_telling(&groups, &mut |done| {
+        if start.elapsed().as_secs() >= 1 && said.elapsed().as_millis() >= 500
+            && let Some(left) = library::counter::left(done, n, start.elapsed())
+        {
+            said = std::time::Instant::now();
+            tell(done, n, left);
+        }
+    });
     crate::debuglog::looked(l.files, l.took, l.slowest.0, &l.slowest.1);
     l
 }
 
 /// web.setup_status(): jobs.setup_status with the page's Browse… check.
 pub fn setup(_: &Ctx, _: &Query) -> J {
+    // the first time in a run each step is in the log as it begins, so one that's stuck is its last line
+    static BEFORE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let first = !BEFORE.swap(true, std::sync::atomic::Ordering::Relaxed);
+    let told = |m: &str| if first { crate::debuglog::say(m) };
+    let began = std::time::Instant::now();
     let d = Doing::new("Getting the Setup checks");
     d.say("Setup checks: looking for your tracks' files");
-    let _seen = look_at_tracks(); // before the lock: the rest of the page doesn't wait for a slow disk
+    told("Setup checks: looking for your tracks' files");
+    let seen = look_at(track_groups(None), &mut |done, n, left| {
+        say_far(&d, "Setup checks: looking for your tracks' files", done, n, left);
+    }); // before the lock: the rest of the page doesn't wait for a slow disk
+    told(&format!("Setup checks: looked at {} files in {}", crate::debuglog::count(seen.files), crate::debuglog::secs(seen.took)));
     let _l = lib_lock();
     d.say("Getting the Setup checks");
     let steps = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let say = |part: &str| {
         steps.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         d.say(&format!("Setup checks: {part}"));
+        told(&format!("Setup checks: {}", if part == "reticulating splines" { "checking the beat grids" } else { part }));
     };
     let home = host::home();
     let mut st: Row = vec![];
@@ -2719,6 +2842,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
         ("loaded_app", if truthy_opt(&tempo_st) { s(app_label(jfield(&tempo_st, "app"))) } else { Json::Null }),
         ("lexicon_loaded", Json::Bool(truthy_opt(&lx)))])));
     st.push(("debug_log".into(), super::webjobs::debug_log_status()));
+    told(&format!("Setup checks: done in {}", crate::debuglog::secs(began.elapsed())));
     Ok(Json::Object(st))
 }
 
@@ -2811,6 +2935,7 @@ fn genre_status(native: &Path) -> J {
 /// web.genres_from_traktor(): mygenres.traktor_choices(): Traktor's playlists and Genre field with track counts.
 pub fn genres_traktor(_: &Ctx, _: &Query) -> J {
     let app = tk::app()?;
+    let _seen = look_at_tracks(); // the genres and the playlists each ask about every track
     let built: std::collections::HashSet<String> = dj_rules()?.into_iter().map(|r| r.name.to_lowercase()).collect();
     let (field, lists) = if app == "rekordbox" {
         let rb = rb_source_or_exit()?;

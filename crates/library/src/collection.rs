@@ -408,6 +408,12 @@ pub fn stat(p: &str) -> Result<(i64, i64)> {
     Ok((m.len() as i64, mt as i64))
 }
 
+/// `stat` by this thread's look (`ondisk`), else the disk.
+pub fn stat_looked(p: &str) -> Option<(i64, i64)> {
+    let m = crate::ondisk::metadata(p)?;
+    Some((m.len() as i64, pathpy::st_mtime(&m).ok()? as i64))
+}
+
 /// `time.strftime("%Y-%m-%d %H:%M")`, local time.
 pub fn now_minute() -> Result<String> {
     let [y, mo, d, h, mi, _] = crate::localtime::local_now();

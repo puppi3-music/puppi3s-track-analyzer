@@ -761,10 +761,11 @@ fn describe_clips(analysis: &str, cx: &Ctx, clips: &[String], at: &[(i64, f64)])
     let mut rec = cc::Recording::new(&decode(&cx.ffmpeg, &cx.recording, &cx.rec_name, cc::MATCH_SR, 1, None, None)?);
     let mut an = None;
     let mut out = vec![];
+    let start_all = std::time::Instant::now();
     for (i, path) in clips.iter().enumerate() {
         let n = i as i64 + 1;
         let name = name_of(path);
-        host::log(&format!("clip {n}: {name}"));
+        host::item(i, clips.len(), start_all, &format!("clip {n}: {name}"));
         let (own, length) = own_sound(&mut an, cx, path, name)?;
         let mut kv: Vec<(String, Json)> = vec![("n".into(), Json::Int(n)), ("file".into(), Json::Str(name.into()))];
         kv.extend(own);

@@ -4,8 +4,10 @@
 //! restart (exit 75, after an update), as the launchers' loop does. Meanwhile the puppy in the tray (Windows, Linux)
 //! or the menu bar (Mac) shows it runs, opens the page and quits it (tray.rs). If the page stops
 //! with an error, a message box says so with the log's last lines.
+//! `--icon-only`: just the puppy, beside a zip's launcher window (follow.rs).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod follow;
 mod page;
 mod tray;
 
@@ -13,19 +15,25 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const PORT: u16 = 8766;
+const DEFAULT_PORT: u16 = 8766;
+/// The page's port: a launcher's `--port` changes it (follow.rs).
+static PORT: AtomicU16 = AtomicU16::new(DEFAULT_PORT);
 /// webjobs::RESTART_CODE: the page stopped to be started again with the new version.
 const RESTART_CODE: i32 = 75;
 const TITLE: &str = "Puppi3's Track Analyzer";
 const EXE: &str = if cfg!(windows) { "dj-track-analyzer.exe" } else { "dj-track-analyzer" };
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|a| a == follow::SWITCH) {
+        return follow::main(&args[1..]);
+    }
     // `--no-open`: the page is open already and reloads itself (the Windows setup an update ran starts this again)
-    let no_open = std::env::args().skip(1).any(|a| a == "--no-open");
+    let no_open = args.iter().any(|a| a == "--no-open");
     if page_answers() {
         if !no_open {
             open_page();
@@ -46,14 +54,17 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let run = Arc::new(Run { log: log.clone(), ..Run::default() });
+    let run = Arc::new(Run { log: Some(log.clone()), ..Run::default() });
     ExitCode::from(tray::beside(&run.clone(), move || supervise(&exe, &log, no_open, &run)))
 }
 
 /// The analyzer's process, as the supervising loop and the tray share it.
 #[derive(Default)]
 struct Run {
-    log: PathBuf,
+    /// None: the lines are only in the launcher's window (its log couldn't be written)
+    log: Option<PathBuf>,
+    /// the launcher's analyzer, whose icon this is: `child` stays empty
+    follows: Option<Arc<follow::Server>>,
     child: Mutex<Option<Child>>,
     /// Quit ended the process itself: its exit code is no error
     killed: AtomicBool,
@@ -82,6 +93,9 @@ impl Run {
 
     fn kill(&self) {
         self.killed.store(true, Ordering::SeqCst);
+        if let Some(s) = &self.follows {
+            s.end();
+        }
         if let Some(c) = self.child().as_mut() {
             let _ = c.kill();
         }
@@ -194,13 +208,18 @@ fn log_file(exe: &Path) -> std::io::Result<PathBuf> {
     Ok(log)
 }
 
-/// The page on 127.0.0.1:8766 answers (the launchers' `curl -f …/api/libraries`).
+fn port() -> u16 {
+    PORT.load(Ordering::SeqCst)
+}
+
+/// The page answers (the launchers' `curl -f …/api/libraries`).
 fn page_answers() -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+    let port = port();
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
-    let ask = format!("GET /api/libraries HTTP/1.0\r\nHost: 127.0.0.1:{PORT}\r\nConnection: close\r\n\r\n");
+    let ask = format!("GET /api/libraries HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     if s.write_all(ask.as_bytes()).is_err() {
         return false;
     }
@@ -222,7 +241,7 @@ fn open_page() {
 
 /// The page at `hash`.
 fn open_at(hash: &str) {
-    open_any(&format!("http://127.0.0.1:{PORT}/{hash}"));
+    open_any(&format!("http://127.0.0.1:{}/{hash}", port()));
 }
 
 /// A page or a file, in the program that shows it.

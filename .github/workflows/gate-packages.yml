@@ -4,15 +4,12 @@
 # from the .dmg on macOS (the swap). The update is between two packages of the same build (2.0.0b1, a beta, and 2.0.0), as no
 # earlier release has installers. A Mac also runs it locally: python3 scripts/gate_packages.py --build --models <a
 # models folder with TensorFlow in it>.
-# Runs on a push to rust-rewrite that changes the gate itself (Linux and Windows), or by hand:
+# Runs by hand (Linux and Windows):
 # gh workflow run gate-packages.yml --ref <branch> [-f macos=true]. macOS is off unless asked: its arm64 runners can
 # queue for long.
 name: gate-packages
 
 on:
-  push:
-    branches: [rust-rewrite]
-    paths: [".github/workflows/gate-packages.yml", "scripts/gate_packages.py"]
   workflow_dispatch:
     inputs:
       macos:
@@ -23,7 +20,7 @@ on:
 jobs:
   app:
     uses: ./.github/workflows/app.yml
-    with:  # macOS only when asked (a push has no inputs: Linux and Windows)
+    with:  # macOS only when asked
       systems: ${{ inputs.macos && '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' }}
 
   gate:

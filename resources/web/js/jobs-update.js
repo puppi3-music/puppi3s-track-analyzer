@@ -137,10 +137,10 @@ function progressBar(j, width) {
 // `browse`: the job bar's "you can keep browsing", before what can be cut off
 const progressText = (j, browse = "") => {
   const p = j.progress;
-  const eta = j.eta_s != null && p?.done === j.done && p?.total === j.total ? ` · ${HISTORY.left(j.eta_s)}` : "";  // the counter's own numbers (B7)
+  const eta = j.eta_s != null && p && !p.steps && p.total === j.total ? ` · ${HISTORY.left(j.eta_s)}` : "";  // the counter's own time (B7); an item's line ("[3/12] name") is one ahead of its count
   if (p && p.total && !p.steps) return `${p.done} of ${p.total}${eta}${browse}${p.what ? ` · ${esc(p.what)}` : ""}`;
   const stage = j.stage ? j.stage[0].toUpperCase() + j.stage.slice(1) : "";
-  return `${p && p.total ? `Step ${p.done + 1} of ${p.total}: ` : ""}${esc(stage)}${stage ? " · " : ""}${mmss(j.elapsed)} so far${browse}`;
+  return `${p && p.total ? `Step ${p.done + 1} of ${p.total}: ` : ""}${esc(stage)}${stage ? " · " : ""}${mmss(j.elapsed)} so far${j.before_s ? ` (took ${mmss(j.before_s)} last time)` : ""}${browse}`;
 };
 // Queued mixes that failed before this one (their own bar was never shown): how many, and why on hover
 const failedNote = () => JOB.failed.length ? `<span class="err" data-tip="${esc(JOB.failed.map(e => `${e.label}: ${forPage(e.error)}`).join("\n"))}">${JOB.failed.length} before this failed</span>` : "";
@@ -452,7 +452,7 @@ function quitDone() {
   for (const n of [$("#nav"), $("#tabbar")]) if (n) n.style.display = "none";  // the tabs lead nowhere now (CSS display beats [hidden])
   stack();
 }
-// The installed app's tray icon (crates/starter's tray.rs; server: trayicon.rs). The zip and a Linux desktop that shows no icons have none: no row
+// The tray icon (crates/starter's tray.rs, follow.rs for the zip; server: trayicon.rs). A launcher's --no-open and a Linux desktop that shows no icons have none: no row
 const TRAY_AT = /Mac/.test(navigator.platform) ? "in your menu bar" : "by your clock";
 async function trayIconRow() {
   const box = $("#su-trayicon"); if (!box || SNAP) return;

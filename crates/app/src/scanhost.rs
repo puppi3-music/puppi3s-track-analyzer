@@ -106,7 +106,7 @@ impl ScanHooks for Hooks {
         }
         let con = unsafe { &mut *self.con };
         let done: HashSet<&String> = self.analysed.iter().collect();
-        let todo: Vec<String> = keyless(con, false)?.into_iter().filter(|p| !done.contains(p) && Path::new(p).exists()).collect();
+        let todo: Vec<String> = keyless(con, false)?.into_iter().filter(|p| !done.contains(p) && library::ondisk::exists(p)).collect();
         if !todo.is_empty() {
             fill_keys(con, &todo, 0, workers)?;
         }
@@ -155,13 +155,24 @@ impl ScanHooks for Hooks {
     fn prune(&mut self) -> Result<i64, Error> {
         let platform = library::collection::sys_platform().to_string();
         let mut gone = |p: &str| library::collection::missing_for_good(p, &platform).map_err(|e| format!("{e:?}").into());
-        let mut conflict = |p: &str| library::collection::sync_conflict(p, cfg!(windows)).map_err(|e| format!("{e:?}").into());
         if self.cache.is_none() {
             let mut c = Con::open(&host::home().join("cache.db")).map_err(sql)?;
             store::ensure_schema(&mut c, CACHE_VERSION).map_err(un)?;
             self.cache = Some(c);
         }
         let c = self.cache.as_mut().unwrap();
+        let mut files = 0;
+        for table in ["emb", "deep"] {
+            if let Some(Value::Int(k)) = c.query(&format!("SELECT COUNT(DISTINCT path) FROM {table}"), &[]).map_err(sql)?.first().and_then(|r| r.first()) {
+                files += *k as usize;
+            }
+        }
+        let (mut i, mut count) = (0, library::counter::Counter::new(files, "tidying the saved analyses"));
+        let mut conflict = |p: &str| { // asked once for each file of each table, before that file is looked at
+            count.at(i);
+            i += 1;
+            library::collection::sync_conflict(p, cfg!(windows)).map_err(|e| format!("{e:?}").into())
+        };
         let n = store::prune(c, CACHE_VERSION, &mut gone, &mut conflict).map_err(un)?;
         c.commit().map_err(sql)?;
         self.cache = None; // the workers write to the cache from here on
@@ -322,6 +333,16 @@ fn job_json(j: &(String, Value)) -> Json {
 
 #[cfg(feature = "tf")]
 fn start_pool(h: &mut Hooks, jobs: &[(String, Value)], workers: usize) -> Result<(), Error> {
+    // the first track's line comes when it's done, which can be minutes: said now, at the last scan's pace
+    let pace = match super::bundle::setting("scan_pace") {
+        Ok(Some(Json::Float(x))) if x.is_finite() && x > 0.0 => Some(x),
+        Ok(Some(Json::Int(x))) if x > 0 => Some(x as f64),
+        _ => None,
+    };
+    if jobs.len() > 1 {
+        host::counted(0, jobs.len(), pace.map(|p| p * jobs.len() as f64),
+                      if pace.is_some() { "analysing (the time is at your last scan's pace)" } else { "analysing: the time left comes with the first tracks" });
+    }
     let jobs: Vec<Json> = jobs.iter().map(job_json).collect();
     h.pool = if workers <= 1 {
         Pool::Here { jobs, next: 0 }

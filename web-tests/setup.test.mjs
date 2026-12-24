@@ -171,3 +171,21 @@ test("retraining redraws the Tracks list in place", async () => {
   await p.run("retrained()");
   assert.deepEqual(p.calls, ["reloadTracks"]);
 });
+test("one Setup check at a time: whoever asks meanwhile shares it, a change is read after it", async () => {
+  const sent = [], box = vm.createContext({ api: () => new Promise((ok, no) => sent.push({ ok, no })) });
+  vm.runInContext(part("setup", "let SETUP;", "const setupReady"), box);
+  const run = code => vm.runInContext(code, box), tick = () => new Promise(ok => setTimeout(ok, 5));
+  const start = [run("getSetup()"), run("getSetup()"), run("getSetup()")];  // the page's start: three places ask
+  assert.equal(sent.length, 1);
+  sent[0].ok("a"); assert.deepEqual(await Promise.all(start), ["a", "a", "a"]);
+  assert.equal(await run("getSetup()"), "a"); assert.equal(sent.length, 1);
+  const visits = [run("getSetup(true)"), run("getSetup(true)"), run("getSetup(true)")];  // tabs switched back and forth
+  assert.equal(sent.length, 2);
+  sent[1].ok("b"); await tick(); assert.equal(sent.length, 3);  // the later two share one that began after they asked
+  sent[2].ok("c"); assert.deepEqual(await Promise.all(visits), ["b", "c", "c"]);
+  const old = run("getSetup(true)"); run("SETUP = null");  // a write while one is read: its answer is from before
+  const after = run("getSetup()"); sent[3].ok("old"); assert.equal(await old, "old"); await tick();
+  assert.equal(run("SETUP"), undefined); sent[4].ok("new"); assert.equal(await after, "new"); assert.equal(run("SETUP"), "new");
+  const fails = run("getSetup(true)"), next = run("getSetup(true)"); sent[5].no(new Error("off")); await assert.rejects(fails, /off/);
+  await tick(); sent[6].ok("again"); assert.equal(await next, "again"); assert.equal(sent.length, 7);
+});

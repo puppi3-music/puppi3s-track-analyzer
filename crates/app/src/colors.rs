@@ -729,7 +729,7 @@ pub(super) fn refresh_predictions(con: &mut Con, bs: &Bundles, cache: &mut Cache
             cols.iter().position(|n| *n == c).map_or(Value::Null, |i| r[i].clone())
         };
         // a file that can't be reached (an unplugged drive) keeps its prediction: its cached sound can't be looked up now
-        if !Path::new(p).exists() {
+        if !library::ondisk::exists(p) {
             continue;
         }
         let mut info = Info::from_row(&get)?;

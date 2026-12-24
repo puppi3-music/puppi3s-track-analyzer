@@ -47,7 +47,7 @@
 <h2 id="before">Before you start</h2>
 <ul>
   <li>Run every command as <code>dj-track-analyzer &lt;command&gt;</code>, in any folder. <a href="index.html#running">Running a command</a> shows how to set that up once.</li>
-  <li>Opening the installed app (Applications on a Mac, the Start menu on Windows, the apps menu on Linux) does the same as <code>web</code> with no window, and also starts the page again after an update. The zip's launcher (<code>Start Puppi3's Track Analyzer.command</code> on a Mac, <code>.bat</code> on Windows; on Linux, run the <code>.command</code> file from a terminal) does the same in a window, and run from a terminal it takes <code>web</code>'s options: <code>./"Start Puppi3's Track Analyzer.command" --no-open</code>. A file or folder you name without its full path is looked for in the launcher's folder.</li>
+  <li>Opening the installed app (Applications on a Mac, the Start menu on Windows, the apps menu on Linux) does the same as <code>web</code> with no window, and also starts the page again after an update. The zip's launcher (<code>Start Puppi3's Track Analyzer.command</code> on a Mac, <code>.bat</code> on Windows; on Linux, run the <code>.command</code> file from a terminal) does the same in a window, with the same puppy in the menu bar or by the clock (not with <code>--no-open</code>), and run from a terminal it takes <code>web</code>'s options: <code>./"Start Puppi3's Track Analyzer.command" --no-open</code>. A file or folder you name without its full path is looked for in the launcher's folder.</li>
   <li>Most of the page comes from your scan: <a href="library.html#scan">scan</a> first.</li>
   <li>Both are fine with your DJ app open.</li>
 </ul>
@@ -77,6 +77,7 @@ dj-track-analyzer web --export snapshot.html</pre></div>
 <tr><td><code>--port PORT</code></td><td>The port of the page.</td><td class="def">8766</td></tr>
 <tr><td><code>--logs FOLDER</code></td><td>A folder with saved JSON output, such as mix analyses. Repeat it for several.</td><td class="def">the data folder's <code>logs/</code> (a clone: its own)</td></tr>
 <tr><td><code>--no-open</code></td><td>Doesn't open the browser.</td><td class="def">off</td></tr>
+<tr><td><code>--debug</code></td><td>The debug log on for this run: every request, step and file check in this window with its time, to find what is slow or stuck. Track paths appear in it.</td><td class="def">off</td></tr>
 <tr><td><code>--export FILE.html</code></td><td>Saves a read-only snapshot of the page as one file instead of serving it.</td><td class="def">off</td></tr>
 </tbody></table></div>
 
@@ -137,6 +138,7 @@ dj-track-analyzer help grids</pre></div>
 <tbody>
 <tr><td><code>--all</code></td><td>help</td><td class="def">off</td></tr>
 <tr><td><code>--check</code></td><td>update</td><td class="def">off</td></tr>
+<tr><td><code>--debug</code></td><td>web</td><td class="def">off</td></tr>
 <tr><td><code>--dry-run</code></td><td>update</td><td class="def">off</td></tr>
 <tr><td><code>--export FILE.html</code></td><td>web</td><td class="def">off</td></tr>
 <tr><td><code>--host HOST</code></td><td>web</td><td class="def"><code>127.0.0.1</code></td></tr>

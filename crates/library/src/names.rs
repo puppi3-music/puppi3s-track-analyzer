@@ -74,13 +74,15 @@ pub fn plan(sql: &mut dyn Sql, meta: &mut dyn FnMut(&str) -> Result<Option<[Opti
     let rows = sql.query("SELECT path, artist, title FROM tracks WHERE COALESCE(artist, '') = '' OR COALESCE(title, '') = ''", &[])
         .map_err(Error::Raised)?;
     let mut out = vec![];
-    for r in rows {
+    let mut count = crate::counter::Counter::new(rows.len(), "reading the names in your files");
+    for (i, r) in rows.into_iter().enumerate() {
+        count.at(i);
         let path = match &r[0] {
             Value::Text(s) => s.clone(),
             _ => return Err(Error::Unsupported("a path that isn't text".into())),
         };
         let dj = meta(&path)?.unwrap_or_default();
-        if !dj.iter().any(|v| v.as_deref().is_some_and(|s| !s.is_empty())) || !pp::is_file(&path)? {
+        if !dj.iter().any(|v| v.as_deref().is_some_and(|s| !s.is_empty())) || !crate::ondisk::is_file(&path) {
             continue;
         }
         let Some(tags) = file_tags(&path) else { continue };

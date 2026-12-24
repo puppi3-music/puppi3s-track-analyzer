@@ -4,7 +4,7 @@ rem Under 1800 bytes (crates/app/tests/update.rs). Runs the binary
 setlocal
 cd /d "%~dp0" || goto :eof
 set "PYTHONUTF8=1"
-set "TRACK_ANALYZER_LAUNCHER=1"
+set "TRACK_ANALYZER_LAUNCHER=window"
 set "OPEN="
 set "PORT=8766"
 :arg
@@ -30,8 +30,10 @@ set "MSG=There's no dj-track-analyzer.exe here: use the release zip, or build it
 if not exist %APP% goto :fail
 set "MSG=%APP% doesn't start: build it with scripts/app-build.sh."
 %APP% -h >NUL 2>&1 || goto :fail
-if not defined OPEN echo The page opens in your browser.
+if not defined OPEN echo The page opens in your browser. The puppy by the clock opens and quits it too.
 echo Close this window to stop it.
+set "ICON=%APP:dj-track=puppi3s-track%"
+if exist %ICON% start "" %ICON% --icon-only %*
 rem One block, read whole (an update may replace this file); 75 = restart
 (
   %APP% web %OPEN% %*

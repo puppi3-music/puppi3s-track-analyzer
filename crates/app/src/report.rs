@@ -29,7 +29,7 @@ fn before(log: &Path) -> PathBuf {
 }
 
 /// The end of a log, and whether its start was left out.
-fn end_of(p: &Path) -> std::io::Result<(String, bool)> {
+pub(crate) fn end_of(p: &Path) -> std::io::Result<(String, bool)> {
     let mut f = std::fs::File::open(p)?;
     let from = f.metadata()?.len().saturating_sub(VIEW_BYTES);
     f.seek(SeekFrom::Start(from))?;
@@ -71,7 +71,7 @@ pub fn report(_: &Ctx, q: &Query) -> J {
     }
     match debuglog::file() {
         Some(f) => {
-            if let Ok((t, _)) = end_of(&before(&f)) && !t.trim_end().ends_with("Stopped.") {
+            if let Ok((t, _)) = end_of(&before(&f)) && !t.trim_end().ends_with(debuglog::STOPPED) {
                 part("The run before this one didn't stop normally. Its log's end".into(), &t, false, BEFORE_LINES);
             }
             part("Log".into(), &end_of(&f).map(|x| x.0).unwrap_or_else(|e| format!("not readable: {e}")), false, LOG_LINES);

@@ -8,7 +8,7 @@ name: dev
 on:
   push:
     branches: [main]
-    paths: ["**", "!.github/**", ".github/workflows/dev.yml"]
+    paths: ["**", "!.github/**", ".github/workflows/dev.yml", ".github/workflows/tests.yml", ".github/workflows/app.yml"]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,10 @@ concurrency:  # a newer push replaces a build still running
   cancel-in-progress: true
 
 jobs:
-  tests:  # Windows and Linux: the macOS tests run on the same push in tests.yml, without holding the build up
+  # main's only Windows and Linux tests, which also save the build cache every pull request starts from (one reads
+  # only its own caches, its base branch's and main's). The macOS tests run on the same push in macos.yml, without
+  # holding the build up
+  tests:
     uses: ./.github/workflows/tests.yml
     with:
       os: '["windows-latest", "ubuntu-latest"]'
@@ -68,7 +71,7 @@ jobs:
         run: |
           mkdir -p "stage/$TOP/bin"
           for d in bin-in/app-*; do mv "$d" "stage/$TOP/bin/${d#bin-in/app-}"; done
-          chmod +x stage/*/bin/*/dj-track-analyzer 2>/dev/null || true
+          chmod +x stage/*/bin/*/dj-track-analyzer stage/*/bin/*/puppi3s-track-analyzer 2>/dev/null || true
           (cd stage && zip -qr "../$ZIP" .)
       - name: Publish the dev prerelease
         run: |

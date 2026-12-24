@@ -769,7 +769,7 @@ fn seen_add(seen: &mut Vec<String>, set: &mut HashSet<String>, g: &str) {
 /// those the analysis is to write (accepting one track's genre left only that genre's Smartlist), or its file can't be
 /// reached. A file that's there without a genre tag doesn't hold a Smartlist.
 pub fn keeps_genre(from_analysis: bool, path: &str) -> bool {
-    from_analysis || !Path::new(path).exists()
+    from_analysis || !crate::ondisk::exists(path)
 }
 
 /// The scanned tracks' genres as Traktor has them.
@@ -793,8 +793,11 @@ pub fn sync(t: &str, a: &SyncIn) -> Result<SyncPass> {
     let (mut examples, mut seen, mut seen_set) = (vec![], vec![], HashSet::new());
     let (mut tc, mut guessed) = (Ordered::default(), Ordered::default());
     let n = a.names.len() as i128;
+    let mut count = crate::counter::Counter::new(a.scanned.len(), if a.update_genres && a.analysed.is_none() { "reading the genres in your files" }
+                                                 else { "going through the collection" });
     let text = each_entry(t, |entry| {
         c[0] += 1;
+        count.at(c[1]);
         let Some(paths) = entry_paths(entry) else { return Ok(entry.to_string()) };
         let Some(p) = paths.iter().find(|x| a.scanned.contains(*x)) else { return Ok(entry.to_string()) };
         c[1] += 1;
