@@ -49,6 +49,35 @@ fn tracks_left_when_every_worker_died_are_still_analysed() {
     }
 }
 
+/// A Traktor folder outside the test's home stays out of reach, also where Windows' Documents is in OneDrive: the suite
+/// once wrote into a real collection that way (docs/notes/bugs.md).
+#[test]
+fn a_test_never_finds_your_own_traktor() {
+    let lib = library();
+    let docs = lib.tmp.0.join("OneDrive").join("Documents");
+    let own = docs.join("Native Instruments").join("Traktor 99.0.0").join("collection.nml"); // newer: it would win
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::copy(&lib.nml, &own).unwrap();
+    let uses = |env: &[(&str, &std::path::Path)]| {
+        let mut c = lib.command(&["scan", lib.music.to_str().unwrap(), "--workers", "1"]);
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        assert!(c.output().unwrap().status.success());
+        let r = lib.command(&["traktor"]).envs(env.iter().copied()).output().unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    };
+    let (before, ours) = (std::fs::read(&own).unwrap(), std::fs::read(&lib.nml).unwrap());
+    let one = lib.tmp.0.join("OneDrive");
+    uses(&[("OneDrive", &one), ("OneDriveConsumer", &one), ("OneDriveCommercial", &one)]);
+    assert!(std::fs::read(&own).unwrap() == before, "the collection outside the test's home was written");
+    assert_eq!(std::fs::read_dir(own.parent().unwrap()).unwrap().count(), 1, "a backup beside it");
+    assert!(std::fs::read(&lib.nml).unwrap() != ours, "the test's own wasn't");
+    // and the variable is what decides: pointed there, the same command writes that one
+    uses(&[("DJTA_DOCUMENTS", &docs)]);
+    assert!(std::fs::read(&own).unwrap() != before);
+}
+
 /// Sets a file's date, `days` after one long ago.
 fn date(f: &std::path::Path, days: u64) {
     std::fs::File::options().write(true).open(f).unwrap()

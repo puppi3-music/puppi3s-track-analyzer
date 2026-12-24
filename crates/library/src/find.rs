@@ -109,8 +109,15 @@ fn known_documents() -> Result<Option<String>> {
     Ok(None)
 }
 
+/// The only Documents folder there is, for a run in a made-up home (the tests, the gates, ux.py). HOME and USERPROFILE
+/// can't do that on Windows: it's asked for its Documents folder itself, and that is the user's own.
+const ONLY_DOCUMENTS: &str = "DJTA_DOCUMENTS";
+
 /// `traktor.documents_dirs()` as str(Path): ~/Documents, and on Windows the real Documents folder and OneDrive's.
 pub fn documents_dirs() -> Result<Vec<String>> {
+    if let Some(d) = std::env::var_os(ONLY_DOCUMENTS).filter(|d| !d.is_empty()) {
+        return Ok(vec![path_str(&d.into_string().or_else(|d| pp::not_utf8(&d))?, WIN)?]);
+    }
     // (the str normcase sees, the Path kept): _windows_documents' str goes in as it came
     let mut dirs: Vec<(String, String)> = Vec::new();
     let home_docs = path_str(&expanduser("~/Documents", WIN)?, WIN)?;

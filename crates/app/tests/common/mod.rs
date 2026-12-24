@@ -178,11 +178,14 @@ impl Lib {
         c.args(args).stdin(Stdio::null());
         // nothing from your own setup (your TensorFlow too: the tests never load one)
         for k in ["TRACK_ANALYZER_CONTAINER", "TRACK_ANALYZER_TRAKTOR_CLOSED", "TRACK_ANALYZER_TENSORFLOW",
-                  "PYTHONUTF8"] {
+                  "PYTHONUTF8", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
             c.env_remove(k);
         }
         // APPDATA too: Rekordbox's master.db and settings, Lexicon's library (Windows)
         c.env("HOME", &self.home).env("USERPROFILE", &self.home).env("APPDATA", self.home.join("AppData").join("Roaming"))
+            // Windows says where Documents is whatever USERPROFILE says: without this the tests wrote into the real
+            // collection.nml of someone with Traktor (docs/notes/bugs.md)
+            .env("DJTA_DOCUMENTS", self.home.join("Documents"))
             .env("TRACK_ANALYZER_HOME", &self.data)
             .env("DJTA_STAND_IN", self.tmp.0.join("stand-in.json"));
         if cfg!(target_os = "macos") {
